@@ -28,7 +28,9 @@ fn snapshot_view(raw: &str, declarations: &str, name: &str) -> Result<Value, Str
     for (key, compact) in [("ordered", false), ("compact", true)] {
         snapshot::verify(raw, declarations, compact)?;
         let text = snapshot::render(raw, declarations, compact)?;
-        parse(&text)?;
+        let parsed = parse(&text)?;
+        let theorem = parsed.decls.last().ok_or("No snapshot theorem")?;
+        close_cases(&parsed.decls, &theorem.name).map_err(|e| e.message)?;
         view[key] = json!(text);
     }
     Ok(view)

@@ -13,6 +13,7 @@ pub struct Query {
     pub declarations: String,
     pub warnings: Vec<String>,
     definitions: BTreeSet<String>,
+    reserved: BTreeSet<String>,
 }
 
 impl Query {
@@ -69,6 +70,7 @@ impl Query {
 
     fn assert(&mut self, name: &str, src: &[Param], patterns: &[Vec<Expr>], expr: &Expr) {
         let sender = Formula {
+            reserved: &self.reserved,
             order: Default::default(),
             label: name,
             source: src,
@@ -180,6 +182,7 @@ impl Query {
 
 pub fn lower(doc: &Document, goal: &Obligation, limit: u32) -> Result<Query, String> {
     let mut q = Query {
+        reserved: goal.reserved.clone(),
         script: format!("; caffeine-close\n; rlimit {limit}\n"),
         ..Query::default()
     };

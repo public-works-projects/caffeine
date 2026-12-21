@@ -25,6 +25,7 @@ fn ordered<'a>(
     prefix: &str,
     order: &Order,
 ) -> Vec<(&'a str, Vec<SExpr<'a>>)> {
+    let mut ambiguous = BTreeSet::new();
     let mut groups = BTreeMap::<&str, BTreeMap<&str, SExpr>>::new();
     for raw in events
         .iter()
@@ -40,12 +41,20 @@ fn ordered<'a>(
         if let (Some(n), Some(b)) = (symbol(head), symbol(binder))
             && order.contains_key(n)
         {
-            groups.entry(n).or_default().insert(b, args.pop().unwrap());
+            let records = groups.entry(n).or_default();
+            let term = args.pop().unwrap();
+            if records.get(b).is_some_and(|prior| prior != &term) {
+                ambiguous.insert(n);
+            }
+            records.insert(b, term);
         }
     }
     groups
         .into_iter()
         .filter_map(|(n, mut bindings)| {
+            if ambiguous.contains(n) {
+                return None;
+            }
             let terms = order[n]
                 .iter()
                 .map(|b| bindings.remove(b.as_str()))

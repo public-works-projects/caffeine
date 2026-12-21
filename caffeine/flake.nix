@@ -23,7 +23,7 @@
           packages = [
             pkgs.git
             (pkgs.python3.withPackages (ps: [ ps.tree-sitter ] ++ (with ps.tree-sitter-grammars; [
-              tree-sitter-bash tree-sitter-cpp tree-sitter-python tree-sitter-rust
+              tree-sitter-bash tree-sitter-javascript tree-sitter-cpp tree-sitter-python tree-sitter-rust
             ])))
           ];
         };

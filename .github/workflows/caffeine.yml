@@ -2,9 +2,9 @@ name: Caffeine independent replay
 on:
   push:
     branches: [caffeine]
-    paths: ['caffeine/**', 'src/smt/**', '.github/workflows/caffeine.yml']
+    paths: ['caffeine/**', 'src/smt/**', 'src/ast/**', 'src/api/api_solver.cpp', '.github/workflows/caffeine.yml']
   pull_request:
-    paths: ['caffeine/**', 'src/smt/**', '.github/workflows/caffeine.yml']
+    paths: ['caffeine/**', 'src/smt/**', 'src/ast/**', 'src/api/api_solver.cpp', '.github/workflows/caffeine.yml']
   workflow_dispatch:
 
 permissions:

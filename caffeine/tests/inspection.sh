@@ -19,11 +19,12 @@ for event in 'der (h x v)' 'skolem (ih1 x x!0)' 'skolem (ih2 x x!1)' \
     'requested (h x!0)' 'requested (h x!1)' '"compact":' '"ordered":'; do
     grep -Fq "$event" "$scratch/observed"
 done
+"$cli" inspect "$example/adjunction.open.caf" --stage json >>"$scratch/observed"
 if grep -Fq '"error":' "$scratch/observed"; then
     echo 'A snapshot did not round-trip' >&2
     exit 1
 fi
-test "$(grep -Fo 'Z3 found a contradiction' "$scratch/observed" | wc -l)" -eq 2
+test "$(grep -Fo 'Z3 found a contradiction' "$scratch/observed" | wc -l)" -eq 4
 "$cli" inspect "$example/twice.open.caf" --stage search --rlimit 1 >"$scratch/limited"
 grep -Fq 'Z3 gave up' "$scratch/limited"
 if "$cli" prove "$example/twice.open.caf" --rlimit 1 >"$scratch/rejected" 2>"$scratch/reason"; then

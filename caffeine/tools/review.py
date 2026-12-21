@@ -7,6 +7,7 @@ import sys
 
 import tree_sitter_bash
 import tree_sitter_cpp
+import tree_sitter_javascript
 import tree_sitter_python
 import tree_sitter_rust
 from tree_sitter import Language, Parser
@@ -14,16 +15,19 @@ from tree_sitter import Language, Parser
 
 ROOT = Path(__file__).resolve().parents[2]
 HOOKS = Path("src/smt/caffeine_hooks.h")
+PREPROCESS = Path("src/ast/caffeine_preprocess.h")
 WORKFLOW = Path(".github/workflows/caffeine.yml")
 GRAMMARS = {
     ".rs": tree_sitter_rust,
+    ".js": tree_sitter_javascript,
     ".cpp": tree_sitter_cpp,
     ".h": tree_sitter_cpp,
     ".py": tree_sitter_python,
     ".sh": tree_sitter_bash,
 }
 FUNCTIONS = {
-    "function_item", "function_definition", "closure_expression", "lambda_expression", "lambda"
+    "function_item", "function_definition", "closure_expression", "lambda_expression", "lambda",
+    "function_declaration", "function_expression", "method_definition", "arrow_function",
 }
 
 
@@ -50,10 +54,10 @@ FUNCTION = Limits(40, 60, 100)
 
 def tracked():
     result = subprocess.check_output(
-        ["git", "ls-files", "-z", "--", "caffeine", HOOKS, WORKFLOW], cwd=ROOT
+        ["git", "ls-files", "-z", "--", "caffeine", HOOKS, PREPROCESS, WORKFLOW], cwd=ROOT
     )
     paths = set(map(Path, result.decode().rstrip("\0").split("\0")))
-    for expected in (HOOKS, WORKFLOW, Path("caffeine/kernel/src/lib.rs")):
+    for expected in (HOOKS, PREPROCESS, WORKFLOW, Path("caffeine/kernel/src/lib.rs")):
         if expected not in paths:
             raise ValueError(f"missing expected source {expected}")
     return sorted(p for p in paths if p.suffix != ".lock" and p.name != ".gitignore")

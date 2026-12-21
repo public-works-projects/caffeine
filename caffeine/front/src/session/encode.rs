@@ -27,39 +27,42 @@ pub fn symbol(s: &str) -> String {
 
 pub fn binders(decls: &[Decl], formula: &Expr) -> Vec<Param> {
     let mut names = Vec::new();
-    let mut body = formula;
-    if let Expr::App(f, _) = body
-        && let Some(Decl {
-            kind: DeclKind::Def(_, _, eq),
-            ..
-        }) = decls.iter().find(|d| d.name == *f)
-        && eq.len() == 1
-    {
-        body = &eq[0].rhs;
-    }
-    fn visit(body: &Expr, names: &mut Vec<Param>) {
+    fn visit(decls: &[Decl], body: &Expr, names: &mut Vec<Param>) {
+        // Recover binder spellings from one equation expansion, even in a
+        // compound premise. Deeper or structural expansion uses fresh names.
+        if let Expr::App(f, _) = body
+            && let Some(Decl {
+                kind: DeclKind::Def(_, _, eq),
+                ..
+            }) = decls.iter().find(|d| d.name == *f)
+            && eq.len() == 1
+        {
+            visit(&[], &eq[0].rhs, names);
+            return;
+        }
         match body {
             Expr::Forall(p, b) => {
                 names.push(p.clone());
-                visit(b, names);
+                visit(decls, b, names);
             }
             Expr::Imp(a, b) | Expr::Or(a, b) | Expr::Eq(a, b) => {
-                visit(a, names);
-                visit(b, names);
+                visit(decls, a, names);
+                visit(decls, b, names);
             }
             Expr::App(_, args) => {
                 for a in args {
-                    visit(a, names);
+                    visit(decls, a, names);
                 }
             }
             _ => {}
         }
     }
-    visit(body, &mut names);
+    visit(decls, formula, &mut names);
     names
 }
 
 pub struct Formula<'a> {
+    pub reserved: &'a std::collections::BTreeSet<String>,
     pub order: std::cell::RefCell<Vec<String>>,
     pub label: &'a str,
     pub source: &'a [Param],
@@ -106,22 +109,23 @@ impl Formula<'_> {
         let mut bs = Vec::new();
         let mut triggers = Scope::new();
         while let Expr::Forall(p, inner) = body {
-            let mut name = &p.name;
-            if let Some(src) = self.source.get(self.order.borrow().len()) {
-                if src.sort == p.sort
-                    && !free(body, &src.name)
-                    && !scope.values().any(|n| n == &src.name)
-                {
-                    name = &src.name;
-                }
-                triggers.insert(src.name.clone(), name.clone());
-            }
-            // Do not let a restored outer name capture a generated inner binder.
+            let source = self.source.get(self.order.borrow().len());
+            let name = source
+                .filter(|src| src.sort == p.sort)
+                .map_or(&p.name, |src| &src.name);
             let mut fresh = name.clone();
-            while scope.values().any(|n| n == &fresh) || (fresh != p.name && free(body, &fresh)) {
+            // A solver snapshot declares case locals at file scope. Alpha-rename
+            // before the run so copying the exact capture never shadows them.
+            while self.reserved.contains(&fresh)
+                || self.order.borrow().contains(&fresh)
+                || (fresh != p.name && free(body, &fresh))
+            {
                 fresh.push('_');
             }
             let name = &fresh;
+            if let Some(src) = source {
+                triggers.insert(src.name.clone(), name.clone());
+            }
             self.order.borrow_mut().push(name.clone());
             scope.insert(p.name.clone(), name.clone());
             bs.push(format!("({} {})", symbol(name), symbol(&p.sort)));

@@ -38,6 +38,9 @@ class ReviewTests(unittest.TestCase):
 '''
         self.assertEqual(list(functions(Path("a.rs"), rust)), [(2, 8), (6, 3)])
         for path, data in [
+            ("a.js", b"function f() {\n return 1;\n}"),
+            ("a.js", b"class C { f() {\n return 1;\n} }"),
+            ("a.js", b"const f = () => {\n return 1;\n}"),
             ("a.cpp", b'void f() {\n/* } */\n}\n'),
             ("a.h", b'class C { void f() {\n\n} };'),
             ("a.sh", b'f() {\n echo "}"\n}'),

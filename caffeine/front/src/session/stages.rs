@@ -34,7 +34,12 @@ fn render(case: &Value, stage: Stage) -> String {
     if stage == Smt {
         return format!("; {title}\n{}(check-sat)\n(reset)\n", string(&case["smt"]));
     }
-    let mut parts = vec![title];
+    let status = if case["checked"] == true {
+        "Checked independently"
+    } else {
+        "Open"
+    };
+    let mut parts = vec![title, status.into()];
     if matches!(stage, Core | Query | All) {
         parts.extend([string(&case["input"]).to_owned(), lines(&case["steps"])]);
     }
@@ -94,10 +99,20 @@ pub fn search(source: &str, selected: Option<&str>, opts: Options<'_>) -> Result
     let cases = report["cases"]
         .as_array()
         .ok_or("Missing inspected cases")?;
-    let text = cases
+    let mut text = cases
         .iter()
         .map(|case| render(case, opts.stage))
         .collect::<String>();
+    if opts.stage == Smt
+        && let Some(case) = cases.iter().find(|c| string(&c["smt"]).is_empty())
+    {
+        return Err(string(&case["diagnostic"]).into());
+    }
+    if opts.stage == All
+        && let Some(proof) = report["proposal"].as_str()
+    {
+        text.push_str(&format!("\n[Independently checked preview]\n{proof}"));
+    }
     if opts.stage == Proof {
         return Err(format!("{}\n{text}", string(&report["summary"])));
     }

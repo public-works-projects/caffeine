@@ -1,7 +1,7 @@
 const MAX_INPUT_BYTES: usize = 1024 * 1024;
 const MAX_NESTING: usize = 128;
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum SExpr<'a> {
     Atom(&'a str),
     List(Vec<SExpr<'a>>),
