@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.26)
+project(CaffeineBridge LANGUAGES CXX)
+add_subdirectory(../../.. z3 EXCLUDE_FROM_ALL)
+add_library(caffeine_native STATIC shim.cpp "${BRIDGE}/sources/caffeine-z3/src/lib.rs.cc")
+target_include_directories(caffeine_native PRIVATE "${BRIDGE}/include" "${BRIDGE}/crate")
+target_link_libraries(caffeine_native PRIVATE z3_common api extra_cmds z3_opt sat)
