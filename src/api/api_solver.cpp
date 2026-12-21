@@ -24,6 +24,7 @@ Revision History:
 #include "util/file_path.h"
 #include "util/memory_manager.h"
 #include "ast/ast_pp.h"
+#include "ast/caffeine_preprocess.h"
 #include "api/z3.h"
 #include "api/api_log_macros.h"
 #include "api/api_context.h"
@@ -375,6 +376,11 @@ extern "C" {
         }
 
 
+        // CAFFEINE-HOOK: api.parsed_assertions
+        if (caffeine::preprocess.parsed) {
+            auto const& assertions = ctx->assertions();
+            caffeine::preprocess.parsed(ctx->m(), assertions.size(), assertions.data());
+        }
         bool initialized = to_solver(s)->m_solver.get() != nullptr;
         if (!initialized)
             init_solver(c, s);

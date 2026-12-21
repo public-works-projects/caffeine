@@ -20,6 +20,7 @@ Notes:
 
 #include "util/warning.h"
 #include "ast/normal_forms/nnf.h"
+#include "ast/caffeine_preprocess.h"
 #include "ast/normal_forms/nnf_params.hpp"
 #include "ast/used_vars.h"
 #include "ast/ast_util.h"
@@ -109,6 +110,9 @@ class skolemizer {
             func_decl * sk_decl = m.mk_fresh_func_decl(q->get_decl_name(i), q->get_skid(), sorts.size(), sorts.data(), r);
             app * sk            = m.mk_app(sk_decl, args.size(), args.data());
             substitution.push_back(sk);
+            // CAFFEINE-HOOK: nnf.fresh_skolem
+            if (caffeine::preprocess.skolem)
+                caffeine::preprocess.skolem(m, *q, i, *sk);
         }
         //
         // (VAR 0) is in the first position of substitution.

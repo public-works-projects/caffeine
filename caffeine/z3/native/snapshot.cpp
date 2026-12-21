@@ -1,0 +1,154 @@
+#include "snapshot.h"
+
+#include "api/api_util.h"
+#include "ast/ast.h"
+#include <stdexcept>
+#include <utility>
+
+namespace caffeine {
+snapshot_writer::snapshot_writer(Z3_context context, std::size_t limit) :
+    m_context(context), m_limit(limit) {
+    text("[");
+}
+
+void snapshot_writer::text(std::string_view fragment) {
+    if (fragment.size() > m_limit - m_text.size())
+        throw std::length_error("solver snapshot exceeds observation budget");
+    m_text.append(fragment);
+}
+
+void snapshot_writer::string(std::string_view value) {
+    constexpr char digits[] = "0123456789abcdef";
+    text("\"");
+    for (unsigned char c : value) {
+        if (c == '\\')
+            text("\\\\");
+        else if (c == '"')
+            text("\\\"");
+        else if (c < 32) {
+            char encoded[] = {'\\', 'u', '0', '0', digits[c >> 4], digits[c & 15]};
+            text(std::string_view(encoded, sizeof(encoded)));
+        }
+        else {
+            const char ch = static_cast<char>(c);
+            text(std::string_view(&ch, 1));
+        }
+    }
+    text("\"");
+}
+
+void snapshot_writer::name(symbol const& value) {
+    if (value.is_null())
+        text("null");
+    else if (value.is_numerical()) {
+        text("{\"int\":");
+        number(value.get_num());
+        text("}");
+    }
+    else
+        string(value.bare_str());
+}
+
+void snapshot_writer::number(unsigned value) {
+    text(std::to_string(value));
+}
+
+void snapshot_writer::separator(unsigned index) {
+    if (index)
+        text(",");
+}
+
+void snapshot_writer::expression(expr const& term, unsigned depth) {
+    if (depth >= 128)
+        throw std::length_error("solver snapshot exceeds nesting limit");
+    if (is_app(&term))
+        application(*to_app(&term), depth);
+    else if (is_var(&term)) {
+        text("[\"var\",");
+        number(to_var(&term)->get_idx());
+        text(",");
+        name(term.get_sort()->get_name());
+        text("]");
+    }
+    else if (is_forall(&term) || is_exists(&term))
+        quantified(*to_quantifier(&term), depth);
+    else
+        throw std::runtime_error("unsupported solver snapshot expression");
+}
+
+void snapshot_writer::application(app const& term, unsigned depth) {
+    const auto kind = Z3_get_decl_kind(m_context, of_func_decl(term.get_decl()));
+    text("[\"app\",");
+    if (kind == Z3_OP_ANUM) {
+        const auto* value = Z3_get_numeral_string(m_context, of_ast(const_cast<app*>(&term)));
+        if (!value || !*value)
+            throw std::runtime_error("invalid solver numeral");
+        string(value);
+    }
+    else
+        name(term.get_decl()->get_name());
+    text(",");
+    number(kind);
+    text(",");
+    name(term.get_sort()->get_name());
+    text(",[");
+    for (unsigned i = 0; i < term.get_num_args(); ++i) {
+        separator(i);
+        expression(*term.get_arg(i), depth + 1);
+    }
+    text("]]");
+}
+
+void snapshot_writer::quantified(quantifier const& term, unsigned depth) {
+    text(is_forall(&term) ? "[\"forall\",[" : "[\"exists\",[");
+    for (unsigned i = 0; i < term.get_num_decls(); ++i) {
+        separator(i);
+        text("[");
+        name(term.get_decl_name(i));
+        text(",");
+        name(term.get_decl_sort(i)->get_name());
+        text("]");
+    }
+    text("],");
+    expression(*term.get_expr(), depth + 1);
+    text(",{\"qid\":");
+    name(term.get_qid());
+    text(",\"skid\":");
+    name(term.get_skid());
+    text(",\"weight\":");
+    number(term.get_weight());
+    patterns(term, depth);
+    text("}]");
+}
+
+void snapshot_writer::patterns(quantifier const& term, unsigned depth) {
+    text(",\"patterns\":[");
+    for (unsigned i = 0; i < term.get_num_patterns(); ++i) {
+        separator(i);
+        text("[");
+        auto const* group = to_app(term.get_pattern(i));
+        for (unsigned j = 0; j < group->get_num_args(); ++j) {
+            separator(j);
+            expression(*group->get_arg(j), depth + 1);
+        }
+        text("]");
+    }
+    text("],\"no_patterns\":[");
+    for (unsigned i = 0; i < term.get_num_no_patterns(); ++i) {
+        separator(i);
+        expression(*term.get_no_pattern(i), depth + 1);
+    }
+    text("]");
+}
+
+void snapshot_writer::append(expr const& term) {
+    separator(!m_empty);
+    m_empty = false;
+    expression(term, 0);
+}
+
+std::string snapshot_writer::finish() {
+    text("]");
+    return std::move(m_text);
+}
+}
