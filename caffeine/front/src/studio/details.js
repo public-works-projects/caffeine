@@ -1,0 +1,132 @@
+import {button, node} from "./elements.js";
+
+export function caseStatus(goal, previous, canReveal, search, pending) {
+    const el = id => document.getElementById(id);
+    el("case-status").hidden = !previous;
+    el("case-badge").textContent = goal ? (goal.checked ? "Checked locally" : "Open in source") : pending;
+    el("case-badge").dataset.state = goal ? (goal.checked ? "checked" : "open") : "pending";
+    el("case-summary").textContent = previous ? previous.theorem + " · " + previous.name : "";
+    el("reveal").disabled = !canReveal;
+    el("solver-status").textContent = search || goal?.solver || (goal?.checked ? "Closed locally without a solver run"
+        : goal ? "Z3 has not run for this case" : "No solver result for the current source");
+    const dependencies = goal?.dependencies ?? [];
+    el("dependencies").hidden = dependencies.length === 0;
+    el("dependencies").textContent = dependencies.length
+        ? "Preview assumes proposed edits to " + dependencies.join(", ") : "";
+    const notes = goal?.notes ?? [];
+    const panel = el("case-notes");
+    panel.hidden = notes.length === 0;
+    const key = JSON.stringify(notes);
+    if (panel.dataset.notes !== key) {
+        panel.dataset.notes = key;
+        el("notes-list").replaceChildren(...notes.map(note => node("li", note)));
+        panel.open = notes.length !== 0 && !goal?.solver;
+    }
+}
+
+export function inspectPayload(goal, stage, index, view) {
+    switch (stage) {
+        case "input": return {text: goal.input || "", notice: goal.diagnostic};
+        case "steps": return {text: goal.steps?.[index] || "", notice: "Definition unfolding " + (index + 1)};
+        case "snapshots": {
+            const snapshot = goal.snapshots?.[index];
+            return {
+                text: snapshot?.[view] || "",
+                snapshot: !!snapshot,
+                changes: snapshot?.changes,
+                error: snapshot?.error,
+            };
+        }
+        case "query": return {text: goal.query || "", snapshot: true};
+        default: return {};
+    }
+}
+
+function list(items, format = "code") {
+    const result = node("ul", undefined, "detail-list");
+    for (const item of items) {
+        const row = node("li");
+        row.append(node(format === "code" ? "pre" : "p", item, format));
+        result.append(row);
+    }
+    return result;
+}
+
+function detailBlock(title, items, format) {
+    const result = node("section", undefined, "detail-block");
+    result.append(node("h3", title), list(items, format));
+    return result;
+}
+
+function codeContents(parent, payload, open) {
+    if (payload.notice) parent.append(node("p", payload.notice, "notice" + (open ? " open" : "")));
+    if (!payload.text) return;
+    if (payload.snapshot && !payload.error) {
+        const lines = payload.text.split("\n");
+        const match = lines.findIndex(line => line.startsWith("theorem"));
+        if (match > 0) {
+            const declarations = node("details");
+            declarations.append(node("summary", "Declarations"), node("pre", lines.slice(0, match).join("\n").trimEnd(), "code"));
+            parent.append(declarations, node("pre", lines.slice(match).join("\n"), "code"));
+            return;
+        }
+    }
+    parent.append(node("pre", payload.text, "code"));
+}
+
+function proofContents(content, goal) {
+    if (goal.effects?.length) {
+        content.append(detailBlock("What the source uses add", goal.effects));
+    } else {
+        content.append(node("p", "This proof has no explicit use lines.", "empty"));
+    }
+    if (goal.omitted?.length) {
+        content.append(detailBlock("Quantified facts available through use", goal.omitted));
+    }
+    if (goal.lines?.length) {
+        content.append(detailBlock("Proposed source lines", goal.preview_effects?.length ? goal.preview_effects : goal.lines));
+    }
+    if (goal.aliases?.length) content.append(detailBlock("Witness names in this run", goal.aliases));
+}
+
+function warningsFor(goal) {
+    const details = node("details", undefined, "solver-warnings");
+    const count = goal.warnings.length;
+    details.append(node("summary", count + (count === 1 ? " query limitation" : " query limitations")));
+    details.append(list(goal.warnings, "notice-text"));
+    return details;
+}
+
+function rawQuery(text, observed, copy) {
+    const raw = node("details", undefined, "raw-query");
+    raw.append(node("summary", observed ? "Raw SMT-LIB sent to Z3" : "Prepared SMT-LIB"));
+    raw.append(button("Copy SMT-LIB", () => copy(text)), node("pre", text, "code"));
+    return raw;
+}
+
+export function stageContents(goal, stage, payload, copy) {
+    const content = node("div", undefined, "stage-content");
+    if (["query", "snapshots", "events"].includes(stage) && goal.warnings?.length) content.append(warningsFor(goal));
+    if (stage === "proof") {
+        proofContents(content, goal);
+    } else if (stage === "events") {
+        if (goal.aliases?.length) content.append(detailBlock("Witness names in this run", goal.aliases));
+        if (goal.observations?.length) content.append(detailBlock("Solver observations", goal.observations));
+        else content.append(node("p", emptyMessage(goal, stage), "empty"));
+    } else {
+        if (payload.changes?.length) content.append(detailBlock("Observed changes", payload.changes));
+        if (payload.text || payload.notice) codeContents(content, payload, stage === "input" && !goal.checked);
+        else content.append(node("p", emptyMessage(goal, stage), "empty"));
+        if (stage === "query" && goal.smt) content.append(rawQuery(goal.smt, !!goal.solver, copy));
+    }
+    return content;
+}
+
+function emptyMessage(goal, stage) {
+    if (stage === "steps") return "There are no definition unfoldings for this case.";
+    if (stage === "input") return "No goal was reported.";
+    if (stage === "query") return "No Caffeine query is available for this case.";
+    if (goal.solver) return "The solver recorded nothing for this view.";
+    if (goal.checked) return "This case closed locally without a solver run.";
+    return "Z3 has not run for this case. Use Suggest use lines to search open cases.";
+}

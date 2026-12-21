@@ -39,12 +39,13 @@
         </div>
       </div>
       <div class="status-row" id="proof-status" role="status">
-        <span class="badge" id="proof-badge">Loading</span>
+        <span class="badge" id="proof-badge">File · Loading</span>
         <span class="status-detail" id="proof-summary">Opening the editor</span>
       </div>
       <div class="editor">
         <pre class="gutter" id="gutter" aria-hidden="true">1</pre>
         <div class="editing-area">
+          <div id="source-range" aria-hidden="true" hidden></div>
           <pre class="editor-code" id="highlight" aria-hidden="true"></pre>
           <textarea id="source" wrap="off" aria-label="Caffeine source" autocomplete="off" autocapitalize="off" spellcheck="false" disabled></textarea>
         </div>
@@ -59,14 +60,24 @@
       <div class="pane-heading">
         <div>
           <h2 id="inspection-heading">Inspection</h2>
-          <p>Selected obligation and solver observations</p>
+          <label class="follow"><input type="checkbox" id="follow" checked> Follow source cursor</label>
         </div>
         <select id="cases" aria-label="Select an obligation" disabled></select>
       </div>
+      <div class="status-row case-row" id="case-status" hidden>
+        <span class="badge" id="case-badge"></span>
+        <span class="status-detail" id="case-summary" role="status"></span>
+        <button type="button" id="reveal">Go to source</button>
+      </div>
       <div class="status-row solver-row">
         <span class="badge solver-badge">Z3</span>
-        <span class="status-detail" id="solver-status" role="status">Awaiting a suggestion request</span>
+        <span class="status-detail" id="solver-status" role="status">No case selected</span>
       </div>
+      <div class="status-row dependency-row" id="dependencies" role="status" hidden></div>
+      <details class="case-notes" id="case-notes" hidden>
+        <summary>Case notes</summary>
+        <ul id="notes-list"></ul>
+      </details>
       <div id="tabs" class="tabs" role="tablist" aria-label="Inspection stages"></div>
       <div id="stage-panel" class="stage" role="tabpanel" tabindex="0"></div>
     </section>
@@ -75,7 +86,7 @@
     <header class="dialog-heading">
       <div>
         <h2 id="proposal-heading">Proposed proof edit</h2>
-        <p>Apply these changes to the source, then check the result.</p>
+        <p>Review the source changes, then apply them and check the edited file.</p>
       </div>
     </header>
     <div id="proposal-lines"></div>

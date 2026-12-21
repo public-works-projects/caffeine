@@ -21,6 +21,7 @@
 body { margin: 0; height: 100vh; display: flex; flex-direction: column; }
 h1, h2, p, pre { margin: 0; }
 h1, h2 { font-size: 1.15rem; letter-spacing: -0.02em; }
+h3 { font-size: .89rem; margin: 0 0 .35rem; }
 p { color: var(--muted); }
 button, select {
   font: inherit;
@@ -92,6 +93,8 @@ button.primary:hover:not(:disabled) { background: #0d4c3a; }
 .pane-heading p { font-size: .85rem; }
 #filename { overflow-wrap: anywhere; }
 #cases { max-width: 54%; overflow: hidden; text-overflow: ellipsis; }
+.follow { display: inline-flex; align-items: center; gap: .3rem; font-size: .79rem; color: var(--muted); }
+.follow input { accent-color: var(--green); }
 .status-row {
   background: #fafcfb;
   border-top: 1px solid var(--line);
@@ -115,6 +118,14 @@ button.primary:hover:not(:disabled) { background: #0d4c3a; }
 .badge[data-state="open"], .badge[data-state="error"] { color: var(--brown); background: var(--sand); }
 .solver-badge { color: var(--blue); background: var(--blue-soft); }
 .status-detail { color: var(--muted); font-size: .83rem; overflow-wrap: anywhere; max-height: 6em; overflow: auto; }
+.case-row { background: #f2f8f4; }
+.case-row button { margin-left: auto; font-size: .78rem; padding: .34rem .55rem; }
+.solver-row { border-top: 0; }
+.dependency-row, .dependency-note { color: var(--brown); background: #fff8e8; font-size: .82rem; }
+.dependency-note { padding: .45rem .6rem; margin: .35rem 0; border-radius: 5px; }
+.case-notes { padding: .4rem .9rem; color: var(--muted); font-size: .83rem; border-bottom: 1px solid var(--line); }
+.case-notes summary { cursor: pointer; }
+.case-notes ul { max-height: 6em; overflow: auto; margin: .3rem 0; padding-left: 1.2rem; }
 .editor {
   min-height: 0;
   flex: 1;
@@ -134,7 +145,14 @@ button.primary:hover:not(:disabled) { background: #0d4c3a; }
   user-select: none;
   overflow: hidden;
 }
-.editing-area { flex: 1; min-width: 0; position: relative; }
+.editing-area { flex: 1; min-width: 0; position: relative; overflow: hidden; }
+#source-range {
+  position: absolute;
+  inset-inline: 0;
+  pointer-events: none;
+  background: #e7f4ec;
+  border-left: 3px solid #89b29f;
+}
 #source, .editor-code {
   position: absolute;
   inset: 0;
@@ -195,12 +213,15 @@ button.primary:hover:not(:disabled) { background: #0d4c3a; }
 .stage details { margin: 0 0 1rem; border: 1px solid var(--line); border-radius: 6px; }
 .stage summary { padding: .45rem .65rem; cursor: pointer; color: var(--muted); }
 .stage details pre { padding: .65rem; border-top: 1px solid var(--line); }
+.stage .raw-query { margin-top: 1rem; }
+.raw-query button { margin: 0 .65rem .65rem; }
 .stage .solver-warnings { background: #fff8e8; border-color: #f2ddae; }
 .solver-warnings summary { color: var(--brown); }
-.solver-warnings ul { margin: 0; padding: .15rem 1rem .65rem 1.8rem; color: var(--brown); font-size: .88rem; }
-.event-list { list-style: none; margin: 0; padding: 0; }
-.event-list li { padding: .45rem 0; border-bottom: 1px solid var(--line); }
-.event-label { display: block; color: var(--green); font-size: .79rem; font-weight: 650; }
+.solver-warnings ul { margin: 0 .65rem .55rem; color: var(--brown); font-size: .88rem; }
+.detail-block { margin: 0 0 1rem; }
+.detail-block h3 { color: var(--green); }
+.detail-list { list-style: none; margin: 0; padding: 0; }
+.detail-list li { border-bottom: 1px solid var(--line); padding: .45rem .25rem; }
 .notice {
   margin: 0 0 .8rem;
   padding: .6rem .75rem;
@@ -229,7 +250,7 @@ dialog::backdrop { background: #172b2370; }
 .dialog-heading { border-bottom: 1px solid var(--line); }
 .dialog-actions { border-top: 1px solid var(--line); display: flex; justify-content: flex-end; gap: .5rem; }
 #proposal-lines { padding: 1rem 1.1rem; max-height: 50vh; overflow: auto; }
-#proposal-lines h3 { font-size: .9rem; margin: .8rem 0 .3rem; }
+#proposal-lines h3 { margin: .8rem 0 .3rem; }
 #proposal-lines h3:first-child { margin-top: 0; }
 .proposal-code { display: block; padding: .45rem .65rem; background: var(--green-soft); border-left: 3px solid var(--green); color: var(--green); }
 .diff-added { color: var(--green); background: var(--green-soft); }

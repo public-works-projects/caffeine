@@ -139,6 +139,10 @@ fn asset(path: &str) -> Response {
         "/app.js" => ("text/javascript", include_str!("studio/app.js")),
         "/editor.js" => ("text/javascript", include_str!("studio/editor.js")),
         "/views.js" => ("text/javascript", include_str!("studio/views.js")),
+        "/details.js" => ("text/javascript", include_str!("studio/details.js")),
+        "/elements.js" => ("text/javascript", include_str!("studio/elements.js")),
+        "/history.js" => ("text/javascript", include_str!("studio/history.js")),
+        "/proposal.js" => ("text/javascript", include_str!("studio/proposal.js")),
         _ => return Response::error(404, "Page not found."),
     };
     Response::asset(mime, body)

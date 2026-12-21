@@ -1,5 +1,9 @@
-import {installEditor} from "./editor.js";
-import {Inspection, node} from "./views.js";
+import {installEditor, sourceRanges} from "./editor.js";
+import {documentHistory} from "./history.js";
+import {proposalContents} from "./proposal.js";
+import {Inspection, caseKey} from "./views.js";
+import {node} from "./elements.js";
+import {caseStatus} from "./details.js";
 
 const el = id => document.getElementById(id);
 const source = el("source");
@@ -8,9 +12,8 @@ const previewButton = el("preview");
 const proposalDialog = el("proposal-dialog");
 const copyDialog = el("copy-dialog");
 const action = el("action-message");
-const editor = installEditor(source, el("highlight"), el("gutter"), el("caret"));
-const inspection = new Inspection(el("tabs"), el("stage-panel"), el("cases"), copy);
-const undo = [];
+const editor = installEditor(source, el("highlight"), el("gutter"), el("caret"), el("source-range"));
+const inspection = new Inspection(el("tabs"), el("stage-panel"), el("cases"), copy, selectCase);
 const sizeLimit = 1024 * 1024;
 const token = location.hash.slice(1);
 let filename = "twice.caf";
@@ -24,6 +27,13 @@ let checkedAt;
 let error = "";
 let suggesting = false;
 let editedAfterSuggestion = false;
+let ranges = [];
+let lastCase;
+let revealOnCheck = false;
+const history = documentHistory(source, () => ({...editor.snapshot(), filename}), state => {
+    filename = state.filename;
+    editor.restore(state);
+}, typing => changed(false, typing ? 240 : 0));
 
 async function request(path, body, signal) {
     if (!/^[\da-f]{48}$/.test(token)) {
@@ -45,17 +55,55 @@ function controls() {
     const complete = checkedAt === revision;
     const state = !complete ? "Checking" : error ? "Input error" : payload?.checked ? "Checked" : "Open";
     const badge = el("proof-badge");
-    badge.textContent = state;
+    badge.textContent = "File · " + state;
     badge.dataset.state = error ? "error" : state.toLowerCase();
+    const cases = payload?.cases ?? [];
+    const passed = cases.filter(goal => goal.checked).length;
     el("proof-summary").textContent = complete
-        ? (error || payload?.summary || "Independent replay") : "Independent check in progress";
-    el("solver-status").textContent = suggesting
-        ? (editedAfterSuggestion ? "Finishing a request for an earlier edit" : "Searching this revision…")
-        : inspection.current()?.solver || "Awaiting a suggestion request";
+        ? (error || (cases.length ? passed + " of " + cases.length + " listed cases checked" : payload?.summary))
+        : "Independent check in progress";
+    caseControls();
     suggestionButton.disabled = !complete || suggesting || !!error || !payload || payload.checked;
     previewButton.hidden = !proposal;
-    el("undo").disabled = undo.length === 0;
+    el("undo").disabled = !history.canUndo();
     el("filename").textContent = filename;
+}
+
+function caseControls() {
+    const goal = inspection.current();
+    lastCase = goal ?? lastCase;
+    const search = suggesting
+        ? (editedAfterSuggestion ? "Finishing a request for an earlier edit" : "Searching this revision…") : "";
+    const pending = checkedAt === revision && error ? "Unavailable" : "Checking";
+    caseStatus(goal, lastCase, !!activeRange(), search, pending);
+}
+
+function activeRange() {
+    if (!inspection.current()) return undefined;
+    return ranges[Number(el("cases").value)];
+}
+
+function selectCase() {
+    editor.mark(activeRange(), true);
+    caseControls();
+}
+
+function loadCases(cases, reset = false) {
+    ranges = sourceRanges(source.value, cases);
+    inspection.load(cases, reset);
+    editor.mark(activeRange(), revealOnCheck && cases.length !== 0);
+    if (cases.length) revealOnCheck = false;
+}
+
+function followSource(offset) {
+    if (!el("follow").checked) return;
+    const index = ranges.findIndex(range => range && range.start <= offset && offset <= range.end);
+    if (index < 0) return;
+    const key = caseKey(inspection.goals[index]);
+    if (key === caseKey(inspection.current())) return;
+    inspection.select(key);
+    editor.mark(activeRange());
+    caseControls();
 }
 
 function changed(reset = false, delay = 240) {
@@ -67,7 +115,11 @@ function changed(reset = false, delay = 240) {
     if (suggesting) editedAfterSuggestion = true;
     if (proposalDialog.open) proposalDialog.close();
     action.textContent = "";
-    inspection.load([], reset);
+    if (reset) {
+        lastCase = undefined;
+        revealOnCheck = false;
+    }
+    loadCases([], reset);
     clearTimeout(timer);
     checkRequest?.abort();
     editor.paint();
@@ -84,11 +136,13 @@ async function runCheck(current) {
         if (new TextEncoder().encode(text).length > sizeLimit) throw new Error("Source exceeds 1 MiB.");
         const result = await request("session", {source: text, suggest: false}, controller.signal);
         if (revision !== current) return;
-        inspection.load(result.cases);
+        const revealing = revealOnCheck;
+        loadCases(result.cases);
         payload = result;
+        if (!revealing && document.activeElement === source) followSource(source.selectionStart);
     } catch (failure) {
         if (controller.signal.aborted || revision !== current) return;
-        inspection.load([]);
+        loadCases([]);
         error = failure.message;
     } finally {
         if (revision === current && !controller.signal.aborted) {
@@ -105,17 +159,17 @@ async function suggest() {
     proposal = undefined;
     action.textContent = "";
     const proofCases = payload.cases || [];
-    inspection.load(proofCases);
+    loadCases(proofCases);
     controls();
     try {
         const result = await request("session", {source: source.value, suggest: true});
         if (revision !== current) return;
         // The accepted source's independent check owns the proof verdict.
         const cases = (result.cases || []).map(goal => {
-            const original = proofCases.find(p => p.theorem === goal.theorem && p.name === goal.name);
+            const original = proofCases.find(p => caseKey(p) === caseKey(goal));
             return {...goal, checked: original?.checked ?? false};
         });
-        inspection.load(cases);
+        loadCases(cases);
         if (typeof result.proposal === "string" && result.proposal !== source.value) {
             proposal = {text: result.proposal, revision: current, cases};
             action.textContent = "Suggestion ready";
@@ -124,7 +178,7 @@ async function suggest() {
         }
     } catch (failure) {
         if (revision === current) {
-            inspection.load(proofCases);
+            loadCases(proofCases);
             action.textContent = failure.message;
         }
     } finally {
@@ -136,60 +190,21 @@ async function suggest() {
 
 function replaceDocument(text, name, reset) {
     const prior = editor.snapshot();
-    undo.push({...prior, filename});
-    if (undo.length > 8) undo.shift();
-    filename = name;
-    editor.restore(reset ? {text, from: 0, to: 0, top: 0, left: 0} : {...prior, text});
+    const next = reset ? {text, from: 0, to: 0, top: 0, left: 0} : {...prior, text};
+    history.replace({...next, filename: name});
     changed(reset, 0);
-}
-
-function undoEdit() {
-    const previous = undo.pop();
-    if (!previous) return;
-    filename = previous.filename;
-    editor.restore(previous);
-    changed(false, 0);
-    action.textContent = "Reverted the editor edit";
-}
-
-function proposalDiff(oldText, newText) {
-    const before = oldText.split("\n");
-    const after = newText.split("\n");
-    let start = 0;
-    while (start < Math.min(before.length, after.length) && before[start] === after[start]) start++;
-    let shared = 0;
-    while (shared < Math.min(before.length, after.length) - start &&
-           before[before.length - shared - 1] === after[after.length - shared - 1]) shared++;
-    const output = node("pre", undefined, "code");
-    for (const line of before.slice(start, before.length - shared)) {
-        output.append(node("span", "− " + line + "\n", "diff-removed"));
-    }
-    for (const line of after.slice(start, after.length - shared)) {
-        output.append(node("span", "+ " + line + "\n", "diff-added"));
-    }
-    return output;
 }
 
 function preview() {
     if (!proposal || proposal.revision !== revision) return;
-    const output = el("proposal-lines");
-    output.replaceChildren();
-    for (const goal of proposal.cases) {
-        if (!goal.lines?.length) continue;
-        output.append(node("h3", goal.theorem + " · " + goal.name));
-        output.append(node("pre", goal.lines.join("\n"), "code proposal-code"));
-    }
-    const details = node("details");
-    details.append(node("summary", "Show source changes"), proposalDiff(source.value, proposal.text));
-    details.open = !output.childElementCount;
-    output.append(details);
+    proposalContents(el("proposal-lines"), source.value, proposal);
     proposalDialog.showModal();
-    el("accept").focus();
 }
 
 function accept() {
     if (!proposal || proposal.revision !== revision) return;
     proposalDialog.close();
+    revealOnCheck = true;
     replaceDocument(proposal.text, filename, false);
     action.textContent = "Applied the suggested edit";
 }
@@ -241,6 +256,7 @@ async function start() {
         source.value = init.source;
         source.setSelectionRange(0, 0);
         filename = init.source === examples.twice ? "twice.caf" : "untitled.caf";
+        history.reset();
         changed(true, 0);
     } catch (failure) {
         error = failure.message;
@@ -249,15 +265,8 @@ async function start() {
     }
 }
 
-source.addEventListener("input", () => {
-    undo.length = 0;
-    changed();
-});
+editor.onCursor(followSource);
 source.addEventListener("keydown", event => {
-    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === "z" && undo.length) {
-        event.preventDefault();
-        undoEdit();
-    }
     if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key === "Enter") {
         event.preventDefault();
         if (!suggestionButton.disabled) suggest();
@@ -275,11 +284,12 @@ el("example").addEventListener("change", event => {
         action.textContent = "Opened example";
     }
 });
-el("cases").addEventListener("change", controls);
+el("reveal").addEventListener("click", () => editor.mark(activeRange(), true, true));
+el("follow").addEventListener("change", () => followSource(source.selectionStart));
 el("open").addEventListener("click", () => el("file").click());
 el("file").addEventListener("change", openFile);
 el("save").addEventListener("click", save);
-el("undo").addEventListener("click", undoEdit);
+el("undo").addEventListener("click", () => history.undo());
 suggestionButton.addEventListener("click", suggest);
 previewButton.addEventListener("click", preview);
 el("accept").addEventListener("click", accept);
