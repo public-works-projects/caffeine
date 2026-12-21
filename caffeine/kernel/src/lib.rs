@@ -23,6 +23,20 @@ pub struct Report {
     pub obligations: Vec<String>,
 }
 
+/// An open sequent for untrusted discovery. It never counts as a proof.
+#[derive(Clone, Debug)]
+pub struct Obligation {
+    pub theorem: String,
+    pub case: Option<String>,
+    pub auto: bool,
+    pub locals: BTreeMap<String, String>,
+    pub globals: BTreeMap<String, Expr>,
+    pub hypotheses: BTreeMap<String, Expr>,
+    pub goal: Expr,
+    pub original: String,
+    pub signatures: BTreeMap<String, (Vec<String>, String)>,
+}
+
 struct Fact {
     statement: Term,
     // None marks an axiom. A theorem may have an empty set of premises.
@@ -184,4 +198,26 @@ pub fn check(declarations: &[Decl], selected: Option<&str>) -> Result<Vec<Report
         return Err(start.error("no theorems to check"));
     }
     Ok(reports)
+}
+
+/// Check the prefix strictly and export the selected theorem's typed sequents.
+/// The selected theorem is never assumed. Its proof does not need to be complete.
+pub fn obligations(declarations: &[Decl], selected: &str) -> Result<Vec<Obligation>> {
+    let mut theory = Theory::default();
+    for decl in declarations {
+        let err_context = |mut err: Error| {
+            err.message = format!("in '{}': {}", decl.name, err.message);
+            err
+        };
+        if decl.name == selected {
+            if theory.known(&decl.name) {
+                return Err(decl
+                    .pos
+                    .error(format!("duplicate declaration '{}'", decl.name)));
+            }
+            return replay::collect(&theory, decl).map_err(err_context);
+        }
+        theory.declare(decl).map_err(err_context)?;
+    }
+    Err(Pos { line: 1, column: 1 }.error(format!("unknown theorem '{selected}'")))
 }

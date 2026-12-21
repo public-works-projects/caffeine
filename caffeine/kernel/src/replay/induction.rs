@@ -3,20 +3,27 @@
 //! specializations of the property at immediate fields of the same datatype.
 use super::{Context, Evidence};
 use crate::core::Term;
-use crate::syntax::{Case, Constructor, Expr, Pos};
+use crate::syntax::{Case, Constructor, Expr, Proof, ProofKind};
 use crate::{Names, Result};
 use std::collections::BTreeMap;
 
 impl Context<'_> {
-    pub(super) fn induction(
+    pub(super) fn induction_cases(
         &self,
-        var: &str,
-        generalizing: &[String],
-        cases: &[Case],
+        proof: &Proof,
         goal: &Term,
-        pos: Pos,
         log: &mut Vec<String>,
-    ) -> Result<Names> {
+        mut visit: impl FnMut(&Self, &Case, &Term, &mut Vec<String>) -> Result<()>,
+    ) -> Result<()> {
+        let ProofKind::Induction {
+            var,
+            generalizing,
+            cases,
+        } = &proof.kind
+        else {
+            return Err(proof.pos.error("expected a structural induction proof"));
+        };
+        let pos = proof.pos;
         let sort = self
             .locals
             .get(var)
@@ -51,7 +58,6 @@ impl Context<'_> {
         }
         log.push(format!("induction property on {var} : {property}"));
         let mut seen = Names::new();
-        let mut used = Names::new();
         for case in cases {
             let label = &case.constructor;
             let ctor = constructors
@@ -65,11 +71,13 @@ impl Context<'_> {
                 return Err(case.pos.error(format!("duplicate case '{label}'")));
             }
             let mut branch = vec![];
-            let result = self.check_case(case, ctor, var, goal, &property, &mut branch);
-            used.extend(result.map_err(|mut e| {
+            let result = self
+                .case_context(case, ctor, var, goal, &property, &mut branch)
+                .and_then(|(cx, case_goal)| visit(&cx, case, &case_goal, &mut branch));
+            result.map_err(|mut e| {
                 e.message = format!("case {label}: {}\n  {}", e.message, branch.join("\n  "));
                 e
-            })?);
+            })?;
             log.push(format!(
                 "case {label} ({}) at {}:{}",
                 case.fields.join(", "),
@@ -86,10 +94,10 @@ impl Context<'_> {
                 )));
             }
         }
-        Ok(used)
+        Ok(())
     }
 
-    fn check_case(
+    fn case_context(
         &self,
         case: &Case,
         ctor: &Constructor,
@@ -97,7 +105,7 @@ impl Context<'_> {
         goal: &Term,
         property: &Term,
         log: &mut Vec<String>,
-    ) -> Result<Names> {
+    ) -> Result<(Self, Term)> {
         let sort = &self.locals[var];
         let pos = case.pos;
         if case.fields.len() != ctor.fields.len() {
@@ -142,6 +150,6 @@ impl Context<'_> {
             cx.proofs.insert(name.clone(), Evidence::local(ih));
         }
         log.push(format!("goal {case_goal}"));
-        cx.prove(&case.proof, &case_goal, log)
+        Ok((cx, case_goal))
     }
 }
