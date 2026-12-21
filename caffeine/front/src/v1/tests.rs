@@ -1,6 +1,8 @@
 use super::{insert, parse};
 use caffeine_kernel::syntax::{DeclKind, Expr, ProofKind};
 
+mod rc7;
+
 fn named(name: &str) -> Expr {
     Expr::Name(name.into())
 }
@@ -164,7 +166,7 @@ theorem check(n: Nat, q: Bool) {
     let ProofKind::Induction { cases, .. } = &proof.kind else {
         unreachable!()
     };
-    assert_eq!(cases[1].hypotheses, ["$ih.0"]);
+    assert_eq!(cases[1].hypotheses, ["ih1"]);
 }
 
 #[test]

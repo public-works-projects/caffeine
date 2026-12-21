@@ -120,6 +120,7 @@ impl<'a> Scanner<'a> {
             '|' => Symbol("|"),
             '=' => Symbol("="),
             '+' => Symbol("+"),
+            '*' => Symbol("*"),
             '@' => Symbol("@"),
             '!' if self.take('=') => Symbol("!="),
             '<' if self.take('=') => Symbol("<="),

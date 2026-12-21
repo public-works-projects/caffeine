@@ -8,6 +8,7 @@ const AND: u8 = 3;
 const NOT: u8 = 4;
 const COMPARE: u8 = 5;
 const ADD: u8 = 6;
+const MUL: u8 = 7;
 
 pub(super) fn negated(expr: Expr) -> Expr {
     Expr::Imp(Box::new(expr), Box::new(Expr::False))
@@ -43,7 +44,7 @@ impl Parser<'_> {
                 && let Some(op) = Operator::read(p.current().kind)
                 && op.precedence >= minimum
             {
-                if (op.precedence == COMPARE && compared) || operators == 96 {
+                if (op.precedence == COMPARE && compared) || operators == 128 {
                     return Err(p
                         .pos()
                         .error("parentheses required around this operator chain"));
@@ -94,6 +95,7 @@ impl Parser<'_> {
         if params.len() > 96 {
             return Err(token.pos.error("quantifier has more than 96 binders"));
         }
+        self.consume_expression_work(params.len() - 1)?;
         let annotations = self.annotations(token.pos, indent)?;
         if annotations.has_values() {
             self.document.annotations.push(annotations);
@@ -167,6 +169,7 @@ impl Operator {
             Kind::Word("and") => ("and", AND),
             Kind::Symbol(op @ ("=" | "!=" | "<" | "<=" | ">" | ">=")) => (op, COMPARE),
             Kind::Symbol("+") => ("+", ADD),
+            Kind::Symbol("*") => ("*", MUL),
             _ => return None,
         };
         Some(Self {

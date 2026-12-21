@@ -51,14 +51,18 @@ impl Parser<'_> {
         if annotations.has_values() {
             self.document.annotations.push(annotations.clone());
         }
-        if !annotations.triggers.is_empty()
-            && self
+        if !annotations.triggers.is_empty() {
+            if self
                 .document
                 .triggers
-                .insert(key, annotations.triggers.clone())
+                .insert(key.clone(), annotations.triggers.clone())
                 .is_some()
-        {
-            return Err(annotations.pos.error("duplicate trigger scope"));
+            {
+                return Err(annotations.pos.error("duplicate trigger scope"));
+            }
+            self.document
+                .trigger_binders
+                .insert(key, rule.params.clone());
         }
         Ok(())
     }
@@ -176,8 +180,8 @@ impl Parser<'_> {
             return Ok(body);
         }
         let conditions = self.comma_list(indent, |p| p.expr(indent))?;
-        if conditions.len() > 96 {
-            return Err(self.pos().error("clause has more than 96 conditions"));
+        if conditions.len() > 128 {
+            return Err(self.pos().error("clause has more than 128 conditions"));
         }
         let exception = conditions
             .into_iter()

@@ -1,4 +1,5 @@
-use caffeine_kernel::syntax::{Case, DeclKind, Error, Param, Proof, ProofKind, Use};
+use caffeine_kernel::syntax::{Case, DeclKind, Error, Expr, Param, Proof, ProofKind, Use};
+use std::collections::BTreeSet;
 
 use super::{
     Kind, Parser, Slot, Token,
@@ -10,6 +11,7 @@ impl Parser<'_> {
         &mut self,
         theorem: &str,
         params: &[Param],
+        requires: &[(String, Expr)],
         show: Token<'_>,
     ) -> Result<Proof, Error> {
         if !self.at(Kind::Word("induction")) {
@@ -31,9 +33,10 @@ impl Parser<'_> {
             .iter()
             .find(|param| param.name == var)
             .map(|param| param.sort.as_str());
-        let mut cases = vec![self.arm(theorem, sort)?];
+        let visible = self.proof_names(theorem, params, requires);
+        let mut cases = vec![self.arm(theorem, sort, &visible)?];
         while !self.eat(Kind::Symbol("}")) {
-            cases.push(self.arm(theorem, sort)?);
+            cases.push(self.arm(theorem, sort, &visible)?);
         }
         Ok(Proof {
             pos: start.pos,
@@ -41,7 +44,30 @@ impl Parser<'_> {
         })
     }
 
-    fn arm(&mut self, theorem: &str, sort: Option<&str>) -> Result<Case, Error> {
+    fn proof_names(
+        &self,
+        theorem: &str,
+        params: &[Param],
+        requires: &[(String, Expr)],
+    ) -> BTreeSet<String> {
+        let mut names = BTreeSet::from([theorem.to_owned()]);
+        for decl in &self.document.decls {
+            names.insert(decl.name.clone());
+            if let DeclKind::Data(constructors) = &decl.kind {
+                names.extend(constructors.iter().map(|item| item.name.clone()));
+            }
+        }
+        names.extend(params.iter().map(|param| param.name.clone()));
+        names.extend(requires.iter().map(|(label, _)| label.clone()));
+        names
+    }
+
+    fn arm(
+        &mut self,
+        theorem: &str,
+        sort: Option<&str>,
+        visible: &BTreeSet<String>,
+    ) -> Result<Case, Error> {
         let start = self.current();
         let constructor = self.name("a constructor name in an induction arm")?;
         let fields = if self.continuing(start.indent) && self.at(Kind::Symbol("(")) {
@@ -50,12 +76,12 @@ impl Parser<'_> {
             Vec::new()
         };
         let hypotheses = if self.continuing(start.indent) && self.eat(Kind::Word("with")) {
-            self.comma_list(start.indent, |p| {
+            Some(self.comma_list(start.indent, |p| {
                 p.require_continuation(start.indent)?;
                 p.name("an induction hypothesis name")
-            })?
+            })?)
         } else {
-            self.default_hypotheses(sort, &constructor)
+            None
         };
         self.require_continuation(start.indent)?;
         self.expect(Kind::Symbol("{"), "`{` before induction arm proof")?;
@@ -63,6 +89,9 @@ impl Parser<'_> {
         let proof =
             self.close_proof(theorem, Some(constructor.clone()), format!("{indent}    "))?;
         self.expect(Kind::Symbol("}"), "`}` after induction arm proof")?;
+        let hypotheses = hypotheses.unwrap_or_else(|| {
+            self.default_hypotheses(sort, &constructor, visible, &fields, &proof)
+        });
         Ok(Case {
             pos: start.pos,
             constructor,
@@ -72,7 +101,14 @@ impl Parser<'_> {
         })
     }
 
-    fn default_hypotheses(&self, sort: Option<&str>, constructor: &str) -> Vec<String> {
+    fn default_hypotheses(
+        &self,
+        sort: Option<&str>,
+        constructor: &str,
+        visible: &BTreeSet<String>,
+        local_fields: &[String],
+        proof: &Proof,
+    ) -> Vec<String> {
         let Some(sort) = sort else { return Vec::new() };
         let fields = self
             .document
@@ -88,7 +124,17 @@ impl Parser<'_> {
         let count = fields.map_or(0, |fields| {
             fields.iter().filter(|field| *field == sort).count()
         });
-        (0..count).map(|index| format!("$ih.{index}")).collect()
+        let ProofKind::Close { uses, .. } = &proof.kind else {
+            unreachable!("an arm has a close proof")
+        };
+        let witnesses: BTreeSet<_> = uses.iter().flat_map(|item| &item.witnesses).collect();
+        (1..)
+            .map(|index| format!("ih{index}"))
+            .filter(|name| {
+                !visible.contains(name) && !local_fields.contains(name) && !witnesses.contains(name)
+            })
+            .take(count)
+            .collect()
     }
 
     fn close_proof(
@@ -137,7 +183,7 @@ impl Parser<'_> {
             body_end: if complete { stop.end } else { stop.start },
         });
         Ok(Proof {
-            pos: start.pos,
+            pos: stop.pos,
             kind: ProofKind::Close { uses, complete },
         })
     }

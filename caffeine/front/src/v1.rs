@@ -6,6 +6,7 @@ mod facts;
 mod lexer;
 mod proofs;
 mod scalar;
+mod snapshots;
 #[cfg(test)]
 mod tests;
 
@@ -15,12 +16,17 @@ use std::collections::BTreeMap;
 pub use edits::insert;
 use lexer::{Kind, Token, lex};
 
+const EXPRESSION_WORK: usize = 1024;
+
 #[derive(Debug, Default)]
 pub struct Document {
     pub decls: Vec<Decl>,
     pub slots: Vec<Slot>,
     pub triggers: BTreeMap<String, Vec<Vec<Expr>>>,
+    pub trigger_binders: BTreeMap<String, Vec<Param>>,
     pub annotations: Vec<QuantifierAnnotations>,
+    /// The original text of a verified lossless snapshot, when the file is one.
+    pub snapshot: Option<String>,
     /// Number of internal scalar ranks added to the source declaration sequence.
     pub synthetic_decls: usize,
 }
@@ -49,11 +55,15 @@ pub struct QuantifierAnnotations {
 }
 
 pub fn parse(source: &str) -> Result<Document, Error> {
+    let tokens = lex(source)?;
+    let lossless_snapshot =
+        snapshots::candidate(&tokens) && caffeine_discovery::snapshot::reopen(source).is_ok();
     let mut parser = Parser {
         source,
-        tokens: lex(source)?,
+        tokens,
         index: 0,
         depth: 0,
+        expression_remaining: EXPRESSION_WORK,
         parens: 0,
         document: Document::default(),
         scalars: scalar::Scalars::default(),
@@ -61,6 +71,9 @@ pub fn parse(source: &str) -> Result<Document, Error> {
     while !parser.at(Kind::End) {
         let decl = parser.declaration()?;
         parser.document.decls.push(decl);
+    }
+    if lossless_snapshot {
+        snapshots::attach(&mut parser.document, source);
     }
     parser.document.synthetic_decls = parser.scalars.declare(&mut parser.document.decls);
     Ok(parser.document)
@@ -71,6 +84,7 @@ struct Parser<'a> {
     tokens: Vec<Token<'a>>,
     index: usize,
     depth: usize,
+    expression_remaining: usize,
     parens: usize,
     document: Document,
     scalars: scalar::Scalars,
@@ -200,13 +214,25 @@ impl<'a> Parser<'a> {
     }
 
     fn nested<T>(&mut self, body: impl FnOnce(&mut Self) -> Result<T, Error>) -> Result<T, Error> {
-        if self.depth == 96 {
-            return Err(self.pos().error("source nesting exceeds 96 levels"));
+        if self.depth == 128 {
+            return Err(self.pos().error("source nesting exceeds 128 levels"));
         }
+        if self.depth == 0 {
+            self.expression_remaining = EXPRESSION_WORK;
+        }
+        self.consume_expression_work(1)?;
         self.depth += 1;
         let result = body(self);
         self.depth -= 1;
         result
+    }
+
+    fn consume_expression_work(&mut self, units: usize) -> Result<(), Error> {
+        self.expression_remaining = self
+            .expression_remaining
+            .checked_sub(units)
+            .ok_or_else(|| self.pos().error("source expression work limit exceeded"))?;
+        Ok(())
     }
 
     fn continuing(&self, indent: usize) -> bool {

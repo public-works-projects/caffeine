@@ -28,6 +28,7 @@ impl Scalars {
     pub(super) fn operator(&mut self, symbol: &str, left: Expr, right: Expr) -> Expr {
         let rank = match symbol {
             "+" => "$int.add",
+            "*" => "$int.mul",
             "<" => "$int.lt",
             "<=" => "$int.le",
             ">" => "$int.gt",
@@ -51,7 +52,7 @@ impl Scalars {
                 decls.push(function(literal.clone(), Vec::new(), "Int"));
             }
             for &operator in &self.operators {
-                let output = if operator == "$int.add" {
+                let output = if matches!(operator, "$int.add" | "$int.mul") {
                     "Int"
                 } else {
                     "Bool"
