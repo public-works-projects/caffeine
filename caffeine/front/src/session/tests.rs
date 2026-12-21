@@ -30,8 +30,8 @@ fn untrusted_success_never_replaces_a_missing_instance() {
         "requested (step (f (f a)))",
     ])
     .unwrap();
-    assert_eq!(valid, ["use step(a)", "use step(f(a))"]);
-    let inserted = v1::insert(TWICE, &doc.slots[0], &valid);
+    assert_eq!(valid.lines, ["use step(a)", "use step(f(a))"]);
+    let inserted = v1::insert(TWICE, &doc.slots[0], &valid.lines);
     assert_eq!(inserted, include_str!("../../../examples/v1/twice.caf"));
     assert_eq!(run(&inserted, false).unwrap()["checked"], true);
     assert_eq!(run(TWICE, false).unwrap()["checked"], false);
@@ -97,7 +97,11 @@ theorem pair() {
     ]
     .map(String::from);
     let lines = hints::propose(src, &doc, &doc.slots[0], &goal, &events, &q.order).unwrap();
-    assert_eq!(lines, ["use pairFact with xa, xb", "use no(xa, xb)"]);
+    assert_eq!(
+        lines.aliases,
+        ["x!1 ↦ xa · proposed witness", "y!0 ↦ xb · proposed witness"]
+    );
+    assert_eq!(lines.lines, ["use pairFact with xa, xb", "use no(xa, xb)"]);
     let src = src.replace(
         "pairFact: exists x: A, y: B. P(x, y)",
         "constant a: A\n    constant b: B\n    P(a, b)",
@@ -106,7 +110,7 @@ theorem pair() {
     let goal = close_cases(&doc.decls, "pair").unwrap().remove(0).goal;
     let events = ["der (no y b)", "der (no x a)"].map(String::from);
     let lines = hints::propose(&src, &doc, &doc.slots[0], &goal, &events, &q.order).unwrap();
-    assert_eq!(lines, ["use no(a, b)"]);
+    assert_eq!(lines.lines, ["use no(a, b)"]);
 }
 
 #[test]

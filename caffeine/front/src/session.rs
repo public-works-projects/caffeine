@@ -1,14 +1,16 @@
 //! Local replay is authoritative. Solver data and proposed edits are disposable.
 mod automatic;
+mod captures;
 mod encode;
 mod hints;
+mod observations;
 mod pattern;
 mod query;
 mod stages;
 #[cfg(test)]
 mod tests;
 
-use caffeine_discovery::{Observation, snapshot, solve_close};
+use caffeine_discovery::{Observation, solve_close};
 use caffeine_front::v1::{self, Document, Slot};
 use caffeine_kernel::{CloseCase, check, close_cases, syntax::DeclKind};
 use serde_json::{Value, json};
@@ -23,19 +25,6 @@ pub fn run(source: &str, suggest: bool) -> Result<Value, String> {
     evaluate(source, None, suggest, 1_000_000)
 }
 
-fn snapshot_view(raw: &str, declarations: &str, name: &str) -> Result<Value, String> {
-    let mut view = json!({"name":name,"raw":raw});
-    for (key, compact) in [("ordered", false), ("compact", true)] {
-        snapshot::verify(raw, declarations, compact)?;
-        let text = snapshot::render(raw, declarations, compact)?;
-        let parsed = parse(&text)?;
-        let theorem = parsed.decls.last().ok_or("No snapshot theorem")?;
-        close_cases(&parsed.decls, &theorem.name).map_err(|e| e.message)?;
-        view[key] = json!(text);
-    }
-    Ok(view)
-}
-
 fn observe(q: &query::Query, page: &mut Value) -> Result<Observation, String> {
     let obs = solve_close(q.script.clone())?;
     let outcome = match obs.output.lines().next() {
@@ -47,35 +36,25 @@ fn observe(q: &query::Query, page: &mut Value) -> Result<Observation, String> {
     page["solver"] = json!(outcome);
     page["statistics"] = json!(obs.output);
     page["events"] = json!(obs.events);
-    let stages = ["Parsed", "Asserted", "Returned"];
-    if obs.assertions.len() != stages.len() {
-        return Err(format!(
-            "Incomplete worker capture: expected three snapshots, received {}",
-            obs.assertions.len()
-        ));
-    }
-    let snapshots = obs
-        .assertions
-        .iter()
-        .zip(stages)
-        .map(|(raw, name)| {
-            snapshot_view(raw, &q.declarations, name).unwrap_or_else(|e| {
-                let note = format!("Snapshot unavailable: {e}");
-                json!({"name":name,"error":e,"raw":raw,"ordered":note,"compact":note})
-            })
-        })
-        .collect::<Vec<_>>();
-    page["snapshots"] = json!(snapshots);
+    page["observations"] = json!(observations::render(&obs.events));
+    page["snapshots"] = json!(captures::snapshots(&obs.assertions, &q.origins)?);
     Ok(obs)
 }
 
-fn initial(case: &CloseCase, q: &query::Query) -> Value {
+fn initial(case: &CloseCase, q: &query::Query, doc: &Document, dependencies: &[String]) -> Value {
     let g = &case.goal;
-    let mut details = case.open.iter().cloned().collect::<Vec<_>>();
-    details.extend(q.warnings.clone());
+    let range = doc
+        .slots
+        .iter()
+        .find(|slot| slot.theorem == g.theorem && slot.case == g.case)
+        .map(|slot| json!({"start":slot.body_start,"end":slot.body_end}));
     json!({
         "theorem":g.theorem, "name":g.case.as_deref().unwrap_or("Direct"),
-        "checked":case.open.is_none(), "diagnostic":details.join("\n"),
+        "checked":case.open.is_none() && dependencies.is_empty(),
+        "diagnostic":case.open.as_deref().unwrap_or_default(),
+        "dependencies":dependencies,"source_range":range,
+        "effects":case.effects,"omitted":case.omitted,"observations":[],
+        "aliases":q.aliases,"query":q.display,"origins":q.origins,
         "input":g.original,"steps":case.steps,"solver":"", "events":[],
         "snapshots":[],"smt":q.script,"lines":[], "warnings":q.warnings
     })
@@ -94,10 +73,19 @@ fn suggest_case(
         .iter()
         .find(|s| s.theorem == goal.theorem && s.case == goal.case)
         .ok_or("Missing source span for this case")?;
+    if doc.snapshot.is_some() {
+        if q.script.is_empty() {
+            return Err("Snapshot query unavailable".into());
+        }
+        observe(q, page)?;
+        return Err(
+            "Inspecting a captured state. Add proof lines to check it as a theorem.".into(),
+        );
+    }
     if !slot.complete
         && let Some(lines) = hints::propose(source, doc, slot, goal, &[], &q.order)
     {
-        return Ok(edit(source, slot, &lines, page));
+        return Ok(edit(source, slot, &lines.lines, page));
     }
     if q.script.is_empty() {
         return Err("Query unavailable".into());
@@ -106,7 +94,8 @@ fn suggest_case(
     let lines = hints::propose(source, doc, slot, goal, &obs.events, &q.order).ok_or(
         "The observed instances are insufficient for independent replay. The theorem remains open.",
     )?;
-    Ok(edit(source, slot, &lines, page))
+    page["aliases"] = json!(q.aliases.iter().chain(&lines.aliases).collect::<Vec<_>>());
+    Ok(edit(source, slot, &lines.lines, page))
 }
 
 fn edit(source: &str, slot: &Slot, lines: &[String], page: &mut Value) -> String {
@@ -120,7 +109,26 @@ fn edit(source: &str, slot: &Slot, lines: &[String], page: &mut Value) -> String
 
 fn note(page: &mut Value, text: &str) {
     let was = page["diagnostic"].as_str().unwrap_or_default();
-    page["diagnostic"] = json!(format!("{was}\n{text}"));
+    page["diagnostic"] = json!(format!("{was}\n{text}").trim());
+}
+
+// The edit helper appends uses immediately before close. Only display
+// consequences from the rechecked proposal, skipping existing use lines.
+fn preview_effects(pages: &mut [Value], doc: &Document) -> Result<(), String> {
+    for page in pages {
+        if page["lines"].as_array().is_none_or(Vec::is_empty) {
+            continue;
+        }
+        let theorem = page["theorem"].as_str().ok_or("Missing theorem")?;
+        let cases = close_cases(&doc.decls, theorem).map_err(|e| e.message)?;
+        let case = cases
+            .into_iter()
+            .find(|c| page["name"] == c.goal.case.as_deref().unwrap_or("Direct"))
+            .ok_or("Missing preview case")?;
+        let skip = page["effects"].as_array().map_or(0, Vec::len);
+        page["preview_effects"] = json!(case.effects.get(skip..).ok_or("Missing preview effects")?);
+    }
+    Ok(())
 }
 
 fn evaluate(
@@ -136,6 +144,7 @@ fn evaluate(
         Err(e) => e.message.clone(),
     };
     let mut pages = Vec::new();
+    let mut dependencies = Vec::new();
     let mut working = source.to_owned();
     let mut found = selected.is_none();
     let theorems = doc
@@ -147,23 +156,19 @@ fn evaluate(
         let current = parse(&working)?;
         let cases = close_cases(&current.decls, &d.name)
             .map_err(|e| super::diagnostic("input", &working, e))?;
-        let prefix_changed = working != source;
+        let mut edited = false;
         let mut blocked = false;
         for case in cases {
             let q =
                 query::lower(&current, &case.goal, limit).unwrap_or_else(query::Query::unavailable);
-            let mut page = initial(&case, &q);
-            if prefix_changed {
-                page["checked"] = json!(false);
-                note(
-                    &mut page,
-                    "This preview assumes the proposed edits to earlier theorems.",
-                );
-            }
+            let mut page = initial(&case, &q, &doc, &dependencies);
             if case.open.is_some() {
                 if suggest {
                     match suggest_case(&working, &parse(&working)?, &case, &q, &mut page) {
-                        Ok(edit) => working = edit,
+                        Ok(edit) => {
+                            edited = true;
+                            working = edit;
+                        }
                         Err(e) => {
                             note(&mut page, &e);
                             blocked = true;
@@ -181,6 +186,9 @@ fn evaluate(
             }
             pages.push(page);
         }
+        if edited {
+            dependencies.push(d.name.clone());
+        }
         if selected == Some(&d.name) {
             found = true;
             break;
@@ -192,10 +200,13 @@ fn evaluate(
     if !found && let Some(name) = selected {
         return Err(format!("Cannot reach theorem '{name}': {summary}"));
     }
-    let proposal = if working != source && check(&parse(&working)?.decls, selected).is_ok() {
-        Some(working)
-    } else {
-        None
-    };
+    let mut proposal = None;
+    if working != source {
+        let proposed = parse(&working)?;
+        if check(&proposed.decls, selected).is_ok() {
+            preview_effects(&mut pages, &proposed)?;
+            proposal = Some(working);
+        }
+    }
     Ok(json!({"checked":status.is_ok(),"summary":summary,"cases":pages,"proposal":proposal}))
 }

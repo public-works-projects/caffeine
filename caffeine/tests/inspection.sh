@@ -5,12 +5,13 @@ scratch=$2
 example=examples/v1
 "$cli" inspect "$example/automatic.open.caf" --stage search >"$scratch/plain"
 grep -Fq 'Z3 found a model' "$scratch/plain"
-grep -Fq 'CF-001' "$scratch/plain"
-grep -Fq 'CF-002' "$scratch/plain"
+grep -Fq 'AExp' "$scratch/plain"
+grep -Fiq 'definition' "$scratch/plain"
+if grep -Fq 'CF-00' "$scratch/plain"; then exit 1; fi
 
 "$cli" inspect "$example/twice.open.caf" --stage all >"$scratch/all"
-for stage in '[Parsed]' '[Asserted]' '[Returned]' 'trigger P(x)' ':pattern ((P x)) :qid step' \
-    'requested (step a)' 'satisfied (step (f (f a)))' 'use step(f(a))'; do
+for stage in '[Parsed]' '[Asserted]' '[Returned]' 'trigger P(x)' '[Query]' \
+    'Requested · step(a)' 'Already satisfied · step(f(f(a)))' 'use step(f(a))'; do
     grep -Fq "$stage" "$scratch/all"
 done
 
@@ -32,3 +33,11 @@ if "$cli" prove "$example/twice.open.caf" --rlimit 1 >"$scratch/rejected" 2>"$sc
 fi
 test ! -s "$scratch/rejected"
 grep -Fq 'remains open' "$scratch/reason"
+
+if grep -Eq '\(assert |\(declare-|requested \(|batch \(' "$scratch/all"; then
+    echo 'Unexpected raw solver notation in the default inspection path' >&2
+    exit 1
+fi
+"$cli" inspect "$example/twice.open.caf" --stage smt >"$scratch/smt"
+grep -Fq ':pattern ((P x)) :qid step' "$scratch/smt"
+python3 -B tests/copies.py "$cli"

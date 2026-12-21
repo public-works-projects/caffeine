@@ -28,6 +28,41 @@ fn lines(v: &Value) -> String {
         .join("\n")
 }
 
+fn section(parts: &mut Vec<String>, title: &str, value: &Value) {
+    let text = lines(value);
+    if !text.is_empty() {
+        parts.push(format!("[{title}]\n{text}"));
+    }
+}
+
+fn discovery(case: &Value, stage: Stage, parts: &mut Vec<String>) {
+    use Stage::*;
+    if matches!(stage, Preprocessing | Search | All | Reconstruction) {
+        parts.push(string(&case["solver"]).to_owned());
+    }
+    if matches!(stage, Preprocessing | All) {
+        for snap in case["snapshots"].as_array().into_iter().flatten() {
+            parts.push(format!(
+                "[{}]\n{}",
+                string(&snap["name"]),
+                string(&snap["ordered"])
+            ));
+            section(parts, "Ordered facts", &snap["changes"]);
+        }
+    }
+    if matches!(stage, Search | All | Preprocessing) {
+        section(parts, "Observations", &case["observations"]);
+    }
+    if matches!(stage, Reconstruction | All) {
+        section(parts, "Proposed lines", &case["lines"]);
+        section(
+            parts,
+            "Effect in the checked preview",
+            &case["preview_effects"],
+        );
+    }
+}
+
 fn render(case: &Value, stage: Stage) -> String {
     use Stage::*;
     let title = format!("{} / {}", string(&case["theorem"]), string(&case["name"]));
@@ -40,32 +75,32 @@ fn render(case: &Value, stage: Stage) -> String {
         "Open"
     };
     let mut parts = vec![title, status.into()];
+    section(
+        &mut parts,
+        "Preview assumes earlier edits to",
+        &case["dependencies"],
+    );
     if matches!(stage, Core | Query | All) {
         parts.extend([string(&case["input"]).to_owned(), lines(&case["steps"])]);
+        section(&mut parts, "Proof lines", &case["effects"]);
+        section(
+            &mut parts,
+            "Excluded from automatic ground checking",
+            &case["omitted"],
+        );
+    }
+    let diagnosis = string(&case["diagnostic"]);
+    if !diagnosis.is_empty() {
+        parts.push(format!("[Submitted proof]\n{diagnosis}"));
+    }
+    if stage != Core {
+        section(&mut parts, "Query limitations", &case["warnings"]);
+        section(&mut parts, "Names", &case["aliases"]);
     }
     if matches!(stage, Query | All) {
-        parts.push(string(&case["smt"]).to_owned());
+        parts.push(format!("[Query]\n{}", string(&case["query"])));
     }
-    if matches!(stage, Preprocessing | Search | All | Reconstruction) {
-        parts.push(string(&case["solver"]).to_owned());
-        parts.push(string(&case["statistics"]).to_owned());
-    }
-    if matches!(stage, Preprocessing | All) {
-        for snap in case["snapshots"].as_array().into_iter().flatten() {
-            parts.push(format!(
-                "[{}]\n{}",
-                string(&snap["name"]),
-                string(&snap["ordered"])
-            ));
-        }
-    }
-    if matches!(stage, Search | All | Preprocessing) {
-        parts.push(lines(&case["events"]));
-    }
-    if matches!(stage, Reconstruction | All) {
-        parts.push(lines(&case["lines"]));
-    }
-    parts.push(string(&case["diagnostic"]).to_owned());
+    discovery(case, stage, &mut parts);
     parts.retain(|s| !s.is_empty());
     parts.join("\n") + "\n"
 }
@@ -106,7 +141,7 @@ pub fn search(source: &str, selected: Option<&str>, opts: Options<'_>) -> Result
     if opts.stage == Smt
         && let Some(case) = cases.iter().find(|c| string(&c["smt"]).is_empty())
     {
-        return Err(string(&case["diagnostic"]).into());
+        return Err(format!("Query unavailable. {}", lines(&case["warnings"])));
     }
     if opts.stage == All
         && let Some(proof) = report["proposal"].as_str()

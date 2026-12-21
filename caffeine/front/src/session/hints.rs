@@ -211,6 +211,12 @@ fn replay(source: &str, slot: &Slot, lines: &[String]) -> Option<bool> {
     Some(case.open.is_none())
 }
 
+#[derive(Debug, PartialEq)]
+pub struct Proposal {
+    pub lines: Vec<String>,
+    pub aliases: Vec<String>,
+}
+
 // Local heuristic. Try the empty edit first, then the observed bindings.
 // Remove instantiations before their binders. Reparse each trial, so a use
 // referencing a deleted witness cannot validate the remaining proposal.
@@ -221,16 +227,20 @@ pub fn propose(
     goal: &Obligation,
     events: &[String],
     order: &Order,
-) -> Option<Vec<String>> {
+) -> Option<Proposal> {
     if replay(source, slot, &[]) == Some(true) {
-        return Some(vec![]);
+        return Some(Proposal {
+            lines: vec![],
+            aliases: vec![],
+        });
     }
     let mut hints = Candidates {
         goal,
         witnesses: BTreeMap::new(),
         lines: vec![],
     };
-    hints.link(events, existing(doc, goal)?, order);
+    let uses = existing(doc, goal)?;
+    hints.link(events, uses, order);
     for event in events {
         if hints.lines.len() >= 96 {
             break;
@@ -247,7 +257,27 @@ pub fn propose(
             }
         }
     }
-    let mut lines = hints.lines;
+    let lines = minimize(source, slot, hints.lines)?;
+    // Match witnesses against the retained edit, not the full candidate set.
+    let edited = v1::parse(&v1::insert(source, slot, &lines)).ok()?;
+    let retained = existing(&edited, goal)?;
+    let aliases = hints
+        .witnesses
+        .into_iter()
+        .filter_map(|(solver, proof)| {
+            let index = retained.iter().position(|u| u.witnesses.contains(&proof))?;
+            let role = if index < uses.len() {
+                "source witness"
+            } else {
+                "proposed witness"
+            };
+            Some(format!("{solver} ↦ {proof} · {role}"))
+        })
+        .collect();
+    Some(Proposal { lines, aliases })
+}
+
+fn minimize(source: &str, slot: &Slot, mut lines: Vec<String>) -> Option<Vec<String>> {
     if replay(source, slot, &lines) != Some(true) {
         let mut possible = vec![];
         for line in lines {
