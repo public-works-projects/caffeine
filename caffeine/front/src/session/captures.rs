@@ -18,9 +18,72 @@ fn view(raw: &str, compact: bool) -> Result<String, String> {
     Ok(text)
 }
 
-fn facts(raw: &str) -> Result<Vec<String>, String> {
-    let roots: Vec<Value> = serde_json::from_str(raw).map_err(|e| e.to_string())?;
-    Ok(roots.into_iter().map(|v| v.to_string()).collect())
+struct Facts {
+    keys: Vec<String>,
+    names: BTreeMap<String, Vec<String>>,
+}
+
+impl Facts {
+    fn read(raw: &str) -> Option<Self> {
+        let roots: Vec<Value> = serde_json::from_str(raw).ok()?;
+        let mut names = BTreeMap::new();
+        for (i, fact) in roots.iter().enumerate() {
+            trace(fact, i + 1, &mut names);
+        }
+        let keys = roots.into_iter().map(|v| v.to_string()).collect();
+        Some(Self { keys, names })
+    }
+
+    fn changes(&self, old: &Self, prior: &str) -> Vec<String> {
+        let mut notes = compare(&old.keys, &self.keys, prior);
+        for (name, places) in &self.names {
+            if old.names.get(name) != Some(places) {
+                notes.push(format!("{name} · {}", places.join(", ")));
+            }
+        }
+        for name in old.names.keys() {
+            if !self.names.contains_key(name) {
+                notes.push(format!("{name} no longer appears in the formulas"));
+            }
+        }
+        notes
+    }
+}
+
+// Report literal occurrences. The same spelling does not prove that the
+// solver used a particular rule or that it generated a particular clause.
+fn trace(node: &Value, index: usize, names: &mut BTreeMap<String, Vec<String>>) {
+    let Some(children) = node.as_array() else {
+        return;
+    };
+    match children.first().and_then(Value::as_str) {
+        Some("forall" | "exists") if children.len() == 4 => {
+            let meta = &children[3];
+            if let Some(qid) = meta["qid"].as_str() {
+                let count = meta["patterns"].as_array().map_or(0, Vec::len);
+                names
+                    .entry(format!("Quantifier {qid}"))
+                    .or_default()
+                    .push(format!("fact {index} (trigger groups · {count})"));
+            }
+            trace(&children[2], index, names);
+        }
+        Some("app") if children.len() == 5 => {
+            if let Some(symbol) = children[1].as_str().filter(|s| s.contains('!')) {
+                let locations = names.entry(format!("Symbol {symbol}")).or_default();
+                let location = format!("fact {index}");
+                if locations.last() != Some(&location) {
+                    locations.push(location);
+                }
+            }
+            if let Some(args) = children[4].as_array() {
+                for arg in args {
+                    trace(arg, index, names);
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 fn positions(labels: &[String], count: usize) -> Vec<String> {
@@ -74,13 +137,13 @@ pub(super) fn snapshots(assertions: &[String], origins: &[String]) -> Result<Vec
             assertions.len()
         ));
     }
-    let mut previous: Option<Vec<String>> = None;
+    let mut previous: Option<Facts> = None;
     let mut out = vec![];
     for (i, raw) in assertions.iter().enumerate() {
-        let current = facts(raw).ok();
+        let current = Facts::read(raw);
         let mut changes = match (&previous, &current) {
-            (None, Some(now)) if i == 0 => positions(origins, now.len()),
-            (Some(old), Some(now)) => compare(old, now, stages[i - 1]),
+            (None, Some(now)) if i == 0 => positions(origins, now.keys.len()),
+            (Some(old), Some(now)) => now.changes(old, stages[i - 1]),
             _ => vec!["Cannot compare these captures.".into()],
         };
         let mut entry = json!({"raw":raw,"name":stages[i]});

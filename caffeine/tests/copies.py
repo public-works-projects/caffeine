@@ -57,6 +57,9 @@ def guided():
     assert "Equality elimination · h · x ↦ v" in var["observations"]
     for solver, proof in [("x!0", "xa"), ("x!1", "xb")]:
         assert f"{solver} ↦ {proof} · proposed witness" in binary["aliases"]
+    changes = binary["snapshots"][2]["changes"]
+    assert any("Quantifier h" in line and "trigger groups · 4" in line for line in changes)
+    assert any("Symbol x!0" in line and "fact 2" in line and "fact 3" in line for line in changes)
     assert len(binary["preview_effects"]) == 4 and not binary["effects"]
     for case in [direct, var, binary, first, second]:
         assert not case["checked"] and case["solver"]
