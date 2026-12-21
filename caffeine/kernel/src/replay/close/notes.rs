@@ -75,7 +75,7 @@ fn skip_reason(label: &str, formula: &Term) -> String {
 }
 
 fn ground_conjunct(formula: &Term) -> Option<&Term> {
-    // The v1 parser encodes A and B as not (not A or not B).
+    // The parser encodes A and B as not (not A or not B).
     let (left, right) = formula.as_negation()?.as_or()?;
     let terms = [left.as_negation()?, right.as_negation()?];
     terms.into_iter().find_map(|term| {

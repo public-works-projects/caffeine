@@ -102,6 +102,12 @@ theorem pair() {
         ["x!1 ↦ xa · proposed witness", "y!0 ↦ xb · proposed witness"]
     );
     assert_eq!(lines.lines, ["use pairFact with xa, xb", "use no(xa, xb)"]);
+    let ambiguous = [
+        "skolem (pairFact y same)",
+        "skolem (pairFact x same)",
+        "requested (no same same)",
+    ].map(String::from);
+    assert!(hints::propose(src, &doc, &doc.slots[0], &goal, &ambiguous, &q.order).is_none());
     let src = src.replace(
         "pairFact: exists x: A, y: B. P(x, y)",
         "constant a: A\n    constant b: B\n    P(a, b)",
