@@ -53,7 +53,7 @@ fn initial(case: &CloseCase, q: &query::Query, doc: &Document, dependencies: &[S
         "checked":case.open.is_none() && dependencies.is_empty(),
         "diagnostic":case.open.as_deref().unwrap_or_default(),
         "dependencies":dependencies,"source_range":range,
-        "effects":case.effects,"omitted":case.omitted,"observations":[],
+        "effects":case.effects,"omitted":case.omitted,"observations":[], "notes":[],
         "aliases":q.aliases,"query":q.display,"origins":q.origins,
         "input":g.original,"steps":case.steps,"solver":"", "events":[],
         "snapshots":[],"smt":q.script,"lines":[], "warnings":q.warnings
@@ -107,11 +107,6 @@ fn edit(source: &str, slot: &Slot, lines: &[String], page: &mut Value) -> String
     v1::insert(source, slot, lines)
 }
 
-fn note(page: &mut Value, text: &str) {
-    let was = page["diagnostic"].as_str().unwrap_or_default();
-    page["diagnostic"] = json!(format!("{was}\n{text}").trim());
-}
-
 // The edit helper appends uses immediately before close. Only display
 // consequences from the rechecked proposal, skipping existing use lines.
 fn preview_effects(pages: &mut [Value], doc: &Document) -> Result<(), String> {
@@ -131,6 +126,57 @@ fn preview_effects(pages: &mut [Value], doc: &Document) -> Result<(), String> {
     Ok(())
 }
 
+struct Inspection<'a> {
+    doc: &'a Document,
+    working: String,
+    dependencies: Vec<String>,
+    pages: Vec<Value>,
+    limit: u32,
+    suggest: bool,
+}
+
+impl Inspection<'_> {
+    // Pin ranges to the submitted document. Later theorems are evaluated
+    // against the tentatively edited prefix and must retain that dependency.
+    fn theorem(&mut self, name: &str, has_more: bool) -> Result<bool, String> {
+        let current = parse(&self.working)?;
+        let cases = close_cases(&current.decls, name)
+            .map_err(|e| super::diagnostic("input", &self.working, e))?;
+        let mut edited = false;
+        let mut blocked = false;
+        for case in cases {
+            let q = query::lower(&current, &case.goal, self.limit)
+                .unwrap_or_else(query::Query::unavailable);
+            let mut page = initial(&case, &q, self.doc, &self.dependencies);
+            if case.open.is_some() {
+                if self.suggest {
+                    match suggest_case(&self.working, &parse(&self.working)?, &case, &q, &mut page)
+                    {
+                        Ok(edit) => {
+                            edited = true;
+                            self.working = edit;
+                        }
+                        Err(e) => {
+                            page["notes"] = json!([e]);
+                            blocked = true;
+                        }
+                    }
+                } else {
+                    if has_more {
+                        page["notes"] = json!(["Later queries pending until this theorem checks."]);
+                    }
+                    blocked = true;
+                }
+            }
+            self.pages.push(page);
+        }
+        if edited {
+            self.dependencies.push(name.to_owned());
+        }
+        Ok(!blocked)
+    }
+}
+
 fn evaluate(
     source: &str,
     selected: Option<&str>,
@@ -143,9 +189,14 @@ fn evaluate(
         Ok(reports) => format!("Checked independently · {} theorem(s)", reports.len()),
         Err(e) => e.message.clone(),
     };
-    let mut pages = Vec::new();
-    let mut dependencies = Vec::new();
-    let mut working = source.to_owned();
+    let mut inspection = Inspection {
+        doc: &doc,
+        working: source.to_owned(),
+        dependencies: vec![],
+        pages: vec![],
+        limit,
+        suggest,
+    };
     let mut found = selected.is_none();
     let theorems = doc
         .decls
@@ -153,53 +204,21 @@ fn evaluate(
         .filter(|d| matches!(d.kind, DeclKind::Theorem { .. }));
     let last = theorems.clone().next_back().map(|d| &d.name);
     for d in theorems {
-        let current = parse(&working)?;
-        let cases = close_cases(&current.decls, &d.name)
-            .map_err(|e| super::diagnostic("input", &working, e))?;
-        let mut edited = false;
-        let mut blocked = false;
-        for case in cases {
-            let q =
-                query::lower(&current, &case.goal, limit).unwrap_or_else(query::Query::unavailable);
-            let mut page = initial(&case, &q, &doc, &dependencies);
-            if case.open.is_some() {
-                if suggest {
-                    match suggest_case(&working, &parse(&working)?, &case, &q, &mut page) {
-                        Ok(edit) => {
-                            edited = true;
-                            working = edit;
-                        }
-                        Err(e) => {
-                            note(&mut page, &e);
-                            blocked = true;
-                        }
-                    }
-                } else {
-                    if Some(&d.name) != last {
-                        note(
-                            &mut page,
-                            "Later queries pending until this theorem checks.",
-                        );
-                    }
-                    blocked = true;
-                }
-            }
-            pages.push(page);
-        }
-        if edited {
-            dependencies.push(d.name.clone());
-        }
+        let can_continue = inspection.theorem(&d.name, Some(&d.name) != last)?;
         if selected == Some(&d.name) {
             found = true;
             break;
         }
-        if blocked {
+        if !can_continue {
             break;
         }
     }
     if !found && let Some(name) = selected {
         return Err(format!("Cannot reach theorem '{name}': {summary}"));
     }
+    let Inspection {
+        mut pages, working, ..
+    } = inspection;
     let mut proposal = None;
     if working != source {
         let proposed = parse(&working)?;

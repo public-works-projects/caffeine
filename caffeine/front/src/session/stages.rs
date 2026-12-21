@@ -100,6 +100,7 @@ fn render(case: &Value, stage: Stage) -> String {
     if matches!(stage, Query | All) {
         parts.push(format!("[Query]\n{}", string(&case["query"])));
     }
+    section(&mut parts, "Inspection", &case["notes"]);
     discovery(case, stage, &mut parts);
     parts.retain(|s| !s.is_empty());
     parts.join("\n") + "\n"
