@@ -1,10 +1,10 @@
 use caffeine_kernel::syntax::{Error, Expr, Param, Pos};
 
-use super::{Kind, Parser, QuantifierAnnotations, expressions::negated};
+use super::{Kind, Parser, QuantifierAnnotations, expressions::ParsedExpr};
 
 pub(super) struct Rule {
     pub(super) params: Vec<Param>,
-    pub(super) body: Expr,
+    pub(super) body: ParsedExpr,
     annotations: QuantifierAnnotations,
 }
 
@@ -89,11 +89,7 @@ impl Parser<'_> {
                 let rule = self.rule_body(pos, start.indent)?;
                 let label = label.unwrap_or(name);
                 self.add_triggers(format!("{theorem}/{label}"), &rule)?;
-                let formula = rule
-                    .params
-                    .into_iter()
-                    .rev()
-                    .fold(rule.body, |body, param| Expr::Forall(param, Box::new(body)));
+                let formula = rule.body.quantify(rule.params, false, pos)?.expr;
                 facts.push((label, formula));
             }
             Kind::Word("if" | "unless") if label.is_none() => {
@@ -101,7 +97,7 @@ impl Parser<'_> {
             }
             _ => {
                 let formula = self.clause(start.indent, label.is_some())?;
-                push_fact(facts, label, formula);
+                push_fact(facts, label, formula.expr);
             }
         }
         self.statement_break(start.indent)
@@ -115,32 +111,33 @@ impl Parser<'_> {
         let unless = self.bump().kind == Kind::Word("unless");
         let guard = self.parsed_expr(indent)?;
         if self.continuing(indent) && self.eat(Kind::Symbol("{")) {
-            return self.fact_group(guard.expr, unless, facts);
+            return self.fact_group(guard, unless, facts);
         }
         if unless {
             return Err(self.expected("`{` after `unless` guard"));
         }
         let body = self.conditional_branches(indent, guard)?;
-        push_fact(facts, None, self.clause_conditions(indent, body.expr)?);
+        push_fact(facts, None, self.clause_conditions(indent, body)?.expr);
         Ok(())
     }
 
     fn fact_group(
         &mut self,
-        guard: Expr,
+        guard: ParsedExpr,
         unless: bool,
         facts: &mut Vec<(String, Expr)>,
     ) -> Result<(), Error> {
-        let exception = if unless { guard } else { negated(guard) };
+        let exception = if unless {
+            guard
+        } else {
+            guard.negate(self.pos())?
+        };
         loop {
             let indent = self.current().indent;
             let label = self.fact_label()?;
+            let pos = self.pos();
             let member = self.fact_expr(indent, label.is_some())?;
-            push_fact(
-                facts,
-                label,
-                Expr::Or(Box::new(exception.clone()), Box::new(member)),
-            );
+            push_fact(facts, label, exception.clone().disjoin(member, pos)?.expr);
             self.statement_break(indent)?;
             if self.eat(Kind::Symbol("}")) {
                 return Ok(());
@@ -162,34 +159,39 @@ impl Parser<'_> {
         }
     }
 
-    fn fact_expr(&mut self, indent: usize, after_label: bool) -> Result<Expr, Error> {
+    fn fact_expr(&mut self, indent: usize, after_label: bool) -> Result<ParsedExpr, Error> {
         if after_label {
-            self.expr(indent)
+            self.parsed_expr(indent)
         } else {
             self.statement_expr(indent)
         }
     }
 
-    fn clause(&mut self, indent: usize, after_label: bool) -> Result<Expr, Error> {
+    fn clause(&mut self, indent: usize, after_label: bool) -> Result<ParsedExpr, Error> {
         let body = self.fact_expr(indent, after_label)?;
         self.clause_conditions(indent, body)
     }
 
-    fn clause_conditions(&mut self, indent: usize, body: Expr) -> Result<Expr, Error> {
+    fn clause_conditions(&mut self, indent: usize, body: ParsedExpr) -> Result<ParsedExpr, Error> {
         if !self.continuing(indent) || !self.eat(Kind::Word("if")) {
             return Ok(body);
         }
-        let conditions = self.comma_list(indent, |p| p.expr(indent))?;
+        let pos = self.pos();
+        let mut conditions = self.comma_list(indent, |p| p.parsed_expr(indent))?;
         if conditions.len() > 128 {
             return Err(self.pos().error("clause has more than 128 conditions"));
         }
+        let last = conditions
+            .pop()
+            .expect("a guarded clause has a condition")
+            .negate(pos)?;
         let exception = conditions
             .into_iter()
             .rev()
-            .map(negated)
-            .reduce(|right, left| Expr::Or(Box::new(left), Box::new(right)))
-            .expect("a guarded clause has a condition");
-        Ok(Expr::Or(Box::new(body), Box::new(exception)))
+            .try_fold(last, |right, condition| {
+                condition.negate(pos)?.disjoin(right, pos)
+            })?;
+        body.disjoin(exception, pos)
     }
 }
 

@@ -1,4 +1,4 @@
-use caffeine_kernel::syntax::{Error, Expr, Pos};
+use caffeine_kernel::syntax::{Error, Expr, Param, Pos};
 
 use super::{Kind, Parser};
 
@@ -10,6 +10,7 @@ const COMPARE: u8 = 5;
 const ADD: u8 = 6;
 const MUL: u8 = 7;
 
+#[derive(Clone)]
 pub(super) struct ParsedExpr {
     pub(super) expr: Expr,
     height: usize,
@@ -24,6 +25,37 @@ impl ParsedExpr {
         require_height(height, pos)?;
         Ok(Self { expr, height })
     }
+
+    pub(super) fn negate(self, pos: Pos) -> Result<Self, Error> {
+        Self::new(negated(self.expr), self.height + 1, pos)
+    }
+
+    pub(super) fn disjoin(self, right: Self, pos: Pos) -> Result<Self, Error> {
+        let height = self.height.max(right.height) + 1;
+        Self::new(
+            Expr::Or(Box::new(self.expr), Box::new(right.expr)),
+            height,
+            pos,
+        )
+    }
+
+    pub(super) fn quantify(
+        mut self,
+        params: Vec<Param>,
+        exists: bool,
+        pos: Pos,
+    ) -> Result<Self, Error> {
+        self.height += params.len() * if exists { 3 } else { 1 };
+        require_height(self.height, pos)?;
+        for param in params.into_iter().rev() {
+            self.expr = if exists {
+                negated(Expr::Forall(param, Box::new(negated(self.expr))))
+            } else {
+                Expr::Forall(param, Box::new(self.expr))
+            };
+        }
+        Ok(self)
+    }
 }
 
 fn require_height(height: usize, pos: Pos) -> Result<(), Error> {
@@ -33,7 +65,7 @@ fn require_height(height: usize, pos: Pos) -> Result<(), Error> {
     Ok(())
 }
 
-pub(super) fn negated(expr: Expr) -> Expr {
+fn negated(expr: Expr) -> Expr {
     Expr::Imp(Box::new(expr), Box::new(Expr::False))
 }
 
@@ -50,9 +82,8 @@ impl Parser<'_> {
         self.expression_at(indent, 0, true)
     }
 
-    pub(super) fn statement_expr(&mut self, indent: usize) -> Result<Expr, Error> {
+    pub(super) fn statement_expr(&mut self, indent: usize) -> Result<ParsedExpr, Error> {
         self.expression_at(indent, 0, false)
-            .map(|parsed| parsed.expr)
     }
 
     fn expression_at(
@@ -97,8 +128,7 @@ impl Parser<'_> {
             Kind::Word("if") => self.conditional(indent),
             Kind::Word("not") if minimum <= NOT => {
                 let pos = self.bump().pos;
-                let child = self.expression_at(indent, NOT, true)?;
-                ParsedExpr::new(negated(child.expr), child.height + 1, pos)
+                self.expression_at(indent, NOT, true)?.negate(pos)
             }
             Kind::Word("false") => {
                 self.bump();
@@ -130,23 +160,8 @@ impl Parser<'_> {
         }
         self.require_continuation(indent)?;
         self.expect(Kind::Symbol("."), "`.` after quantified binders")?;
-        let ParsedExpr {
-            expr: mut result,
-            height,
-        } = self.parsed_expr(indent)?;
-        let height = height + params.len() * if exists { 3 } else { 1 };
-        require_height(height, token.pos)?;
-        for param in params.into_iter().rev() {
-            result = if exists {
-                negated(Expr::Forall(param, Box::new(negated(result))))
-            } else {
-                Expr::Forall(param, Box::new(result))
-            };
-        }
-        Ok(ParsedExpr {
-            expr: result,
-            height,
-        })
+        self.parsed_expr(indent)?
+            .quantify(params, exists, token.pos)
     }
 
     fn conditional(&mut self, indent: usize) -> Result<ParsedExpr, Error> {

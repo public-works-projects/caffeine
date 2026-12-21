@@ -37,7 +37,7 @@ impl Parser<'_> {
             "rule" => {
                 let rule = self.rule_body(pos, indent)?;
                 self.add_triggers(name.clone(), &rule)?;
-                DeclKind::Axiom(rule.params, rule.body)
+                DeclKind::Axiom(rule.params, rule.body.expr)
             }
             _ => unreachable!("declaration keyword checked"),
         };

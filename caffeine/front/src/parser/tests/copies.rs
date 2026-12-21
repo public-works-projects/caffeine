@@ -187,6 +187,23 @@ fn shallow_wide_applications_remain_accepted() {
 }
 
 #[test]
+fn local_rule_and_guard_wrappers_share_the_expression_depth_bound() {
+    let binders = (0..260).map(|i| format!("b{i}: Bool")).collect::<Vec<_>>();
+    let wide = binders.join(", ");
+    let left = binders[..96].join(", ");
+    let right = binders[96..192].join(", ");
+    let guards = vec!["true"; 97].join(", ");
+    for fact in [
+        format!("rule local({wide}) {{ true }}"),
+        format!("false if {guards}, (forall {left}. forall {right}. true)"),
+    ] {
+        let source = format!("theorem t {{\n    {fact}\n    show true\n    close\n}}\n");
+        let err = parse(&source).unwrap_err();
+        assert!(err.message.contains("expression depth"), "{err:?}");
+    }
+}
+
+#[test]
 fn omitted_induction_hypotheses_can_be_referenced_without_shadowing() {
     let source = "data Nat = Z | S(Nat)
 rule ih1() { true }
