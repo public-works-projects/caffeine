@@ -11,6 +11,21 @@ permissions:
   contents: read
 
 jobs:
+  reviewability:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check source and function sizes
+        working-directory: caffeine
+        run: |
+          python3 -m venv "$RUNNER_TEMP/review"
+          source "$RUNNER_TEMP/review/bin/activate"
+          python -m pip install --only-binary=:all: --require-hashes -r tools/requirements.lock
+          python -B tools/test_review.py
+          python -B tools/review.py
+
   replay:
     runs-on: ubuntu-latest
     defaults:

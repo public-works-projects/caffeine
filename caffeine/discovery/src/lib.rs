@@ -73,53 +73,31 @@ fn show_snapshot(observed: &process::Observation, text: &mut String) {
     }
 }
 
-pub fn attempt(
-    mut goal: Obligation,
-    hints: &[Hint],
-    stage: Stage,
-    limit: u32,
-    need_proof: bool,
-) -> Result<Attempt, String> {
+fn report_header(goal: &Obligation, stage: Stage) -> String {
     let case = goal
         .case
         .as_deref()
         .map(|c| format!(" / {c}"))
         .unwrap_or_default();
     let label = format!("{}{}", goal.theorem, case);
-    let mut text = if stage == Stage::Smt {
+    if stage == Stage::Smt {
         format!("; {label}\n")
     } else {
         format!("{label}  [{}]\n", format!("{stage:?}").to_lowercase())
-    };
-    let view = |text| Ok(Attempt { text, proof: None });
-    if stage == Stage::Core {
-        text.push_str(&goal.original);
-        return view(text);
     }
-    let query = query::lower(&mut goal, hints, limit)?;
-    if stage == Stage::Query || stage == Stage::Smt {
-        text.push_str(if stage == Stage::Query {
-            &query.display
-        } else {
-            &query.script
-        });
-        return view(text);
-    }
+}
+
+fn observe(
+    observed: &process::Observation,
+    stage: Stage,
+    text: &mut String,
+) -> Vec<z3text::Binding> {
     let all = stage == Stage::All;
-    if all {
-        text.push_str(&format!(
-            "\n[core]\n{}\n\n[query]\n{}\n[preprocessing]\n",
-            goal.original, query.display
-        ));
-    }
-    let observed = process::solve(query.script)?;
-    let (verdict, outcome) = describe(&observed)?;
-    text.push_str(&format!("{outcome}\n"));
     if observed.events.iter().any(|e| e.starts_with("truncated ")) {
         text.push_str("incomplete trace (observation limit)\n");
     }
     if all || stage == Stage::Preprocessing {
-        show_snapshot(&observed, &mut text);
+        show_snapshot(observed, text);
     }
     if all {
         text.push_str("\n[search]\n");
@@ -139,9 +117,16 @@ pub fn attempt(
     if stage == Stage::Search || all {
         text.push_str("requested = attempt to internalize an instance. A request does not establish assertion.\n");
     }
-    if !need_proof {
-        return view(text);
-    }
+    bindings
+}
+
+fn finish(
+    goal: &Obligation,
+    stage: Stage,
+    mut text: String,
+    verdict: &str,
+    bindings: &[z3text::Binding],
+) -> Result<Attempt, String> {
     if verdict != "unsat" {
         let tip = if verdict == "sat" && goal.case.is_none() {
             "For a recursive datatype, try --induct auto. Inspect the selected premises and triggers."
@@ -150,9 +135,9 @@ pub fn attempt(
         };
         return Err(format!("{text}Obligation remains open. {tip}"));
     }
-    let proof = reconstruct::reconstruct(&goal, &bindings)
+    let proof = reconstruct::reconstruct(goal, bindings)
         .map_err(|e| format!("{text}reconstruction gap: {e}"))?;
-    if all {
+    if stage == Stage::All {
         text.push_str("\n[reconstruction]\n");
     }
     if !stage.diagnostic() {
@@ -165,4 +150,43 @@ pub fn attempt(
         text,
         proof: Some(proof),
     })
+}
+
+pub fn attempt(
+    mut goal: Obligation,
+    hints: &[Hint],
+    stage: Stage,
+    limit: u32,
+    need_proof: bool,
+) -> Result<Attempt, String> {
+    let mut text = report_header(&goal, stage);
+    let view = |text| Ok(Attempt { text, proof: None });
+    if stage == Stage::Core {
+        text.push_str(&goal.original);
+        return view(text);
+    }
+    let query = query::lower(&mut goal, hints, limit)?;
+    if stage == Stage::Query || stage == Stage::Smt {
+        text.push_str(if stage == Stage::Query {
+            &query.display
+        } else {
+            &query.script
+        });
+        return view(text);
+    }
+    if stage == Stage::All {
+        text.push_str(&format!(
+            "\n[core]\n{}\n\n[query]\n{}\n[preprocessing]\n",
+            goal.original, query.display
+        ));
+    }
+    let observed = process::solve(query.script)?;
+    let (verdict, outcome) = describe(&observed)?;
+    text.push_str(&format!("{outcome}\n"));
+    let bindings = observe(&observed, stage, &mut text);
+    if need_proof {
+        finish(&goal, stage, text, verdict, &bindings)
+    } else {
+        view(text)
+    }
 }

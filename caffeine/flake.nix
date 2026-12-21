@@ -15,8 +15,18 @@
         meta.mainProgram = "caffeine";
       };
     in {
-      devShells.${system}.default = pkgs.mkShell {
-        packages = with pkgs; [ cargo rustc rustfmt clippy ninja cmake python3 ];
+      devShells.${system} = {
+        default = pkgs.mkShell {
+          packages = with pkgs; [ cargo rustc rustfmt clippy ninja cmake python3 ];
+        };
+        review = pkgs.mkShellNoCC {
+          packages = [
+            pkgs.git
+            (pkgs.python3.withPackages (ps: [ ps.tree-sitter ] ++ (with ps.tree-sitter-grammars; [
+              tree-sitter-bash tree-sitter-cpp tree-sitter-python tree-sitter-rust
+            ])))
+          ];
+        };
       };
       packages.${system}.default = checker;
       checks.${system}.default = checker;

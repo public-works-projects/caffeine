@@ -43,6 +43,10 @@ fn main() {
     ]));
     println!("cargo:rustc-link-search=native={}", build_dir.display());
     println!("cargo:rustc-link-lib=static:+whole-archive=caffeine_native");
+    track_inputs();
+}
+
+fn track_inputs() {
     for name in [
         "CAFFEINE_Z3_CONFIG",
         "CAFFEINE_Z3_JOBS",

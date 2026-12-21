@@ -1,0 +1,112 @@
+"""Measure Caffeine source files and parsed functions in physical lines."""
+
+from dataclasses import dataclass
+from pathlib import Path
+import subprocess
+import sys
+
+import tree_sitter_bash
+import tree_sitter_cpp
+import tree_sitter_python
+import tree_sitter_rust
+from tree_sitter import Language, Parser
+
+
+ROOT = Path(__file__).resolve().parents[2]
+HOOKS = Path("src/smt/caffeine_hooks.h")
+WORKFLOW = Path(".github/workflows/caffeine.yml")
+GRAMMARS = {
+    ".rs": tree_sitter_rust,
+    ".cpp": tree_sitter_cpp,
+    ".h": tree_sitter_cpp,
+    ".py": tree_sitter_python,
+    ".sh": tree_sitter_bash,
+}
+FUNCTIONS = {
+    "function_item", "function_definition", "closure_expression", "lambda_expression", "lambda"
+}
+
+
+@dataclass(frozen=True)
+class Limits:
+    target: int
+    review: int
+    maximum: int
+
+    def classify(self, length):
+        if length > self.maximum:
+            return "error"
+        if length >= self.review:
+            return "review"
+        if length > self.target:
+            return "above target"
+        return "ok"
+
+
+SOURCE = Limits(300, 400, 600)
+KERNEL = Limits(300, 300, 600)
+FUNCTION = Limits(40, 60, 100)
+
+
+def tracked():
+    result = subprocess.check_output(
+        ["git", "ls-files", "-z", "--", "caffeine", HOOKS, WORKFLOW], cwd=ROOT
+    )
+    paths = set(map(Path, result.decode().rstrip("\0").split("\0")))
+    for expected in (HOOKS, WORKFLOW, Path("caffeine/kernel/src/lib.rs")):
+        if expected not in paths:
+            raise ValueError(f"missing expected source {expected}")
+    return sorted(p for p in paths if p.suffix != ".lock" and p.name != ".gitignore")
+
+
+def functions(path, source):
+    grammar = GRAMMARS.get(path.suffix)
+    if grammar is None:
+        return
+    tree = Parser(Language(grammar.language())).parse(source)
+    stack = [tree.root_node]
+    while stack:
+        node = stack.pop()
+        start = node.start_point.row + 1
+        if node.is_error or node.is_missing:
+            raise ValueError(f"{path}:{start} cannot measure invalid {node.type} syntax")
+        if node.is_named and node.type in FUNCTIONS:
+            span = node.end_point.row - node.start_point.row + 1
+            yield start, span
+        stack.extend(reversed(node.children))
+
+
+def measure(path, source):
+    lines = source.count(b"\n") + int(bool(source) and not source.endswith(b"\n"))
+    limits = KERNEL if path.is_relative_to("caffeine/kernel") else SOURCE
+    yield limits, 1, lines
+    for start, length in functions(path, source):
+        yield FUNCTION, start, length
+
+
+def check(paths):
+    failed = False
+    counts = {"file": 0, "function": 0}
+    largest = dict.fromkeys(counts, 0)
+    for path in paths:
+        for limits, line, size in measure(path, (ROOT / path).read_bytes()):
+            kind = "function" if limits == FUNCTION else "file"
+            largest[kind] = max(largest[kind], size)
+            counts[kind] += 1
+            level = limits.classify(size)
+            if level == "ok":
+                continue
+            msg = f"{kind} spans {size} lines ({level}, maximum {limits.maximum})"
+            print(f"{path}:{line} {msg}")
+            if level == "error":
+                failed = True
+    for kind, count in counts.items():
+        print(f"Measured {count} {kind}s, longest {largest[kind]} lines")
+    return int(failed)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(check(tracked()))
+    except (ValueError, OSError, subprocess.CalledProcessError) as error:
+        sys.exit(str(error))
