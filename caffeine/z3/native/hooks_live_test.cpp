@@ -18,11 +18,14 @@ using caffeine::site;
 
 struct run {
     caffeine::audit_report audit;
+    std::array<std::size_t, static_cast<std::size_t>(outcome::count)> instances{};
+    std::array<std::size_t, static_cast<std::size_t>(outcome::count)> batches{};
     std::string result;
     std::vector<unsigned> assertion_ids;
     unsigned substitutions = 0;
     unsigned constants = 0;
     unsigned functions = 0;
+    std::size_t deferred_in_batches = 0;
 
     std::size_t count(site s, outcome o) const {
         return audit.at(s).outcomes[static_cast<std::size_t>(o)];
@@ -40,6 +43,15 @@ void on_skolem(ast_manager&, quantifier const&, unsigned, app const& term) noexc
         ++current->constants;
     else
         ++current->functions;
+}
+
+void on_instance(ast_manager&, smt::fingerprint const*, outcome reason) noexcept {
+    ++current->instances[static_cast<std::size_t>(reason)];
+}
+
+void on_batch(outcome reason, unsigned, unsigned, unsigned deferred, unsigned) noexcept {
+    ++current->batches[static_cast<std::size_t>(reason)];
+    current->deferred_in_batches += deferred;
 }
 
 void snapshot(solver const& solver) noexcept {
@@ -60,11 +72,13 @@ struct scope {
             caffeine::audit = &r.audit;
             caffeine::preprocess.der = on_der;
             caffeine::preprocess.skolem = on_skolem;
+            caffeine::observe = {on_instance, on_batch};
         }
     }
     ~scope() {
         current = nullptr;
         caffeine::preprocess = {};
+        caffeine::observe = {};
         caffeine::audit = nullptr;
     }
 };
@@ -88,6 +102,19 @@ void require(bool ok, char const* message) {
         throw std::runtime_error(message);
 }
 
+void check_queue_callbacks(run const& r) {
+    const auto& inserted = r.audit.at(site::qi_insert).outcomes;
+    const auto& entries = r.audit.at(site::qi_instance).outcomes;
+    const auto deferred = static_cast<std::size_t>(outcome::deferred);
+    for (std::size_t i = 0; i < r.instances.size(); ++i) {
+        auto expected = inserted[i] + entries[i];
+        if (i == deferred)
+            expected += r.deferred_in_batches;
+        require(r.instances[i] == expected, "QI callbacks did not match classified entries");
+    }
+    require(r.batches == r.audit.at(site::qi_batch).outcomes, "QI callbacks did not match classified batches");
+}
+
 run compare(char const* script, std::string_view verdict) {
     const auto disabled = solve(script, false);
     const auto active = solve(script, true);
@@ -96,6 +123,8 @@ run compare(char const* script, std::string_view verdict) {
     require(active.assertion_ids == disabled.assertion_ids, "observation changed snapshot assertion ids");
     require(active.audit.balanced() && disabled.audit.balanced(), "invalid live exit accounting");
     require(!active.assertion_ids.empty(), "no snapshots compared");
+    check_queue_callbacks(active);
+    check_queue_callbacks(disabled);
     return active;
 }
 
@@ -210,6 +239,7 @@ void queue_veto() {
     require(r.audit.balanced(), "veto exit accounting failed");
     require(rejected > 0 && r.count(site::qi_instance, outcome::vetoed) == rejected, "unclassified veto");
     require(r.count(site::qi_instance, outcome::requested) == 0, "veto recorded as an internalization request");
+    check_queue_callbacks(r);
 }
 }
 
