@@ -1,32 +1,22 @@
 #![forbid(unsafe_code)]
 
 #[test]
-fn preprocessing_reports_a_closed_goal() {
+fn equality_elimination_reports_a_closed_goal() {
     let observed = caffeine_z3::solve(
-        "
-(set-option :auto-config false)
+        "; caffeine-close
 (declare-sort A 0)
-(declare-const x A)
-(declare-const y A)
-(assert (= x y))
-(assert (not (= x y)))
-(check-sat-using smt)
+(declare-fun P (A) Bool)
+(declare-const a A)
+(assert (forall ((x A)) (! (=> (= x a) (P x)) :qid h)))
+(assert (not (P a)))
 ",
     )
     .unwrap();
-    assert_eq!(observed.output.trim(), "unsat");
-    assert!(
-        observed
-            .events
-            .iter()
-            .any(|event| event.starts_with("snapshot (inconsistent ")),
-        "{:?}",
-        observed.events
-    );
-    assert!(
-        observed
-            .assertions
-            .iter()
-            .any(|assertion| assertion == "false")
-    );
+    assert_eq!(observed.output.lines().next(), Some("unsat"));
+    assert_eq!(observed.events, ["der (h x a)"]);
+    let [parsed, asserted, _] = observed.assertions.as_slice() else {
+        panic!("expected three snapshots, got {:?}", observed.assertions);
+    };
+    assert!(parsed.starts_with("[[\"forall\""), "{parsed}");
+    assert!(asserted.starts_with("[[\"app\",\"P\""), "{asserted}");
 }
