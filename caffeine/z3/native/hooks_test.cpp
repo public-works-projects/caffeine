@@ -18,17 +18,19 @@ void batch(caffeine::outcome, unsigned, unsigned, unsigned, unsigned) noexcept {
 
 int main() {
     using caffeine::outcome;
-    caffeine::observe.fault = fault;
+    using caffeine::site;
+    caffeine::audit_report report{fault};
+    caffeine::audit = &report;
     caffeine::observe.batch = batch;
 
     {
-        caffeine::exit_guard omitted;
+        caffeine::exit_guard omitted(site::der_pass);
     }
     if (failures != 1 || last_fault != "solver exit omitted its observation classification")
         return 1;
 
     {
-        caffeine::exit_guard duplicate;
+        caffeine::exit_guard duplicate(site::skolem_process);
         duplicate.finish(outcome::complete);
         duplicate.finish(outcome::complete);
     }
@@ -36,7 +38,7 @@ int main() {
         return 2;
 
     try {
-        caffeine::exit_guard unwind;
+        caffeine::exit_guard unwind(site::qi_instance);
         unwind.finish(outcome::complete);
         throw 0;
     }
@@ -47,7 +49,7 @@ int main() {
         return 3;
 
     try {
-        caffeine::exit_guard unwind_before_classification;
+        caffeine::exit_guard unwind_before_classification(site::der_apply);
         throw 0;
     }
     catch (int) {
@@ -61,13 +63,16 @@ int main() {
     }
     if (failures != 5 || last_fault != "inconsistent quantifier queue accounting" || batches != 0)
         return 5;
+    if (report.balanced() || report.failures != 5)
+        return 6;
 
+    report = {fault};
     {
         caffeine::batch_guard accounted(2);
-        accounted.attempted = 1;
-        accounted.deferred = 1;
+        accounted.attempt();
+        accounted.defer();
         accounted.finish(outcome::complete);
     }
-    if (failures != 5 || batches != 1)
-        return 6;
+    if (failures != 5 || batches != 1 || !report.balanced())
+        return 7;
 }

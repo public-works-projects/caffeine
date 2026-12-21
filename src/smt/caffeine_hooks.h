@@ -1,6 +1,6 @@
 #pragma once
 
-#include <exception>
+#include "ast/caffeine_preprocess.h"
 
 class ast_manager;
 namespace smt {
@@ -8,20 +8,6 @@ class fingerprint;
 }
 
 namespace caffeine {
-enum class outcome {
-    complete,
-    cancel,
-    resource_limit,
-    instance_limit,
-    inconsistent,
-    satisfied,
-    simplified_true,
-    vetoed,
-    requested,
-    queued,
-    deferred,
-};
-
 struct hooks {
     // qi.queued, qi_queue::insert. qi.deferred and qi.disposition,
     // qi_queue::instantiate. Dispositions cover both queue overloads.
@@ -29,54 +15,29 @@ struct hooks {
     // qi.batch, qi_queue::instantiate with no arguments. The counts are
     // total, attempted, deferred, and remaining, in that order.
     void (*batch)(outcome, unsigned, unsigned, unsigned, unsigned) noexcept = nullptr;
-    void (*fault)(char const*) noexcept = nullptr;
 };
 
 inline thread_local hooks observe;
 
-class exit_guard {
-    void (*m_fault)(char const*) noexcept = observe.fault;
-    int m_exceptions = m_fault ? std::uncaught_exceptions() : 0;
-    unsigned m_exits = 0;
-protected:
-    outcome m_reason = outcome::complete;
-    bool valid() const noexcept {
-        return m_exits == 1 && m_exceptions == std::uncaught_exceptions();
-    }
-public:
-    void finish(outcome reason) noexcept {
-        m_reason = reason;
-        ++m_exits;
-    }
-    ~exit_guard() noexcept {
-        if (!m_fault)
-            return;
-        if (m_exceptions != std::uncaught_exceptions())
-            m_fault("solver unwound during observation (possible cancellation or resource exhaustion)");
-        else if (m_exits == 0)
-            m_fault("solver exit omitted its observation classification");
-        else if (m_exits != 1)
-            m_fault("solver exit has duplicate observation classifications");
-    }
-};
-
 class batch_guard : public exit_guard {
     unsigned m_size;
-public:
-    unsigned attempted = 0;
-    unsigned deferred = 0;
+    unsigned m_attempted = 0;
+    unsigned m_deferred = 0;
 
-    explicit batch_guard(unsigned size) : m_size(size) {}
+public:
+    explicit batch_guard(unsigned size) noexcept : exit_guard(site::qi_batch), m_size(size) {}
+    void attempt() noexcept { if (*this) ++m_attempted; }
+    void defer() noexcept { if (*this) ++m_deferred; }
     ~batch_guard() noexcept {
-        if (!observe.batch || !valid())
+        if (!valid())
             return;
-        if (attempted > m_size || deferred > m_size - attempted ||
-            (m_reason == outcome::complete && attempted + deferred != m_size)) {
-            if (observe.fault)
-                observe.fault("inconsistent quantifier queue accounting");
+        if (m_attempted > m_size || m_deferred > m_size - m_attempted ||
+            (m_reason == outcome::complete && m_attempted + m_deferred != m_size)) {
+            fault("inconsistent quantifier queue accounting");
             return;
         }
-        observe.batch(m_reason, m_size, attempted, deferred, m_size - attempted - deferred);
+        if (observe.batch)
+            observe.batch(m_reason, m_size, m_attempted, m_deferred, m_size - m_attempted - m_deferred);
     }
 };
 }

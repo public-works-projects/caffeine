@@ -1,0 +1,228 @@
+#include "close.h"
+
+#include "api/api_context.h"
+#include "ast/ast.h"
+#include "ast/rewriter/der.h"
+#include "smt/caffeine_hooks.h"
+#include "solver/solver.h"
+
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace {
+using caffeine::outcome;
+using caffeine::site;
+
+struct run {
+    caffeine::audit_report audit;
+    std::string result;
+    std::vector<unsigned> assertion_ids;
+    unsigned substitutions = 0;
+    unsigned constants = 0;
+    unsigned functions = 0;
+
+    std::size_t count(site s, outcome o) const {
+        return audit.at(s).outcomes[static_cast<std::size_t>(o)];
+    }
+};
+
+thread_local run* current = nullptr;
+
+void on_der(ast_manager&, quantifier const&, unsigned, expr const&) noexcept {
+    ++current->substitutions;
+}
+
+void on_skolem(ast_manager&, quantifier const&, unsigned, app const& term) noexcept {
+    if (term.get_num_args() == 0)
+        ++current->constants;
+    else
+        ++current->functions;
+}
+
+void snapshot(solver const& solver) noexcept {
+    try {
+        current->assertion_ids.push_back(solver.get_num_assertions());
+        for (unsigned i = 0; i < solver.get_num_assertions(); ++i)
+            current->assertion_ids.push_back(solver.get_assertion(i)->get_id());
+    }
+    catch (...) {
+        ++current->audit.failures;
+    }
+}
+
+struct scope {
+    scope(run& r, bool observing) {
+        current = &r;
+        if (observing) {
+            caffeine::audit = &r.audit;
+            caffeine::preprocess.der = on_der;
+            caffeine::preprocess.skolem = on_skolem;
+        }
+    }
+    ~scope() {
+        current = nullptr;
+        caffeine::preprocess = {};
+        caffeine::audit = nullptr;
+    }
+};
+
+struct context {
+    Z3_context value = Z3_mk_context(nullptr);
+    ~context() { Z3_del_context(value); }
+};
+
+run solve(char const* script, bool observing) {
+    context z3;
+    Z3_set_error_handler(z3.value, nullptr);
+    run r;
+    scope observe(r, observing);
+    r.result = caffeine::solve_close(z3.value, script, 1000000, snapshot);
+    return r;
+}
+
+void require(bool ok, char const* message) {
+    if (!ok)
+        throw std::runtime_error(message);
+}
+
+run compare(char const* script, std::string_view verdict) {
+    const auto disabled = solve(script, false);
+    const auto active = solve(script, true);
+    require(active.result.starts_with(verdict), "unexpected live verdict");
+    require(active.result == disabled.result, "observation changed verdict or resource count");
+    require(active.assertion_ids == disabled.assertion_ids, "observation changed snapshot assertion ids");
+    require(active.audit.balanced() && disabled.audit.balanced(), "invalid live exit accounting");
+    require(!active.assertion_ids.empty(), "no snapshots compared");
+    return active;
+}
+
+void der_paths() {
+    const auto reduced = compare(R"(
+(declare-sort A 0)
+(declare-fun P (A A) Bool)
+(declare-const a A)
+(assert (forall ((x A) (y A)) (! (or (not (= x a)) (not (= x y)) (P x y)) :qid h)))
+(assert (not (P a a)))
+)", "unsat\n");
+    require(reduced.substitutions == 2, "repeated DER did not observe both substitutions");
+    require(reduced.count(site::der_apply, outcome::substituted) == 2, "DER paths did not classify both passes");
+    require(reduced.count(site::der_pass, outcome::no_candidates) > 0, "no DER no-candidate exit");
+}
+
+void direct_der_paths() {
+    // Use the actual rewriter for branches the solver can simplify earlier.
+    context z3;
+    Z3_set_error_handler(z3.value, nullptr);
+    run record;
+    scope observe(record, true);
+    ast_manager& manager = mk_c(z3.value)->m();
+    Z3_ast_vector parsed = Z3_parse_smtlib2_string(z3.value, R"(
+(declare-sort A 0)
+(declare-fun P (A) Bool)
+(declare-fun f (A) A)
+(declare-const a A)
+(assert (forall ((x A)) (or (not (= x (f x))) (P x))))
+(assert (forall ((x A)) (not (= x a))))
+(assert (exists ((x A)) (= x a)))
+)", 0, nullptr, nullptr, 0, nullptr, nullptr);
+    require(parsed && Z3_ast_vector_size(z3.value, parsed) == 3, "could not parse direct DER inputs");
+    der reduce(manager);
+    expr_ref output(manager);
+    proof_ref proof(manager);
+    for (unsigned i = 0; i < 3; ++i) {
+        expr_ref input(to_expr(Z3_ast_vector_get(z3.value, parsed, i)), manager);
+        require(is_quantifier(input), "direct DER input is not a quantifier");
+        reduce(to_quantifier(input), output, proof);
+        require(i == 0 ? input == output : i == 1 ? manager.is_false(output) : manager.is_true(output),
+                "unexpected direct DER output");
+    }
+    require(record.audit.balanced(), "direct DER exit accounting failed");
+    require(record.count(site::der_pass, outcome::rejected_candidates) == 1, "cyclic DER refusal not covered");
+    require(record.count(site::der_pass, outcome::unit_true) == 1, "DER unit true not covered");
+    require(record.count(site::der_pass, outcome::unit_false) == 1, "DER unit false not covered");
+    require(record.substitutions == 0, "DER refusal or unit simplification reported a substitution");
+}
+
+void skolem_paths() {
+    const auto r = compare(R"(
+(declare-sort A 0)
+(declare-fun P (A A) Bool)
+(declare-fun Q (A) Bool)
+(assert (forall ((x A)) (exists ((y A)) (! (P x y) :qid f))))
+(assert (exists ((z A)) (! (Q z) :qid c)))
+)", "sat\n");
+    require(r.constants > 0 && r.functions > 0, "missing constant or function Skolem observation");
+    require(r.count(site::skolem_process, outcome::skolem_constants) > 0, "no constant Skolem exit");
+    require(r.count(site::skolem_process, outcome::skolem_functions) > 0, "no function Skolem exit");
+}
+
+constexpr auto chain = R"(
+(declare-sort A 0)
+(declare-fun f (A) A)
+(declare-fun P (A) Bool)
+(declare-const a A)
+(assert (forall ((x A)) (! (=> (P x) (P (f x))) :pattern ((P x)) :qid step)))
+(assert (P a))
+(assert (not (P (f (f a)))))
+)";
+
+void queue_paths() {
+    const auto r = compare(chain, "unsat\n");
+    require(r.count(site::qi_insert, outcome::queued) > 0, "no queue admission covered");
+    require(r.count(site::qi_batch, outcome::complete) > 0, "no complete queue batch covered");
+    require(r.count(site::qi_instance, outcome::requested) == 2, "expected two requests");
+    require(r.count(site::qi_instance, outcome::satisfied) > 0, "no satisfied instance covered");
+}
+
+bool veto(void* n, Z3_solver_callback, Z3_ast, Z3_ast) {
+    ++*static_cast<unsigned*>(n);
+    return false;
+}
+
+void queue_veto() {
+    context z3;
+    Z3_set_error_handler(z3.value, nullptr);
+    run r;
+    scope observe(r, true);
+    unsigned rejected = 0;
+    const auto solver = Z3_mk_simple_solver(z3.value);
+    require(solver != nullptr, "could not create veto test solver");
+    Z3_solver_inc_ref(z3.value, solver);
+    const auto params = Z3_mk_params(z3.value);
+    Z3_params_inc_ref(z3.value, params);
+    Z3_params_set_bool(z3.value, params, Z3_mk_string_symbol(z3.value, "auto_config"), false);
+    Z3_params_set_bool(z3.value, params, Z3_mk_string_symbol(z3.value, "mbqi"), false);
+    Z3_params_set_uint(z3.value, params, Z3_mk_string_symbol(z3.value, "rlimit"), 10000);
+    Z3_solver_set_params(z3.value, solver, params);
+    Z3_params_dec_ref(z3.value, params);
+    Z3_solver_propagate_init(z3.value, solver, &rejected,
+        [](void*, Z3_solver_callback) {}, [](void*, Z3_solver_callback, unsigned) {},
+        [](void* n, Z3_context) { return n; });
+    Z3_solver_propagate_on_binding(z3.value, solver, veto);
+    Z3_solver_from_string(z3.value, solver, chain);
+    require(Z3_get_error_code(z3.value) == Z3_OK, "could not configure the veto test solver");
+    Z3_solver_check(z3.value, solver);
+    require(Z3_get_error_code(z3.value) == Z3_OK, "native veto test failed");
+    Z3_solver_dec_ref(z3.value, solver);
+    require(r.audit.balanced(), "veto exit accounting failed");
+    require(rejected > 0 && r.count(site::qi_instance, outcome::vetoed) == rejected, "unclassified veto");
+    require(r.count(site::qi_instance, outcome::requested) == 0, "veto recorded as an internalization request");
+}
+}
+
+int main() {
+    try {
+        der_paths();
+        direct_der_paths();
+        skolem_paths();
+        queue_paths();
+        queue_veto();
+    }
+    catch (std::exception const& e) {
+        std::cerr << e.what() << '\n';
+        return 1;
+    }
+}

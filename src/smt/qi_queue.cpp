@@ -135,6 +135,7 @@ namespace smt {
     }
 
     void qi_queue::insert(fingerprint * f, app * pat, unsigned generation, unsigned min_top_generation, unsigned max_top_generation, bool mbqi_instance) {
+        caffeine::exit_guard report(caffeine::site::qi_insert);
         quantifier * q         = static_cast<quantifier*>(f->get_data());
         float cost             = get_cost(q, pat, generation, min_top_generation, max_top_generation);
         TRACE(qi_queue_detail,
@@ -149,6 +150,7 @@ namespace smt {
         // CAFFEINE-HOOK: qi.queued
         if (caffeine::observe.instance)
             caffeine::observe.instance(m, f, caffeine::outcome::queued);
+        report.finish(caffeine::outcome::queued);
     }
 
     void qi_queue::instantiate() {
@@ -171,19 +173,19 @@ namespace smt {
             quantifier * qa    = static_cast<quantifier*>(f->get_data());
 
             if (curr.m_cost <= m_eager_cost_threshold) {
-                ++report.attempted;
+                report.attempt();
                 instantiate(curr);
             }
             else if (m_params.m_qi_promote_unsat && m_checker.is_unsat(qa->get_expr(), f->get_num_args(), f->get_args())) {
                 // do not delay instances that produce a conflict.
                 TRACE(qi_unsat, tout << "promoting instance that produces a conflict\n" << mk_pp(qa, m) << "\n";);
-                ++report.attempted;
+                report.attempt();
                 instantiate(curr);
             }
             else {
                 TRACE(qi_queue, tout << "delaying quantifier instantiation... " << f << "\n" << mk_pp(qa, m) << "\ncost: " << curr.m_cost << "\n";);
                 m_delayed_entries.push_back(curr);
-                ++report.deferred;
+                report.defer();
                 // CAFFEINE-HOOK: qi.deferred
                 if (caffeine::observe.instance)
                     caffeine::observe.instance(m, f, caffeine::outcome::deferred);
@@ -215,7 +217,7 @@ namespace smt {
 
     void qi_queue::instantiate(entry & ent) {
         // CAFFEINE-HOOK: qi.disposition
-        caffeine::exit_guard report;
+        caffeine::exit_guard report(caffeine::site::qi_instance);
         if (m_context.inconsistent()) {
             if (caffeine::observe.instance)
                 caffeine::observe.instance(m, nullptr, caffeine::outcome::inconsistent);

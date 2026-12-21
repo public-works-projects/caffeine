@@ -56,8 +56,8 @@ const char* name(outcome reason) {
     case outcome::requested: return "requested";
     case outcome::queued: return "queued";
     case outcome::deferred: return "deferred";
+    default: throw std::logic_error("invalid public observation outcome");
     }
-    throw std::logic_error("invalid observation outcome");
 }
 
 struct capture {
@@ -200,15 +200,19 @@ struct context_handle {
 };
 
 struct observing {
+    caffeine::audit_report report{on_fault};
+
     explicit observing(capture& state) {
         active = &state;
-        caffeine::observe = {on_instance, on_batch, on_fault};
+        caffeine::audit = &report;
+        caffeine::observe = {on_instance, on_batch};
         caffeine::preprocess = {on_parsed, on_der, on_skolem};
     }
 
     ~observing() {
         caffeine::preprocess = {};
         caffeine::observe = {};
+        caffeine::audit = nullptr;
         active = nullptr;
     }
 };
@@ -234,6 +238,8 @@ rust::String solve_query(rust::Str input, rust::Vec<rust::String>& assertions,
     const auto result = caffeine::solve_close(context.value, query.c_str(), rlimit, on_solver_snapshot);
     if (state.error)
         throw std::runtime_error(state.error);
+    if (!scope.report.balanced())
+        throw std::runtime_error("incomplete native exit accounting");
     if (assertions.size() != 3)
         throw std::runtime_error("incomplete close snapshots");
     if (state.truncated)

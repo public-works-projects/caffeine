@@ -3572,7 +3572,7 @@ namespace smt {
         unsigned qhead = 0;
         do {
             reduce_assertions();
-            if (get_cancel_flag())
+            if (get_cancel_flag()) 
                 return;
             if (m_asserted_formulas.inconsistent()) {
                 if (m_conflict == null_b_justification)

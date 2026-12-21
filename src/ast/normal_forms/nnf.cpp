@@ -80,10 +80,13 @@ class skolemizer {
 
 
     void process(quantifier * q, expr_ref & r, proof_ref & p) {
+        // CAFFEINE-HOOK: nnf.skolemization_exit
+        caffeine::exit_guard report(caffeine::site::skolem_process);
         if (q->get_kind() == lambda_k) {
             TRACE(nnf, tout << expr_ref(q, m) << "\n";);
             r = q;
             p = nullptr;
+            report.finish(caffeine::outcome::unsupported_kind);
             return;
         }
         m_uv.reset();
@@ -160,6 +163,7 @@ class skolemizer {
             else
                 p = m.mk_skolemization(q, r);
         }
+        report.finish(args.empty() ? caffeine::outcome::skolem_constants : caffeine::outcome::skolem_functions);
     }
 
 public:
@@ -178,17 +182,21 @@ public:
     }
 
     void operator()(quantifier * q, expr_ref & r, proof_ref & p) {
+        // CAFFEINE-HOOK: nnf.skolem_cache_exit
+        caffeine::exit_guard report(caffeine::site::skolem_cache);
         r = m_cache.find(q);
         if (r.get() != nullptr) {
             p = nullptr;
             if (m_proofs_enabled)
                 p = static_cast<proof*>(m_cache_pr.find(q));
+            report.finish(caffeine::outcome::cached);
         }
         else {
             process(q, r, p);
             m_cache.insert(q, r);
             if (m_proofs_enabled)
                 m_cache_pr.insert(q, p);
+            report.finish(caffeine::outcome::complete);
         }
     }
 

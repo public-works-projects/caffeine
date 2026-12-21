@@ -166,9 +166,12 @@ void der::operator()(quantifier * q, expr_ref & r, proof_ref & pr) {
 }
 
 void der::reduce1(quantifier * q, expr_ref & r, proof_ref & pr) {
+    // CAFFEINE-HOOK: der.reduction_exit
+    caffeine::exit_guard report(caffeine::site::der_pass);
     if (!is_forall(q) && !is_exists(q)) {
         pr = nullptr;
         r  = q;
+        report.finish(caffeine::outcome::unsupported_kind);
         return;
     }
 
@@ -177,10 +180,14 @@ void der::reduce1(quantifier * q, expr_ref & r, proof_ref & pr) {
     var * v = nullptr;
     expr_ref t(m);
 
-    if (is_forall(q) && is_var_diseq(e, num_decls, v, t) && !has_quantifiers(t) && !occurs(v, t))
+    if (is_forall(q) && is_var_diseq(e, num_decls, v, t) && !has_quantifiers(t) && !occurs(v, t)) {
         r = m.mk_false();
-    else if (is_exists(q) && is_var_eq(e, num_decls, v, t) && !has_quantifiers(t) && !occurs(v, t))
+        report.finish(caffeine::outcome::unit_false);
+    }
+    else if (is_exists(q) && is_var_eq(e, num_decls, v, t) && !has_quantifiers(t) && !occurs(v, t)) {
         r = m.mk_true();
+        report.finish(caffeine::outcome::unit_true);
+    }
     else {
         expr_ref_vector literals(m);
         if (is_forall(q))
@@ -224,11 +231,15 @@ void der::reduce1(quantifier * q, expr_ref & r, proof_ref & pr) {
             if (!m_order.empty()) {
                 create_substitution(largest_vinx + 1);
                 apply_substitution(q, literals, is_forall(q), r);
+                report.finish(caffeine::outcome::substituted);
             }
+            else
+                report.finish(caffeine::outcome::rejected_candidates);
         }
         else {
             TRACE(der_bug, tout << "Did not find any diseq\n" << mk_pp(q, m) << "\n";);
             r = q;
+            report.finish(caffeine::outcome::no_candidates);
         }
     }
     // Remark: get_elimination_order/top-sort checks for cycles, but it is not invoked for unit clauses.
@@ -375,6 +386,7 @@ void der::create_substitution(unsigned sz) {
 }
 
 void der::apply_substitution(quantifier * q, expr_ref_vector& literals, bool is_or, expr_ref & r) {
+    caffeine::exit_guard report(caffeine::site::der_apply);
     unsigned num_args = literals.size();
 
     // get a new expression
@@ -401,17 +413,24 @@ void der::apply_substitution(quantifier * q, expr_ref_vector& literals, bool is_
         new_no_patterns.push_back(m_subst(q->get_no_pattern(j), m_subst_map.size(), m_subst_map.data()));
     }
 
-    expr_ref rewritten(m.update_quantifier(q, new_patterns.size(), new_patterns.data(),
-                                           new_no_patterns.size(), new_no_patterns.data(), new_e), m);
-    // The current quantifier can be owned solely by r on a repeat pass.
+    auto update = [&] {
+        return m.update_quantifier(q, new_patterns.size(), new_patterns.data(),
+                                   new_no_patterns.size(), new_no_patterns.data(), new_e);
+    };
     // CAFFEINE-HOOK: der.applied_substitution
-    if (caffeine::preprocess.der)
+    if (caffeine::preprocess.der) {
+        // The current quantifier can be owned solely by r on a repeat pass.
+        expr_ref rewritten(update(), m);
         for (unsigned index : m_order) {
             const unsigned binder = q->get_num_decls() - index - 1;
             const unsigned slot = m_subst_map.size() - index - 1;
             caffeine::preprocess.der(m, *q, binder, *m_subst_map.get(slot));
         }
-    r = std::move(rewritten);
+        r = std::move(rewritten);
+    }
+    else
+        r = update();
+    report.finish(caffeine::outcome::substituted);
 }
 
 

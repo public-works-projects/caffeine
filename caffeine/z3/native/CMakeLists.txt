@@ -8,5 +8,11 @@ target_link_libraries(caffeine_native PRIVATE z3_common api extra_cmds z3_opt sa
 add_executable(caffeine_hooks_test EXCLUDE_FROM_ALL hooks_test.cpp)
 target_link_libraries(caffeine_hooks_test PRIVATE z3_common)
 target_include_directories(caffeine_hooks_test PRIVATE "../../../src")
+
+add_executable(caffeine_hooks_live_test EXCLUDE_FROM_ALL hooks_live_test.cpp)
+target_link_libraries(caffeine_hooks_live_test PRIVATE caffeine_native z3_common)
+target_include_directories(caffeine_hooks_live_test PRIVATE "../../../src")
+add_dependencies(caffeine_hooks_test caffeine_hooks_live_test)
 enable_testing()
 add_test(NAME caffeine_hooks COMMAND caffeine_hooks_test)
+add_test(NAME caffeine_hooks_live COMMAND caffeine_hooks_live_test)
