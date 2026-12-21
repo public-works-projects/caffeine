@@ -1,0 +1,129 @@
+use super::Env;
+use crate::core::{BOOL, EXPRESSION_DEPTH, Kind, Locals, Term, expect_sort};
+use crate::syntax::{Error, Expr, Param, Pos};
+
+impl Env {
+    pub fn lower(&self, e: &Expr, locals: &Locals, pos: Pos) -> Result<Term, Error> {
+        self.lower_at(e, locals, &mut Vec::new(), pos, 0)
+    }
+
+    fn lower_at(
+        &self,
+        expr: &Expr,
+        locals: &Locals,
+        bound: &mut Vec<Param>,
+        pos: Pos,
+        depth: usize,
+    ) -> Result<Term, Error> {
+        if depth >= EXPRESSION_DEPTH {
+            return Err(pos.error("expression nesting limit exceeded"));
+        }
+        let child_depth = depth + 1;
+        match expr {
+            Expr::Name(name) => self.lower_name(name, locals, bound, pos),
+            Expr::App(name, args) => {
+                if locals.contains_key(name) || bound.iter().any(|p| p.name == *name) {
+                    return Err(
+                        pos.error(format!("local `{name}` cannot be applied as a function"))
+                    );
+                }
+                let args = args
+                    .iter()
+                    .map(|arg| self.lower_at(arg, locals, bound, pos, child_depth))
+                    .collect::<Result<Vec<_>, _>>()?;
+                self.lower_app(name, args, pos)
+            }
+            Expr::Eq(left, right) | Expr::Or(left, right) | Expr::Imp(left, right) => {
+                let left = self.lower_at(left, locals, bound, pos, child_depth)?;
+                let right = self.lower_at(right, locals, bound, pos, child_depth)?;
+                lower_connective(expr, left, right, pos)
+            }
+            Expr::Forall(param, body) => {
+                self.lower_forall(param, body, locals, bound, pos, child_depth)
+            }
+            Expr::False => Ok(Term::new(BOOL, Kind::False)),
+        }
+    }
+
+    fn lower_name(
+        &self,
+        name: &str,
+        locals: &Locals,
+        bound: &[Param],
+        pos: Pos,
+    ) -> Result<Term, Error> {
+        if let Some((index, param)) = bound.iter().rev().enumerate().find(|(_, p)| p.name == name) {
+            return Ok(Term::new(param.sort.as_str(), Kind::Bound(index)));
+        }
+        if let Some(sort) = locals.get(name) {
+            self.require_sort(sort, pos)?;
+            return Ok(Term::new(sort.as_str(), Kind::Local(name.into())));
+        }
+        self.lower_app(name, Vec::new(), pos)
+    }
+
+    fn lower_forall(
+        &self,
+        param: &Param,
+        body: &Expr,
+        locals: &Locals,
+        bound: &mut Vec<Param>,
+        pos: Pos,
+        child_depth: usize,
+    ) -> Result<Term, Error> {
+        self.require_fresh(&param.name, pos)?;
+        self.require_sort(&param.sort, pos)?;
+        if locals.contains_key(&param.name) || bound.iter().any(|p| p.name == param.name) {
+            return Err(pos.error(format!("binder `{}` shadows a local", param.name)));
+        }
+        bound.push(param.clone());
+        let body = self.lower_at(body, locals, bound, pos, child_depth);
+        bound.pop();
+        let body = body?;
+        expect_sort(&body, BOOL, pos)?;
+        Ok(Term::new(
+            BOOL,
+            Kind::Forall(param.sort.as_str().into(), body),
+        ))
+    }
+
+    fn lower_app(&self, name: &str, args: Vec<Term>, pos: Pos) -> Result<Term, Error> {
+        let signature = self
+            .signatures
+            .get(name)
+            .ok_or_else(|| pos.error(format!("unknown term or function `{name}`")))?;
+        if args.len() != signature.inputs.len() {
+            return Err(pos.error(format!(
+                "`{name}` expects {} arguments, got {}",
+                signature.inputs.len(),
+                args.len()
+            )));
+        }
+        for (arg, input) in args.iter().zip(&signature.inputs) {
+            expect_sort(arg, input, pos)?;
+        }
+        Ok(Term::new(
+            signature.output.as_str(),
+            Kind::App(name.into(), args),
+        ))
+    }
+}
+
+fn lower_connective(expr: &Expr, left: Term, right: Term, pos: Pos) -> Result<Term, Error> {
+    let kind = match expr {
+        Expr::Eq(_, _) => {
+            expect_sort(&right, left.sort(), pos)?;
+            Kind::Eq(left, right)
+        }
+        _ => {
+            expect_sort(&left, BOOL, pos)?;
+            expect_sort(&right, BOOL, pos)?;
+            if matches!(expr, Expr::Or(..)) {
+                Kind::Or(left, right)
+            } else {
+                Kind::Imp(left, right)
+            }
+        }
+    };
+    Ok(Term::new(BOOL, kind))
+}
