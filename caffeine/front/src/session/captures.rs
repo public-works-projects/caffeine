@@ -55,7 +55,7 @@ fn identifier(id: &Value) -> Option<String> {
         return Some(format!("#{n}"));
     }
     let text = id.as_str()?;
-    if text.starts_with('#') {
+    if text.starts_with(['#', '"']) || text.contains(char::is_control) {
         Some(format!("{text:?}"))
     } else {
         Some(text.into())
@@ -208,6 +208,8 @@ mod tests {
     fn metadata_preserves_numeric_and_text_id_distinctions() {
         assert_eq!(identifier(&json!({"int":17})).unwrap(), "#17");
         assert_eq!(identifier(&json!("#17")).unwrap(), r##""#17""##);
+        assert_ne!(identifier(&json!("#17")), identifier(&json!(r##""#17""##)));
+        assert!(!identifier(&json!("a\nb")).unwrap().contains('\n'));
         let rows = snapshots(&["[]".into(), "[1]".into(), "[]".into()], &[]).unwrap();
         assert!(
             rows[2]["changes"][0]
