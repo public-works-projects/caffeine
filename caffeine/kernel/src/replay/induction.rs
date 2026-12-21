@@ -3,7 +3,7 @@
 //! specializations of the property at immediate fields of the same datatype.
 use super::{Context, Evidence};
 use crate::core::Term;
-use crate::syntax::{Case, Constructor, Expr, Proof, ProofKind};
+use crate::syntax::{Case, Constructor, Expr, Pos, Proof, ProofKind};
 use crate::{Names, Result};
 use std::collections::BTreeMap;
 
@@ -24,38 +24,8 @@ impl Context<'_> {
             return Err(proof.pos.error("expected a structural induction proof"));
         };
         let pos = proof.pos;
-        let sort = self
-            .locals
-            .get(var)
-            .ok_or_else(|| pos.error(format!("unknown induction parameter '{var}'")))?;
-        let constructors = self.theory.env.constructors(sort).ok_or_else(|| {
-            pos.error(format!(
-                "induction requires a finite-tree datatype, '{sort}' has no checked constructors"
-            ))
-        })?;
-
-        // Any premise mentioning the scrutinee must become part of the
-        // induction property. Otherwise the IH could silently assume the
-        // parent's premise when used at a child.
-        let mut generalized = Names::new();
-        let mut property = goal.clone();
-        for name in generalizing.iter().rev() {
-            let h = self
-                .proofs
-                .get(name)
-                .ok_or_else(|| pos.error(format!("unknown premise '{name}'")))?;
-            if !generalized.insert(name.clone()) {
-                return Err(pos.error(format!("duplicate generalized premise '{name}'")));
-            }
-            property = Term::imp(h.formula.clone(), property);
-        }
-        for (name, h) in &self.proofs {
-            if h.formula.contains_local(var) && !generalized.contains(name) {
-                return Err(pos.error(format!(
-                    "premise '{name}' depends on '{var}', include it in 'generalizing'"
-                )));
-            }
-        }
+        let (sort, constructors) = self.induction_datatype(var, pos)?;
+        let property = self.induction_property(var, generalizing, goal, pos)?;
         log.push(format!("induction property on {var} : {property}"));
         let mut seen = Names::new();
         for case in cases {
@@ -95,6 +65,51 @@ impl Context<'_> {
             }
         }
         Ok(())
+    }
+
+    fn induction_datatype(&self, var: &str, pos: Pos) -> Result<(&str, &[Constructor])> {
+        let sort = self
+            .locals
+            .get(var)
+            .ok_or_else(|| pos.error(format!("unknown induction parameter '{var}'")))?;
+        let constructors = self.theory.env.constructors(sort).ok_or_else(|| {
+            pos.error(format!(
+                "induction requires a finite-tree datatype, '{sort}' has no checked constructors"
+            ))
+        })?;
+        Ok((sort, constructors))
+    }
+
+    fn induction_property(
+        &self,
+        var: &str,
+        generalizing: &[String],
+        goal: &Term,
+        pos: Pos,
+    ) -> Result<Term> {
+        // Any premise mentioning the scrutinee must become part of the
+        // induction property. Otherwise the IH could silently assume the
+        // parent's premise when used at a child.
+        let mut generalized = Names::new();
+        let mut property = goal.clone();
+        for name in generalizing.iter().rev() {
+            let h = self
+                .proofs
+                .get(name)
+                .ok_or_else(|| pos.error(format!("unknown premise '{name}'")))?;
+            if !generalized.insert(name.clone()) {
+                return Err(pos.error(format!("duplicate generalized premise '{name}'")));
+            }
+            property = Term::imp(h.formula.clone(), property);
+        }
+        for (name, h) in &self.proofs {
+            if h.formula.contains_local(var) && !generalized.contains(name) {
+                return Err(pos.error(format!(
+                    "premise '{name}' depends on '{var}', include it in 'generalizing'"
+                )));
+            }
+        }
+        Ok(property)
     }
 
     fn case_context(

@@ -1,5 +1,6 @@
 //! Bidirectional checking. Applications synthesize a formula. Introductions,
 //! congruence and induction check against a known goal.
+mod application;
 mod export;
 mod induction;
 
@@ -120,16 +121,7 @@ impl Context<'_> {
         use ProofKind::*;
         let pos = p.pos;
         match &p.kind {
-            Block(steps, last) => {
-                let mut inner = self.clone();
-                for (name, value) in steps {
-                    inner.fresh(name, value.pos)?;
-                    let evidence = inner.infer(value, log)?;
-                    log.push(format!("have {name} : {}", evidence.formula));
-                    inner.proofs.insert(name.clone(), evidence);
-                }
-                inner.prove(last, goal, log)
-            }
+            Block(steps, last) => self.prove_block(steps, last, goal, log),
             Apply(..) => {
                 let e = self.infer(p, log)?;
                 self.verify(&e.formula, goal, pos)?;
@@ -152,95 +144,61 @@ impl Context<'_> {
                 })?;
                 self.prove(sub, if matches!(p.kind, OrLeft(_)) { a } else { b }, log)
             }
-            Fun(binders, body) => {
-                let mut inner = self.clone();
-                let mut target = goal.clone();
-                for name in binders {
-                    inner.fresh(name, pos)?;
-                    let ty = inner.norm(&target, pos)?;
-                    if let Some(sort) = ty.as_forall() {
-                        // Fresh in the entire context, including all open assumptions.
-                        inner.locals.insert(name.clone(), sort.to_string());
-                        let local =
-                            self.theory
-                                .env
-                                .lower(&Expr::Name(name.clone()), &inner.locals, pos)?;
-                        target = ty.instantiate(&local);
-                    } else if let Some((premise, conclusion)) = ty.as_imp() {
-                        inner
-                            .proofs
-                            .insert(name.clone(), Evidence::local(premise.clone()));
-                        target = conclusion.clone();
-                    } else {
-                        return Err(pos.error(format!("cannot introduce '{name}' into {target}")));
-                    }
-                }
-                inner.prove(body, &target, log)
-            }
+            Fun(binders, body) => self.introduce(binders, body, goal, pos, log),
             Congr(f, slots, proofs) => self.congruence(f, slots, proofs, goal, pos, log),
             Induction { .. } => Err(pos.error("induction must be the outer proof of the theorem")),
             Auto { .. } => Err(unresolved_auto(pos)),
         }
     }
 
-    fn infer(&self, p: &Proof, log: &mut Vec<String>) -> Result<Evidence> {
-        if matches!(p.kind, ProofKind::Auto { .. }) {
-            return Err(unresolved_auto(p.pos));
+    fn prove_block(
+        &self,
+        steps: &[(String, Proof)],
+        last: &Proof,
+        goal: &Term,
+        log: &mut Vec<String>,
+    ) -> Result<Names> {
+        let mut inner = self.clone();
+        for (name, value) in steps {
+            inner.fresh(name, value.pos)?;
+            let evidence = inner.infer(value, log)?;
+            log.push(format!("have {name} : {}", evidence.formula));
+            inner.proofs.insert(name.clone(), evidence);
         }
-        let ProofKind::Apply(name, groups) = &p.kind else {
-            return Err(p.pos.error(
-                "this proof needs an expected goal; use it in an exact step or as an argument",
-            ));
-        };
-        let mut evidence = if let Some(local) = self.proofs.get(name) {
-            local.clone()
-        } else if let Some(fact) = self.theory.facts.get(name) {
-            Evidence {
-                formula: fact.statement.clone(),
-                used: Names::from([name.clone()]),
-            }
-        } else {
-            return Err(p.pos.error(format!("unknown proof '{name}' (only earlier declarations and local hypotheses are available)")));
-        };
-        for group in groups {
-            if group.is_empty() {
-                return Err(p.pos.error(format!("empty argument group on '{name}'")));
-            }
-            for arg in group {
-                let pos = arg.pos;
-                // Preserve named premises in diagnostics. Unfold only if the
-                // connective is hidden behind a checked definition.
-                let f = &evidence.formula;
-                let expanded;
-                let head = if f.as_forall().is_some() || f.as_imp().is_some() {
-                    f
-                } else {
-                    expanded = self.norm(f, pos)?;
-                    &expanded
-                };
-                evidence.formula = if let Some(sort) = head.as_forall() {
-                    let value = self.theory.env.lower(&as_expr(arg)?, &self.locals, pos)?;
-                    if value.sort() != sort {
-                        return Err(pos.error(format!(
-                            "'{name}' expects sort {sort}, found {} for {value}",
-                            value.sort()
-                        )));
-                    }
-                    head.instantiate(&value)
-                } else if let Some((premise, conclusion)) = head.as_imp() {
-                    let used = self.prove(arg, premise, log).map_err(|mut e| {
-                        e.message =
-                            format!("applying '{name}' requires {premise}\n  {}", e.message);
-                        e
-                    })?;
-                    evidence.used.extend(used);
-                    conclusion.clone()
-                } else {
-                    return Err(pos.error(format!("'{name}' has no further arguments at {f}")));
-                };
+        inner.prove(last, goal, log)
+    }
+
+    fn introduce(
+        &self,
+        binders: &[String],
+        body: &Proof,
+        goal: &Term,
+        pos: Pos,
+        log: &mut Vec<String>,
+    ) -> Result<Names> {
+        let mut inner = self.clone();
+        let mut target = goal.clone();
+        for name in binders {
+            inner.fresh(name, pos)?;
+            let ty = inner.norm(&target, pos)?;
+            if let Some(sort) = ty.as_forall() {
+                // Fresh in the entire context, including all open assumptions.
+                inner.locals.insert(name.clone(), sort.to_string());
+                let local = self
+                    .theory
+                    .env
+                    .lower(&Expr::Name(name.clone()), &inner.locals, pos)?;
+                target = ty.instantiate(&local);
+            } else if let Some((premise, conclusion)) = ty.as_imp() {
+                inner
+                    .proofs
+                    .insert(name.clone(), Evidence::local(premise.clone()));
+                target = conclusion.clone();
+            } else {
+                return Err(pos.error(format!("cannot introduce '{name}' into {target}")));
             }
         }
-        Ok(evidence)
+        inner.prove(body, &target, log)
     }
 
     fn congruence(
@@ -283,27 +241,6 @@ impl Context<'_> {
         }
         Ok(used)
     }
-}
-
-// A proof application can carry both term and deduction arguments. Only
-// first-order names and function applications inhabit a term position.
-fn as_expr(p: &Proof) -> Result<Expr> {
-    if matches!(p.kind, ProofKind::Auto { .. }) {
-        return Err(unresolved_auto(p.pos));
-    }
-    if let ProofKind::Apply(name, groups) = &p.kind {
-        match groups.as_slice() {
-            [] => return Ok(Expr::Name(name.clone())),
-            [args] => {
-                return Ok(Expr::App(
-                    name.clone(),
-                    args.iter().map(as_expr).collect::<Result<_>>()?,
-                ));
-            }
-            _ => {}
-        }
-    }
-    Err(p.pos.error("expected a first-order term"))
 }
 
 fn unresolved_auto(pos: Pos) -> crate::syntax::Error {
