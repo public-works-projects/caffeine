@@ -139,7 +139,7 @@ impl Query {
             if let Some(expr) = goal.hypotheses.get(n)
                 && seen.insert(n)
             {
-                let source = requires
+                let mut source = requires
                     .iter()
                     .find(|(k, _)| k == n)
                     .map(|(_, e)| binders(prefix, e))
@@ -151,6 +151,11 @@ impl Query {
                     });
                 let key = format!("{}/{n}", goal.theorem);
                 let patterns = doc.triggers.get(&key).map_or(&[][..], Vec::as_slice);
+                // Substituting a quantified Bool argument can introduce or
+                // duplicate binders. Never shift a later name onto that prefix.
+                if patterns.is_empty() && source.len() != binders(&[], expr).len() {
+                    source.clear();
+                }
                 let patterns = super::pattern::prepare(patterns, &source, goal, arm)?;
                 let label = if n.starts_with('$') { "" } else { n };
                 self.assert(label, &source, &patterns, expr);

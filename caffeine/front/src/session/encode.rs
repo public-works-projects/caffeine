@@ -27,38 +27,38 @@ pub fn symbol(s: &str) -> String {
 
 pub fn binders(decls: &[Decl], formula: &Expr) -> Vec<Param> {
     let mut names = Vec::new();
-    fn visit(decls: &[Decl], body: &Expr, names: &mut Vec<Param>) {
-        // Recover binder spellings from one equation expansion, even in a
-        // compound premise. Deeper or structural expansion uses fresh names.
-        if let Expr::App(f, _) = body
-            && let Some(Decl {
-                kind: DeclKind::Def(_, _, eq),
-                ..
-            }) = decls.iter().find(|d| d.name == *f)
-            && eq.len() == 1
-        {
-            visit(&[], &eq[0].rhs, names);
-            return;
-        }
+    // This is a naming hint, independent of the kernel's normalization.
+    // Follow ordinary definition bodies through the earlier declaration
+    // prefix. Bound the work even for a chain that duplicates its inputs.
+    let mut pending = vec![(decls, formula)];
+    for _ in 0..4096 {
+        let Some((prefix, body)) = pending.pop() else {
+            return names;
+        };
         match body {
             Expr::Forall(p, b) => {
                 names.push(p.clone());
-                visit(decls, b, names);
+                pending.push((prefix, b));
             }
             Expr::Imp(a, b) | Expr::Or(a, b) | Expr::Eq(a, b) => {
-                visit(decls, a, names);
-                visit(decls, b, names);
+                pending.push((prefix, b));
+                pending.push((prefix, a));
             }
-            Expr::App(_, args) => {
-                for a in args {
-                    visit(decls, a, names);
+            Expr::Name(f) | Expr::App(f, _) => {
+                if let Some((i, d)) = prefix.iter().enumerate().find(|(_, d)| d.name == *f)
+                    && let DeclKind::Def(_, _, eq) = &d.kind
+                    && eq.len() == 1
+                    && matches!(&eq[0].lhs,Expr::App(_,ps) if ps.iter().all(|p|matches!(p,Expr::Name(_))))
+                {
+                    pending.push((&prefix[..i], &eq[0].rhs));
+                } else if let Expr::App(_, args) = body {
+                    pending.extend(args.iter().rev().map(|a| (prefix, a)));
                 }
             }
             _ => {}
         }
     }
-    visit(decls, formula, &mut names);
-    names
+    Vec::new()
 }
 
 pub struct Formula<'a> {

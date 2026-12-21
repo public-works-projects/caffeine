@@ -108,3 +108,48 @@ theorem pair() {
     let lines = hints::propose(&src, &doc, &doc.slots[0], &goal, &events, &q.order).unwrap();
     assert_eq!(lines, ["use no(a, b)"]);
 }
+
+#[test]
+fn nested_definitions_do_not_shift_the_next_source_binder() {
+    let src = "sort A
+predicate P(A)
+predicate Q(A)
+def inner(a: A) -> Bool {
+    inner(a) = exists x: A. P(x)
+}
+def someP(a: A) -> Bool {
+    someP(a) = inner(a)
+}
+theorem t(a: A) {
+    h: someP(a) implies forall y: A. Q(y)
+    show false
+    close
+}";
+    let page = run(src, false).unwrap();
+    let script = page["cases"][0]["smt"].as_str().unwrap();
+    assert!(
+        script.contains("(P x)") && script.contains("(Q y)"),
+        "{script}"
+    );
+}
+
+#[test]
+fn solver_names_cannot_shift_past_a_quantified_argument() {
+    for (def, call) in [
+        ("def some() -> Bool { some() = exists x: A. P(x) }", "some"),
+        (
+            "def id(b: Bool) -> Bool { id(b) = b }",
+            "id(exists x: A. P(x))",
+        ),
+    ] {
+        let src = format!(
+            "sort A\npredicate P(A)\npredicate Q(A)\n{def}\ntheorem t() {{\n    h: {call} implies forall y: A. Q(y)\n    show false\n    close\n}}"
+        );
+        let page = run(&src, false).unwrap();
+        let script = page["cases"][0]["smt"].as_str().unwrap();
+        assert!(
+            !script.contains("(P y)") && script.contains("(P "),
+            "{script}"
+        );
+    }
+}

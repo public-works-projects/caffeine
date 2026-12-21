@@ -28,6 +28,7 @@ GRAMMARS = {
 FUNCTIONS = {
     "function_item", "function_definition", "closure_expression", "lambda_expression", "lambda",
     "function_declaration", "function_expression", "method_definition", "arrow_function",
+    "generator_function_declaration", "generator_function",
 }
 
 
