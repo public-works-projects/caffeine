@@ -4,7 +4,6 @@
 
 class ast_manager;
 namespace smt {
-class context;
 class fingerprint;
 }
 
@@ -12,7 +11,6 @@ namespace caffeine {
 enum class outcome {
     complete,
     cancel,
-    reentrant,
     resource_limit,
     instance_limit,
     inconsistent,
@@ -25,8 +23,6 @@ enum class outcome {
 };
 
 struct hooks {
-    // smt.reduced_assertions, context::internalize_assertions after reduction.
-    void (*snapshot)(smt::context const&, bool) noexcept = nullptr;
     // qi.queued, qi_queue::insert. qi.deferred and qi.disposition,
     // qi_queue::instantiate. Dispositions cover both queue overloads.
     void (*instance)(ast_manager&, smt::fingerprint const*, outcome) noexcept = nullptr;

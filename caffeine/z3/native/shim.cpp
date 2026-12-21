@@ -8,7 +8,6 @@
 #include "ast/caffeine_preprocess.h"
 #include "smt/caffeine_hooks.h"
 #include "smt/fingerprints.h"
-#include "smt/smt_context.h"
 #include "solver/solver.h"
 
 #include <atomic>
@@ -48,7 +47,6 @@ const char* name(outcome reason) {
     switch (reason) {
     case outcome::complete: return "complete";
     case outcome::cancel: return "cancel";
-    case outcome::reentrant: return "reentrant";
     case outcome::resource_limit: return "resource_limit";
     case outcome::instance_limit: return "instance_limit";
     case outcome::inconsistent: return "inconsistent";
@@ -68,7 +66,6 @@ struct capture {
     rust::Vec<rust::String>& assertions;
     rust::Vec<rust::String>& events;
     size_t bytes = 0;
-    bool captured = false;
     bool recording = false;
     bool truncated = false;
     const char* error = nullptr;
@@ -107,23 +104,6 @@ void record(ast_manager* expected, Read&& read) noexcept {
         on_fault("exception while recording solver observation");
     }
     active->recording = false;
-}
-
-void on_snapshot(smt::context const& context, bool inconsistent) noexcept {
-    const auto count = context.get_num_asserted_formulas();
-    record(&context.get_manager(), [&](capture& state) {
-        if (state.captured)
-            return;
-        state.captured = true;
-        const auto kind = inconsistent ? "inconsistent " : "reduced ";
-        state.append(state.events, std::string("snapshot (") + kind + std::to_string(count) + ")");
-        for (unsigned i = 0; i < count && !state.truncated; ++i) {
-            std::ostringstream display;
-            // The SMT-LIB printer allocates format nodes in the format manager.
-            display << mk_ismt2_pp(context.get_asserted_formula(i), state.owner);
-            state.append(state.assertions, display.str());
-        }
-    });
 }
 
 template <typename Item>
@@ -220,11 +200,10 @@ struct context_handle {
 };
 
 struct observing {
-    explicit observing(capture& state, bool close) {
+    explicit observing(capture& state) {
         active = &state;
-        caffeine::observe = {close ? nullptr : on_snapshot, on_instance, on_batch, on_fault};
-        if (close)
-            caffeine::preprocess = {on_parsed, on_der, on_skolem};
+        caffeine::observe = {on_instance, on_batch, on_fault};
+        caffeine::preprocess = {on_parsed, on_der, on_skolem};
     }
 
     ~observing() {
@@ -242,32 +221,21 @@ rust::String solve_query(rust::Str input, rust::Vec<rust::String>& assertions,
     const std::string query(input);
     if (query.find('\0') != std::string::npos)
         throw std::runtime_error("query contains a NUL byte");
+    if (!query.starts_with(close_prefix))
+        throw std::runtime_error("missing close query header");
+    const auto rlimit = close_rlimit(query);
 
     context_handle context{Z3_mk_context(nullptr)};
     if (!context.value)
         throw std::runtime_error("could not create Z3 context");
     Z3_set_error_handler(context.value, nullptr);
-    const bool close = query.starts_with(close_prefix);
     capture state{context.value, mk_c(context.value)->m(), assertions, events};
-    observing scope(state, close);
-    std::string close_result;
-    const char* result;
-    if (close) {
-        close_result = caffeine::solve_close(
-            context.value, query.c_str(), close_rlimit(query), on_solver_snapshot);
-        result = close_result.c_str();
-    }
-    else
-        result = Z3_eval_smtlib2_string(context.value, query.c_str());
-    const auto code = Z3_get_error_code(context.value);
+    observing scope(state);
+    const auto result = caffeine::solve_close(context.value, query.c_str(), rlimit, on_solver_snapshot);
     if (state.error)
         throw std::runtime_error(state.error);
-    if (code != Z3_OK)
-        throw std::runtime_error(Z3_get_error_msg(context.value, code));
-    if (close && assertions.size() != 3)
+    if (assertions.size() != 3)
         throw std::runtime_error("incomplete close snapshots");
-    if (!result)
-        throw std::runtime_error("empty native response");
     if (state.truncated)
         state.events.push_back(rust::String("truncated (observation_limit)"));
     return rust::String(result);

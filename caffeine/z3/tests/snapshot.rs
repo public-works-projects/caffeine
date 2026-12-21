@@ -3,11 +3,8 @@
 #[test]
 fn actual_snapshot_and_binding_order() {
     let observed = caffeine_z3::solve(
-        "
-(set-option :auto-config false)
-(set-option :smt.mbqi false)
-(set-option :smt.threads 1)
-(set-option :rlimit 100000)
+        "; caffeine-close
+; rlimit 100000
 (declare-sort A 0)
 (declare-fun P (A A) Bool)
 (declare-fun Q (A A) Bool)
@@ -17,20 +14,21 @@ fn actual_snapshot_and_binding_order() {
   (! (=> (P x y) (Q x y)) :pattern ((P x y)) :qid cf_step)))
 (assert (P cf_a cf_b))
 (assert (not (Q cf_a cf_b)))
-(check-sat-using smt)
 ",
     )
     .unwrap();
-    assert_eq!(observed.output.trim(), "unsat");
+    assert_eq!(observed.output.lines().next(), Some("unsat"));
+    let [parsed, asserted, returned] = observed.assertions.as_slice() else {
+        panic!("expected three snapshots, got {:?}", observed.assertions);
+    };
+    for stage in [parsed, asserted, returned] {
+        assert!(stage.starts_with("[[\"forall\""), "{stage}");
+        assert!(stage.contains("\"qid\":\"cf_step\""), "{stage}");
+        assert!(stage.contains("\"patterns\":[[[\"app\",\"P\""), "{stage}");
+    }
     assert!(
-        observed
-            .assertions
-            .iter()
-            .any(|item| item.contains(":qid cf_step")
-                && item.contains(":pattern")
-                && item.contains("(or ")),
-        "{:?}",
-        observed.assertions
+        parsed.contains("\"app\",\"=>\"") && asserted.contains("\"app\",\"or\""),
+        "{parsed}\n{asserted}"
     );
     assert!(
         observed
