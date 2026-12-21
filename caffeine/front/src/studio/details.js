@@ -34,7 +34,7 @@ export function inspectPayload(goal, stage, index, view) {
                 text: snapshot?.[view] || "",
                 snapshot: !!snapshot,
                 changes: snapshot?.changes,
-                error: snapshot?.error,
+                error: snapshot?.[view + "_error"] || snapshot?.error,
             };
         }
         case "query": return {text: goal.query || "", snapshot: true};
@@ -81,12 +81,12 @@ function proofContents(content, goal) {
         content.append(node("p", "This proof has no explicit use lines.", "empty"));
     }
     if (goal.omitted?.length) {
-        content.append(detailBlock("Quantified facts available through use", goal.omitted));
+        content.append(detailBlock("Premises outside automatic ground checking", goal.omitted));
     }
     if (goal.lines?.length) {
         content.append(detailBlock("Proposed source lines", goal.preview_effects?.length ? goal.preview_effects : goal.lines));
     }
-    if (goal.aliases?.length) content.append(detailBlock("Witness names in this run", goal.aliases));
+    if (goal.aliases?.length) content.append(detailBlock("Binder and witness names in this run", goal.aliases));
 }
 
 function warningsFor(goal) {
@@ -110,12 +110,13 @@ export function stageContents(goal, stage, payload, copy) {
     if (stage === "proof") {
         proofContents(content, goal);
     } else if (stage === "events") {
-        if (goal.aliases?.length) content.append(detailBlock("Witness names in this run", goal.aliases));
+        if (goal.aliases?.length) content.append(detailBlock("Binder and witness names in this run", goal.aliases));
         if (goal.observations?.length) content.append(detailBlock("Solver observations", goal.observations));
         else content.append(node("p", emptyMessage(goal, stage), "empty"));
     } else {
         if (payload.changes?.length) content.append(detailBlock("Observed changes", payload.changes));
-        if (payload.text || payload.notice) codeContents(content, payload, stage === "input" && !goal.checked);
+        if (payload.error) content.append(node("p", payload.error, "notice open"));
+        else if (payload.text || payload.notice) codeContents(content, payload, stage === "input" && !goal.checked);
         else content.append(node("p", emptyMessage(goal, stage), "empty"));
         if (stage === "query" && goal.smt) content.append(rawQuery(goal.smt, !!goal.solver, copy));
     }
