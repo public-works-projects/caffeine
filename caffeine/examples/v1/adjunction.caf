@@ -1,0 +1,33 @@
+// PPA, Proposition 4.20 (fragment). Fixed orders and maps.
+sort L
+sort M
+function alpha(L) -> M
+function gamma(M) -> L
+predicate leL(L, L)
+predicate leM(M, M)
+rule reflM(z: M) { leM(z, z) }
+rule transL(x: L, y: L, z: L) {
+    leL(x, y) implies (leL(y, z) implies leL(x, z))
+}
+rule toRight(x: L, z: M) {
+    leM(alpha(x), z) implies leL(x, gamma(z))
+}
+rule toLeft(x: L, z: M) {
+    leL(x, gamma(z)) implies leM(alpha(x), z)
+}
+
+theorem unit(x: L) {
+    show leL(x, gamma(alpha(x)))
+    use reflM(alpha(x))
+    use toRight(x, alpha(x))
+    close
+}
+
+theorem alphaMonotone(x: L, y: L) {
+    h: leL(x, y)
+    show leM(alpha(x), alpha(y))
+    use unit(y)
+    use transL(x, y, gamma(alpha(y)))
+    use toLeft(x, alpha(y))
+    close
+}

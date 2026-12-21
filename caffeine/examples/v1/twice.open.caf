@@ -1,0 +1,15 @@
+sort A
+function f(A) -> A
+predicate P(A)
+
+rule step(x: A) {
+    P(x) implies P(f(x))
+    trigger P(x)
+}
+
+theorem twice(a: A) {
+    h: P(a)
+    show P(f(f(a)))
+
+    close
+}
