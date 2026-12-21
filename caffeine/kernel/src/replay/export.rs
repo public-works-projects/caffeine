@@ -55,8 +55,9 @@ impl Context<'_> {
             .names()
             .chain(self.locals.keys())
             .chain(self.proofs.keys())
-            .chain(globals.keys())
+            .chain(self.theory.facts.keys())
             .map(String::clone)
+            .chain(["Bool".into(), "false".into(), theorem.into()])
             .collect::<Names>();
         let pos = proof.pos;
         let hypotheses = self
@@ -84,6 +85,7 @@ impl Context<'_> {
             goal: goal_expr,
             original,
             signatures: self.theory.env.signatures(),
+            reserved,
         })
     }
 
@@ -221,6 +223,11 @@ mod tests {
         assert_eq!(ob.hypotheses["h"], ob.goal);
         assert_eq!(ob.globals["axiomEq"], equality(named("v1"), named("v1")));
         assert_eq!(ob.globals.len(), 2);
+        for name in [
+            "A", "Bool", "false", "v0", "v1", "eqv", "h", "axiomEq", "earlier",
+        ] {
+            assert!(ob.reserved.contains(name), "missing reserved name {name}");
+        }
         assert_eq!(
             ob.globals["earlier"],
             Expr::Forall(

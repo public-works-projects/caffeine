@@ -35,6 +35,8 @@ pub struct Obligation {
     pub goal: Expr,
     pub original: String,
     pub signatures: BTreeMap<String, (Vec<String>, String)>,
+    /// Visible names that a generated binder or proof label must avoid.
+    pub reserved: BTreeSet<String>,
 }
 
 struct Fact {
