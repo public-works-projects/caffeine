@@ -1,5 +1,6 @@
-use super::{Definition, Env};
+use super::{Clause, Definition, Env, Pattern};
 use crate::core::{EXPRESSION_DEPTH, Kind, Term};
+use std::collections::BTreeMap;
 
 const UNFOLD_STEPS: usize = 4096;
 const VISIT_LIMIT: usize = 500_000;
@@ -29,7 +30,7 @@ impl Unfolder<'_> {
         let mut cursor = term.clone();
         while let Some(next) = self.rewrite(&cursor, 0)? {
             // Bound printing and reification as well as the search for the next redex.
-            if !fits(&next, 0, &mut self.visits) {
+            if !next.fits(0, &mut self.visits) {
                 return Err("unfolded expression size or depth limit exceeded");
             }
             step(&next);
@@ -100,18 +101,25 @@ impl Unfolder<'_> {
     }
 }
 
-fn fits(term: &Term, depth: usize, remaining: &mut usize) -> bool {
-    if *remaining == 0 || depth >= EXPRESSION_DEPTH {
-        return false;
-    }
-    *remaining -= 1;
-    let next = depth + 1;
-    match term.kind() {
-        Kind::App(_, args) => args.iter().all(|t| fits(t, next, remaining)),
-        Kind::Eq(a, b) | Kind::Or(a, b) | Kind::Imp(a, b) => {
-            fits(a, next, remaining) && fits(b, next, remaining)
+impl Clause {
+    fn substitute(&self, values: &[Term]) -> Term {
+        let mut replacements = BTreeMap::new();
+        for (pattern, value) in self.arguments.iter().zip(values) {
+            match pattern {
+                Pattern::Variable(name) => {
+                    replacements.insert(name.clone(), value.clone());
+                }
+                Pattern::Constructor { name, fields } => {
+                    let (symbol, args) =
+                        value.as_app().expect("known constructor during reduction");
+                    debug_assert_eq!(symbol, name);
+                    debug_assert_eq!(args.len(), fields.len());
+                    for (field, value) in fields.iter().zip(args) {
+                        replacements.insert(field.clone(), value.clone());
+                    }
+                }
+            }
         }
-        Kind::Forall(_, body) => fits(body, next, remaining),
-        _ => true,
+        self.rhs.subst(&replacements)
     }
 }

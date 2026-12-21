@@ -28,7 +28,6 @@ pub struct Report {
 pub struct Obligation {
     pub theorem: String,
     pub case: Option<String>,
-    pub auto: bool,
     pub locals: BTreeMap<String, String>,
     pub globals: BTreeMap<String, Expr>,
     pub hypotheses: BTreeMap<String, Expr>,
@@ -61,7 +60,7 @@ struct Theory {
 }
 
 impl Theory {
-    fn dependencies(&self, direct: &Names) -> (Vec<String>, Vec<String>) {
+    fn dependencies(&self, direct: &Names, reserved: &Names) -> (Vec<String>, Vec<String>) {
         let mut pending = direct.clone();
         let mut seen = Names::new();
         let mut axioms = Vec::new();
@@ -73,7 +72,10 @@ impl Theory {
             let fact = &self.facts[&name];
             match &fact.premises {
                 None => {
-                    lines.push(format!("axiom {name} : {}", fact.statement));
+                    lines.push(format!(
+                        "axiom {name} : {}",
+                        fact.statement.display_in(reserved)
+                    ));
                     axioms.push(name);
                 }
                 Some(premises) => {
@@ -93,6 +95,16 @@ impl Theory {
 
     fn known(&self, name: &str) -> bool {
         self.env.known(name) || self.facts.contains_key(name)
+    }
+
+    fn reporting_names(&self, theorem: &str) -> Names {
+        self.env
+            .names()
+            .chain(self.facts.keys())
+            .map(String::as_str)
+            .chain(std::iter::once(theorem))
+            .map(str::to_owned)
+            .collect()
     }
 
     fn context(&self, params: &[Param], pos: Pos) -> Result<Locals> {
@@ -129,7 +141,7 @@ impl Theory {
                 let locals = self.context(params, d.pos)?;
                 let body = self.formula(formula, &locals, d.pos)?;
                 Fact {
-                    statement: close(params, body),
+                    statement: close(params, body, d.pos)?,
                     premises: None,
                 }
             }
@@ -141,11 +153,11 @@ impl Theory {
             } => {
                 // The current theorem is deliberately absent until its proof checks.
                 let checked = replay::check(self, d, params, requires, goal, proof)?;
-                let statement = close(params, checked.conclusion);
-                let (axioms, dependencies) = self.dependencies(&checked.direct);
+                let reserved = self.reporting_names(&d.name);
+                let (axioms, dependencies) = self.dependencies(&checked.direct, &reserved);
                 let report = Report {
                     name: d.name.clone(),
-                    statement: statement.to_string(),
+                    statement: checked.statement.display_in(&reserved).to_string(),
                     direct: checked.direct.iter().cloned().collect(),
                     axioms,
                     dependencies,
@@ -154,7 +166,7 @@ impl Theory {
                 self.facts.insert(
                     d.name.clone(),
                     Fact {
-                        statement,
+                        statement: checked.statement,
                         premises: Some(checked.direct),
                     },
                 );
@@ -177,8 +189,9 @@ impl Theory {
     }
 }
 
-fn close(params: &[Param], body: Term) -> Term {
-    params.iter().rev().fold(body, |t, p| Term::forall(p, t))
+fn close(params: &[Param], body: Term, pos: Pos) -> Result<Term> {
+    body.require_size(params.len(), pos)?;
+    Ok(params.iter().rev().fold(body, |t, p| Term::forall(p, t)))
 }
 
 /// Check all declarations or the prefix ending with the selected theorem.
@@ -211,15 +224,9 @@ pub fn check(declarations: &[Decl], selected: Option<&str>) -> Result<Vec<Report
     Ok(reports)
 }
 
-/// Check the prefix strictly and export the selected theorem's typed sequents.
-/// The selected theorem is never assumed. Its proof does not need to be complete.
-pub fn obligations(declarations: &[Decl], selected: &str) -> Result<Vec<Obligation>> {
-    with_target(declarations, selected, replay::collect)
-}
-
 /// A checked prefix and typed target cases, with independent close status.
 /// An incomplete proof is reported as open. Invalid scopes, sorts, induction
-/// cases or use lines return an error.
+/// cases or use lines return an error. The target theorem is never assumed.
 pub fn close_cases(declarations: &[Decl], selected: &str) -> Result<Vec<CloseCase>> {
     with_target(declarations, selected, replay::collect_cases)
 }

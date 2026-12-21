@@ -1,9 +1,25 @@
-use super::{BOOL, Kind, Term};
+use super::{BOOL, EXPRESSION_DEPTH, Kind, Term};
 use crate::syntax::Param;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 impl Term {
+    pub(super) fn fits(&self, depth: usize, remaining: &mut usize) -> bool {
+        if *remaining == 0 || depth >= EXPRESSION_DEPTH {
+            return false;
+        }
+        *remaining -= 1;
+        let next = depth + 1;
+        match self.kind() {
+            Kind::App(_, args) => args.iter().all(|term| term.fits(next, remaining)),
+            Kind::Eq(a, b) | Kind::Or(a, b) | Kind::Imp(a, b) => {
+                a.fits(next, remaining) && b.fits(next, remaining)
+            }
+            Kind::Forall(_, body) => body.fits(next, remaining),
+            _ => true,
+        }
+    }
+
     pub(crate) fn has_quantifier(&self) -> bool {
         match self.kind() {
             Kind::Forall(..) => true,

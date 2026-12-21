@@ -1,10 +1,10 @@
 mod definitions;
 mod lowering;
-mod normalization;
 mod unfolding;
 
 pub(crate) use unfolding::Unfolder;
 
+use super::printing::{int_literal, int_operator};
 use super::{BOOL, Term};
 use crate::syntax::{Constructor, Decl, DeclKind, Error, Pos};
 use std::collections::{BTreeMap, BTreeSet};
@@ -86,15 +86,7 @@ impl Env {
     pub fn declare(&mut self, decl: &Decl) -> Result<(), Error> {
         let Decl { name, kind, pos } = decl;
         self.require_fresh(name, *pos)?;
-        if name == "$ite" {
-            return Err(pos.error("reserved conditional symbol"));
-        }
-        if let Some(sort) = name.strip_prefix("$ite.")
-            && !matches!(kind, DeclKind::Function(args, result)
-                if result == sort && args == &[BOOL, sort, sort])
-        {
-            return Err(pos.error("invalid rank for a reserved conditional symbol"));
-        }
+        validate_reserved_rank(name, kind, *pos)?;
         match kind {
             DeclKind::Sort => {
                 self.sorts.insert(name.clone());
@@ -150,8 +142,8 @@ impl Env {
         let mut names = BTreeSet::new();
         let mut has_base = false;
         for constructor in constructors {
-            if constructor.name == "$ite" || constructor.name.starts_with("$ite.") {
-                return Err(pos.error("reserved conditional constructor name"));
+            if reserved_rank_name(&constructor.name) {
+                return Err(pos.error("reserved builtin symbol cannot be a constructor"));
             }
             self.require_fresh(&constructor.name, pos)?;
             if constructor.name == name || !names.insert(&constructor.name) {
@@ -173,5 +165,33 @@ impl Env {
             )));
         }
         Ok(())
+    }
+}
+
+fn reserved_rank_name(name: &str) -> bool {
+    name == "$ite" || name.starts_with("$ite.") || name.starts_with("$int.")
+}
+
+fn validate_reserved_rank(name: &str, kind: &DeclKind, pos: Pos) -> Result<(), Error> {
+    if !reserved_rank_name(name) {
+        return Ok(());
+    }
+    let DeclKind::Function(args, result) = kind else {
+        return Err(pos.error("reserved builtin symbol requires a function rank"));
+    };
+    let valid = if let Some(sort) = name.strip_prefix("$ite.") {
+        result == sort && args.as_slice() == [BOOL, sort, sort]
+    } else if int_literal(name).is_some() {
+        result == "Int" && args.is_empty()
+    } else if let Some(operator) = int_operator(name) {
+        let expected = if operator == "+" { "Int" } else { BOOL };
+        result == expected && args.as_slice() == ["Int", "Int"]
+    } else {
+        false
+    };
+    if valid {
+        Ok(())
+    } else {
+        Err(pos.error("invalid rank for a reserved builtin symbol"))
     }
 }

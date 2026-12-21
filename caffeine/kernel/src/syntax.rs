@@ -80,28 +80,8 @@ pub struct Proof {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProofKind {
-    Close {
-        uses: Vec<Use>,
-        complete: bool,
-    },
-    // Groups are interpreted by the kernel using the type of the head.
-    Apply(String, Vec<Vec<Proof>>),
-    Refl,
-    OrLeft(Box<Proof>),
-    OrRight(Box<Proof>),
-    Fun(Vec<String>, Box<Proof>),
-    Congr(String, Vec<Option<Expr>>, Vec<Proof>),
-    Block(Vec<(String, Proof)>, Box<Proof>),
-    Induction {
-        var: String,
-        generalizing: Vec<String>,
-        cases: Vec<Case>,
-    },
-    Auto {
-        start: usize,
-        end: usize,
-        hints: Vec<Hint>,
-    },
+    Close { uses: Vec<Use>, complete: bool },
+    Induction { var: String, cases: Vec<Case> },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -110,16 +90,6 @@ pub struct Use {
     pub name: String,
     pub args: Vec<Expr>,
     pub witnesses: Vec<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Hint {
-    Use(String),
-    Trigger {
-        lemma: String,
-        params: Vec<String>,
-        pattern: Expr,
-    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

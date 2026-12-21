@@ -1,5 +1,5 @@
 use crate::syntax::{Decl, DeclKind, Equation, Expr, Param, Pos, Proof, ProofKind, Use};
-use crate::{check, close_cases, obligations};
+use crate::{check, close_cases};
 
 const POS: Pos = Pos { line: 1, column: 1 };
 
@@ -115,7 +115,7 @@ fn replay_and_inspection_agree_across_repetition_and_failed_attempts() {
             }
         }
     }
-    let baseline = &obligations(&closed, "target").unwrap()[0];
+    let baseline = &close_cases(&closed, "target").unwrap()[0].goal;
     let edited = &close_cases(&open, "target").unwrap()[0].goal;
     assert_eq!(baseline.locals, edited.locals);
     assert_eq!(baseline.hypotheses, edited.hypotheses);
@@ -235,3 +235,5 @@ fn the_trace_reduces_outer_calls_first_and_includes_use_arguments() {
     assert!(case.open.is_none());
     assert!(check(&source, Some("target")).is_ok());
 }
+
+mod limits;

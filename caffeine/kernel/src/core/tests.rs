@@ -154,7 +154,8 @@ fn unfolding_below_a_binder_shifts_definition_arguments() {
     );
     let expr = all("outer", app("sees", vec![name("outer")]));
     let actual = env
-        .norm(&env.lower(&expr, &Locals::new(), POS).unwrap(), POS)
+        .unfolder()
+        .reduce(&env.lower(&expr, &Locals::new(), POS).unwrap(), |_| {})
         .unwrap();
     let expected = all("outer", all("inner", eq(name("outer"), name("inner"))));
     assert_eq!(actual, env.lower(&expected, &Locals::new(), POS).unwrap());
@@ -216,12 +217,13 @@ fn exhaustive_structural_definition_reduces_and_preserves_stuck_calls() {
         ],
     );
     let actual = env
-        .norm(&env.lower(&expr, &locals, POS).unwrap(), POS)
+        .unfolder()
+        .reduce(&env.lower(&expr, &locals, POS).unwrap(), |_| {})
         .unwrap();
     assert_eq!(actual.to_string(), "join(n, m)");
     let open_call = app("evaluate", vec![name("tree"), name("n")]);
     let stuck = env.lower(&open_call, &locals, POS).unwrap();
-    assert_eq!(env.norm(&stuck, POS).unwrap(), stuck);
+    assert_eq!(env.unfolder().reduce(&stuck, |_| {}).unwrap(), stuck);
 }
 
 #[test]
@@ -261,7 +263,10 @@ fn descending_calls_can_vary_nonstructural_arguments() {
             POS,
         )
         .unwrap();
-    assert_eq!(env.norm(&term, POS).unwrap().to_string(), "join(n, n)");
+    assert_eq!(
+        env.unfolder().reduce(&term, |_| {}).unwrap().to_string(),
+        "join(n, n)"
+    );
 }
 
 #[test]

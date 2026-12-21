@@ -1,7 +1,7 @@
 use super::{Context, Outcome};
 use crate::core::Term;
-use crate::replay::prepare;
-use crate::syntax::{Decl, DeclKind, Proof, ProofKind};
+use crate::replay::{Prepared, prepare};
+use crate::syntax::{Decl, DeclKind, Proof};
 use crate::{CloseCase, Result, Theory};
 use std::collections::BTreeMap;
 
@@ -15,7 +15,9 @@ pub(crate) fn collect_cases(theory: &Theory, decl: &Decl) -> Result<Vec<CloseCas
     else {
         return Err(decl.pos.error(format!("'{}' is not a theorem", decl.name)));
     };
-    let (context, goal, mut log) = prepare(theory, decl, params, requires, goal)?;
+    let Prepared {
+        cx, goal, mut log, ..
+    } = prepare(theory, decl, params, requires, goal)?;
     // Global facts are a separate export budget. Their display does not decide
     // whether any case is checked. A failed unfolding keeps the original fact.
     let globals = theory
@@ -31,20 +33,10 @@ pub(crate) fn collect_cases(theory: &Theory, decl: &Decl) -> Result<Vec<CloseCas
         })
         .collect();
     let mut cases = Vec::new();
-    if matches!(proof.kind, ProofKind::Induction { .. }) {
-        context.induction_cases(proof, &goal, &mut log, |cx, case, goal, _| {
-            cases.push(cx.inspect_close(
-                &decl.name,
-                Some(&case.constructor),
-                &case.proof,
-                goal,
-                &globals,
-            )?);
-            Ok(())
-        })?;
-    } else {
-        cases.push(context.inspect_close(&decl.name, None, proof, &goal, &globals)?);
-    }
+    cx.visit_cases(proof, &goal, &mut log, |cx, case, proof, goal, _| {
+        cases.push(cx.inspect_close(&decl.name, case, proof, goal, &globals)?);
+        Ok(())
+    })?;
     Ok(cases)
 }
 
@@ -60,14 +52,12 @@ impl Context<'_> {
         let mut steps = Trace::default();
         let (base, outcome) =
             self.evaluate_close(proof, goal, |label, term| steps.push(label, term))?;
-        let exported = self.export(theorem, case, proof, goal, globals, |label, term| {
-            Ok(match &base {
-                Some(base) => {
-                    label.map_or_else(|| base.goal.clone(), |name| base.hypotheses[name].clone())
-                }
-                None => term.clone(),
-            })
-        })?;
+        let exported = self.export(theorem, case, goal, globals, |label, term| match &base {
+            Some(base) => {
+                label.map_or_else(|| base.goal.clone(), |name| base.hypotheses[name].clone())
+            }
+            None => term.clone(),
+        });
         let open = match outcome {
             Outcome::Checked(_) => None,
             Outcome::Open(reason) => Some(reason),

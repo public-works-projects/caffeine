@@ -4,7 +4,9 @@ use crate::syntax::{Error, Expr, Param, Pos};
 
 impl Env {
     pub fn lower(&self, e: &Expr, locals: &Locals, pos: Pos) -> Result<Term, Error> {
-        self.lower_at(e, locals, &mut Vec::new(), pos, 0)
+        let term = self.lower_at(e, locals, &mut Vec::new(), pos, 0)?;
+        term.require_size(0, pos)?;
+        Ok(term)
     }
 
     fn lower_at(

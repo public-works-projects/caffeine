@@ -1,4 +1,4 @@
-use caffeine_kernel::syntax::{Case, DeclKind, Error, Expr, Param, Proof, ProofKind, Use};
+use caffeine_kernel::syntax::{Case, DeclKind, Error, Param, Proof, ProofKind, Use};
 
 use super::{
     Kind, Parser, Slot, Token,
@@ -10,7 +10,6 @@ impl Parser<'_> {
         &mut self,
         theorem: &str,
         params: &[Param],
-        requires: &[(String, Expr)],
         show: Token<'_>,
     ) -> Result<Proof, Error> {
         if !self.at(Kind::Word("induction")) {
@@ -26,11 +25,6 @@ impl Parser<'_> {
         let start = self.bump();
         self.require_continuation(start.indent)?;
         let var = self.name("an induction parameter")?;
-        let generalizing = requires
-            .iter()
-            .filter(|(_, formula)| mentions(formula, &var))
-            .map(|(name, _)| name.clone())
-            .collect();
         self.require_continuation(start.indent)?;
         self.expect(Kind::Symbol("{"), "`{` before induction arms")?;
         let sort = params
@@ -43,11 +37,7 @@ impl Parser<'_> {
         }
         Ok(Proof {
             pos: start.pos,
-            kind: ProofKind::Induction {
-                var,
-                generalizing,
-                cases,
-            },
+            kind: ProofKind::Induction { var, cases },
         })
     }
 
@@ -175,15 +165,5 @@ impl Parser<'_> {
             args,
             witnesses,
         })
-    }
-}
-
-fn mentions(expr: &Expr, name: &str) -> bool {
-    match expr {
-        Expr::Name(symbol) => symbol == name,
-        Expr::App(_, args) => args.iter().any(|arg| mentions(arg, name)),
-        Expr::Eq(a, b) | Expr::Or(a, b) | Expr::Imp(a, b) => mentions(a, name) || mentions(b, name),
-        Expr::Forall(param, body) => param.name != name && mentions(body, name),
-        Expr::False => false,
     }
 }

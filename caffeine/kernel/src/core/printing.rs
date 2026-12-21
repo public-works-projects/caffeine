@@ -4,6 +4,16 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 impl Term {
+    pub(crate) fn display_in<'a>(
+        &'a self,
+        reserved: &'a BTreeSet<String>,
+    ) -> impl fmt::Display + 'a {
+        Display {
+            term: self,
+            reserved,
+        }
+    }
+
     fn reserve_names(&self, names: &mut BTreeSet<String>) {
         match self.kind() {
             Kind::Local(name) => {
@@ -127,6 +137,31 @@ fn write_application(
     bound: &mut Vec<String>,
     names: &mut BTreeSet<String>,
 ) -> fmt::Result {
+    if let [guard, yes, no] = args
+        && name.starts_with("$ite.")
+    {
+        out.write_str("(if ")?;
+        guard.write_term(out, bound, names)?;
+        out.write_str(" then ")?;
+        yes.write_term(out, bound, names)?;
+        out.write_str(" else ")?;
+        no.write_term(out, bound, names)?;
+        return out.write_str(")");
+    }
+    if let [left, right] = args
+        && let Some(operator) = int_operator(name)
+    {
+        out.write_str("(")?;
+        left.write_term(out, bound, names)?;
+        write!(out, " {operator} ")?;
+        right.write_term(out, bound, names)?;
+        return out.write_str(")");
+    }
+    if args.is_empty()
+        && let Some(number) = int_literal(name)
+    {
+        return out.write_str(number);
+    }
     out.write_str(name)?;
     if args.is_empty() {
         return Ok(());
@@ -141,6 +176,27 @@ fn write_application(
     out.write_str(")")
 }
 
+pub(super) fn int_operator(name: &str) -> Option<&'static str> {
+    match name {
+        "$int.add" => Some("+"),
+        "$int.lt" => Some("<"),
+        "$int.le" => Some("<="),
+        "$int.gt" => Some(">"),
+        "$int.ge" => Some(">="),
+        _ => None,
+    }
+}
+
+pub(super) fn int_literal(name: &str) -> Option<&str> {
+    let number = name.strip_prefix("$int.")?;
+    let unsigned = number.strip_prefix('-').unwrap_or(number);
+    let canonical = number == "0"
+        || (!unsigned.starts_with('0')
+            && !unsigned.is_empty()
+            && unsigned.bytes().all(|b| b.is_ascii_digit()));
+    canonical.then_some(number)
+}
+
 fn fresh_binder(names: &mut BTreeSet<String>) -> String {
     (0..)
         .map(|index| format!("v{index}"))
@@ -150,8 +206,19 @@ fn fresh_binder(names: &mut BTreeSet<String>) -> String {
 
 impl fmt::Display for Term {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut names = BTreeSet::new();
-        self.reserve_names(&mut names);
-        self.write_term(out, &mut Vec::new(), &mut names)
+        self.display_in(&BTreeSet::new()).fmt(out)
+    }
+}
+
+struct Display<'a> {
+    term: &'a Term,
+    reserved: &'a BTreeSet<String>,
+}
+
+impl fmt::Display for Display<'_> {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut names = self.reserved.clone();
+        self.term.reserve_names(&mut names);
+        self.term.write_term(out, &mut Vec::new(), &mut names)
     }
 }

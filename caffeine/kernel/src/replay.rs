@@ -1,44 +1,35 @@
-//! Bidirectional checking. Applications synthesize a formula. Introductions,
-//! congruence and induction check against a known goal.
-mod application;
+//! Build the typed context, discharge each close and record its dependencies.
 mod close;
 mod export;
 mod induction;
 
 pub(super) use close::collect_cases;
-pub(super) use export::collect;
 
 use crate::core::{Locals, Term};
 use crate::syntax::{Decl, Expr, Param, Pos, Proof, ProofKind};
-use crate::{Names, Result, Theory};
+use crate::{Names, Result, Theory, close as close_statement};
+use close::Outcome;
 use std::collections::BTreeMap;
 
 pub(super) struct Checked {
-    pub conclusion: Term,
+    pub statement: Term,
     pub direct: Names,
     pub obligations: Vec<String>,
-}
-
-#[derive(Clone)]
-struct Evidence {
-    formula: Term,
-    used: Names,
-}
-
-impl Evidence {
-    fn local(formula: Term) -> Self {
-        Self {
-            formula,
-            used: Names::new(),
-        }
-    }
 }
 
 #[derive(Clone)]
 struct Context<'a> {
     theory: &'a Theory,
     locals: Locals,
-    proofs: BTreeMap<String, Evidence>,
+    proofs: BTreeMap<String, Term>,
+    premise_order: Vec<String>,
+}
+
+struct Prepared<'a> {
+    cx: Context<'a>,
+    goal: Term,
+    statement: Term,
+    log: Vec<String>,
 }
 
 pub(super) fn check(
@@ -49,25 +40,51 @@ pub(super) fn check(
     goal: &Expr,
     proof: &Proof,
 ) -> Result<Checked> {
-    let (cx, goal, mut log) = prepare(theory, d, params, requires, goal)?;
-    let direct = if matches!(proof.kind, ProofKind::Induction { .. }) {
-        let mut used = Names::new();
-        cx.induction_cases(proof, &goal, &mut log, |case_cx, case, goal, branch| {
-            used.extend(case_cx.prove(&case.proof, goal, branch)?);
+    let Prepared {
+        cx,
+        goal,
+        mut log,
+        statement,
+    } = prepare(theory, d, params, requires, goal)?;
+    let mut direct = Names::new();
+    let mut first_open = None;
+    cx.visit_cases(
+        proof,
+        &goal,
+        &mut log,
+        |scope, case, proof, goal, branch| {
+            match scope.close_outcome(proof, goal)? {
+                Outcome::Checked(used) => direct.extend(used),
+                Outcome::Open(reason) => {
+                    first_open.get_or_insert_with(|| open_error(case, proof.pos, reason, branch));
+                }
+            }
             Ok(())
-        })?;
-        used
-    } else {
-        cx.prove(proof, &goal, &mut log)?
-    };
-    let conclusion = requires.iter().rev().fold(goal, |body, (name, _)| {
-        Term::imp(cx.proofs[name].formula.clone(), body)
-    });
+        },
+    )?;
+    if let Some(error) = first_open {
+        return Err(error);
+    }
     Ok(Checked {
-        conclusion,
+        statement,
         direct,
         obligations: log,
     })
+}
+
+fn open_error(
+    case: Option<&str>,
+    pos: Pos,
+    reason: String,
+    context: &[String],
+) -> crate::syntax::Error {
+    match case {
+        Some(name) => pos.error(format!(
+            "case {name}: open goal: {reason}\n  {}",
+            context.join("\n  ")
+        )),
+        None => pos.error(format!("open goal: {reason}")),
+    }
 }
 
 fn prepare<'a>(
@@ -76,25 +93,45 @@ fn prepare<'a>(
     params: &[Param],
     requires: &[(String, Expr)],
     goal: &Expr,
-) -> Result<(Context<'a>, Term, Vec<String>)> {
+) -> Result<Prepared<'a>> {
     let mut cx = Context {
         theory,
         locals: theory.context(params, d.pos)?,
         proofs: BTreeMap::new(),
+        premise_order: Vec::new(),
     };
     let goal = theory.formula(goal, &cx.locals, d.pos)?;
-    let mut log = vec![];
-    for p in params {
-        log.push(format!("parameter {} : {}", p.name, p.sort));
-    }
+    goal.require_size(params.len() + requires.len(), d.pos)?;
     for (name, expr) in requires {
         cx.fresh(name, d.pos)?;
         let formula = theory.formula(expr, &cx.locals, d.pos)?;
-        log.push(format!("assume {name} : {formula}"));
-        cx.proofs.insert(name.clone(), Evidence::local(formula));
+        cx.proofs.insert(name.clone(), formula);
+        cx.premise_order.push(name.clone());
     }
-    log.push(format!("goal {goal}"));
-    Ok((cx, goal, log))
+    let body = cx
+        .premise_order
+        .iter()
+        .rev()
+        .fold(goal.clone(), |body, name| {
+            Term::imp(cx.proofs[name].clone(), body)
+        });
+    let statement = close_statement(params, body, d.pos)?;
+    let log = params
+        .iter()
+        .map(|p| format!("parameter {} : {}", p.name, p.sort))
+        .chain(
+            cx.premise_order
+                .iter()
+                .map(|name| format!("assume {name} : {}", cx.proofs[name])),
+        )
+        .chain(std::iter::once(format!("goal {goal}")))
+        .collect();
+    Ok(Prepared {
+        cx,
+        goal,
+        statement,
+        log,
+    })
 }
 
 impl Context<'_> {
@@ -108,144 +145,25 @@ impl Context<'_> {
         Ok(())
     }
 
-    fn norm(&self, t: &Term, pos: Pos) -> Result<Term> {
-        self.theory.env.norm(t, pos)
-    }
-
-    fn verify(&self, actual: &Term, expected: &Term, pos: Pos) -> Result<()> {
-        if actual == expected || self.norm(actual, pos)? == self.norm(expected, pos)? {
-            return Ok(());
-        }
-        Err(pos.error(format!("expected {expected}, found {actual}")))
-    }
-
-    fn prove(&self, p: &Proof, goal: &Term, log: &mut Vec<String>) -> Result<Names> {
-        use ProofKind::*;
-        let pos = p.pos;
-        match &p.kind {
-            Block(steps, last) => self.prove_block(steps, last, goal, log),
-            Apply(..) => {
-                let e = self.infer(p, log)?;
-                self.verify(&e.formula, goal, pos)?;
-                Ok(e.used)
-            }
-            Refl => {
-                let target = self.norm(goal, pos)?;
-                let (a, b) = target
-                    .as_eq()
-                    .ok_or_else(|| pos.error(format!("refl needs an equality, found {goal}")))?;
-                self.verify(a, b, pos)?;
-                Ok(Names::new())
-            }
-            OrLeft(sub) | OrRight(sub) => {
-                let target = self.norm(goal, pos)?;
-                let (a, b) = target.as_or().ok_or_else(|| {
-                    pos.error(format!(
-                        "expected a disjunction for this introduction, found {goal}"
-                    ))
-                })?;
-                self.prove(sub, if matches!(p.kind, OrLeft(_)) { a } else { b }, log)
-            }
-            Fun(binders, body) => self.introduce(binders, body, goal, pos, log),
-            Congr(f, slots, proofs) => self.congruence(f, slots, proofs, goal, pos, log),
-            Induction { .. } => Err(pos.error("induction must be the outer proof of the theorem")),
-            Auto { .. } => Err(unresolved_auto(pos)),
-            Close { .. } => self.prove_close(p, goal),
-        }
-    }
-
-    fn prove_block(
+    fn visit_cases(
         &self,
-        steps: &[(String, Proof)],
-        last: &Proof,
+        proof: &Proof,
         goal: &Term,
         log: &mut Vec<String>,
-    ) -> Result<Names> {
-        let mut inner = self.clone();
-        for (name, value) in steps {
-            inner.fresh(name, value.pos)?;
-            let evidence = inner.infer(value, log)?;
-            log.push(format!("have {name} : {}", evidence.formula));
-            inner.proofs.insert(name.clone(), evidence);
+        mut visit: impl FnMut(&Self, Option<&str>, &Proof, &Term, &mut Vec<String>) -> Result<()>,
+    ) -> Result<()> {
+        match &proof.kind {
+            ProofKind::Close { .. } => visit(self, None, proof, goal, log),
+            ProofKind::Induction { var, cases } => self.induction_cases(
+                var,
+                cases,
+                proof.pos,
+                goal,
+                log,
+                |cx, case, goal, branch| {
+                    visit(cx, Some(&case.constructor), &case.proof, goal, branch)
+                },
+            ),
         }
-        inner.prove(last, goal, log)
     }
-
-    fn introduce(
-        &self,
-        binders: &[String],
-        body: &Proof,
-        goal: &Term,
-        pos: Pos,
-        log: &mut Vec<String>,
-    ) -> Result<Names> {
-        let mut inner = self.clone();
-        let mut target = goal.clone();
-        for name in binders {
-            inner.fresh(name, pos)?;
-            let ty = inner.norm(&target, pos)?;
-            if let Some(sort) = ty.as_forall() {
-                // Fresh in the entire context, including all open assumptions.
-                inner.locals.insert(name.clone(), sort.to_string());
-                let local = self
-                    .theory
-                    .env
-                    .lower(&Expr::Name(name.clone()), &inner.locals, pos)?;
-                target = ty.instantiate(&local);
-            } else if let Some((premise, conclusion)) = ty.as_imp() {
-                inner
-                    .proofs
-                    .insert(name.clone(), Evidence::local(premise.clone()));
-                target = conclusion.clone();
-            } else {
-                return Err(pos.error(format!("cannot introduce '{name}' into {target}")));
-            }
-        }
-        inner.prove(body, &target, log)
-    }
-
-    fn congruence(
-        &self,
-        f: &str,
-        slots: &[Option<Expr>],
-        proofs: &[Proof],
-        goal: &Term,
-        pos: Pos,
-        log: &mut Vec<String>,
-    ) -> Result<Names> {
-        let target = self.norm(goal, pos)?;
-        let err = || {
-            pos.error(format!(
-                "congr expects an equality of two applications of '{f}', found {target}"
-            ))
-        };
-        let (lhs, rhs) = target.as_eq().ok_or_else(err)?;
-        let (l, xs) = lhs.as_app().ok_or_else(err)?;
-        let (r, ys) = rhs.as_app().ok_or_else(err)?;
-        if l != f || r != f || xs.len() != slots.len() || ys.len() != slots.len() {
-            return Err(err());
-        }
-        if slots.iter().filter(|s| s.is_none()).count() != proofs.len() {
-            return Err(pos.error("congr needs exactly one equality proof per '_'"));
-        }
-        let mut evidence = proofs.iter();
-        let mut used = Names::new();
-        for ((x, y), slot) in xs.iter().zip(ys).zip(slots) {
-            if let Some(term) = slot {
-                let fixed = self.theory.env.lower(term, &self.locals, pos)?;
-                self.verify(x, &fixed, pos)?;
-                self.verify(y, &fixed, pos)?;
-            } else {
-                // Same declared function and argument index imply matching sorts.
-                let premise = Term::eq(x.clone(), y.clone());
-                let p = evidence.next().expect("hole count checked");
-                used.extend(self.prove(p, &premise, log)?);
-            }
-        }
-        Ok(used)
-    }
-}
-
-fn unresolved_auto(pos: Pos) -> crate::syntax::Error {
-    pos.error("unresolved auto requires an explicit proof before independent checking")
 }

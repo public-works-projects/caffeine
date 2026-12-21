@@ -119,7 +119,7 @@ a
 }
 
 #[test]
-fn induction_generalizes_dependent_facts_and_scopes_arm_proofs() {
+fn induction_scopes_arm_proofs_and_edits() {
     let source = "
 data Nat = Z | S(Nat)
 theorem check(n: Nat, q: Bool) {
@@ -140,15 +140,9 @@ theorem check(n: Nat, q: Bool) {
     let DeclKind::Theorem { proof, .. } = &document.decls[1].kind else {
         panic!("expected a theorem");
     };
-    let ProofKind::Induction {
-        generalizing,
-        cases,
-        ..
-    } = &proof.kind
-    else {
+    let ProofKind::Induction { cases, .. } = &proof.kind else {
         panic!("expected induction");
     };
-    assert_eq!(generalizing, &["h"]);
     assert_eq!(cases[1].hypotheses, ["ih"]);
     let ProofKind::Close {
         uses,
@@ -247,4 +241,23 @@ fn snapshot_keeps_explicit_empty_trigger_groups() {
             .unwrap();
     assert_eq!(parsed.triggers["r"], [Vec::<Expr>::new()]);
     assert_eq!(parsed.annotations[1].triggers, [Vec::<Expr>::new()]);
+}
+
+#[test]
+fn kernel_statement_reads_back_with_global_names_ints_and_conditionals() {
+    let prefix = "sort A\nconstant v0: A\n";
+    let goal = "(if true then x else y) = x and (1 + 2) = (1 + 2)";
+    let input = format!("{prefix}theorem t(x: A, y: A) {{\n    show {goal}\n    close\n}}");
+    let document = parse(&input).unwrap();
+    let statement = &caffeine_kernel::check(&document.decls, Some("t")).unwrap()[0].statement;
+    assert!(!statement.contains("forall v0:"));
+    assert!(statement.contains("if ") && statement.contains("(1 + 2)"));
+    let source = format!(
+        "{prefix}rule copy() {{\n    {statement}\n}}\n\
+        theorem echo(x: A, y: A) {{\n    show {goal}\n    use copy(x, y)\n    close\n}}"
+    );
+    let document = parse(&source).unwrap();
+    let report = &caffeine_kernel::check(&document.decls, Some("echo")).unwrap()[0];
+    assert_eq!(&report.statement, statement);
+    assert_eq!(report.dependencies, [format!("axiom copy : {statement}")]);
 }

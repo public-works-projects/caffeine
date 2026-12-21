@@ -15,6 +15,7 @@ pub(crate) use environment::Unfolder;
 
 const BOOL: &str = "Bool";
 const EXPRESSION_DEPTH: usize = 256;
+const EXPRESSION_NODES: usize = 500_000;
 
 pub type Locals = BTreeMap<String, String>;
 
@@ -41,6 +42,15 @@ enum Kind {
 }
 
 impl Term {
+    pub(crate) fn require_size(&self, outer_depth: usize, pos: Pos) -> Result<(), Error> {
+        let mut remaining = EXPRESSION_NODES;
+        if self.fits(outer_depth, &mut remaining) {
+            Ok(())
+        } else {
+            Err(pos.error("typed expression size or depth limit exceeded"))
+        }
+    }
+
     fn new(sort: impl Into<Arc<str>>, kind: Kind) -> Self {
         Self(Arc::new(Node {
             sort: sort.into(),
@@ -63,13 +73,6 @@ impl Term {
     pub fn as_imp(&self) -> Option<(&Term, &Term)> {
         match self.kind() {
             Kind::Imp(left, right) => Some((left, right)),
-            _ => None,
-        }
-    }
-
-    pub fn as_eq(&self) -> Option<(&Term, &Term)> {
-        match self.kind() {
-            Kind::Eq(left, right) => Some((left, right)),
             _ => None,
         }
     }
@@ -109,6 +112,7 @@ impl Term {
     }
 
     /// Constructs an equality from two terms of the same sort.
+    #[cfg(test)]
     pub fn eq(left: Term, right: Term) -> Term {
         assert_eq!(left.sort(), right.sort());
         Term::new(BOOL, Kind::Eq(left, right))

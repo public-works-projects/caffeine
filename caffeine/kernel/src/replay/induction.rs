@@ -1,31 +1,24 @@
 //! Structural induction is a top-level rule over a checked finite datatype.
 //! Fields are fresh for each case. The only available recursive proofs are
 //! specializations of the property at immediate fields of the same datatype.
-use super::{Context, Evidence};
+use super::Context;
 use crate::core::Term;
-use crate::syntax::{Case, Constructor, Expr, Pos, Proof, ProofKind};
+use crate::syntax::{Case, Constructor, Expr, Pos};
 use crate::{Names, Result};
 use std::collections::BTreeMap;
 
 impl Context<'_> {
     pub(super) fn induction_cases(
         &self,
-        proof: &Proof,
+        var: &str,
+        cases: &[Case],
+        pos: Pos,
         goal: &Term,
         log: &mut Vec<String>,
         mut visit: impl FnMut(&Self, &Case, &Term, &mut Vec<String>) -> Result<()>,
     ) -> Result<()> {
-        let ProofKind::Induction {
-            var,
-            generalizing,
-            cases,
-        } = &proof.kind
-        else {
-            return Err(proof.pos.error("expected a structural induction proof"));
-        };
-        let pos = proof.pos;
         let (sort, constructors) = self.induction_datatype(var, pos)?;
-        let property = self.induction_property(var, generalizing, goal, pos)?;
+        let property = self.induction_property(var, goal);
         log.push(format!("induction property on {var} : {property}"));
         let mut seen = Names::new();
         for case in cases {
@@ -80,36 +73,17 @@ impl Context<'_> {
         Ok((sort, constructors))
     }
 
-    fn induction_property(
-        &self,
-        var: &str,
-        generalizing: &[String],
-        goal: &Term,
-        pos: Pos,
-    ) -> Result<Term> {
-        // Any premise mentioning the scrutinee must become part of the
-        // induction property. Otherwise the IH could silently assume the
-        // parent's premise when used at a child.
-        let mut generalized = Names::new();
-        let mut property = goal.clone();
-        for name in generalizing.iter().rev() {
-            let h = self
-                .proofs
-                .get(name)
-                .ok_or_else(|| pos.error(format!("unknown premise '{name}'")))?;
-            if !generalized.insert(name.clone()) {
-                return Err(pos.error(format!("duplicate generalized premise '{name}'")));
-            }
-            property = Term::imp(h.formula.clone(), property);
-        }
-        for (name, h) in &self.proofs {
-            if h.formula.contains_local(var) && !generalized.contains(name) {
-                return Err(pos.error(format!(
-                    "premise '{name}' depends on '{var}', include it in 'generalizing'"
-                )));
-            }
-        }
-        Ok(property)
+    fn induction_property(&self, var: &str, goal: &Term) -> Term {
+        // R-04a IND-CTX with fixed non-scrutinee parameters. Discharge every
+        // premise mentioning the scrutinee before substituting a child.
+        self.premise_order
+            .iter()
+            .rev()
+            .map(|name| &self.proofs[name])
+            .filter(|premise| premise.contains_local(var))
+            .fold(goal.clone(), |property, premise| {
+                Term::imp(premise.clone(), property)
+            })
     }
 
     fn case_context(
@@ -147,9 +121,11 @@ impl Context<'_> {
         let instance = self.theory.env.lower(&pattern, &cx.locals, pos)?;
         let replace = BTreeMap::from([(var.to_string(), instance)]);
         let case_goal = goal.subst(&replace);
+        case_goal.require_size(0, pos)?;
         for (name, h) in &mut cx.proofs {
-            h.formula = h.formula.subst(&replace);
-            log.push(format!("assume {name} : {}", h.formula));
+            *h = h.subst(&replace);
+            h.require_size(0, pos)?;
+            log.push(format!("assume {name} : {h}"));
         }
         if children.len() != case.hypotheses.len() {
             return Err(pos.error(format!(
@@ -161,8 +137,9 @@ impl Context<'_> {
         for (child, name) in children.into_iter().zip(&case.hypotheses) {
             cx.fresh(name, pos)?;
             let ih = property.subst(&BTreeMap::from([(var.to_string(), child.clone())]));
+            ih.require_size(0, pos)?;
             log.push(format!("{name} for child {child} : {ih}"));
-            cx.proofs.insert(name.clone(), Evidence::local(ih));
+            cx.proofs.insert(name.clone(), ih);
         }
         log.push(format!("goal {case_goal}"));
         Ok((cx, case_goal))

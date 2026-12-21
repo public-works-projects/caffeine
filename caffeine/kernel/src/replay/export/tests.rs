@@ -1,6 +1,8 @@
 use super::*;
-use crate::syntax::{Case, Constructor, Equation, Expr, Hint, Param, Pos};
-use crate::{check, obligations};
+use crate::syntax::{
+    Case, Constructor, Decl, DeclKind, Equation, Expr, Param, Pos, Proof, ProofKind,
+};
+use crate::{CloseCase, check, close_cases};
 
 const POS: Pos = Pos { line: 1, column: 1 };
 
@@ -35,11 +37,10 @@ fn proof(kind: ProofKind) -> Proof {
     Proof { kind, pos: POS }
 }
 
-fn auto() -> Proof {
-    proof(ProofKind::Auto {
-        start: 0,
-        end: 4,
-        hints: vec![Hint::Use("untrusted".into())],
+fn close(complete: bool) -> Proof {
+    proof(ProofKind::Close {
+        uses: vec![],
+        complete,
     })
 }
 
@@ -62,8 +63,8 @@ fn theorem(
 }
 
 fn one(decls: &[Decl], name: &str) -> Obligation {
-    let [item]: [Obligation; 1] = obligations(decls, name).unwrap().try_into().unwrap();
-    item
+    let [item]: [CloseCase; 1] = close_cases(decls, name).unwrap().try_into().unwrap();
+    item.goal
 }
 
 fn target_with_prior_facts() -> [Decl; 6] {
@@ -91,14 +92,14 @@ fn target_with_prior_facts() -> [Decl; 6] {
             vec![param("x", "A")],
             vec![],
             equality(named("x"), named("x")),
-            proof(ProofKind::Refl),
+            close(true),
         ),
         theorem(
             "query",
             vec![param("v0", "A")],
             vec![("h".into(), app("eqv", vec![named("v0")]))],
             app("eqv", vec![named("v0")]),
-            auto(),
+            close(false),
         ),
     ]
 }
@@ -107,7 +108,6 @@ fn target_with_prior_facts() -> [Decl; 6] {
 fn target_stays_out_of_globals_and_checked_prefix_is_available() {
     let declarations = target_with_prior_facts();
     let ob = one(&declarations, "query");
-    assert!(ob.auto);
     assert!(ob.case.is_none());
     assert_eq!(ob.theorem, "query");
     assert_eq!(ob.goal, equality(named("v0"), named("v1")));
@@ -133,26 +133,26 @@ fn target_stays_out_of_globals_and_checked_prefix_is_available() {
         check(&declarations, Some("query"))
             .unwrap_err()
             .message
-            .contains("unresolved auto")
+            .contains("missing close")
     );
 }
 
 #[test]
 fn unresolved_prefix_and_invalid_target_requirements_are_rejected() {
-    let earlier = theorem("early", vec![], vec![], Expr::False, auto());
-    let target = theorem("target", vec![], vec![], Expr::False, auto());
-    let err = obligations(&[earlier, target], "target").unwrap_err();
-    assert!(err.message.contains("in 'early'") && err.message.contains("unresolved auto"));
+    let earlier = theorem("early", vec![], vec![], Expr::False, close(false));
+    let target = theorem("target", vec![], vec![], Expr::False, close(false));
+    let err = close_cases(&[earlier, target], "target").unwrap_err();
+    assert!(err.message.contains("in 'early'") && err.message.contains("missing close"));
     let target = theorem(
         "target",
         vec![],
         vec![("h".into(), named("future"))],
         Expr::False,
-        auto(),
+        close(false),
     );
-    let err = obligations(&[target], "target").unwrap_err();
+    let err = close_cases(&[target], "target").unwrap_err();
     assert!(err.message.contains("unknown term or function `future`"));
-    let err = obligations(&[decl("A", DeclKind::Sort)], "A").unwrap_err();
+    let err = close_cases(&[decl("A", DeclKind::Sort)], "A").unwrap_err();
     assert!(err.message.contains("is not a theorem"));
 }
 
@@ -162,14 +162,14 @@ fn induction() -> Vec<Decl> {
         constructor: "Leaf".into(),
         fields: vec![],
         hypotheses: vec![],
-        proof: proof(ProofKind::Apply("h".into(), vec![])),
+        proof: close(true),
     };
     let node = Case {
         pos: POS,
         constructor: "Node".into(),
         fields: vec!["child".into()],
         hypotheses: vec!["ih".into()],
-        proof: auto(),
+        proof: close(false),
     };
     let target = theorem(
         "target",
@@ -178,7 +178,6 @@ fn induction() -> Vec<Decl> {
         app("p", vec![named("tree")]),
         proof(ProofKind::Induction {
             var: "tree".into(),
-            generalizing: vec!["h".into()],
             cases: vec![leaf, node],
         }),
     );
@@ -204,12 +203,14 @@ fn induction() -> Vec<Decl> {
 #[test]
 fn induction_exports_each_cases_own_typed_context() {
     let declarations = induction();
-    let [leaf, node]: [Obligation; 2] = obligations(&declarations, "target")
+    let [leaf, node]: [CloseCase; 2] = close_cases(&declarations, "target")
         .unwrap()
         .try_into()
         .unwrap();
+    assert!(leaf.open.is_none());
+    assert_eq!(node.open.as_deref(), Some("missing close"));
+    let (leaf, node) = (leaf.goal, node.goal);
     assert_eq!(leaf.case.as_deref(), Some("Leaf"));
-    assert!(!leaf.auto);
     assert!(leaf.locals.is_empty());
     assert_eq!(leaf.goal, app("p", vec![named("Leaf")]));
     assert_eq!(
@@ -217,7 +218,6 @@ fn induction_exports_each_cases_own_typed_context() {
         BTreeMap::from([("h".into(), leaf.goal.clone())])
     );
     assert_eq!(node.case.as_deref(), Some("Node"));
-    assert!(node.auto);
     assert_eq!(
         node.locals,
         BTreeMap::from([("child".into(), "Tree".into())])
@@ -238,7 +238,7 @@ fn induction_exports_each_cases_own_typed_context() {
         check(&declarations, None)
             .unwrap_err()
             .message
-            .contains("case Node: unresolved auto")
+            .contains("case Node: open goal: missing close")
     );
 }
 
@@ -253,11 +253,11 @@ fn export_and_independent_check_reject_the_same_bad_induction_skeleton() {
     };
     cases.pop();
     assert_eq!(
-        obligations(&declarations, "target").unwrap_err().message,
+        close_cases(&declarations, "target").unwrap_err().message,
         check(&declarations, None).unwrap_err().message,
     );
     assert!(
-        obligations(&declarations, "target")
+        close_cases(&declarations, "target")
             .unwrap_err()
             .message
             .contains("missing case 'Node'")
@@ -266,18 +266,19 @@ fn export_and_independent_check_reject_the_same_bad_induction_skeleton() {
     let DeclKind::Theorem { proof, .. } = &mut declarations.last_mut().unwrap().kind else {
         panic!("test fixture target")
     };
-    let ProofKind::Induction { generalizing, .. } = &mut proof.kind else {
+    let ProofKind::Induction { cases, .. } = &mut proof.kind else {
         panic!("test fixture induction")
     };
-    generalizing.clear();
+    cases[0].proof = close(false);
+    cases[1].fields.clear();
     assert_eq!(
-        obligations(&declarations, "target").unwrap_err().message,
+        close_cases(&declarations, "target").unwrap_err().message,
         check(&declarations, None).unwrap_err().message,
     );
     assert!(
-        obligations(&declarations, "target")
+        close_cases(&declarations, "target")
             .unwrap_err()
             .message
-            .contains("include it in 'generalizing'")
+            .contains("expected 1 fields, found 0")
     );
 }

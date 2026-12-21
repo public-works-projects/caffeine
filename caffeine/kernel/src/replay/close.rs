@@ -19,17 +19,15 @@ struct Base {
     goal: Term,
 }
 
-enum Outcome {
+pub(super) enum Outcome {
     Checked(Names),
     Open(String),
 }
 
 impl Context<'_> {
-    pub(super) fn prove_close(&self, proof: &Proof, goal: &Term) -> Result<Names> {
-        match self.evaluate_close(proof, goal, |_, _| {})?.1 {
-            Outcome::Checked(used) => Ok(used),
-            Outcome::Open(reason) => Err(proof.pos.error(format!("open goal: {reason}"))),
-        }
+    pub(super) fn close_outcome(&self, proof: &Proof, goal: &Term) -> Result<Outcome> {
+        self.evaluate_close(proof, goal, |_, _| {})
+            .map(|(_, status)| status)
     }
 
     fn evaluate_close(
@@ -59,7 +57,7 @@ impl Context<'_> {
         let goal = unfold.reduce(goal, |term| step("goal", term))?;
         let mut hypotheses = BTreeMap::new();
         for (label, value) in &self.proofs {
-            let reduced = unfold.reduce(&value.formula, |term| step(label, term))?;
+            let reduced = unfold.reduce(value, |term| step(label, term))?;
             hypotheses.insert(label.clone(), reduced);
         }
         Ok(Base { hypotheses, goal })
@@ -74,14 +72,13 @@ impl Context<'_> {
         mut step: impl FnMut(&str, &Term),
     ) -> Result<Outcome> {
         let mut scope = self.clone();
-        let mut facts = Vec::new();
+        let mut facts: Vec<_> = base
+            .hypotheses
+            .values()
+            .filter(|formula| !formula.has_quantifier())
+            .cloned()
+            .collect();
         let mut used = Names::new();
-        for (name, formula) in &base.hypotheses {
-            if !formula.has_quantifier() {
-                facts.push(formula.clone());
-                used.extend(self.proofs[name].used.iter().cloned());
-            }
-        }
         for item in uses {
             match scope.use_fact(item, base, unfold, &mut used, |term| step(&item.name, term)) {
                 Ok(instance) => facts.extend(instance),
@@ -109,7 +106,6 @@ impl Context<'_> {
         mut step: impl FnMut(&Term),
     ) -> std::result::Result<Vec<Term>, UseError> {
         let formula = if let Some(formula) = base.hypotheses.get(&item.name) {
-            used.extend(self.proofs[&item.name].used.iter().cloned());
             formula.clone()
         } else if let Some(fact) = self.theory.facts.get(&item.name) {
             used.insert(item.name.clone());
@@ -149,6 +145,9 @@ impl Context<'_> {
                         actual.sort()
                     ))
                     .into());
+            }
+            if actual.has_quantifier() {
+                return Err(item.pos.error("use arguments must be ground terms").into());
             }
             let actual = unfold
                 .reduce(&actual, &mut step)

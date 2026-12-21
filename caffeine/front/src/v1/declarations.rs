@@ -123,7 +123,7 @@ impl Parser<'_> {
         let show = self.current();
         self.expect(Kind::Word("show"), "`show` before the theorem goal")?;
         let goal = self.expr(show.indent)?;
-        let proof = self.theorem_proof(&name, &params, &requires, show)?;
+        let proof = self.theorem_proof(&name, &params, show)?;
         self.expect(Kind::Symbol("}"), "`}` after theorem proof")?;
         self.statement_break(start.indent)?;
         Ok(Decl {
