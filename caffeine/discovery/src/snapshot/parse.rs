@@ -1,8 +1,9 @@
 //! Parser for the emitted snapshot subset. It builds its own tree from text.
 mod expression;
+mod layout;
 mod tokens;
 
-use super::{Binder, Expr, Head, Id};
+use super::{Binder, Expr, Head, Id, declarations::Signature};
 use std::str::Lines;
 use tokens::Tokens;
 
@@ -21,7 +22,42 @@ pub(super) enum Fact {
     },
 }
 
-pub(super) fn theorem(text: &str) -> Result<Vec<Fact>, String> {
+pub(super) struct Read {
+    pub(super) signature: Signature,
+    pub(super) facts: Vec<Fact>,
+}
+
+pub(super) fn read(text: &str) -> Result<Read, String> {
+    if text.len() > caffeine_evidence::LIMIT {
+        return Err("snapshot text exceeds the observation limit".into());
+    }
+    let text = layout::join(text)?;
+    let (start, _) = text
+        .match_indices("theorem {")
+        .find(|(i, _)| *i == 0 || text.as_bytes()[i - 1] == b'\n')
+        .ok_or("expected an anonymous snapshot theorem")?;
+    let (declarations, body) = text.split_at(start);
+    Ok(Read {
+        signature: Signature::read(declarations)?,
+        facts: theorem(body)?,
+    })
+}
+
+impl Clause {
+    pub(super) fn expand(self) -> Expr {
+        match self {
+            Self::Plain(term) => term,
+            Self::If(term, premises) => {
+                let operands = std::iter::once(term)
+                    .chain(premises.into_iter().map(|p| Expr::app("not", vec![p])))
+                    .collect();
+                Expr::app("or", operands)
+            }
+        }
+    }
+}
+
+fn theorem(text: &str) -> Result<Vec<Fact>, String> {
     let mut lines = text.lines();
     if lines.next() != Some("theorem {") {
         return Err("expected an anonymous snapshot theorem".into());

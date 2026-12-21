@@ -3,10 +3,24 @@ use super::{Binder, Expr, Head, Id, new_head, tokens::Tokens};
 
 impl Tokens<'_> {
     pub(super) fn expression(&mut self, scope: &[Binder], minimum: u8) -> Result<Expr, String> {
+        if self.depth >= 128 {
+            return Err("snapshot expression nesting limit exceeded".into());
+        }
+        self.depth += 1;
+        let expression = self.expression_at(scope, minimum);
+        self.depth -= 1;
+        expression
+    }
+
+    fn expression_at(&mut self, scope: &[Binder], minimum: u8) -> Result<Expr, String> {
         let mut left = self.prefix(scope)?;
         while let Some((token, power)) = self.peek().and_then(operator) {
             if power < minimum {
                 break;
+            }
+            self.operators += 1;
+            if self.operators > 256 {
+                return Err("snapshot operator limit exceeded".into());
             }
             self.next()?;
             left = self.infix(left, token, power, scope)?;
@@ -27,7 +41,7 @@ impl Tokens<'_> {
             return Ok(Expr::app("not", vec![Expr::app("=", vec![left, right])]));
         }
         let mut values = vec![left, right];
-        if matches!(token, "or" | "and" | "+") {
+        if matches!(token, "or" | "and" | "+" | "*") {
             while self.eat(token) {
                 values.push(self.expression(scope, right_power)?);
             }
@@ -137,6 +151,10 @@ impl Tokens<'_> {
                 .map_err(|_| "invalid numeric quantifier identifier".into())
         } else if name(token) {
             Ok(Id::Name(token.into()))
+        } else if token.starts_with('"') {
+            serde_json::from_str(token)
+                .map(Id::Name)
+                .map_err(|_| "invalid snapshot identifier string".into())
         } else {
             Err("invalid quantifier identifier".into())
         }
@@ -150,6 +168,7 @@ fn operator(token: &str) -> Option<(&str, u8)> {
         "and" => 4,
         "=" | "!=" | "<" | "<=" | ">" | ">=" => 6,
         "+" => 7,
+        "*" => 8,
         _ => return None,
     };
     Some((token, power))

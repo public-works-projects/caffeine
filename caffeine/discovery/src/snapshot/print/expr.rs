@@ -7,7 +7,8 @@ const AND: u8 = 4;
 const NOT: u8 = 5;
 const COMPARISON: u8 = 6;
 const ADD: u8 = 7;
-const ATOM: u8 = 8;
+const MUL: u8 = 8;
+const ATOM: u8 = 9;
 
 pub(super) fn text(term: &Expr, scope: &[Binder]) -> Result<String, String> {
     expression(term, scope, 0)
@@ -48,6 +49,7 @@ fn application(name: &str, args: &[Expr], scope: &[Binder]) -> Result<(String, u
         "and" => Some(("and", AND)),
         "=" | "<" | "<=" | ">" | ">=" => Some((name, COMPARISON)),
         "+" => Some(("+", ADD)),
+        "*" => Some(("*", MUL)),
         _ => None,
     };
     if let Some((operator, power)) = infix {
@@ -105,7 +107,8 @@ pub(super) fn binders(values: &[Binder]) -> String {
 
 fn id(value: &Id) -> String {
     match value {
-        Id::Name(name) => name.clone(),
+        Id::Name(name) if super::super::name(name) => name.clone(),
+        Id::Name(name) => serde_json::to_string(name).unwrap(),
         Id::Number(number) => format!("#{number}"),
     }
 }

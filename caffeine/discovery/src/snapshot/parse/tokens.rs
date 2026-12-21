@@ -3,6 +3,8 @@ use super::super::{Binder, name};
 pub(super) struct Tokens<'a> {
     values: Vec<&'a str>,
     index: usize,
+    pub(super) depth: usize,
+    pub(super) operators: usize,
 }
 
 impl<'a> Tokens<'a> {
@@ -18,7 +20,12 @@ impl<'a> Tokens<'a> {
             values.push(token);
             input = tail;
         }
-        Ok(Self { values, index: 0 })
+        Ok(Self {
+            values,
+            index: 0,
+            depth: 0,
+            operators: 0,
+        })
     }
 
     pub(super) fn next(&mut self) -> Result<&'a str, String> {
@@ -107,7 +114,17 @@ fn token_length(text: &str, first: char) -> Result<usize, String> {
     if text.starts_with("!=") || text.starts_with("<=") || text.starts_with(">=") {
         return Ok(2);
     }
-    if "(){}:,=@.+<>".contains(first) {
+    if first == '"' {
+        let mut escaped = false;
+        for (offset, ch) in tail.char_indices() {
+            if ch == '"' && !escaped {
+                return Ok(offset + 2);
+            }
+            escaped = ch == '\\' && !escaped;
+        }
+        return Err("unterminated snapshot metadata string".into());
+    }
+    if "(){}:,=@.+<>*".contains(first) {
         return Ok(1);
     }
     Err(format!("invalid snapshot token beginning with '{first}'"))

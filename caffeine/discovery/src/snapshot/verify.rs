@@ -4,16 +4,12 @@ use super::{
 };
 
 pub(super) fn snapshot(snapshot: &Snapshot, rendered: &str, compact: bool) -> Result<(), String> {
-    let theorem = if snapshot.declarations.is_empty() {
-        rendered
-    } else {
-        rendered
-            .strip_prefix(&snapshot.declarations)
-            .and_then(|suffix| suffix.strip_prefix('\n'))
-            .ok_or("snapshot declarations changed")?
-    };
+    let read = super::parse::read(rendered)?;
+    if snapshot.signature != read.signature {
+        return Err("snapshot declarations changed".into());
+    }
     let mut raw = snapshot.facts.as_slice();
-    for printed in super::parse::theorem(theorem)? {
+    for printed in read.facts {
         let offset = snapshot.facts.len() - raw.len() + 1;
         let count = match_fact(raw, printed, compact)
             .ok_or_else(|| format!("snapshot round trip changed assertion {offset}"))?;

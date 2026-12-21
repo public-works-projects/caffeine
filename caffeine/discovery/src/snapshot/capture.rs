@@ -1,7 +1,14 @@
-use super::{Binder, Expr, Head, Id, Quant, declarations::Signature, name};
+use super::{
+    Binder, Expr, Head, Id, Quant,
+    declarations::{Signature, logical_rank},
+    source_symbol,
+};
 use serde_json::{Map, Value};
 
 const DEPTH_LIMIT: usize = 128;
+// Z3_OP_UNINTERPRETED at the fork pin and in the stock Z3 4.13.3 archive.
+const FORK_UNINTERPRETED: u64 = 49167;
+const STOCK_4_13_3_UNINTERPRETED: u64 = 45102;
 
 pub(super) fn fact(raw: &Value, signature: &mut Signature) -> Result<Expr, String> {
     let (fact, sort) = descend(raw, signature, &mut Vec::new(), 0)?;
@@ -23,6 +30,15 @@ fn text(node: &Value) -> Result<&str, String> {
         .ok_or_else(|| "expected a textual snapshot symbol".into())
 }
 
+fn sort_name(node: &Value) -> Result<String, String> {
+    let sort = text(node)?;
+    Ok(if matches!(sort, "Bool" | "Int") {
+        sort.into()
+    } else {
+        source_symbol(sort)
+    })
+}
+
 fn descend(
     raw: &Value,
     signature: &mut Signature,
@@ -35,15 +51,29 @@ fn descend(
     let data = array(raw)?;
     match data {
         [tag, symbol, kind, sort, args] if tag == "app" && kind.as_u64().is_some() => {
-            let (symbol, sort) = (text(symbol)?, text(sort)?);
+            let symbol = text(symbol)?;
+            let sort = signature.record_sort(sort_name(sort)?)?;
             let (args, types) = array(args)?
                 .iter()
                 .map(|arg| descend(arg, signature, scope, depth + 1))
                 .collect::<Result<Vec<_>, _>>()?
                 .into_iter()
                 .unzip::<_, _, Vec<_>, Vec<_>>();
-            signature.application(symbol, &types, sort)?;
-            Ok((Expr::app(symbol, args), sort.into()))
+            let symbol = if matches!(
+                kind.as_u64(),
+                Some(FORK_UNINTERPRETED | STOCK_4_13_3_UNINTERPRETED)
+            ) {
+                let name = source_symbol(symbol);
+                signature.record_application(&name, &types, &sort)?;
+                name
+            } else if logical_rank(symbol, &types, &sort)? {
+                symbol.into()
+            } else {
+                return Err(format!(
+                    "unsupported interpreted snapshot symbol '{symbol}' of kind {kind}"
+                ));
+            };
+            Ok((Expr::app(symbol, args), sort))
         }
         [tag, index, sort] if tag == "var" => variable(index, sort, scope),
         [tag, binders, body, meta] if tag == "forall" || tag == "exists" => {
@@ -67,7 +97,7 @@ fn variable(index: &Value, sort: &Value, scope: &[Binder]) -> Result<(Expr, Stri
         .as_u64()
         .and_then(|n| usize::try_from(n).ok())
         .ok_or("invalid binder index")?;
-    let sort = text(sort)?;
+    let sort = sort_name(sort)?;
     let binding = scope
         .iter()
         .rev()
@@ -87,21 +117,18 @@ fn variable(index: &Value, sort: &Value, scope: &[Binder]) -> Result<(Expr, Stri
             binding.name
         ));
     }
-    Ok((Expr::Bound(index), sort.into()))
+    Ok((Expr::Bound(index), sort))
 }
 
-fn binder(node: &Value, signature: &Signature) -> Result<Binder, String> {
+fn binder(node: &Value, signature: &mut Signature) -> Result<Binder, String> {
     let [identifier, sort] = array(node)? else {
         return Err("expected a binder and sort".into());
     };
-    let (identifier, sort) = (text(identifier)?, text(sort)?);
-    if !name(identifier) {
-        return Err(format!("invalid snapshot binder '{identifier}'"));
-    }
-    signature.check_sort(sort)?;
+    let identifier = source_symbol(text(identifier)?);
+    let sort = signature.record_sort(sort_name(sort)?)?;
     Ok(Binder {
-        name: identifier.into(),
-        sort: sort.into(),
+        name: identifier,
+        sort,
     })
 }
 
@@ -141,7 +168,7 @@ fn quantifier(
 fn id(node: &Value) -> Result<Option<Id>, String> {
     match node {
         Value::Null => Ok(None),
-        Value::String(value) if name(value) => Ok(Some(Id::Name(value.clone()))),
+        Value::String(value) => Ok(Some(Id::Name(value.clone()))),
         Value::Object(value) if value.len() == 1 => value
             .get("int")
             .and_then(Value::as_u64)

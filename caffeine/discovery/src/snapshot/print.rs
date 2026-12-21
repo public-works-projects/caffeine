@@ -4,12 +4,12 @@ use super::{Expr, Id, Quant, Snapshot};
 use std::fmt::Write;
 
 pub(super) fn snapshot(snapshot: &Snapshot, compact: bool) -> Result<String, String> {
-    let mut output = snapshot.declarations.clone();
+    let mut output = snapshot.signature.source();
     if !output.is_empty() {
         output.push('\n');
     }
     output.push_str("theorem {\n");
-    let mut names = snapshot.names.clone();
+    let mut names = snapshot.signature.names();
     let mut remaining = snapshot.facts.as_slice();
     while let Some((fact, tail)) = remaining.split_first() {
         if compact && let Some(count) = group(&mut output, remaining)? {
@@ -19,6 +19,7 @@ pub(super) fn snapshot(snapshot: &Snapshot, compact: bool) -> Result<String, Str
         if let Expr::Quant(quant) = fact
             && quant.head.universal
             && let Some(Id::Name(label)) = &quant.head.qid
+            && super::name(label)
             && names.insert(label.clone())
         {
             rule(&mut output, label, quant, compact)?;
