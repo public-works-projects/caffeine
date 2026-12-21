@@ -106,7 +106,8 @@ theorem pair() {
         "skolem (pairFact y same)",
         "skolem (pairFact x same)",
         "requested (no same same)",
-    ].map(String::from);
+    ]
+    .map(String::from);
     assert!(hints::propose(src, &doc, &doc.slots[0], &goal, &ambiguous, &q.order).is_none());
     let src = src.replace(
         "pairFact: exists x: A, y: B. P(x, y)",
