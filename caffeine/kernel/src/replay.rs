@@ -1,6 +1,9 @@
 //! Bidirectional checking. Applications synthesize a formula. Introductions,
 //! congruence and induction check against a known goal.
+mod export;
 mod induction;
+
+pub(super) use export::collect;
 
 use crate::core::{Locals, Term};
 use crate::syntax::{Decl, Expr, Param, Pos, Proof, ProofKind};
@@ -43,6 +46,34 @@ pub(super) fn check(
     goal: &Expr,
     proof: &Proof,
 ) -> Result<Checked> {
+    let (cx, goal, mut log) = prepare(theory, d, params, requires, goal)?;
+    let direct = if matches!(proof.kind, ProofKind::Induction { .. }) {
+        let mut used = Names::new();
+        cx.induction_cases(proof, &goal, &mut log, |case_cx, case, goal, branch| {
+            used.extend(case_cx.prove(&case.proof, goal, branch)?);
+            Ok(())
+        })?;
+        used
+    } else {
+        cx.prove(proof, &goal, &mut log)?
+    };
+    let conclusion = requires.iter().rev().fold(goal, |body, (name, _)| {
+        Term::imp(cx.proofs[name].formula.clone(), body)
+    });
+    Ok(Checked {
+        conclusion,
+        direct,
+        obligations: log,
+    })
+}
+
+fn prepare<'a>(
+    theory: &'a Theory,
+    d: &Decl,
+    params: &[Param],
+    requires: &[(String, Expr)],
+    goal: &Expr,
+) -> Result<(Context<'a>, Term, Vec<String>)> {
     let mut cx = Context {
         theory,
         locals: theory.context(params, d.pos)?,
@@ -60,22 +91,7 @@ pub(super) fn check(
         cx.proofs.insert(name.clone(), Evidence::local(formula));
     }
     log.push(format!("goal {goal}"));
-    let direct = match &proof.kind {
-        ProofKind::Induction {
-            var,
-            generalizing,
-            cases,
-        } => cx.induction(var, generalizing, cases, &goal, proof.pos, &mut log)?,
-        _ => cx.prove(proof, &goal, &mut log)?,
-    };
-    let conclusion = requires.iter().rev().fold(goal, |body, (name, _)| {
-        Term::imp(cx.proofs[name].formula.clone(), body)
-    });
-    Ok(Checked {
-        conclusion,
-        direct,
-        obligations: log,
-    })
+    Ok((cx, goal, log))
 }
 
 impl Context<'_> {
@@ -163,10 +179,14 @@ impl Context<'_> {
             }
             Congr(f, slots, proofs) => self.congruence(f, slots, proofs, goal, pos, log),
             Induction { .. } => Err(pos.error("induction must be the outer proof of the theorem")),
+            Auto { .. } => Err(unresolved_auto(pos)),
         }
     }
 
     fn infer(&self, p: &Proof, log: &mut Vec<String>) -> Result<Evidence> {
+        if matches!(p.kind, ProofKind::Auto { .. }) {
+            return Err(unresolved_auto(p.pos));
+        }
         let ProofKind::Apply(name, groups) = &p.kind else {
             return Err(p.pos.error(
                 "this proof needs an expected goal; use it in an exact step or as an argument",
@@ -268,6 +288,9 @@ impl Context<'_> {
 // A proof application can carry both term and deduction arguments. Only
 // first-order names and function applications inhabit a term position.
 fn as_expr(p: &Proof) -> Result<Expr> {
+    if matches!(p.kind, ProofKind::Auto { .. }) {
+        return Err(unresolved_auto(p.pos));
+    }
     if let ProofKind::Apply(name, groups) = &p.kind {
         match groups.as_slice() {
             [] => return Ok(Expr::Name(name.clone())),
@@ -281,4 +304,8 @@ fn as_expr(p: &Proof) -> Result<Expr> {
         }
     }
     Err(p.pos.error("expected a first-order term"))
+}
+
+fn unresolved_auto(pos: Pos) -> crate::syntax::Error {
+    pos.error("unresolved auto requires an explicit proof before independent checking")
 }

@@ -23,6 +23,7 @@ Revision History:
 #include "ast/rewriter/var_subst.h"
 #include "smt/smt_context.h"
 #include "smt/qi_queue.h"
+#include "smt/caffeine_hooks.h"
 #include <iostream>
 
 namespace smt {
@@ -145,38 +146,53 @@ namespace smt {
               tout << "\n";);
         TRACE(new_entries_bug, tout << "[qi:insert]\n";);
         m_new_entries.push_back(entry(f, cost, generation, mbqi_instance));
+        // CAFFEINE-HOOK: qi.queued
+        if (caffeine::observe.instance)
+            caffeine::observe.instance(m, f, caffeine::outcome::queued);
     }
 
     void qi_queue::instantiate() {
+        // CAFFEINE-HOOK: qi.batch
+        caffeine::batch_guard report(m_new_entries.size());
+        caffeine::outcome reason = caffeine::outcome::complete;
         unsigned since_last_check = 0;
         for (entry & curr : m_new_entries) {
             if (m_context.get_cancel_flag()) {
+                reason = caffeine::outcome::cancel;
                 break;
             }
             if (m_stats.m_num_instances > m_params.m_qi_max_instances) {
                 m_context.set_reason_unknown("maximum number of quantifier instances was reached");
                 m_context.set_internal_completed();
+                reason = caffeine::outcome::instance_limit;
                 break;
             }
             fingerprint * f    = curr.m_qb;
             quantifier * qa    = static_cast<quantifier*>(f->get_data());
 
             if (curr.m_cost <= m_eager_cost_threshold) {
+                ++report.attempted;
                 instantiate(curr);
             }
             else if (m_params.m_qi_promote_unsat && m_checker.is_unsat(qa->get_expr(), f->get_num_args(), f->get_args())) {
                 // do not delay instances that produce a conflict.
                 TRACE(qi_unsat, tout << "promoting instance that produces a conflict\n" << mk_pp(qa, m) << "\n";);
+                ++report.attempted;
                 instantiate(curr);
             }
             else {
                 TRACE(qi_queue, tout << "delaying quantifier instantiation... " << f << "\n" << mk_pp(qa, m) << "\ncost: " << curr.m_cost << "\n";);
                 m_delayed_entries.push_back(curr);
+                ++report.deferred;
+                // CAFFEINE-HOOK: qi.deferred
+                if (caffeine::observe.instance)
+                    caffeine::observe.instance(m, f, caffeine::outcome::deferred);
             }
 
             // Periodically check if we didn't run out of time/memory.
             if (since_last_check++ > 100) {
                 if (m_context.resource_limits_exceeded()) {
+                    reason = caffeine::outcome::resource_limit;
                     break;
                 }
                 since_last_check = 0;
@@ -184,6 +200,7 @@ namespace smt {
         }
         m_new_entries.reset();
         TRACE(new_entries_bug, tout << "[qi:instantiate]\n";);
+        report.finish(reason);
     }
 
     void qi_queue::display_instance_profile(fingerprint * f, quantifier * q, unsigned num_bindings, enode * const * bindings, unsigned proof_id, unsigned generation) {
@@ -197,9 +214,20 @@ namespace smt {
     }
 
     void qi_queue::instantiate(entry & ent) {
-        if (m_context.inconsistent()) 
+        // CAFFEINE-HOOK: qi.disposition
+        caffeine::exit_guard report;
+        if (m_context.inconsistent()) {
+            if (caffeine::observe.instance)
+                caffeine::observe.instance(m, nullptr, caffeine::outcome::inconsistent);
+            report.finish(caffeine::outcome::inconsistent);
             return;
-        
+        }
+        auto finished = [&](caffeine::outcome reason) {
+            if (caffeine::observe.instance)
+                caffeine::observe.instance(m, ent.m_qb, reason);
+            report.finish(reason);
+        };
+
         // set temporary flag to enable quantifier-specific tracing in within smt_internalizer.
         flet<bool> _coming_from_quant(m_context.m_coming_from_quant, true);
 
@@ -223,6 +251,7 @@ namespace smt {
             // a dummy instantiation is still an instantiation.
             // in this way smt.qi.profile=true coincides with the axiom profiler
             stat->inc_num_instances_checker_sat();
+            finished(caffeine::outcome::satisfied);
             return;
         }
 
@@ -248,6 +277,7 @@ namespace smt {
                 m.trace_stream() << "[end-of-instance]\n";
             }
 
+            finished(caffeine::outcome::simplified_true);
             return;
         }
 #if 0
@@ -269,6 +299,7 @@ namespace smt {
 
         if (m_on_binding && !m_on_binding(q, instance)) {
             IF_VERBOSE(3, verbose_stream() << "qi_queue: on_binding returned false, skipping instance.\n";);
+            finished(caffeine::outcome::vetoed);
             return;
         }
         expr_ref lemma(m);
@@ -343,6 +374,8 @@ namespace smt {
         m_stats.m_num_instances++;
         unsigned gen = get_new_gen(q, generation, ent.m_cost);
         display_instance_profile(f, q, num_bindings, bindings, proof_id, gen);
+        if (caffeine::observe.instance)
+            caffeine::observe.instance(m, f, caffeine::outcome::requested);
         m_context.internalize_instance(lemma, pr1, gen);
         TRACE_CODE({
             static unsigned num_useless = 0;
@@ -371,7 +404,7 @@ namespace smt {
 
         if (m.has_trace_stream())
             m.trace_stream() << "[end-of-instance]\n";
-
+        report.finish(caffeine::outcome::requested);
     }
 
     void qi_queue::push_scope() {

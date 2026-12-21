@@ -20,19 +20,19 @@ impl Pos {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Param {
     pub name: String,
     pub sort: String,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Constructor {
     pub name: String,
     pub fields: Vec<String>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Expr {
     Name(String),
     App(String, Vec<Expr>),
@@ -43,21 +43,21 @@ pub enum Expr {
     False,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Equation {
     pub pos: Pos,
     pub lhs: Expr,
     pub rhs: Expr,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Decl {
     pub pos: Pos,
     pub name: String,
     pub kind: DeclKind,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DeclKind {
     Sort,
     Function(Vec<String>, String), // Predicates return Bool.
@@ -72,13 +72,13 @@ pub enum DeclKind {
     },
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Proof {
     pub pos: Pos,
     pub kind: ProofKind,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProofKind {
     // Groups are interpreted by the kernel using the type of the head.
     Apply(String, Vec<Vec<Proof>>),
@@ -93,9 +93,24 @@ pub enum ProofKind {
         generalizing: Vec<String>,
         cases: Vec<Case>,
     },
+    Auto {
+        start: usize,
+        end: usize,
+        hints: Vec<Hint>,
+    },
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Hint {
+    Use(String),
+    Trigger {
+        lemma: String,
+        params: Vec<String>,
+        pattern: Expr,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Case {
     pub pos: Pos,
     pub constructor: String,

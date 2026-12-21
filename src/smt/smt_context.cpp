@@ -16,6 +16,7 @@ Author:
 Revision History:
 
 --*/
+#include "smt/caffeine_hooks.h"
 #include<math.h>
 #include "util/luby.h"
 #include "util/warning.h"
@@ -3564,16 +3565,22 @@ namespace smt {
     }
 
     void context::internalize_assertions() {
-        if (get_cancel_flag()) return;
-        if (m_internalizing_assertions) return;
+        caffeine::exit_guard report;
+        if (get_cancel_flag())
+            return report.finish(caffeine::outcome::cancel);
+        if (m_internalizing_assertions)
+            return report.finish(caffeine::outcome::reentrant);
         flet<bool> _internalizing(m_internalizing_assertions, true);
         TRACE(internalize_assertions, tout << "internalize_assertions()...\n";);
         timeit tt(get_verbosity_level() >= 100, "smt.preprocessing");
         unsigned qhead = 0;
         do {
             reduce_assertions();
-            if (get_cancel_flag()) 
-                return;
+            if (get_cancel_flag())
+                return report.finish(caffeine::outcome::cancel);
+            // CAFFEINE-HOOK: smt.reduced_assertions
+            if (caffeine::observe.snapshot)
+                caffeine::observe.snapshot(*this, m_asserted_formulas.inconsistent());
             if (m_asserted_formulas.inconsistent()) {
                 if (m_conflict == null_b_justification)
                     asserted_inconsistent();
@@ -3584,7 +3591,7 @@ namespace smt {
             while (qhead < sz) {
                 if (get_cancel_flag()) {
                     m_asserted_formulas.commit(qhead);
-                    return;
+                    return report.finish(caffeine::outcome::cancel);
                 }
                 expr * f   = m_asserted_formulas.get_formula(qhead);
                 proof * pr = m_asserted_formulas.get_formula_proof(qhead);
@@ -3599,6 +3606,7 @@ namespace smt {
         TRACE(internalize_assertions, tout << "after internalize_assertions()...\n";
               tout << "inconsistent: " << inconsistent() << "\n";);
         TRACE(after_internalize_assertions, display(tout););
+        report.finish(inconsistent() ? caffeine::outcome::inconsistent : caffeine::outcome::complete);
     }
 
     void context::asserted_inconsistent() {

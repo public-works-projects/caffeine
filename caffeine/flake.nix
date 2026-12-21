@@ -10,11 +10,13 @@
         version = "0.1.0";
         src = pkgs.lib.cleanSource ./.;
         cargoLock.lockFile = ./Cargo.lock;
+        cargoBuildFlags = [ "-p" "caffeine-front" ];
+        cargoTestFlags = [ "-p" "caffeine-front" "-p" "caffeine-kernel" "-p" "caffeine-evidence" "-p" "caffeine-discovery" ];
         meta.mainProgram = "caffeine";
       };
     in {
       devShells.${system}.default = pkgs.mkShell {
-        packages = with pkgs; [ cargo rustc rustfmt clippy ];
+        packages = with pkgs; [ cargo rustc rustfmt clippy ninja cmake python3 ];
       };
       packages.${system}.default = checker;
       checks.${system}.default = checker;

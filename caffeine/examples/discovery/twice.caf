@@ -1,0 +1,10 @@
+sort A
+function f(A) -> A
+predicate P(A)
+axiom step(x: A) { P(x) implies P(f(x)) }
+
+theorem twice(a: A) requires h: P(a) {
+    show P(f(f(a)))
+    search { trigger step(x) on P(x) }
+    auto
+}

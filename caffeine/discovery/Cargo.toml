@@ -1,0 +1,9 @@
+[package]
+name = "caffeine-discovery"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+caffeine-evidence = { path = "../evidence" }
+caffeine-kernel = { path = "../kernel" }

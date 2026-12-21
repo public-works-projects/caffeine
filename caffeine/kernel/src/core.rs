@@ -227,6 +227,54 @@ impl Term {
         }
     }
 
+    pub(crate) fn to_expr(&self, reserved: &BTreeSet<String>) -> Expr {
+        let mut names = reserved.clone();
+        self.reserve_names(&mut names);
+        self.reify(&mut Vec::new(), &mut names)
+    }
+
+    fn reify(&self, bound: &mut Vec<String>, names: &mut BTreeSet<String>) -> Expr {
+        match self.kind() {
+            Kind::Local(name) => Expr::Name(name.clone()),
+            Kind::Bound(index) => {
+                let name = bound
+                    .iter()
+                    .rev()
+                    .nth(*index)
+                    .expect("well-scoped Core term");
+                Expr::Name(name.clone())
+            }
+            Kind::App(name, args) if args.is_empty() => Expr::Name(name.clone()),
+            Kind::App(name, args) => Expr::App(
+                name.clone(),
+                args.iter().map(|arg| arg.reify(bound, names)).collect(),
+            ),
+            Kind::Eq(left, right) | Kind::Or(left, right) | Kind::Imp(left, right) => {
+                let left = Box::new(left.reify(bound, names));
+                let right = Box::new(right.reify(bound, names));
+                match self.kind() {
+                    Kind::Eq(..) => Expr::Eq(left, right),
+                    Kind::Or(..) => Expr::Or(left, right),
+                    _ => Expr::Imp(left, right),
+                }
+            }
+            Kind::Forall(sort, body) => {
+                let name = fresh_binder(names);
+                bound.push(name.clone());
+                let body = body.reify(bound, names);
+                bound.pop();
+                Expr::Forall(
+                    Param {
+                        name,
+                        sort: sort.to_string(),
+                    },
+                    Box::new(body),
+                )
+            }
+            Kind::False => Expr::False,
+        }
+    }
+
     fn write_term(
         &self,
         out: &mut fmt::Formatter<'_>,
@@ -269,10 +317,7 @@ impl Term {
                 out.write_str(")")
             }
             Kind::Forall(sort, body) => {
-                let name = (0..)
-                    .map(|index| format!("v{index}"))
-                    .find(|name| names.insert(name.clone()))
-                    .expect("fresh binder");
+                let name = fresh_binder(names);
                 write!(out, "(forall {name}: {sort}. ")?;
                 bound.push(name);
                 body.write_term(out, bound, names)?;
@@ -282,6 +327,13 @@ impl Term {
             Kind::False => out.write_str("false"),
         }
     }
+}
+
+fn fresh_binder(names: &mut BTreeSet<String>) -> String {
+    (0..)
+        .map(|index| format!("v{index}"))
+        .find(|name| names.insert(name.clone()))
+        .expect("fresh binder")
 }
 
 impl fmt::Display for Term {
@@ -338,6 +390,17 @@ impl Env {
 
     pub fn constructors(&self, sort: &str) -> Option<&[Constructor]> {
         self.datatypes.get(sort).map(Vec::as_slice)
+    }
+
+    pub(crate) fn signatures(&self) -> BTreeMap<String, (Vec<String>, String)> {
+        self.signatures
+            .iter()
+            .map(|(name, sig)| (name.clone(), (sig.inputs.clone(), sig.output.clone())))
+            .collect()
+    }
+
+    pub(crate) fn names(&self) -> impl Iterator<Item = &String> {
+        self.signatures.keys().chain(&self.sorts)
     }
 
     fn require_fresh(&self, name: &str, pos: Pos) -> Result<(), Error> {

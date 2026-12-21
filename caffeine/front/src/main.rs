@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 
+mod search;
+use caffeine_discovery::Stage;
 use caffeine_kernel::{Report, syntax::Error};
 use std::{
     env, fs,
@@ -7,14 +9,17 @@ use std::{
     process::ExitCode,
 };
 
-const HELP: &str = "Caffeine • independent proof checker
+const HELP: &str = "Caffeine • discovery and independent proof checking
 
   caffeine check [--independent] FILE [THEOREM]
-  caffeine inspect FILE [THEOREM]
+  caffeine prove FILE [THEOREM] [--induct NAME|auto] [--rlimit N]
+  caffeine inspect FILE [THEOREM] [--stage STAGE [--induct NAME|auto] [--rlimit N]]
   caffeine explain-trust FILE THEOREM
 
 Use - to read source from stdin. A selection checks the prefix through
-THEOREM after parsing the whole file. All checks run without Z3.";
+THEOREM after parsing the whole file. All checks run without Z3.
+Stages: core, query, smt, preprocessing, search, reconstruction, proof, all.
+Discovery writes source to stdout and never edits your files.";
 
 fn diagnostic(path: &str, source: &str, err: Error) -> String {
     let (line, col) = (err.pos.line, err.pos.column);
@@ -84,12 +89,58 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         "check" if rest.first().is_some_and(|s| s == "--independent") => &rest[1..],
-        "check" | "inspect" | "explain-trust" => rest,
+        "check" | "inspect" | "prove" | "explain-trust" => rest,
         _ => return usage(),
     };
-    let (path, selected) = match rest {
-        [path] if action != "explain-trust" => (path, None),
-        [path, theorem] => (path, Some(theorem.as_str())),
+    let mut positional = vec![];
+    let mut stage = None;
+    let mut limit = None;
+    let mut induct = None;
+    let mut args = rest.iter().map(String::as_str);
+    while let Some(arg) = args.next() {
+        match arg {
+            "--stage" if action == "inspect" && stage.is_none() => {
+                stage = Some(match args.next() {
+                    Some("core") => Stage::Core,
+                    Some("query") => Stage::Query,
+                    Some("smt") => Stage::Smt,
+                    Some("preprocessing") => Stage::Preprocessing,
+                    Some("search") => Stage::Search,
+                    Some("reconstruction") => Stage::Reconstruction,
+                    Some("proof") => Stage::Proof,
+                    Some("all") => Stage::All,
+                    _ => return usage(),
+                })
+            }
+            "--induct" if induct.is_none() => {
+                let Some(var) = args.next() else {
+                    return usage();
+                };
+                induct = Some(var);
+            }
+            "--rlimit" if limit.is_none() => {
+                let Some(n) = args
+                    .next()
+                    .and_then(|n| n.parse::<u32>().ok())
+                    .filter(|&n| n > 0)
+                else {
+                    return usage();
+                };
+                limit = Some(n);
+            }
+            option if option.starts_with("--") => return usage(),
+            value => positional.push(value),
+        }
+    }
+    if action == "prove" {
+        stage = Some(Stage::Proof);
+    }
+    if stage.is_none() && (limit.is_some() || induct.is_some()) {
+        return usage();
+    }
+    let (path, selected) = match positional.as_slice() {
+        [path] if action != "explain-trust" => (*path, None),
+        [path, theorem] => (*path, Some(*theorem)),
         _ => return usage(),
     };
     if path.starts_with("--") {
@@ -108,6 +159,23 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if let Some(stage) = stage {
+        let options = search::Options {
+            stage,
+            limit: limit.unwrap_or(1_000_000),
+            induct,
+        };
+        return match search::run(path, &source, selected, options) {
+            Ok(text) => {
+                print!("{text}");
+                ExitCode::SUCCESS
+            }
+            Err(message) => {
+                eprintln!("{message}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     match caffeine_front::parse(&source).and_then(|decls| caffeine_kernel::check(&decls, selected))
     {
         Ok(reports) => {
