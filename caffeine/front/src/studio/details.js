@@ -84,8 +84,9 @@ function proofContents(content, goal) {
         content.append(detailBlock("Premises outside automatic ground checking", goal.omitted));
     }
     if (goal.lines?.length) {
-        content.append(detailBlock("Proposed source lines", goal.preview_effects?.length ? goal.preview_effects : goal.lines));
+        content.append(detailBlock("Proposed source lines", goal.lines));
     }
+    if (goal.preview_effects?.length) content.append(detailBlock("What the proposed lines add", goal.preview_effects));
     if (goal.aliases?.length) content.append(detailBlock("Binder and witness names in this run", goal.aliases));
 }
 
@@ -118,7 +119,10 @@ export function stageContents(goal, stage, payload, copy) {
         if (payload.error) content.append(node("p", payload.error, "notice open"));
         else if (payload.text || payload.notice) codeContents(content, payload, stage === "input" && !goal.checked);
         else content.append(node("p", emptyMessage(goal, stage), "empty"));
-        if (stage === "query" && goal.smt) content.append(rawQuery(goal.smt, !!goal.solver, copy));
+        if (stage === "query") {
+            if (goal.aliases?.length) content.append(detailBlock("Binder and witness names in this run", goal.aliases));
+            if (goal.smt) content.append(rawQuery(goal.smt, !!goal.solver, copy));
+        }
     }
     return content;
 }

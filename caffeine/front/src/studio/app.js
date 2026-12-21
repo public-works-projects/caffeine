@@ -137,11 +137,13 @@ async function runCheck(current) {
         const result = await request("session", {source: text, suggest: false}, controller.signal);
         if (revision !== current) return;
         const revealing = revealOnCheck;
+        if (!result.cases.length) lastCase = undefined;
         loadCases(result.cases);
         payload = result;
         if (!revealing && document.activeElement === source) followSource(source.selectionStart);
     } catch (failure) {
         if (controller.signal.aborted || revision !== current) return;
+        lastCase = undefined;
         loadCases([]);
         error = failure.message;
     } finally {
