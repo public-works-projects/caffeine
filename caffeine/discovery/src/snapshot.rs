@@ -135,14 +135,14 @@ fn original_symbol(surface: &str) -> Result<String, String> {
     let Some(hex) = surface.strip_prefix(ALIAS_PREFIX) else {
         return Ok(surface.into());
     };
-    let digits = hex.as_bytes();
-    let decoded = digits
-        .chunks_exact(2)
+    let (pairs, remainder) = hex.as_bytes().as_chunks::<2>();
+    let decoded = pairs
+        .iter()
         .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap_or("?"), 16))
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| "invalid snapshot symbol alias")?;
     let decoded = String::from_utf8(decoded).map_err(|_| "invalid snapshot symbol alias")?;
-    if digits.len() % 2 != 0 || source_symbol(&decoded) != surface {
+    if !remainder.is_empty() || source_symbol(&decoded) != surface {
         return Err("noncanonical snapshot symbol alias".into());
     }
     Ok(decoded)
