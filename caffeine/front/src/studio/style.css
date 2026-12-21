@@ -226,7 +226,7 @@ button.primary:hover:not(:disabled) { background: #0d4c3a; }
 .stage .proof-effect summary { color: var(--ink); }
 .stage .proof-effect pre { background: var(--paper); }
 .proof-line { padding: .45rem .65rem; }
-.omitted .detail-list { padding: 0 .6rem .3rem; }
+.omitted .detail-list, .snapshot-changes .detail-list { padding: 0 .6rem .3rem; }
 .notice {
   margin: 0 0 .8rem;
   padding: .6rem .75rem;

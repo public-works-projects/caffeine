@@ -136,10 +136,14 @@ export function stageContents(goal, stage, payload, copy) {
         if (goal.observations?.length) content.append(detailBlock("Solver observations", goal.observations));
         else content.append(node("p", emptyMessage(goal, stage), "empty"));
     } else {
-        if (payload.changes?.length) content.append(detailBlock("Observed changes", payload.changes));
         if (payload.error) content.append(node("p", payload.error, "notice open"));
         else if (payload.text || payload.notice) codeContents(content, payload, stage === "input" && !goal.checked);
         else content.append(node("p", emptyMessage(goal, stage), "empty"));
+        if (payload.changes?.length) {
+            const report = node("details", undefined, "snapshot-changes");
+            report.append(node("summary", "Observed changes (" + payload.changes.length + ")"), list(payload.changes));
+            content.prepend(report);
+        }
         if (stage === "query") {
             if (goal.aliases?.length) content.append(detailBlock("Binder and witness names in this run", goal.aliases));
             if (goal.smt) content.append(rawQuery(goal.smt, !!goal.solver, copy));
