@@ -1,0 +1,248 @@
+use super::{insert, parse};
+use caffeine_kernel::syntax::{DeclKind, Expr, ProofKind};
+
+fn named(name: &str) -> Expr {
+    Expr::Name(name.into())
+}
+
+fn app(name: &str, args: Vec<Expr>) -> Expr {
+    Expr::App(name.into(), args)
+}
+
+#[test]
+fn labelled_rules_and_instances_keep_names_and_trigger_groups() {
+    let source = "
+sort A
+function f(A) -> A
+predicate P(A)
+rule step(x: A) {
+    P(x) implies P(f(x))
+    trigger P(x), f(x)
+    trigger P(f(x))
+}
+theorem twice(a: A) {
+    h: P(a)
+    rule local(b: A) {
+        P(b)
+        trigger P(b)
+    }
+    show P(f(f(a)))
+    use step(a)
+    use step(f(a))
+    close
+}
+";
+    let document = parse(source).unwrap();
+    assert_eq!(
+        document.triggers["step"][0],
+        [app("P", vec![named("x")]), app("f", vec![named("x")])]
+    );
+    assert_eq!(document.triggers["step"].len(), 2);
+    assert_eq!(document.triggers["twice/local"].len(), 1);
+    let DeclKind::Theorem {
+        requires, proof, ..
+    } = &document.decls[4].kind
+    else {
+        panic!("expected the theorem");
+    };
+    assert_eq!(requires[0].0, "h");
+    assert_eq!(requires[1].0, "local");
+    let ProofKind::Close {
+        complete: true,
+        uses,
+    } = &proof.kind
+    else {
+        panic!("expected a complete proof");
+    };
+    assert_eq!(uses.len(), 2);
+    assert_eq!(uses[1].args, [app("f", vec![named("a")])]);
+}
+
+#[test]
+fn guarded_snapshot_preserves_each_clause_and_quantifier_annotation() {
+    let source = "
+sort A
+predicate P(A)
+constant x!0: A
+unless (forall x: A @qid(#22) @skid(k) @weight(3) @trigger(P(x)). P(x)) {
+    h: P(x!0)
+    not P(x!0)
+}
+show false
+";
+    let document = parse(source).unwrap();
+    assert!(document.slots.is_empty());
+    let annotations = &document.annotations[0];
+    assert_eq!(annotations.qid.as_deref(), Some("#22"));
+    assert_eq!(annotations.skid.as_deref(), Some("k"));
+    assert_eq!(annotations.weight, Some(3));
+    assert_eq!(annotations.triggers, [vec![app("P", vec![named("x")])]]);
+    let DeclKind::Theorem { requires, goal, .. } = &document.decls[3].kind else {
+        panic!("expected anonymous snapshot");
+    };
+    assert_eq!(*goal, Expr::False);
+    assert_eq!(requires[0].0, "h");
+    assert!(requires[1].0.starts_with("$fact."));
+    for (_, body) in requires {
+        assert!(matches!(body, Expr::Or(guard, _) if matches!(**guard, Expr::Forall(..))));
+    }
+}
+
+#[test]
+fn indentation_and_parentheses_continue_expressions() {
+    let document = parse(
+        "
+theorem {
+    constant a: Bool
+    not a =
+        false
+    show (
+a =
+a
+    )
+    close
+}
+",
+    )
+    .unwrap();
+    let DeclKind::Theorem {
+        params, requires, ..
+    } = &document.decls[0].kind
+    else {
+        panic!("expected a theorem");
+    };
+    assert_eq!(params[0].name, "a");
+    assert!(matches!(&requires[0].1, Expr::Imp(lhs, rhs)
+        if matches!(**lhs, Expr::Eq(..)) && **rhs == Expr::False));
+    assert!(parse("theorem {\n    show a =\n    a\n}\n").is_err());
+    assert!(parse("theorem { show a = b = c }").is_err());
+}
+
+#[test]
+fn induction_generalizes_dependent_facts_and_scopes_arm_proofs() {
+    let source = "
+data Nat = Z | S(Nat)
+theorem check(n: Nat, q: Bool) {
+    h: n = n
+    j: q
+    show n = n
+    induction n {
+        Z {
+            close
+        }
+        S(k) with ih {
+            use ih with w
+        }
+    }
+}
+";
+    let document = parse(source).unwrap();
+    let DeclKind::Theorem { proof, .. } = &document.decls[1].kind else {
+        panic!("expected a theorem");
+    };
+    let ProofKind::Induction {
+        generalizing,
+        cases,
+        ..
+    } = &proof.kind
+    else {
+        panic!("expected induction");
+    };
+    assert_eq!(generalizing, &["h"]);
+    assert_eq!(cases[1].hypotheses, ["ih"]);
+    let ProofKind::Close {
+        uses,
+        complete: false,
+    } = &cases[1].proof.kind
+    else {
+        panic!("expected an open arm");
+    };
+    assert_eq!(uses[0].witnesses, ["w"]);
+    assert!(document.slots[0].complete);
+    let edited = insert(source, &document.slots[1], &["use h(w)".into()]);
+    assert!(edited.contains("use ih with w\n            use h(w)\n            close\n        }"));
+    assert!(parse(&edited).unwrap().slots[1].complete);
+
+    let implicit = parse(&source.replace(" with ih", "")).unwrap();
+    let DeclKind::Theorem { proof, .. } = &implicit.decls[1].kind else {
+        unreachable!()
+    };
+    let ProofKind::Induction { cases, .. } = &proof.kind else {
+        unreachable!()
+    };
+    assert_eq!(cases[1].hypotheses, ["$ih.0"]);
+}
+
+#[test]
+fn edits_preserve_line_endings_indentation_and_comments() {
+    let source =
+        "theorem t {\r\n\tshow true\r\n\t// Preserve 🙂\r\n\tclose // close comment\r\n}\r\n";
+    let parsed = parse(source).unwrap();
+    let slot = &parsed.slots[0];
+    assert_eq!(&source[slot.body_start..slot.body_end], "close");
+    let updated = insert(source, slot, &["use x".into()]);
+    assert_eq!(updated, source.replace("\tclose", "\tuse x\r\n\tclose"));
+    assert_eq!(insert(source, slot, &["use x\n}\n".into()]), source);
+    let inline = "theorem t { show true }\n";
+    let slot = &parse(inline).unwrap().slots[0];
+    let updated = insert(inline, slot, &[]);
+    assert!(updated.contains("\n    close\n}"));
+    assert!(parse(&updated).unwrap().slots[0].complete);
+}
+
+#[test]
+fn display_operators_produce_scoped_ranks() {
+    let source = "
+sort A
+constant a: A
+constant b: A
+theorem {
+    show (if -007 + 0 <= 2 then a else b) = a
+}
+";
+    let document = parse(source).unwrap();
+    let names: Vec<_> = document
+        .decls
+        .iter()
+        .map(|decl| decl.name.as_str())
+        .collect();
+    assert!(names.contains(&"$int.-7"));
+    assert!(names.contains(&"$int.add"));
+    assert!(names.contains(&"$int.le"));
+    assert!(names.contains(&"$ite.A"));
+    let DeclKind::Theorem { goal, .. } = &document.decls.last().unwrap().kind else {
+        unreachable!()
+    };
+    assert!(
+        matches!(goal, Expr::Eq(left, _) if matches!(&**left, Expr::App(head, _) if head == "$ite"))
+    );
+}
+
+#[test]
+fn malformed_proofs_and_trailing_source_fail_closed() {
+    for text in [
+        "sort\nA",
+        "data A = Int",
+        "theorem {\n  show if true\nthen true\nelse false\n  close\n}",
+        "theorem {\n  show false\n  use\n  step\n  close\n}",
+        "theorem {\n  show false\n  use step with Int\n  close\n}",
+        "theorem { show false use }",
+        "theorem { show false close not false }",
+        "theorem { show false induction n {} }",
+        "show false\nsort A\n",
+        "rule r(x: A) {\n   P(x)\n   trigger\n}\n",
+        "theorem t {\n  unless true { }\n  show false\n}\n",
+        "theorem t {\n   show forall x: A @qid(q) @qid(r). false\n}\n",
+    ] {
+        assert!(parse(text).is_err(), "{text}");
+    }
+}
+
+#[test]
+fn snapshot_keeps_explicit_empty_trigger_groups() {
+    let parsed =
+        parse("rule r() {\n    false\n    trigger ()\n}\nshow forall b: Bool @trigger(). b\n")
+            .unwrap();
+    assert_eq!(parsed.triggers["r"], [Vec::<Expr>::new()]);
+    assert_eq!(parsed.annotations[1].triggers, [Vec::<Expr>::new()]);
+}
