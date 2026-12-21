@@ -10,6 +10,7 @@ const STEP_LIMIT: usize = 24_000;
 const PROOF_DEPTH: usize = 24;
 const TERMS_PER_SORT: usize = 48;
 const HINT_LIMIT: usize = 128;
+const PROOF_LINE_WIDTH: usize = 80;
 
 type Signatures = BTreeMap<String, (Vec<String>, String)>;
 type Substitution = BTreeMap<String, Expr>;
@@ -110,14 +111,24 @@ impl Search<'_> {
         true
     }
 
-    fn fresh(&mut self) -> String {
-        loop {
-            self.serial += 1;
-            let name = format!("proofLocal{}", self.serial);
-            if self.reserved.insert(name.clone()) {
+    fn fresh(&mut self, scope: &Scope, stem: &str) -> String {
+        self.serial += 1;
+        // Names can be reused across sibling proof arguments. Each extended
+        // scope still gets a distinct identity for cycle detection.
+        for suffix in 0.. {
+            let name = if suffix == 0 {
+                stem.to_owned()
+            } else {
+                format!("{stem}{suffix}")
+            };
+            if !self.reserved.contains(&name)
+                && !scope.locals.contains_key(&name)
+                && !scope.facts.iter().any(|fact| fact.name == name)
+            {
                 return name;
             }
         }
+        unreachable!("a finite scope cannot use every suffix")
     }
 
     fn prove(&mut self, scope: &Scope, goal: &Expr, depth: usize) -> Option<String> {
@@ -167,7 +178,9 @@ impl Search<'_> {
             Expr::Or(left, right) => {
                 for (name, part) in [("orLeft", left), ("orRight", right)] {
                     if let Some(proof) = self.prove(scope, part, depth) {
-                        return Some(format!("{name}({proof})"));
+                        let mut result = name.to_owned();
+                        append_group(&mut result, &[proof]);
+                        return Some(result);
                     }
                 }
             }
@@ -192,7 +205,7 @@ impl Search<'_> {
         while binders.len() < PROOF_DEPTH {
             let next = match &current {
                 Expr::Forall(param, body) => {
-                    let name = self.fresh();
+                    let name = self.fresh(&inner, "x");
                     let next = substitute(
                         body,
                         &BTreeMap::from([(param.name.clone(), Expr::Name(name.clone()))]),
@@ -202,7 +215,7 @@ impl Search<'_> {
                     next
                 }
                 Expr::Imp(premise, conclusion) => {
-                    let name = self.fresh();
+                    let name = self.fresh(&inner, "hx");
                     inner.facts.insert(
                         0,
                         Fact {
@@ -246,11 +259,10 @@ impl Search<'_> {
                 )?);
             }
         }
-        Some(format!(
-            "congr {symbol}({})({})",
-            slots.join(", "),
-            proofs.join(", ")
-        ))
+        let mut result = format!("congr {symbol}");
+        append_group(&mut result, &slots);
+        append_group(&mut result, &proofs);
+        Some(result)
     }
 
     fn candidate_terms(&self, scope: &Scope, goal: &Expr) -> BTreeMap<String, Vec<Expr>> {
@@ -332,7 +344,7 @@ impl Search<'_> {
                                 &mut arguments,
                             )
                         {
-                            return Some(render_application(&fact.name, args));
+                            return Some(render_application(&fact.name, &steps, &args));
                         }
                     }
                     if let Some(args) = self.apply_steps(
@@ -343,7 +355,7 @@ impl Search<'_> {
                         depth,
                         &mut arguments,
                     ) {
-                        return Some(render_application(&fact.name, args));
+                        return Some(render_application(&fact.name, &steps, &args));
                     }
                 }
             }
@@ -422,16 +434,49 @@ impl Search<'_> {
     }
 }
 
-fn render_application(name: &str, arguments: Vec<String>) -> String {
-    // The parser permits a series of one-argument applications even when a
-    // type alternates term parameters and proof arguments.
+fn render_application(name: &str, steps: &[Step<'_>], arguments: &[String]) -> String {
+    debug_assert_eq!(steps.len(), arguments.len());
     let mut result = name.to_owned();
-    for arg in arguments {
-        result.push('(');
-        result.push_str(&arg);
-        result.push(')');
+    let mut start = 0;
+    while start < steps.len() {
+        let end = if matches!(steps[start], Step::Specialize(_)) {
+            start
+                + steps[start..]
+                    .iter()
+                    .take_while(|step| matches!(step, Step::Specialize(_)))
+                    .count()
+        } else {
+            start + 1
+        };
+        append_group(&mut result, &arguments[start..end]);
+        start = end;
     }
     result
+}
+
+fn append_group(output: &mut String, arguments: &[String]) {
+    let compact = arguments.join(", ");
+    let column = output.rsplit('\n').next().unwrap_or_default().len();
+    if !compact.contains('\n') && column + compact.len() + 2 <= PROOF_LINE_WIDTH {
+        output.push('(');
+        output.push_str(&compact);
+        output.push(')');
+        return;
+    }
+
+    output.push_str("(\n");
+    for (index, arg) in arguments.iter().enumerate() {
+        let mut lines = arg.lines().peekable();
+        while let Some(line) = lines.next() {
+            output.push_str("    ");
+            output.push_str(line);
+            if lines.peek().is_none() && index + 1 < arguments.len() {
+                output.push(',');
+            }
+            output.push('\n');
+        }
+    }
+    output.push(')');
 }
 
 fn render_term(term: &Expr) -> Option<String> {
@@ -811,7 +856,7 @@ mod tests {
             &["Operator", "Value", "Value"],
             "Value",
         );
-        let x = "proofLocal1";
+        let x = "key";
         let parent = Expr::Or(Box::new(keys(name(x), "a")), Box::new(keys(name(x), "b")));
         goal.hypotheses.insert(
             "onParent".into(),
@@ -831,19 +876,56 @@ mod tests {
             );
         }
         let proof = reconstruct(&goal, &[]).unwrap();
-        assert!(
-            proof.starts_with("congr combine(operator, _, _)"),
-            "{proof}"
+        assert_eq!(
+            proof,
+            concat!(
+                "congr combine(operator, _, _)(\n",
+                "    ihA(fun x hx => onParent(x)(orLeft(hx))),\n",
+                "    ihB(fun x hx => onParent(x)(orRight(hx)))\n",
+                ")",
+            ),
         );
-        assert!(
-            proof.contains("ihA(fun ") && proof.contains("orLeft("),
-            "{proof}"
+    }
+
+    #[test]
+    fn introduction_names_avoid_reserved_globals_and_active_bindings() {
+        let mut goal = obligation(all(
+            "key",
+            "S",
+            all(
+                "other",
+                "S",
+                implies(app("p", [name("key")]), app("p", [name("key")])),
+            ),
+        ));
+        declares(&mut goal, "p", &["S"], "Bool");
+        goal.reserved.insert("x".into());
+        goal.locals.insert("x1".into(), "S".into());
+        goal.hypotheses.insert("hx".into(), Expr::False);
+        assert_eq!(reconstruct(&goal, &[]).unwrap(), "fun x2 x3 hx1 => hx1");
+    }
+
+    #[test]
+    fn rendering_groups_term_arguments_across_each_universal_prefix() {
+        let var = Param {
+            name: "i".into(),
+            sort: "S".into(),
+        };
+        let formula = Expr::False;
+        let steps = [
+            Step::Specialize(&var),
+            Step::Specialize(&var),
+            Step::Apply(&formula),
+            Step::Specialize(&var),
+            Step::Specialize(&var),
+            Step::Apply(&formula),
+            Step::Apply(&formula),
+        ];
+        let args = ["a", "f(b)", "h", "c", "g(d)", "h1", "h2"].map(str::to_owned);
+        assert_eq!(
+            render_application("lemma", &steps, &args),
+            "lemma(a, f(b))(h)(c, g(d))(h1)(h2)"
         );
-        assert!(
-            proof.contains("ihB(fun ") && proof.contains("orRight("),
-            "{proof}"
-        );
-        assert!(!proof.contains("fun proofLocal1 "), "{proof}");
     }
 
     #[test]
