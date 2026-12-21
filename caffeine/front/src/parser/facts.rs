@@ -113,15 +113,15 @@ impl Parser<'_> {
         facts: &mut Vec<(String, Expr)>,
     ) -> Result<(), Error> {
         let unless = self.bump().kind == Kind::Word("unless");
-        let guard = self.expr(indent)?;
+        let guard = self.parsed_expr(indent)?;
         if self.continuing(indent) && self.eat(Kind::Symbol("{")) {
-            return self.fact_group(guard, unless, facts);
+            return self.fact_group(guard.expr, unless, facts);
         }
         if unless {
             return Err(self.expected("`{` after `unless` guard"));
         }
         let body = self.conditional_branches(indent, guard)?;
-        push_fact(facts, None, self.clause_conditions(indent, body)?);
+        push_fact(facts, None, self.clause_conditions(indent, body.expr)?);
         Ok(())
     }
 

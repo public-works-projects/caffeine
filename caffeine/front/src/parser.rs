@@ -16,8 +16,6 @@ use std::collections::BTreeMap;
 pub use edits::insert;
 use lexer::{Kind, Token, lex};
 
-const EXPRESSION_WORK: usize = 1024;
-
 #[derive(Debug, Default)]
 pub struct Document {
     pub decls: Vec<Decl>,
@@ -63,7 +61,6 @@ pub fn parse(source: &str) -> Result<Document, Error> {
         tokens,
         index: 0,
         depth: 0,
-        expression_remaining: EXPRESSION_WORK,
         parens: 0,
         document: Document::default(),
         scalars: scalar::Scalars::default(),
@@ -84,7 +81,6 @@ struct Parser<'a> {
     tokens: Vec<Token<'a>>,
     index: usize,
     depth: usize,
-    expression_remaining: usize,
     parens: usize,
     document: Document,
     scalars: scalar::Scalars,
@@ -217,22 +213,10 @@ impl<'a> Parser<'a> {
         if self.depth == 128 {
             return Err(self.pos().error("source nesting exceeds 128 levels"));
         }
-        if self.depth == 0 {
-            self.expression_remaining = EXPRESSION_WORK;
-        }
-        self.consume_expression_work(1)?;
         self.depth += 1;
         let result = body(self);
         self.depth -= 1;
         result
-    }
-
-    fn consume_expression_work(&mut self, units: usize) -> Result<(), Error> {
-        self.expression_remaining = self
-            .expression_remaining
-            .checked_sub(units)
-            .ok_or_else(|| self.pos().error("source expression work limit exceeded"))?;
-        Ok(())
     }
 
     fn continuing(&self, indent: usize) -> bool {

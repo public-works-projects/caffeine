@@ -154,15 +154,36 @@ fn or_leaves(expr: &Expr) -> usize {
 }
 
 #[test]
-fn many_wide_quantifier_lists_hit_the_cumulative_work_bound() {
+fn stacked_quantifiers_and_operator_spines_hit_the_expression_depth_bound() {
     let binders = (0..60)
         .map(|index| format!("p{index}: Bool"))
         .collect::<Vec<_>>()
         .join(", ");
     let quantifiers = format!("exists {binders}. ").repeat(20);
-    let source = format!("theorem t {{\n    show {quantifiers}false\n}}\n");
-    let err = parse(&source).unwrap_err();
-    assert!(err.message.contains("expression work limit"), "{err:?}");
+    let arithmetic = vec!["1"; 120].join(" + ");
+    let conjunction = vec!["true"; 90].join(" and ");
+    let goals = [
+        format!("{quantifiers}false"),
+        format!("(({arithmetic}) + {arithmetic}) + {arithmetic} = 1"),
+        conjunction,
+    ];
+    for goal in goals {
+        let source = format!("theorem t {{\n    show {goal}\n}}\n");
+        let err = parse(&source).unwrap_err();
+        assert!(err.message.contains("expression depth"), "{err:?}");
+    }
+}
+
+#[test]
+fn shallow_wide_applications_remain_accepted() {
+    let ranks = vec!["A"; 1100].join(", ");
+    let args = vec!["w"; 1100].join(", ");
+    let source = format!(
+        "sort A\nfunction wide({ranks}) -> A\nfunction wrap(A) -> A\n\
+         theorem t(a: A) {{\n    h: forall w: A. wrap((wide({args}))) = a\n    show true\n    close\n}}\n"
+    );
+    let document = parse(&source).unwrap();
+    assert!(check(&document.decls, Some("t")).is_ok());
 }
 
 #[test]

@@ -1,4 +1,4 @@
-use caffeine_kernel::syntax::{Error, Expr};
+use caffeine_kernel::syntax::{Error, Expr, Pos};
 
 use super::{Kind, Parser};
 
@@ -10,6 +10,29 @@ const COMPARE: u8 = 5;
 const ADD: u8 = 6;
 const MUL: u8 = 7;
 
+pub(super) struct ParsedExpr {
+    pub(super) expr: Expr,
+    height: usize,
+}
+
+impl ParsedExpr {
+    fn leaf(expr: Expr) -> Self {
+        Self { expr, height: 1 }
+    }
+
+    fn new(expr: Expr, height: usize, pos: Pos) -> Result<Self, Error> {
+        require_height(height, pos)?;
+        Ok(Self { expr, height })
+    }
+}
+
+fn require_height(height: usize, pos: Pos) -> Result<(), Error> {
+    if height > 256 {
+        return Err(pos.error("source expression depth exceeds 256 levels"));
+    }
+    Ok(())
+}
+
 pub(super) fn negated(expr: Expr) -> Expr {
     Expr::Imp(Box::new(expr), Box::new(Expr::False))
 }
@@ -20,11 +43,16 @@ fn conjunction(left: Expr, right: Expr) -> Expr {
 
 impl Parser<'_> {
     pub(super) fn expr(&mut self, indent: usize) -> Result<Expr, Error> {
+        self.parsed_expr(indent).map(|parsed| parsed.expr)
+    }
+
+    pub(super) fn parsed_expr(&mut self, indent: usize) -> Result<ParsedExpr, Error> {
         self.expression_at(indent, 0, true)
     }
 
     pub(super) fn statement_expr(&mut self, indent: usize) -> Result<Expr, Error> {
         self.expression_at(indent, 0, false)
+            .map(|parsed| parsed.expr)
     }
 
     fn expression_at(
@@ -32,7 +60,7 @@ impl Parser<'_> {
         indent: usize,
         minimum: u8,
         continuation: bool,
-    ) -> Result<Expr, Error> {
+    ) -> Result<ParsedExpr, Error> {
         self.nested(|p| {
             if continuation && !p.continuing(indent) {
                 return Err(p.expected("an expression on this line or deeper"));
@@ -51,58 +79,63 @@ impl Parser<'_> {
                 }
                 operators += 1;
                 compared |= op.precedence == COMPARE;
-                p.bump();
+                let pos = p.bump().pos;
                 let right = p.expression_at(
                     indent,
                     op.precedence + u8::from(op.left_associative()),
                     true,
                 )?;
-                left = p.apply_operator(op, left, right);
+                left = p.apply_operator(op, left, right, pos)?;
             }
             Ok(left)
         })
     }
 
-    fn prefix(&mut self, indent: usize, minimum: u8) -> Result<Expr, Error> {
+    fn prefix(&mut self, indent: usize, minimum: u8) -> Result<ParsedExpr, Error> {
         match self.current().kind {
             Kind::Word("forall" | "exists") => self.quantifier(indent),
             Kind::Word("if") => self.conditional(indent),
             Kind::Word("not") if minimum <= NOT => {
-                self.bump();
-                Ok(negated(self.expression_at(indent, NOT, true)?))
+                let pos = self.bump().pos;
+                let child = self.expression_at(indent, NOT, true)?;
+                ParsedExpr::new(negated(child.expr), child.height + 1, pos)
             }
             Kind::Word("false") => {
                 self.bump();
-                Ok(Expr::False)
+                Ok(ParsedExpr::leaf(Expr::False))
             }
             Kind::Word("true") => {
-                self.bump();
-                Ok(negated(Expr::False))
+                let pos = self.bump().pos;
+                ParsedExpr::new(negated(Expr::False), 2, pos)
             }
             Kind::Number(number) => {
                 self.bump();
-                Ok(self.scalars.number(number))
+                Ok(ParsedExpr::leaf(self.scalars.number(number)))
             }
-            Kind::Symbol("(") => self.parenthesized(|p| p.expr(indent)),
-            _ => self.application(indent),
+            Kind::Symbol("(") => self.parenthesized(|p| p.parsed_expr(indent)),
+            _ => self.parsed_application(indent),
         }
     }
 
-    fn quantifier(&mut self, indent: usize) -> Result<Expr, Error> {
+    fn quantifier(&mut self, indent: usize) -> Result<ParsedExpr, Error> {
         let token = self.bump();
         let exists = token.kind == Kind::Word("exists");
         let params = self.comma_list(indent, |p| p.param_on(indent))?;
         if params.len() > 96 {
             return Err(token.pos.error("quantifier has more than 96 binders"));
         }
-        self.consume_expression_work(params.len() - 1)?;
         let annotations = self.annotations(token.pos, indent)?;
         if annotations.has_values() {
             self.document.annotations.push(annotations);
         }
         self.require_continuation(indent)?;
         self.expect(Kind::Symbol("."), "`.` after quantified binders")?;
-        let mut result = self.expr(indent)?;
+        let ParsedExpr {
+            expr: mut result,
+            height,
+        } = self.parsed_expr(indent)?;
+        let height = height + params.len() * if exists { 3 } else { 1 };
+        require_height(height, token.pos)?;
         for param in params.into_iter().rev() {
             result = if exists {
                 negated(Expr::Forall(param, Box::new(negated(result))))
@@ -110,49 +143,72 @@ impl Parser<'_> {
                 Expr::Forall(param, Box::new(result))
             };
         }
-        Ok(result)
+        Ok(ParsedExpr {
+            expr: result,
+            height,
+        })
     }
 
-    fn conditional(&mut self, indent: usize) -> Result<Expr, Error> {
+    fn conditional(&mut self, indent: usize) -> Result<ParsedExpr, Error> {
         self.bump();
-        let guard = self.expr(indent)?;
+        let guard = self.parsed_expr(indent)?;
         self.conditional_branches(indent, guard)
     }
 
     pub(super) fn conditional_branches(
         &mut self,
         indent: usize,
-        guard: Expr,
-    ) -> Result<Expr, Error> {
+        guard: ParsedExpr,
+    ) -> Result<ParsedExpr, Error> {
         self.require_continuation(indent)?;
         self.expect(Kind::Word("then"), "`then` after conditional guard")?;
-        let positive = self.expr(indent)?;
+        let positive = self.parsed_expr(indent)?;
         self.require_continuation(indent)?;
         self.expect(Kind::Word("else"), "`else` after conditional branch")?;
-        let negative = self.expr(indent)?;
+        let negative = self.parsed_expr(indent)?;
         self.scalars.ite_used = true;
-        Ok(Expr::App("$ite".into(), vec![guard, positive, negative]))
+        application("$ite".into(), vec![guard, positive, negative], self.pos())
     }
 
     pub(super) fn application(&mut self, indent: usize) -> Result<Expr, Error> {
+        self.parsed_application(indent).map(|parsed| parsed.expr)
+    }
+
+    fn parsed_application(&mut self, indent: usize) -> Result<ParsedExpr, Error> {
+        let pos = self.pos();
         let name = self.name("an expression")?;
         if self.at(Kind::Symbol("(")) && self.continuing(indent) {
-            Ok(Expr::App(name, self.arguments(|p| p.expr(indent))?))
+            application(name, self.arguments(|p| p.parsed_expr(indent))?, pos)
         } else {
-            Ok(Expr::Name(name))
+            Ok(ParsedExpr::leaf(Expr::Name(name)))
         }
     }
 
-    fn apply_operator(&mut self, op: Operator, left: Expr, right: Expr) -> Expr {
-        match op.spelling {
-            "implies" => Expr::Imp(Box::new(left), Box::new(right)),
-            "or" => Expr::Or(Box::new(left), Box::new(right)),
-            "and" => conjunction(left, right),
-            "=" => Expr::Eq(Box::new(left), Box::new(right)),
-            "!=" => negated(Expr::Eq(Box::new(left), Box::new(right))),
-            symbol => self.scalars.operator(symbol, left, right),
-        }
+    fn apply_operator(
+        &mut self,
+        op: Operator,
+        left: ParsedExpr,
+        right: ParsedExpr,
+        pos: Pos,
+    ) -> Result<ParsedExpr, Error> {
+        let height = left.height.max(right.height);
+        let (left, right) = (left.expr, right.expr);
+        let (expr, added) = match op.spelling {
+            "implies" => (Expr::Imp(Box::new(left), Box::new(right)), 1),
+            "or" => (Expr::Or(Box::new(left), Box::new(right)), 1),
+            "and" => (conjunction(left, right), 3),
+            "=" => (Expr::Eq(Box::new(left), Box::new(right)), 1),
+            "!=" => (negated(Expr::Eq(Box::new(left), Box::new(right))), 2),
+            symbol => (self.scalars.operator(symbol, left, right), 1),
+        };
+        ParsedExpr::new(expr, height + added, pos)
     }
+}
+
+fn application(name: String, args: Vec<ParsedExpr>, pos: Pos) -> Result<ParsedExpr, Error> {
+    let height = 1 + args.iter().map(|arg| arg.height).max().unwrap_or(0);
+    let args = args.into_iter().map(|arg| arg.expr).collect();
+    ParsedExpr::new(Expr::App(name, args), height, pos)
 }
 
 #[derive(Clone, Copy)]
