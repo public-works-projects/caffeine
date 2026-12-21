@@ -7,62 +7,10 @@ use caffeine_kernel::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-fn symbol<'a>(node: &SExpr<'a>) -> Option<&'a str> {
-    let atom = node.atom()?;
-    Some(
-        atom.strip_prefix('|')
-            .and_then(|s| s.strip_suffix('|'))
-            .unwrap_or(atom),
-    )
-}
+mod bindings;
+use bindings::{ordered, symbol};
 
 pub type Order = BTreeMap<String, Vec<String>>;
-
-// NNF creates declarations in reverse order. Join on both qid and binder
-// and ignore partial or ambiguous records, leaving the actual trace intact.
-fn ordered<'a>(
-    events: &'a [String],
-    prefix: &str,
-    order: &Order,
-) -> Vec<(&'a str, Vec<SExpr<'a>>)> {
-    let mut ambiguous = BTreeSet::new();
-    let mut groups = BTreeMap::<&str, BTreeMap<&str, SExpr>>::new();
-    for raw in events
-        .iter()
-        .filter_map(|e| e.strip_prefix(prefix))
-        .take(96)
-    {
-        let Ok(SExpr::List(mut args)) = SExpr::parse(raw) else {
-            continue;
-        };
-        let [head, binder, _] = args.as_slice() else {
-            continue;
-        };
-        if let (Some(n), Some(b)) = (symbol(head), symbol(binder))
-            && order.contains_key(n)
-        {
-            let records = groups.entry(n).or_default();
-            let term = args.pop().unwrap();
-            if records.get(b).is_some_and(|prior| prior != &term) {
-                ambiguous.insert(n);
-            }
-            records.insert(b, term);
-        }
-    }
-    groups
-        .into_iter()
-        .filter_map(|(n, mut bindings)| {
-            if ambiguous.contains(n) {
-                return None;
-            }
-            let terms = order[n]
-                .iter()
-                .map(|b| bindings.remove(b.as_str()))
-                .collect::<Option<Vec<_>>>()?;
-            (!terms.is_empty() && bindings.is_empty()).then_some((n, terms))
-        })
-        .collect()
-}
 
 struct Candidates<'a> {
     goal: &'a Obligation,
@@ -134,15 +82,29 @@ impl Candidates<'_> {
     fn link(&mut self, events: &[String], uses: &[Use], order: &Order) {
         let mut taken = self.goal.reserved.clone();
         taken.extend(uses.iter().flat_map(|u| u.witnesses.iter().cloned()));
-        for (n, terms) in ordered(events, "skolem ", order) {
+        let groups = ordered(events, "skolem ", order);
+        // Solver names alone cannot distinguish reused or colliding witnesses.
+        let mut seen = BTreeSet::new();
+        let mut ambiguous = BTreeSet::new();
+        for id in groups.iter().flat_map(|(_, ts)| ts).filter_map(symbol) {
+            if !seen.insert(id) || self.goal.reserved.contains(id) {
+                ambiguous.insert(id);
+            }
+        }
+        for (n, terms) in groups {
+            let mut submitted = uses
+                .iter()
+                .filter(|u| u.name == n && u.args.is_empty() && !u.witnesses.is_empty());
+            let existing = submitted.next();
             if !self.goal.hypotheses.contains_key(n)
-                || terms.iter().any(|term| symbol(term).is_none())
+                || terms
+                    .iter()
+                    .any(|t| symbol(t).is_none_or(|id| ambiguous.contains(id)))
+                || submitted.next().is_some()
+                || existing.is_some_and(|u| u.witnesses.len() != terms.len())
             {
                 continue;
             }
-            let existing = uses
-                .iter()
-                .find(|u| u.name == n && u.args.is_empty() && !u.witnesses.is_empty());
             let mut names = Vec::new();
             for term in terms {
                 let name = existing

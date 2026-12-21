@@ -77,23 +77,33 @@ pub(super) fn snapshots(assertions: &[String], origins: &[String]) -> Result<Vec
     let mut previous: Option<Vec<String>> = None;
     let mut out = vec![];
     for (i, raw) in assertions.iter().enumerate() {
-        let current = facts(raw)?;
-        let changes = match &previous {
-            None => positions(origins, current.len()),
-            Some(old) => compare(old, &current, stages[i - 1]),
+        let current = facts(raw).ok();
+        let mut changes = match (&previous, &current) {
+            (None, Some(now)) if i == 0 => positions(origins, now.len()),
+            (Some(old), Some(now)) => compare(old, now, stages[i - 1]),
+            _ => vec!["Cannot compare these captures.".into()],
         };
-        let mut entry = json!({"raw":raw,"name":stages[i],"changes":changes});
+        let mut entry = json!({"raw":raw,"name":stages[i]});
         for (key, compact) in [("ordered", false), ("compact", true)] {
             match view(raw, compact) {
-                Ok(text) => entry[key] = json!(text),
+                Ok(text) => {
+                    if key == "ordered"
+                        && let Ok(aliases) = snapshot::aliases(&text)
+                    {
+                        changes.extend(aliases);
+                    }
+                    entry[key] = json!(text);
+                }
                 Err(error) => {
                     entry["error"] = json!(error);
+                    entry[format!("{key}_error")] = json!(error);
                     entry[key] = json!(format!("Snapshot unavailable: {error}"));
                 }
             }
         }
+        entry["changes"] = json!(changes);
         out.push(entry);
-        previous = Some(current);
+        previous = current;
     }
     Ok(out)
 }
@@ -101,6 +111,20 @@ pub(super) fn snapshots(assertions: &[String], origins: &[String]) -> Result<Vec
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_broken_capture_does_not_hide_its_neighbors() {
+        let rows = snapshots(&["[]".into(), "bad json".into(), "[]".into()], &[]).unwrap();
+        assert!(rows[0]["error"].is_null());
+        assert!(rows[1]["error"].is_string());
+        assert!(rows[2]["error"].is_null());
+        assert!(
+            rows[2]["changes"][0]
+                .as_str()
+                .unwrap()
+                .contains("Cannot compare")
+        );
+    }
+
     #[test]
     fn matching_counts_occurrences_and_does_not_guess_a_rewrite() {
         let old = ["p", "p", "q"].map(String::from);
