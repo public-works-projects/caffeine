@@ -1,0 +1,109 @@
+use super::*;
+use caffeine_front::v1;
+use caffeine_kernel::close_cases;
+
+fn lower_example(source: &str, theorem: &str) -> Query {
+    let doc = v1::parse(source).unwrap();
+    let goal = close_cases(&doc.decls, theorem).unwrap().remove(0).goal;
+    lower(&doc, &goal, 1500).unwrap()
+}
+
+fn assertions(script: &str) -> Vec<&str> {
+    script
+        .lines()
+        .filter(|line| line.starts_with("(assert "))
+        .collect()
+}
+
+#[test]
+fn display_tracks_renames_and_assertion_order() {
+    let query = lower_example(
+        "sort A
+predicate P(A)
+rule global(x: A) {
+    P(x)
+    trigger P(x)
+}
+theorem demo(x: A) {
+    h: P(x)
+    show P(x)
+    close
+}",
+        "demo",
+    );
+    assert_eq!(query.origins, ["Axiom global", "Premise h", "Negated goal"]);
+    assert_eq!(query.aliases, ["Axiom global · binder x → x_"]);
+    assert!(
+        query
+            .display
+            .contains("forall x_: A @qid(global) @trigger(P(x_))")
+    );
+    assert!(query.display.contains("    (not P(x))\n"));
+    assert_eq!(query.origins.len(), assertions(&query.script).len());
+    let reopened = snapshot::reopen(&query.display).unwrap();
+    // The snapshot opener serializes qid before patterns.
+    let script = query.script.replace(
+        ":pattern ((P x_)) :qid global",
+        ":qid global :pattern ((P x_))",
+    );
+    assert_eq!(assertions(&reopened), assertions(&script));
+}
+
+#[test]
+fn rule_triggers_keep_their_declared_scope() {
+    let query = lower_example(
+        "sort A
+predicate P(A)
+predicate Q(A)
+rule r(x: A) {
+    forall y: A. P(x) implies Q(y)
+    trigger P(x)
+}
+theorem demo() {
+    show false
+    close
+}",
+        "demo",
+    );
+    assert!(query.script.contains("(forall ((x A)) (! (forall ((y A))"));
+    assert_eq!(query.script.matches(":pattern ((P x))").count(), 1);
+    assert_eq!(query.display.matches("@trigger(P(x))").count(), 1);
+}
+
+#[test]
+fn reopened_snapshot_does_not_add_an_assertion_for_its_goal() {
+    let source = "sort A
+predicate P(A)
+theorem {
+    (forall x: A @qid(q) @trigger(P(x)). P(x))
+    show false
+}
+";
+    let doc = v1::parse(source).unwrap();
+    let name = &doc.decls.last().unwrap().name;
+    let goal = close_cases(&doc.decls, name).unwrap().remove(0).goal;
+    let query = lower(&doc, &goal, 1500).unwrap();
+    assert_eq!(query.display, source);
+    assert_eq!(query.origins, ["Copied assertion 1"]);
+    assert_eq!(
+        query.script,
+        format!(
+            "; caffeine-close\n; rlimit 1500\n{}",
+            snapshot::reopen(source).unwrap()
+        )
+    );
+}
+
+#[test]
+fn zero_arity_definition_use_is_disclosed() {
+    let src = "def fact() -> Bool { fact() = false }\ntheorem t() { show fact\n close }";
+    let doc = v1::parse(src).unwrap();
+    let mut goal = close_cases(&doc.decls, "t").unwrap().remove(0).goal;
+    goal.goal = Expr::Name("fact".into());
+    let query = lower(&doc, &goal, 1500).unwrap();
+    assert_eq!(
+        query.warnings,
+        ["Unexpanded definition calls are uninterpreted in Z3."]
+    );
+    assert!(query.display.contains("(not fact)"));
+}

@@ -1,22 +1,21 @@
 //! Encode a checked obligation, retaining source binders where capture permits.
-use caffeine_kernel::syntax::{Decl, DeclKind, Expr, Param};
-use std::collections::BTreeMap;
+mod view;
 
-pub fn symbol(s: &str) -> String {
-    if s.starts_with("$ite") {
-        return "ite".into();
+use self::view::Text;
+use super::pattern::Prepared;
+use caffeine_kernel::syntax::{Decl, DeclKind, Expr, Param};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub(super) fn symbol(s: &str) -> String {
+    if let Some(op) = view::int_operator(s) {
+        return op.into();
     }
-    if let Some(int) = s.strip_prefix("$int.") {
-        return match int {
-            "add" => "+",
-            "lt" => "<",
-            "gt" => ">",
-            "le" => "<=",
-            "ge" => ">=",
-            numeral if numeral.starts_with('-') => return format!("(- {})", &numeral[1..]),
-            numeral => numeral,
-        }
-        .into();
+    if let Some(numeral) = s.strip_prefix("$int.") {
+        return if let Some(magnitude) = numeral.strip_prefix('-') {
+            format!("(- {magnitude})")
+        } else {
+            numeral.into()
+        };
     }
     if s.is_ascii() && !matches!(s, "let" | "as" | "par" | "match" | "_" | "!") {
         s.into()
@@ -61,12 +60,15 @@ pub fn binders(decls: &[Decl], formula: &Expr) -> Vec<Param> {
     Vec::new()
 }
 
-pub struct Formula<'a> {
-    pub reserved: &'a std::collections::BTreeSet<String>,
-    pub order: std::cell::RefCell<Vec<String>>,
-    pub label: &'a str,
-    pub source: &'a [Param],
-    pub patterns: &'a [Vec<Expr>],
+pub(super) struct Formula<'a> {
+    reserved: &'a BTreeSet<String>,
+    definitions: &'a BTreeSet<String>,
+    label: &'a str,
+    source: &'a [Param],
+    patterns: &'a Prepared<'a>,
+    pub order: Vec<String>,
+    pub aliases: Vec<String>,
+    pub uses_definition: bool,
 }
 
 type Scope = BTreeMap<String, String>;
@@ -75,75 +77,122 @@ fn free(e: &Expr, name: &str) -> bool {
     match e {
         Expr::False => false,
         Expr::Name(n) => n == name,
-        Expr::App(_, xs) => xs.iter().any(|x| free(x, name)),
+        Expr::App(f, xs) => f == name || xs.iter().any(|x| free(x, name)),
         Expr::Eq(a, b) | Expr::Imp(a, b) | Expr::Or(a, b) => free(a, name) || free(b, name),
         Expr::Forall(p, b) => p.name != name && free(b, name),
     }
 }
 
 impl Formula<'_> {
-    pub fn encode(&self, expr: &Expr) -> String {
-        self.expr(expr, &Scope::new(), true)
-    }
-
-    fn expr(&self, expr: &Expr, scope: &Scope, labelled: bool) -> String {
-        let child = |x| self.expr(x, scope, labelled);
-        match expr {
-            Expr::False => "false".into(),
-            Expr::Name(n) => symbol(scope.get(n).unwrap_or(n)),
-            Expr::App(f, args) if args.is_empty() => symbol(f),
-            Expr::App(f, args) => {
-                let args = args.iter().map(child).collect::<Vec<_>>().join(" ");
-                format!("({} {args})", symbol(f))
-            }
-            Expr::Eq(a, b) => format!("(= {} {})", child(a), child(b)),
-            Expr::Imp(a, b) if **b == Expr::False => format!("(not {})", child(a)),
-            Expr::Imp(a, b) => format!("(=> {} {})", child(a), child(b)),
-            Expr::Or(a, b) => format!("(or {} {})", child(a), child(b)),
-            Expr::Forall(..) => self.quantifier(expr, scope, labelled),
+    pub fn new<'a>(
+        reserved: &'a BTreeSet<String>,
+        definitions: &'a BTreeSet<String>,
+        label: &'a str,
+        source: &'a [Param],
+        patterns: &'a Prepared<'a>,
+    ) -> Formula<'a> {
+        Formula {
+            reserved,
+            definitions,
+            label,
+            source,
+            patterns,
+            order: Vec::new(),
+            aliases: Vec::new(),
+            uses_definition: false,
         }
     }
 
-    fn quantifier(&self, mut body: &Expr, parent: &Scope, labelled: bool) -> String {
+    pub fn encode(&mut self, expr: &Expr) -> (String, String) {
+        let text = self.expr(expr, &Scope::new(), true, true);
+        (text.smt, text.caffeine)
+    }
+
+    fn expr(&mut self, expr: &Expr, scope: &Scope, labelled: bool, root: bool) -> Text {
+        let mut child = |x| self.expr(x, scope, labelled, false);
+        match expr {
+            Expr::False => Text::name("false"),
+            Expr::Name(n) => {
+                if let Some(bound) = scope.get(n) {
+                    Text::name(bound)
+                } else {
+                    self.uses_definition |= self.definitions.contains(n);
+                    Text::name(n)
+                }
+            }
+            Expr::App(f, args) => {
+                let args = args.iter().map(child).collect::<Vec<_>>();
+                self.uses_definition |= self.definitions.contains(f);
+                Text::application(f, &args)
+            }
+            Expr::Eq(a, b) => Text::infix("=", "=", child(a), child(b)),
+            Expr::Imp(a, b) if **b == Expr::False => child(a).negate(),
+            Expr::Imp(a, b) => Text::infix("=>", "implies", child(a), child(b)),
+            Expr::Or(a, b) => Text::infix("or", "or", child(a), child(b)),
+            Expr::Forall(..) => self.quantifier(expr, scope, labelled, root),
+        }
+    }
+
+    fn binder(&mut self, param: &Param, body: &Expr, triggers: &mut Scope) -> String {
+        let index = self.order.len();
+        let source = self
+            .patterns
+            .binders
+            .get(index)
+            .or_else(|| self.source.get(index));
+        let name = source
+            .filter(|src| src.sort == param.sort)
+            .map_or(&param.name, |src| &src.name);
+        let mut fresh = name.clone();
+        // Snapshots declare case locals at file scope. Alpha-rename before
+        // solving so copying the capture never shadows those declarations.
+        while self.reserved.contains(&fresh)
+            || self.order.contains(&fresh)
+            || (fresh != param.name && free(body, &fresh))
+        {
+            fresh.push('_');
+        }
+        if fresh != *name {
+            self.aliases.push(format!("binder {name} → {fresh}"));
+        }
+        if let Some(src) = source {
+            triggers.insert(src.name.clone(), fresh.clone());
+        }
+        self.order.push(fresh.clone());
+        fresh
+    }
+
+    fn quantifier(&mut self, mut body: &Expr, parent: &Scope, labelled: bool, root: bool) -> Text {
         let mut scope = parent.clone();
-        let mut bs = Vec::new();
+        let mut binders = Vec::new();
         let mut triggers = Scope::new();
-        while let Expr::Forall(p, inner) = body {
-            let source = self.source.get(self.order.borrow().len());
-            let name = source
-                .filter(|src| src.sort == p.sort)
-                .map_or(&p.name, |src| &src.name);
-            let mut fresh = name.clone();
-            // A solver snapshot declares case locals at file scope. Alpha-rename
-            // before the run so copying the exact capture never shadows them.
-            while self.reserved.contains(&fresh)
-                || self.order.borrow().contains(&fresh)
-                || (fresh != p.name && free(body, &fresh))
-            {
-                fresh.push('_');
-            }
-            let name = &fresh;
-            if let Some(src) = source {
-                triggers.insert(src.name.clone(), name.clone());
-            }
-            self.order.borrow_mut().push(name.clone());
+        // Adjacent inner quantifiers must not acquire an outer rule's trigger.
+        let max = if root && !self.patterns.groups.is_empty() {
+            self.patterns.binders.len()
+        } else {
+            usize::MAX
+        };
+        while let Expr::Forall(p, inner) = body
+            && binders.len() < max
+        {
+            let name = self.binder(p, body, &mut triggers);
             scope.insert(p.name.clone(), name.clone());
-            bs.push(format!("({} {})", symbol(name), symbol(&p.sort)));
+            binders.push((name, p.sort.as_str()));
             body = inner;
         }
-        let mut text = self.expr(body, &scope, !self.label.is_empty());
-        if labelled && !self.label.is_empty() {
-            let mut attributes = String::new();
-            for group in self.patterns.iter().filter(|_| parent.is_empty()) {
-                let terms = group
-                    .iter()
-                    .map(|p| self.expr(p, &triggers, false))
-                    .collect::<Vec<_>>()
-                    .join(" ");
-                attributes.push_str(&format!(" :pattern ({terms})"));
+        let text = self.expr(body, &scope, labelled, false);
+        let label = (labelled && !self.label.is_empty()).then_some(self.label);
+        let mut groups = Vec::new();
+        if root && label.is_some() {
+            for group in &self.patterns.groups {
+                groups.push(
+                    group
+                        .iter()
+                        .map(|p| self.expr(p, &triggers, false, false))
+                        .collect(),
+                );
             }
-            text = format!("(! {text}{attributes} :qid {})", symbol(self.label));
         }
-        format!("(forall ({}) {text})", bs.join(" "))
+        text.forall(&binders, label, &groups)
     }
 }

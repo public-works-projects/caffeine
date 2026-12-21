@@ -5,12 +5,20 @@ use caffeine_kernel::{
 };
 use std::collections::BTreeSet;
 
-pub fn prepare(
+#[derive(Default)]
+pub(super) struct Prepared<'a> {
+    pub binders: &'a [Param],
+    pub groups: Vec<Vec<Expr>>,
+}
+
+pub(super) fn prepare<'a>(
     groups: &[Vec<Expr>],
-    source: &[Param],
+    source: &'a [Param],
+    formula: &Expr,
     goal: &Obligation,
     case: Option<(&str, &Case)>,
-) -> Result<Vec<Vec<Expr>>, String> {
+) -> Result<Prepared<'a>, String> {
+    check_prefix(source, formula)?;
     let mut patterns = groups.to_owned();
     for group in &mut patterns {
         let mut seen = BTreeSet::new();
@@ -29,7 +37,25 @@ pub fn prepare(
             return Err("Each trigger group must cover every outer binder".into());
         }
     }
-    Ok(patterns)
+    Ok(Prepared {
+        binders: source,
+        groups: patterns,
+    })
+}
+
+fn check_prefix(source: &[Param], mut formula: &Expr) -> Result<(), String> {
+    for param in source {
+        match formula {
+            Expr::Forall(actual, body) if actual.sort == param.sort => formula = body,
+            _ => {
+                return Err(format!(
+                    "Trigger binder '{}' is missing from the lowered quantifier",
+                    param.name
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn infer(
