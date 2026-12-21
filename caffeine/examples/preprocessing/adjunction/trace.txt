@@ -1,0 +1,311 @@
+unit / Direct
+Open
+[Submitted proof]
+The ground facts still allow the goal to be false. Ground assignments include leL(x, gamma(alpha(x))) is false. The source goal remains open. Unexpanded calls are treated as opaque.
+[Names]
+Axiom transL · binder x → x_
+Axiom toRight · binder x → x_
+Axiom toLeft · binder x → x_
+Z3 found a contradiction
+[Parsed]
+sort L
+sort M
+function alpha(L) -> M
+function gamma(M) -> L
+predicate leL(L, L)
+predicate leM(M, M)
+constant x: L
+
+theorem {
+    rule reflM(z: M) {
+        leM(z, z)
+    }
+    rule transL(x_: L, y: L, z: L) {
+        leL(x_, y) implies (leL(y, z) implies leL(x_, z))
+    }
+    rule toRight(x_: L, z: M) {
+        leM(alpha(x_), z) implies leL(x_, gamma(z))
+    }
+    rule toLeft(x_: L, z: M) {
+        leL(x_, gamma(z)) implies leM(alpha(x_), z)
+    }
+    not leL(x, gamma(alpha(x)))
+
+    show false
+}
+
+[Ordered facts]
+Fact 1 · Axiom reflM
+Fact 2 · Axiom transL
+Fact 3 · Axiom toRight
+Fact 4 · Axiom toLeft
+Fact 5 · Negated goal
+[Asserted]
+sort L
+sort M
+function alpha(L) -> M
+function gamma(M) -> L
+predicate leL(L, L)
+predicate leM(M, M)
+constant x: L
+
+theorem {
+    rule reflM(z: M) {
+        leM(z, z)
+    }
+    rule transL(x_: L, y: L, z: L) {
+        leL(x_, z) or not leL(y, z) or not leL(x_, y)
+    }
+    rule toRight(x_: L, z: M) {
+        not leM(alpha(x_), z) or leL(x_, gamma(z))
+    }
+    rule toLeft(x_: L, z: M) {
+        not leL(x_, gamma(z)) or leM(alpha(x_), z)
+    }
+    not leL(x, gamma(alpha(x)))
+
+    show false
+}
+
+[Ordered facts]
+Fact 2 is new or changed since Parsed
+Fact 3 is new or changed since Parsed
+Fact 4 is new or changed since Parsed
+Parsed fact 2 no longer appears unchanged
+Parsed fact 3 no longer appears unchanged
+Parsed fact 4 no longer appears unchanged
+[Returned]
+sort L
+sort M
+function alpha(L) -> M
+function gamma(M) -> L
+predicate leL(L, L)
+predicate leM(M, M)
+constant x: L
+
+theorem {
+    rule reflM(z: M) {
+        leM(z, z)
+        trigger leM(z, z)
+    }
+    rule transL(x_: L, y: L, z: L) {
+        leL(x_, z) or not leL(y, z) or not leL(x_, y)
+        trigger leL(x_, z), leL(y, z)
+    }
+    rule toRight(x_: L, z: M) {
+        not leM(alpha(x_), z) or leL(x_, gamma(z))
+        trigger leM(alpha(x_), z)
+        trigger leL(x_, gamma(z))
+    }
+    rule toLeft(x_: L, z: M) {
+        not leL(x_, gamma(z)) or leM(alpha(x_), z)
+        trigger leL(x_, gamma(z))
+        trigger leM(alpha(x_), z)
+    }
+    not leL(x, gamma(alpha(x)))
+
+    show false
+}
+
+[Ordered facts]
+Fact 1 is new or changed since Asserted
+Fact 2 is new or changed since Asserted
+Fact 3 is new or changed since Asserted
+Fact 4 is new or changed since Asserted
+Asserted fact 1 no longer appears unchanged
+Asserted fact 2 no longer appears unchanged
+Asserted fact 3 no longer appears unchanged
+Asserted fact 4 no longer appears unchanged
+Quantifier reflM · fact 1 (trigger groups · 1)
+Quantifier toLeft · fact 4 (trigger groups · 2)
+Quantifier toRight · fact 3 (trigger groups · 2)
+Quantifier transL · fact 2 (trigger groups · 1)
+[Observations]
+Queued · transL(x, x, gamma(alpha(x)))
+Queued · toRight(x, alpha(x))
+Queued · toLeft(x, alpha(x))
+Already satisfied · transL(x, x, gamma(alpha(x)))
+Requested · toRight(x, alpha(x))
+Already satisfied · toLeft(x, alpha(x))
+Queue complete · 3 total · 3 attempted · 0 deferred · 0 remaining
+Queued · reflM(alpha(x))
+Requested · reflM(alpha(x))
+Queue complete · 1 total · 1 attempted · 0 deferred · 0 remaining
+alphaMonotone / Direct
+Open
+[Preview assumes earlier edits to]
+unit
+[Submitted proof]
+The ground facts still allow the goal to be false. Ground assignments include leL(x, y) is true, leM(alpha(x), alpha(y)) is false. The source goal remains open. Unexpanded calls are treated as opaque.
+[Names]
+Axiom transL · binder x → x_
+Axiom transL · binder y → y_
+Axiom toRight · binder x → x_
+Axiom toLeft · binder x → x_
+Theorem unit · binder x → x_
+Z3 found a contradiction
+[Parsed]
+sort L
+sort M
+function alpha(L) -> M
+function gamma(M) -> L
+predicate leL(L, L)
+predicate leM(M, M)
+constant x: L
+constant y: L
+
+theorem {
+    rule reflM(z: M) {
+        leM(z, z)
+    }
+    rule transL(x_: L, y_: L, z: L) {
+        leL(x_, y_) implies (leL(y_, z) implies leL(x_, z))
+    }
+    rule toRight(x_: L, z: M) {
+        leM(alpha(x_), z) implies leL(x_, gamma(z))
+    }
+    rule toLeft(x_: L, z: M) {
+        leL(x_, gamma(z)) implies leM(alpha(x_), z)
+    }
+    rule unit(x_: L) {
+        leL(x_, gamma(alpha(x_)))
+    }
+    leL(x, y)
+    not leM(alpha(x), alpha(y))
+
+    show false
+}
+
+[Ordered facts]
+Fact 1 · Axiom reflM
+Fact 2 · Axiom transL
+Fact 3 · Axiom toRight
+Fact 4 · Axiom toLeft
+Fact 5 · Theorem unit
+Fact 6 · Premise h
+Fact 7 · Negated goal
+[Asserted]
+sort L
+sort M
+function alpha(L) -> M
+function gamma(M) -> L
+predicate leL(L, L)
+predicate leM(M, M)
+constant x: L
+constant y: L
+
+theorem {
+    rule reflM(z: M) {
+        leM(z, z)
+    }
+    rule transL(x_: L, y_: L, z: L) {
+        leL(x_, z) or not leL(y_, z) or not leL(x_, y_)
+    }
+    rule toRight(x_: L, z: M) {
+        not leM(alpha(x_), z) or leL(x_, gamma(z))
+    }
+    rule toLeft(x_: L, z: M) {
+        not leL(x_, gamma(z)) or leM(alpha(x_), z)
+    }
+    rule unit(x_: L) {
+        leL(x_, gamma(alpha(x_)))
+    }
+    leL(x, y)
+    not leM(alpha(x), alpha(y))
+
+    show false
+}
+
+[Ordered facts]
+Fact 2 is new or changed since Parsed
+Fact 3 is new or changed since Parsed
+Fact 4 is new or changed since Parsed
+Parsed fact 2 no longer appears unchanged
+Parsed fact 3 no longer appears unchanged
+Parsed fact 4 no longer appears unchanged
+[Returned]
+sort L
+sort M
+function alpha(L) -> M
+function gamma(M) -> L
+predicate leL(L, L)
+predicate leM(M, M)
+constant x: L
+constant y: L
+
+theorem {
+    rule reflM(z: M) {
+        leM(z, z)
+        trigger leM(z, z)
+    }
+    rule transL(x_: L, y_: L, z: L) {
+        leL(x_, z) or not leL(y_, z) or not leL(x_, y_)
+        trigger leL(x_, z), leL(y_, z)
+    }
+    rule toRight(x_: L, z: M) {
+        not leM(alpha(x_), z) or leL(x_, gamma(z))
+        trigger leM(alpha(x_), z)
+        trigger leL(x_, gamma(z))
+    }
+    rule toLeft(x_: L, z: M) {
+        not leL(x_, gamma(z)) or leM(alpha(x_), z)
+        trigger leL(x_, gamma(z))
+        trigger leM(alpha(x_), z)
+    }
+    rule unit(x_: L) {
+        leL(x_, gamma(alpha(x_)))
+        trigger alpha(x_)
+    }
+    leL(x, y)
+    not leM(alpha(x), alpha(y))
+
+    show false
+}
+
+[Ordered facts]
+Fact 1 is new or changed since Asserted
+Fact 2 is new or changed since Asserted
+Fact 3 is new or changed since Asserted
+Fact 4 is new or changed since Asserted
+Fact 5 is new or changed since Asserted
+Asserted fact 1 no longer appears unchanged
+Asserted fact 2 no longer appears unchanged
+Asserted fact 3 no longer appears unchanged
+Asserted fact 4 no longer appears unchanged
+Asserted fact 5 no longer appears unchanged
+Quantifier reflM · fact 1 (trigger groups · 1)
+Quantifier toLeft · fact 4 (trigger groups · 2)
+Quantifier toRight · fact 3 (trigger groups · 2)
+Quantifier transL · fact 2 (trigger groups · 1)
+Quantifier unit · fact 5 (trigger groups · 1)
+[Observations]
+Queued · toRight(x, alpha(y))
+Queued · toLeft(x, alpha(y))
+Queued · transL(x, x, y)
+Queued · unit(x)
+Queued · unit(y)
+Already satisfied · toRight(x, alpha(y))
+Requested · toLeft(x, alpha(y))
+Already satisfied · transL(x, x, y)
+Requested · unit(x)
+Requested · unit(y)
+Queue complete · 5 total · 5 attempted · 0 deferred · 0 remaining
+Queued · transL(x, x, gamma(alpha(y)))
+Queued · transL(x, y, gamma(alpha(y)))
+Queued · transL(y, x, gamma(alpha(y)))
+Queued · toRight(x, alpha(x))
+Queued · toLeft(x, alpha(x))
+Queued · transL(x, x, gamma(alpha(x)))
+Queued · toRight(y, alpha(y))
+Queued · toLeft(y, alpha(y))
+Queued · transL(y, y, gamma(alpha(y)))
+Already satisfied · transL(x, x, gamma(alpha(y)))
+Requested · transL(x, y, gamma(alpha(y)))
+Skipped · inconsistent context
+Skipped · inconsistent context
+Skipped · inconsistent context
+Skipped · inconsistent context
+Skipped · inconsistent context
+Skipped · inconsistent context
+Skipped · inconsistent context
+Queue complete · 9 total · 9 attempted · 0 deferred · 0 remaining

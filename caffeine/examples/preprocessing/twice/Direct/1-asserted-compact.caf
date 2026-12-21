@@ -1,0 +1,15 @@
+sort A
+predicate P(A)
+constant a: A
+function f(A) -> A
+
+theorem {
+    rule step(x: A) {
+        P(f(x)) if P(x)
+        trigger P(x)
+    }
+    P(a)
+    not P(f(f(a)))
+
+    show false
+}

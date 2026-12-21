@@ -1,0 +1,22 @@
+sort AExp
+sort State
+sort Value
+sort Var
+constant e: AExp
+function eval(AExp, State) -> Value
+predicate free(Var, AExp)
+function read(State, Var) -> Value
+constant s: State
+constant t: State
+
+theorem {
+    rule h(x: Var) {
+        read(s, x) = read(t, x) if free(x, e)
+        trigger free(x, e)
+        trigger read(s, x)
+        trigger read(t, x)
+    }
+    eval(e, s) != eval(e, t)
+
+    show false
+}

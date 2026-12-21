@@ -1,0 +1,87 @@
+evalAgree / Direct
+Open
+[Submitted proof]
+With partial datatype reasoning, a Boolean assignment survives with the goal false. Ground assignments include (eval(e, s) = eval(e, t)) is false. The source goal remains open. Unexpanded calls are treated as opaque.
+  The ground check skips h because it contains a quantifier. Add an instance with `use h(...)` if needed.
+[Query limitations]
+Z3 sees AExp as an uninterpreted sort and its constructors as functions.
+Unexpanded definition calls are uninterpreted in Z3.
+[Inspection]
+The observed instances are insufficient for independent replay. The theorem remains open.
+Z3 found a model
+[Parsed]
+sort AExp
+sort State
+sort Value
+sort Var
+constant e: AExp
+function eval(AExp, State) -> Value
+predicate free(Var, AExp)
+function read(State, Var) -> Value
+constant s: State
+constant t: State
+
+theorem {
+    rule h(x: Var) {
+        free(x, e) implies read(s, x) = read(t, x)
+    }
+    eval(e, s) != eval(e, t)
+
+    show false
+}
+
+[Ordered facts]
+Fact 1 · Premise h
+Fact 2 · Negated goal
+[Asserted]
+sort AExp
+sort State
+sort Value
+sort Var
+constant e: AExp
+function eval(AExp, State) -> Value
+predicate free(Var, AExp)
+function read(State, Var) -> Value
+constant s: State
+constant t: State
+
+theorem {
+    rule h(x: Var) {
+        not free(x, e) or read(s, x) = read(t, x)
+    }
+    eval(e, s) != eval(e, t)
+
+    show false
+}
+
+[Ordered facts]
+Fact 1 is new or changed since Parsed
+Parsed fact 1 no longer appears unchanged
+[Returned]
+sort AExp
+sort State
+sort Value
+sort Var
+constant e: AExp
+function eval(AExp, State) -> Value
+predicate free(Var, AExp)
+function read(State, Var) -> Value
+constant s: State
+constant t: State
+
+theorem {
+    rule h(x: Var) {
+        not free(x, e) or read(s, x) = read(t, x)
+        trigger free(x, e)
+        trigger read(s, x)
+        trigger read(t, x)
+    }
+    eval(e, s) != eval(e, t)
+
+    show false
+}
+
+[Ordered facts]
+Fact 1 is new or changed since Asserted
+Asserted fact 1 no longer appears unchanged
+Quantifier h · fact 1 (trigger groups · 3)

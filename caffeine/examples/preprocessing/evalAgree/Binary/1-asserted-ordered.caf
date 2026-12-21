@@ -1,0 +1,25 @@
+sort AExp
+sort Op
+sort State
+sort Value
+sort Var
+constant a: AExp
+function applyOp(Op, Value, Value) -> Value
+constant b: AExp
+function eval(AExp, State) -> Value
+predicate free(Var, AExp)
+constant o: Op
+function read(State, Var) -> Value
+constant s: State
+constant t: State
+
+theorem {
+    rule h(x: Var) {
+        not (free(x, a) or free(x, b)) or read(s, x) = read(t, x)
+    }
+    not (forall x: Var @qid(ih1). not free(x, a) or read(s, x) = read(t, x)) or eval(a, s) = eval(a, t)
+    not (forall x: Var @qid(ih2). not free(x, b) or read(s, x) = read(t, x)) or eval(b, s) = eval(b, t)
+    applyOp(o, eval(a, s), eval(b, s)) != applyOp(o, eval(a, t), eval(b, t))
+
+    show false
+}

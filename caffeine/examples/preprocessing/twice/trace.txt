@@ -1,0 +1,74 @@
+twice / Direct
+Open
+[Submitted proof]
+The ground facts still allow the goal to be false. Ground assignments include P(a) is true, P(f(f(a))) is false. The source goal remains open. Unexpanded calls are treated as opaque.
+Z3 found a contradiction
+[Parsed]
+sort A
+predicate P(A)
+constant a: A
+function f(A) -> A
+
+theorem {
+    rule step(x: A) {
+        P(x) implies P(f(x))
+        trigger P(x)
+    }
+    P(a)
+    not P(f(f(a)))
+
+    show false
+}
+
+[Ordered facts]
+Fact 1 · Axiom step
+Fact 2 · Premise h
+Fact 3 · Negated goal
+[Asserted]
+sort A
+predicate P(A)
+constant a: A
+function f(A) -> A
+
+theorem {
+    rule step(x: A) {
+        P(f(x)) or not P(x)
+        trigger P(x)
+    }
+    P(a)
+    not P(f(f(a)))
+
+    show false
+}
+
+[Ordered facts]
+Fact 1 is new or changed since Parsed
+Parsed fact 1 no longer appears unchanged
+[Returned]
+sort A
+predicate P(A)
+constant a: A
+function f(A) -> A
+
+theorem {
+    rule step(x: A) {
+        P(f(x)) or not P(x)
+        trigger P(x)
+    }
+    P(a)
+    not P(f(f(a)))
+
+    show false
+}
+
+[Ordered facts]
+All facts unchanged since Asserted
+[Observations]
+Queued · step(a)
+Queued · step(f(f(a)))
+Requested · step(a)
+Already satisfied · step(f(f(a)))
+Queue complete · 2 total · 2 attempted · 0 deferred · 0 remaining
+Queued · step(f(a))
+Requested · step(f(a))
+Queue complete · 1 total · 1 attempted · 0 deferred · 0 remaining

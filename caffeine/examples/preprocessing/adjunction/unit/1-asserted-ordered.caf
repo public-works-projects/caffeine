@@ -1,0 +1,25 @@
+sort L
+sort M
+function alpha(L) -> M
+function gamma(M) -> L
+predicate leL(L, L)
+predicate leM(M, M)
+constant x: L
+
+theorem {
+    rule reflM(z: M) {
+        leM(z, z)
+    }
+    rule transL(x_: L, y: L, z: L) {
+        leL(x_, z) or not leL(y, z) or not leL(x_, y)
+    }
+    rule toRight(x_: L, z: M) {
+        not leM(alpha(x_), z) or leL(x_, gamma(z))
+    }
+    rule toLeft(x_: L, z: M) {
+        not leL(x_, gamma(z)) or leM(alpha(x_), z)
+    }
+    not leL(x, gamma(alpha(x)))
+
+    show false
+}
