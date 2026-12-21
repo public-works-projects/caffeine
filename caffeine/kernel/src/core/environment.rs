@@ -1,6 +1,9 @@
 mod definitions;
 mod lowering;
 mod normalization;
+mod unfolding;
+
+pub(crate) use unfolding::Unfolder;
 
 use super::{BOOL, Term};
 use crate::syntax::{Constructor, Decl, DeclKind, Error, Pos};
@@ -83,6 +86,15 @@ impl Env {
     pub fn declare(&mut self, decl: &Decl) -> Result<(), Error> {
         let Decl { name, kind, pos } = decl;
         self.require_fresh(name, *pos)?;
+        if name == "$ite" {
+            return Err(pos.error("reserved conditional symbol"));
+        }
+        if let Some(sort) = name.strip_prefix("$ite.")
+            && !matches!(kind, DeclKind::Function(args, result)
+                if result == sort && args == &[BOOL, sort, sort])
+        {
+            return Err(pos.error("invalid rank for a reserved conditional symbol"));
+        }
         match kind {
             DeclKind::Sort => {
                 self.sorts.insert(name.clone());
@@ -138,6 +150,9 @@ impl Env {
         let mut names = BTreeSet::new();
         let mut has_base = false;
         for constructor in constructors {
+            if constructor.name == "$ite" || constructor.name.starts_with("$ite.") {
+                return Err(pos.error("reserved conditional constructor name"));
+            }
             self.require_fresh(&constructor.name, pos)?;
             if constructor.name == name || !names.insert(&constructor.name) {
                 return Err(pos.error(format!("duplicate constructor `{}`", constructor.name)));

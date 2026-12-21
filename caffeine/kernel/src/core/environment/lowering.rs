@@ -88,6 +88,9 @@ impl Env {
     }
 
     fn lower_app(&self, name: &str, args: Vec<Term>, pos: Pos) -> Result<Term, Error> {
+        if name == "$ite" {
+            return self.lower_conditional(args, pos);
+        }
         let signature = self
             .signatures
             .get(name)
@@ -106,6 +109,23 @@ impl Env {
             signature.output.as_str(),
             Kind::App(name.into(), args),
         ))
+    }
+
+    fn lower_conditional(&self, args: Vec<Term>, pos: Pos) -> Result<Term, Error> {
+        let [guard, yes, no] = args.as_slice() else {
+            return Err(pos.error("a conditional needs a guard and two branches"));
+        };
+        expect_sort(guard, BOOL, pos)?;
+        expect_sort(no, yes.sort(), pos)?;
+        if yes.sort() == BOOL {
+            // (guard ∧ yes) ∨ (¬guard ∧ no), expressed with existing connectives.
+            let and = |a, b| Term::negate(Term::imp(a, Term::negate(b)));
+            return Ok(Term::disj(
+                and(guard.clone(), yes.clone()),
+                and(Term::negate(guard.clone()), no.clone()),
+            ));
+        }
+        self.lower_app(&format!("$ite.{}", yes.sort()), args, pos)
     }
 }
 

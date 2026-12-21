@@ -1,9 +1,11 @@
 //! Bidirectional checking. Applications synthesize a formula. Introductions,
 //! congruence and induction check against a known goal.
 mod application;
+mod close;
 mod export;
 mod induction;
 
+pub(super) use close::collect_cases;
 pub(super) use export::collect;
 
 use crate::core::{Locals, Term};
@@ -148,6 +150,7 @@ impl Context<'_> {
             Congr(f, slots, proofs) => self.congruence(f, slots, proofs, goal, pos, log),
             Induction { .. } => Err(pos.error("induction must be the outer proof of the theorem")),
             Auto { .. } => Err(unresolved_auto(pos)),
+            Close { .. } => self.prove_close(p, goal),
         }
     }
 

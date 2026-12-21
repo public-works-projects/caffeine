@@ -4,6 +4,27 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 impl Term {
+    pub(crate) fn has_quantifier(&self) -> bool {
+        match self.kind() {
+            Kind::Forall(..) => true,
+            Kind::App(_, args) => args.iter().any(Term::has_quantifier),
+            Kind::Eq(a, b) | Kind::Or(a, b) | Kind::Imp(a, b) => {
+                a.has_quantifier() || b.has_quantifier()
+            }
+            _ => false,
+        }
+    }
+
+    pub(crate) fn disj(left: Term, right: Term) -> Term {
+        assert_eq!(left.sort(), BOOL);
+        assert_eq!(right.sort(), BOOL);
+        Self::new(BOOL, Kind::Or(left, right))
+    }
+
+    pub(crate) fn negate(term: Term) -> Term {
+        Self::imp(term, Self::new(BOOL, Kind::False))
+    }
+
     /// Closes the named local in a Boolean term. Both belong to the same
     /// typed local context. Existing bound occurrences remain bound.
     pub fn forall(param: &Param, body: Term) -> Term {

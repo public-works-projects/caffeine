@@ -32,7 +32,7 @@ impl Env {
         } = self.equation_pattern(actual, &signature.inputs, pos)?;
         let rhs = self.lower(&equation.rhs, &locals, pos)?;
         expect_sort(&rhs, &signature.output, pos)?;
-        rhs.check_recursion(name, matched.as_ref(), &arguments, pos)?;
+        rhs.check_recursion(name, matched.as_ref(), pos)?;
         let index = matched.as_ref().map(|ctor| ctor.index);
         let constructor = matched.map(|ctor| ctor.name);
         Ok(CheckedEquation {
@@ -161,7 +161,6 @@ impl Term {
         &self,
         definition: &str,
         matched: Option<&MatchedConstructor<'_>>,
-        patterns: &[Pattern],
         pos: Pos,
     ) -> Result<(), Error> {
         match self.kind() {
@@ -172,17 +171,17 @@ impl Term {
                             "recursive definition `{name}` must match on a datatype argument"
                         ))
                     })?;
-                    ctor.check_call(name, args, patterns, pos)?;
+                    ctor.check_call(name, args, pos)?;
                 }
                 for arg in args {
-                    arg.check_recursion(definition, matched, patterns, pos)?;
+                    arg.check_recursion(definition, matched, pos)?;
                 }
             }
             Kind::Eq(a, b) | Kind::Or(a, b) | Kind::Imp(a, b) => {
-                a.check_recursion(definition, matched, patterns, pos)?;
-                b.check_recursion(definition, matched, patterns, pos)?;
+                a.check_recursion(definition, matched, pos)?;
+                b.check_recursion(definition, matched, pos)?;
             }
-            Kind::Forall(_, body) => body.check_recursion(definition, matched, patterns, pos)?,
+            Kind::Forall(_, body) => body.check_recursion(definition, matched, pos)?,
             _ => (),
         }
         Ok(())
@@ -190,13 +189,9 @@ impl Term {
 }
 
 impl MatchedConstructor<'_> {
-    fn check_call(
-        &self,
-        name: &str,
-        args: &[Term],
-        patterns: &[Pattern],
-        pos: Pos,
-    ) -> Result<(), Error> {
+    // CLOSE-DEF. At each tree height define the entire function of the
+    // other arguments. Every recursive read uses a smaller tree's function.
+    fn check_call(&self, name: &str, args: &[Term], pos: Pos) -> Result<(), Error> {
         if !args[self.index]
             .local_name()
             .is_some_and(|child| self.children.contains(child))
@@ -204,16 +199,6 @@ impl MatchedConstructor<'_> {
             return Err(pos.error(format!(
                 "recursive call of `{name}` must use an immediate recursive child"
             )));
-        }
-        for (index, (arg, pattern)) in args.iter().zip(patterns).enumerate() {
-            if let Pattern::Variable(unchanged) = pattern
-                && arg.local_name() != Some(unchanged)
-            {
-                return Err(pos.error(format!(
-                    "recursive call of `{name}` changes nonstructural argument {}",
-                    index + 1
-                )));
-            }
         }
         Ok(())
     }

@@ -225,7 +225,7 @@ fn exhaustive_structural_definition_reduces_and_preserves_stuck_calls() {
 }
 
 #[test]
-fn definitions_reject_non_decreasing_calls_and_changed_arguments() {
+fn definitions_reject_non_decreasing_calls() {
     let mut env = tree();
     let reconstruct = app("Fork", vec![name("left"), name("right")]);
     let same = evaluate_definition(name("value"), app("evaluate", vec![reconstruct, name("s")]));
@@ -236,20 +236,32 @@ fn definitions_reject_non_decreasing_calls_and_changed_arguments() {
             .contains("immediate recursive child")
     );
     assert!(!env.known("evaluate"));
+}
+
+#[test]
+fn descending_calls_can_vary_nonstructural_arguments() {
+    let mut env = tree();
     let changes = evaluate_definition(
-        name("value"),
+        name("s"),
         app(
             "evaluate",
             vec![name("left"), app("join", vec![name("s"), name("s")])],
         ),
     );
-    assert!(
-        env.declare(&changes)
-            .unwrap_err()
-            .message
-            .contains("changes nonstructural argument 2")
-    );
-    assert!(!env.known("evaluate"));
+    env.declare(&changes).unwrap();
+    let locals = Locals::from([("n".into(), "A".into())]);
+    let leaf = app("Leaf", vec![name("n")]);
+    let term = env
+        .lower(
+            &app(
+                "evaluate",
+                vec![app("Fork", vec![leaf.clone(), leaf]), name("n")],
+            ),
+            &locals,
+            POS,
+        )
+        .unwrap();
+    assert_eq!(env.norm(&term, POS).unwrap().to_string(), "join(n, n)");
 }
 
 #[test]

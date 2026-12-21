@@ -80,6 +80,10 @@ pub struct Proof {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProofKind {
+    Close {
+        uses: Vec<Use>,
+        complete: bool,
+    },
     // Groups are interpreted by the kernel using the type of the head.
     Apply(String, Vec<Vec<Proof>>),
     Refl,
@@ -98,6 +102,14 @@ pub enum ProofKind {
         end: usize,
         hints: Vec<Hint>,
     },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Use {
+    pub pos: Pos,
+    pub name: String,
+    pub args: Vec<Expr>,
+    pub witnesses: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
