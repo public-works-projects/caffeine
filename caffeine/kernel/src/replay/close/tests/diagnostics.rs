@@ -28,7 +28,9 @@ fn mixed_premise_reports_the_skipped_source_and_a_ground_conjunct() {
     assert!(open.contains("The ground facts still allow the goal to be false."));
     assert!(open.contains("P(a) is false"));
     assert!(open.contains("The ground check skips h because it contains a quantifier."));
-    assert!(open.contains("Put P(a) on its own premise line."));
+    assert!(open.contains(
+        "Split the conjunction into separate premise lines, keeping P(a) and the other conjuncts."
+    ));
     assert_eq!(inspect.omitted.len(), 1);
     assert!(inspect.omitted[0].starts_with("h:"));
     assert!(check(&source, None).unwrap_err().message.contains(open));

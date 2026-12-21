@@ -178,7 +178,7 @@ fn constructor_cycle_via_two_equalities_closes_but_one_edge_does_not() {
     assert!(
         refute(&env, &[one], &falsity(&env))
             .unwrap_err()
-            .contains("partial datatype")
+            .contains("With partial datatype reasoning, a Boolean assignment survives")
     );
 }
 

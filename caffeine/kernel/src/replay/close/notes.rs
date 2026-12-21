@@ -66,7 +66,9 @@ impl Base {
 fn skip_reason(label: &str, formula: &Term) -> String {
     let reason = format!("The ground check skips {label} because it contains a quantifier.");
     if let Some(conjunct) = ground_conjunct(formula) {
-        format!("{reason} Put {conjunct} on its own premise line.")
+        format!(
+            "{reason} Split the conjunction into separate premise lines, keeping {conjunct} and the other conjuncts."
+        )
     } else if formula.as_forall().is_some() && !label.starts_with('$') {
         format!("{reason} Add an instance with `use {label}(...)` if needed.")
     } else {

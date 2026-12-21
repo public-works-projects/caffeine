@@ -183,10 +183,11 @@ impl<'a> Problem<'a> {
     }
 
     fn open(&self, assignment: &[Option<bool>]) -> String {
-        let mut explanation = String::from("The ground facts still allow the goal to be false.");
-        if self.partial_datatypes {
-            explanation.push_str(" This check uses partial datatype reasoning.");
-        }
+        let mut explanation = String::from(if self.partial_datatypes {
+            "With partial datatype reasoning, a Boolean assignment survives with the goal false."
+        } else {
+            "The ground facts still allow the goal to be false."
+        });
         let values = self
             .terms
             .iter()
