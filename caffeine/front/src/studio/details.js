@@ -34,7 +34,7 @@ export function inspectPayload(goal, stage, index, view) {
                 text: snapshot?.[view] || "",
                 snapshot: !!snapshot,
                 changes: snapshot?.changes,
-                error: snapshot?.[view + "_error"] || snapshot?.error,
+                error: snapshot?.[view + "_error"],
             };
         }
         case "query": return {text: goal.query || "", snapshot: true};
