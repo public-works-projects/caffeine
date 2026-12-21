@@ -53,8 +53,14 @@ public:
         ++m_exits;
     }
     ~exit_guard() noexcept {
-        if (m_fault && !valid())
-            m_fault("unclassified, duplicate or unwinding solver exit");
+        if (!m_fault)
+            return;
+        if (m_exceptions != std::uncaught_exceptions())
+            m_fault("solver unwound during observation (possible cancellation or resource exhaustion)");
+        else if (m_exits == 0)
+            m_fault("solver exit omitted its observation classification");
+        else if (m_exits != 1)
+            m_fault("solver exit has duplicate observation classifications");
     }
 };
 
