@@ -1,0 +1,188 @@
+use super::{Binder, Expr, Head, Id, Quant, declarations::Signature, name};
+use serde_json::{Map, Value};
+
+const DEPTH_LIMIT: usize = 128;
+
+pub(super) fn fact(raw: &Value, signature: &mut Signature) -> Result<Expr, String> {
+    let (fact, sort) = descend(raw, signature, &mut Vec::new(), 0)?;
+    if sort == "Bool" {
+        Ok(fact)
+    } else {
+        Err(format!("snapshot fact has sort {sort}, expected Bool"))
+    }
+}
+
+fn array(node: &Value) -> Result<&[Value], String> {
+    node.as_array()
+        .map(Vec::as_slice)
+        .ok_or_else(|| "expected a snapshot array".into())
+}
+
+fn text(node: &Value) -> Result<&str, String> {
+    node.as_str()
+        .ok_or_else(|| "expected a textual snapshot symbol".into())
+}
+
+fn descend(
+    raw: &Value,
+    signature: &mut Signature,
+    scope: &mut Vec<Binder>,
+    depth: usize,
+) -> Result<(Expr, String), String> {
+    if depth >= DEPTH_LIMIT {
+        return Err("snapshot term nesting limit exceeded".into());
+    }
+    let data = array(raw)?;
+    match data {
+        [tag, symbol, kind, sort, args] if tag == "app" && kind.as_u64().is_some() => {
+            let (symbol, sort) = (text(symbol)?, text(sort)?);
+            let (args, types) = array(args)?
+                .iter()
+                .map(|arg| descend(arg, signature, scope, depth + 1))
+                .collect::<Result<Vec<_>, _>>()?
+                .into_iter()
+                .unzip::<_, _, Vec<_>, Vec<_>>();
+            signature.application(symbol, &types, sort)?;
+            Ok((Expr::app(symbol, args), sort.into()))
+        }
+        [tag, index, sort] if tag == "var" => variable(index, sort, scope),
+        [tag, binders, body, meta] if tag == "forall" || tag == "exists" => {
+            let quant = quantifier(
+                tag == "forall",
+                binders,
+                body,
+                meta,
+                signature,
+                scope,
+                depth,
+            )?;
+            Ok((Expr::Quant(Box::new(quant)), "Bool".into()))
+        }
+        _ => Err("unsupported or malformed raw snapshot node".into()),
+    }
+}
+
+fn variable(index: &Value, sort: &Value, scope: &[Binder]) -> Result<(Expr, String), String> {
+    let index = index
+        .as_u64()
+        .and_then(|n| usize::try_from(n).ok())
+        .ok_or("invalid binder index")?;
+    let sort = text(sort)?;
+    let binding = scope
+        .iter()
+        .rev()
+        .nth(index)
+        .ok_or("unbound snapshot variable")?;
+    if binding.sort != sort {
+        return Err("snapshot variable sort does not match its binder".into());
+    }
+    if scope
+        .iter()
+        .rev()
+        .take(index)
+        .any(|b| b.name == binding.name)
+    {
+        return Err(format!(
+            "captured snapshot binder '{}' has no unambiguous spelling",
+            binding.name
+        ));
+    }
+    Ok((Expr::Bound(index), sort.into()))
+}
+
+fn binder(node: &Value, signature: &Signature) -> Result<Binder, String> {
+    let [identifier, sort] = array(node)? else {
+        return Err("expected a binder and sort".into());
+    };
+    let (identifier, sort) = (text(identifier)?, text(sort)?);
+    if !name(identifier) {
+        return Err(format!("invalid snapshot binder '{identifier}'"));
+    }
+    signature.check_sort(sort)?;
+    Ok(Binder {
+        name: identifier.into(),
+        sort: sort.into(),
+    })
+}
+
+fn quantifier(
+    universal: bool,
+    binders: &Value,
+    body: &Value,
+    meta: &Value,
+    signature: &mut Signature,
+    scope: &mut Vec<Binder>,
+    depth: usize,
+) -> Result<Quant, String> {
+    let binders = array(binders)?
+        .iter()
+        .map(|b| binder(b, signature))
+        .collect::<Result<Vec<_>, _>>()?;
+    if binders.is_empty()
+        || binders
+            .iter()
+            .enumerate()
+            .any(|(i, b)| binders[..i].iter().any(|a| a.name == b.name))
+    {
+        return Err("invalid quantifier binder group".into());
+    }
+    let outer = scope.len();
+    scope.extend(binders.iter().cloned());
+    let (body, sort) = descend(body, signature, scope, depth + 1)?;
+    if sort != "Bool" {
+        return Err("snapshot quantifier body must be Boolean".into());
+    }
+    let mut read = |term: &Value| descend(term, signature, scope, depth + 1).map(|(term, _)| term);
+    let head = metadata(universal, binders, meta, &mut read)?;
+    scope.truncate(outer);
+    Ok(Quant { head, body })
+}
+
+fn id(node: &Value) -> Result<Option<Id>, String> {
+    match node {
+        Value::Null => Ok(None),
+        Value::String(value) if name(value) => Ok(Some(Id::Name(value.clone()))),
+        Value::Object(value) if value.len() == 1 => value
+            .get("int")
+            .and_then(Value::as_u64)
+            .map(|n| Some(Id::Number(n)))
+            .ok_or_else(|| "invalid numeric snapshot identifier".into()),
+        _ => Err("unsupported snapshot metadata identifier".into()),
+    }
+}
+
+fn field<'a>(meta: &'a Map<String, Value>, name: &str) -> Result<&'a Value, String> {
+    meta.get(name)
+        .ok_or_else(|| format!("missing snapshot metadata '{name}'"))
+}
+
+fn metadata(
+    universal: bool,
+    binders: Vec<Binder>,
+    meta: &Value,
+    read: &mut impl FnMut(&Value) -> Result<Expr, String>,
+) -> Result<Head, String> {
+    let meta = meta
+        .as_object()
+        .filter(|map| map.len() == 5)
+        .ok_or("invalid quantifier metadata")?;
+    let patterns = array(field(meta, "patterns")?)?
+        .iter()
+        .map(|group| array(group)?.iter().map(&mut *read).collect())
+        .collect::<Result<Vec<_>, _>>()?;
+    let no_patterns = array(field(meta, "no_patterns")?)?
+        .iter()
+        .map(read)
+        .collect::<Result<_, _>>()?;
+    Ok(Head {
+        universal,
+        binders,
+        qid: id(field(meta, "qid")?)?,
+        skid: id(field(meta, "skid")?)?,
+        weight: field(meta, "weight")?
+            .as_u64()
+            .ok_or("invalid quantifier weight")?,
+        patterns,
+        no_patterns,
+    })
+}
