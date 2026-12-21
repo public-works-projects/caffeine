@@ -74,20 +74,41 @@ function codeContents(parent, payload, open) {
     parent.append(node("pre", payload.text, "code"));
 }
 
+function effectCards(title, effects) {
+    const section = node("section", undefined, "detail-block");
+    section.append(node("h3", title));
+    for (const [index, entry] of effects.entries()) {
+        const [line, ...facts] = entry.split("\n");
+        if (!facts.length) {
+            section.append(node("pre", line, "code proof-line"));
+            continue;
+        }
+        const details = node("details", undefined, "proof-effect");
+        details.open = index === 0;
+        details.append(node("summary", line, "code"), node("pre", facts.join("\n"), "code"));
+        section.append(details);
+    }
+    return section;
+}
+
 function proofContents(content, goal) {
     if (goal.effects?.length) {
-        content.append(detailBlock("What the source uses add", goal.effects));
-    } else {
+        content.append(effectCards("Effects of current use lines", goal.effects));
+    } else if (!goal.lines?.length) {
         content.append(node("p", "This proof has no explicit use lines.", "empty"));
     }
-    if (goal.omitted?.length) {
-        content.append(detailBlock("Premises outside automatic ground checking", goal.omitted));
-    }
     if (goal.lines?.length) {
-        content.append(detailBlock("Proposed source lines", goal.lines));
+        const meanings = new Map((goal.preview_effects ?? []).map(effect => [effect.split("\n", 1)[0], effect]));
+        const proposed = goal.lines.map(line => meanings.get(line) ?? line);
+        content.append(effectCards("Proposed source lines", proposed));
     }
-    if (goal.preview_effects?.length) content.append(detailBlock("What the proposed lines add", goal.preview_effects));
     if (goal.aliases?.length) content.append(detailBlock("Binder and witness names in this run", goal.aliases));
+    if (goal.omitted?.length) {
+        const omitted = node("details", undefined, "omitted");
+        omitted.append(node("summary", "Premises outside automatic ground checking"), list(goal.omitted));
+        omitted.open = !goal.effects?.length && !goal.lines?.length;
+        content.append(omitted);
+    }
 }
 
 function warningsFor(goal) {

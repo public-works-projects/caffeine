@@ -100,8 +100,8 @@ export function installEditor(input, highlight, gutter, caret, marker) {
             marker.hidden = !range;
             active = range ? {first: lineAt(range.start), last: lineAt(range.end)} : null;
             if (!range) return;
-            if (focus) {
-                input.focus({preventScroll: true});
+            if (focus) input.focus({preventScroll: true});
+            if (focus || reveal) {
                 input.setSelectionRange(range.start, range.start);
                 position();
             }

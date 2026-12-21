@@ -222,6 +222,11 @@ button.primary:hover:not(:disabled) { background: #0d4c3a; }
 .detail-block h3 { color: var(--green); }
 .detail-list { list-style: none; margin: 0; padding: 0; }
 .detail-list li { border-bottom: 1px solid var(--line); padding: .45rem .25rem; }
+.stage .proof-effect { margin: .35rem 0; background: #f8fbf9; }
+.stage .proof-effect summary { color: var(--ink); }
+.stage .proof-effect pre { background: var(--paper); }
+.proof-line { padding: .45rem .65rem; }
+.omitted .detail-list { padding: 0 .6rem .3rem; }
 .notice {
   margin: 0 0 .8rem;
   padding: .6rem .75rem;
