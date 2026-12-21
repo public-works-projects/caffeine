@@ -53,8 +53,8 @@ jobs:
           export CARGO_TARGET_DIR="$RUNNER_TEMP/independent"
           export PATH="$tools"
           cargo test --offline --locked
-          cargo run --offline --locked -- check --independent examples/adjunction.caf
-          cargo run --offline --locked -- inspect examples/agreement.caf evalAgree
+          cargo run --offline --locked -- check --independent examples/v1/adjunction.caf
+          cargo run --offline --locked -- inspect examples/v1/evalAgree.caf evalAgree
 
   discovery:
     runs-on: ubuntu-latest

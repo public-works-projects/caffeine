@@ -1,16 +1,18 @@
 #![forbid(unsafe_code)]
+use caffeine_front::v1::parse;
+use caffeine_kernel::{check, close_cases};
 
-use caffeine_front::parse;
-use caffeine_kernel::check;
+const TWICE: &str = include_str!("../../examples/v1/twice.caf");
+const AGREEMENT: &str = include_str!("../../examples/v1/evalAgree.caf");
 
 fn reject(source: &str, detail: &str) {
-    let decls = parse(source).expect("the input should parse before the kernel rejects it");
-    let err = check(&decls, None).unwrap_err();
+    let doc = parse(source).expect("input should reach the kernel");
+    let err = check(&doc.decls, None).unwrap_err();
     assert!(err.message.contains(detail), "{err:?}");
 }
 
 #[test]
-fn negative_example_rejects_the_rule_even_for_a_true_goal() {
+fn induction_needs_a_datatype_even_for_a_true_goal() {
     reject(
         include_str!("../../examples/negative/opaque.caf"),
         "datatype",
@@ -22,26 +24,36 @@ fn cannot_use_the_conclusion_itself_or_a_future_fact() {
     for name in ["circular", "later"] {
         reject(
             &format!(
-                "theorem circular() {{ show false proof {{ exact {name} }} }} axiom later() {{ false }}"
+                "theorem circular() {{\n    show false\n    use {name}\n    close\n}}\nrule later() {{ false }}"
             ),
-            "unknown proof",
+            "unknown fact",
         );
     }
 }
 
 #[test]
 fn trust_tracks_only_used_facts_and_prints_intermediate_links() {
-    let decls = parse(
-        "
-        axiom unused() { false }
-        axiom premise() { false }
-        theorem one() { show false proof { have redHerring = unused exact premise } }
-        theorem two() { show false proof { exact one } }
-        theorem three() { show false proof { exact two } }
-    ",
+    let doc = parse(
+        "rule unused() { false }
+rule premise() { false }
+theorem one() {
+    show false
+    use premise
+    close
+}
+theorem two() {
+    show false
+    use one
+    close
+}
+theorem three() {
+    show false
+    use two
+    close
+}",
     )
     .unwrap();
-    let report = check(&decls, Some("three")).unwrap().pop().unwrap();
+    let report = check(&doc.decls, Some("three")).unwrap().pop().unwrap();
     assert_eq!(report.direct, ["two"]);
     assert_eq!(report.axioms, ["premise"]);
     assert_eq!(
@@ -55,52 +67,63 @@ fn trust_tracks_only_used_facts_and_prints_intermediate_links() {
 }
 
 #[test]
-fn check_generalization_case_scope_and_fixed_arguments() {
-    let source = include_str!("../../examples/agreement.caf");
-    for (from, to, error) in [
-        ("generalizing h", "", "depends on 'e'"),
-        (
-            "Numeral(n) => refl",
-            "Numeral(n) => exact left",
-            "unknown proof 'left'",
-        ),
-        (
-            "Numeral(n) => refl",
-            "Numeral(n) => refl Numeral(m) => refl",
-            "duplicate case",
-        ),
-        (
-            "with left, right",
-            "with left",
-            "expected 2 induction hypotheses",
-        ),
-        ("congr applyOp(o,", "congr applyOp(s,", "expected"),
-        ("orRight(hx)", "orLeft(hx)", "expected"),
+fn source_is_the_only_authority_for_each_case() {
+    for line in ["use step(a)", "use step(f(a))", "h: P(a)", "close"] {
+        reject(&TWICE.replace(line, ""), "open goal");
+    }
+    for (from, to) in [
+        ("use h(v)", ""),
+        ("use h(xb)", "use h(xa)"),
+        ("use h(xa)", ""),
+        ("with xb", "with xa"),
+        ("use ih1 with xa", "use h(xa)\n            use ih1 with xa"),
+        ("use h(v)", "use h(s)"),
+        ("use h(v)", "use h(xa)"),
+        ("use ih1 with xa", "use ih1 with s"),
+        ("with ih1, ih2", "with ih1"),
+        ("Numeral(n) {", "Numeral(n) {\n            use ih1 with xa"),
+        ("Numeral(n) {", "Numeral(m) { close }\n        Numeral(n) {"),
     ] {
-        assert!(source.contains(from));
-        reject(&source.replace(from, to), error);
+        assert!(AGREEMENT.contains(from));
+        let changed = AGREEMENT.replace(from, to);
+        let doc = parse(&changed).expect("well-formed rejection case");
+        assert!(check(&doc.decls, None).is_err(), "{from} -> {to}");
+        assert!(
+            !close_cases(&doc.decls, "evalAgree")
+                .is_ok_and(|cases| cases.iter().all(|c| c.open.is_none()))
+        );
+    }
+}
+
+#[test]
+fn no_cache_or_previous_attempt_changes_a_judgment() {
+    let failed = TWICE.replace("step(f(a))", "step(f(f(a)))");
+    for (text, expected) in [(TWICE, true), (failed.as_str(), false), (TWICE, true)] {
+        let doc = parse(text).unwrap();
+        let replay = || check(&doc.decls, None).is_ok();
+        let inspect = || close_cases(&doc.decls, "twice").unwrap()[0].open.is_none();
+        assert_eq!([replay(), inspect(), inspect(), replay()], [expected; 4]);
     }
 }
 
 #[test]
 fn a_different_datatype_and_nullary_constructor_replay() {
-    let decls = parse(
-        "
-        data Nat = Z | S(Nat)
-        def copy(n: Nat) -> Nat { copy(Z) = Z copy(S(k)) = S(copy(k)) }
-        theorem identity(n: Nat) {
-            show copy(n) = n
-            proof {
-                induction n {
-                    Z => refl
-                    S(k) with smaller => exact congr S(_)(smaller)
-                }
-            }
-        }
-    ",
+    let doc = parse(
+        "data Nat = Z | S(Nat)
+def copy(n: Nat) -> Nat {
+    copy(Z) = Z
+    copy(S(k)) = S(copy(k))
+}
+theorem identity(n: Nat) {
+    show copy(n) = n
+    induction n {
+        Z { close }
+        S(k) with smaller { close }
+    }
+}",
     )
     .unwrap();
-    let result = check(&decls, None).unwrap();
+    let result = check(&doc.decls, None).unwrap();
     assert_eq!(result[0].statement, "(forall v0: Nat. (copy(v0) = v0))");
     assert!(result[0].axioms.is_empty());
 }

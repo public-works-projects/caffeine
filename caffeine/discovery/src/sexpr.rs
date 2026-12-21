@@ -2,24 +2,24 @@ const MAX_INPUT_BYTES: usize = 1024 * 1024;
 const MAX_NESTING: usize = 128;
 
 #[derive(Debug)]
-pub(super) enum SExpr<'a> {
+pub enum SExpr<'a> {
     Atom(&'a str),
     List(Vec<SExpr<'a>>),
 }
 
 impl<'a> SExpr<'a> {
-    pub(super) fn parse(input: &'a str) -> Result<Self, String> {
+    pub fn parse(input: &'a str) -> Result<Self, String> {
         Reader::parse(input)
     }
 
-    pub(super) fn atom(&self) -> Option<&'a str> {
+    pub fn atom(&self) -> Option<&'a str> {
         match self {
             Self::Atom(atom) => Some(atom),
             Self::List(_) => None,
         }
     }
 
-    pub(super) fn list(&self) -> Option<&[Self]> {
+    pub fn list(&self) -> Option<&[Self]> {
         match self {
             Self::Atom(_) => None,
             Self::List(items) => Some(items),

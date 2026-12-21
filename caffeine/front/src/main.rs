@@ -1,7 +1,8 @@
 #![forbid(unsafe_code)]
 
 mod cli;
-mod search;
+mod session;
+mod studio;
 
 use caffeine_kernel::{Report, syntax::Error};
 use cli::{Command, HELP, Invocation, Mode, ReplayOutput};
@@ -71,13 +72,13 @@ fn run(command: Command<'_>) -> Result<(), (ExitCode, String)> {
     let source = read_source(path).map_err(|err| (ExitCode::from(2), format!("{path}: {err}")))?;
     match mode {
         Mode::Search(options) => {
-            let text = search::run(path, &source, selected, options)
+            let text = session::search(&source, selected, options)
                 .map_err(|message| (ExitCode::FAILURE, message))?;
             print!("{text}");
         }
         Mode::Replay(output) => {
-            let reports = caffeine_front::parse(&source)
-                .and_then(|decls| caffeine_kernel::check(&decls, selected))
+            let reports = caffeine_front::v1::parse(&source)
+                .and_then(|doc| caffeine_kernel::check(&doc.decls, selected))
                 .map_err(|err| (ExitCode::FAILURE, diagnostic(path, &source, err)))?;
             for report in reports {
                 display(output, report);
@@ -99,6 +100,13 @@ fn main() -> ExitCode {
     match cli::parse(&args) {
         Some(Invocation::Help) => println!("{HELP}"),
         Some(Invocation::Version) => println!("caffeine {}", env!("CARGO_PKG_VERSION")),
+        Some(Invocation::Studio(path)) => {
+            let source = path.map(read_source).transpose().map_err(|e| e.to_string());
+            if let Err(e) = source.and_then(|s| studio::serve(&s.unwrap_or_default())) {
+                eprintln!("{e}");
+                return ExitCode::FAILURE;
+            }
+        }
         Some(Invocation::Run(command)) => {
             if let Err((status, message)) = run(command) {
                 eprintln!("{message}");

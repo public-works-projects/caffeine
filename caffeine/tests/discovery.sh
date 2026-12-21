@@ -7,7 +7,7 @@ scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 examples="$scratch/examples"
 mkdir -- "$examples"
-cp -- examples/discovery/{adjunction,agreement,twice}.caf "$examples/"
+cp -- examples/v1/*.open.caf "$examples/"
 
 fail() {
     printf 'discovery test failed: %s\n' "$*" >&2
@@ -63,95 +63,65 @@ replay() {
     expect_text "$scratch/stdout" "checked $theorem "
 }
 
-expect_rejection env -i PATH='' "$standalone" check --independent "$examples/twice.caf"
-expect_text "$scratch/stderr" 'auto'
-
-expect_success "$caffeine_bin" prove "$examples/adjunction.caf"
+expect_rejection env -i PATH='' "$standalone" check --independent "$examples/twice.open.caf"
+expect_text "$scratch/stderr" 'open goal'
+expect_success "$caffeine_bin" prove "$examples/adjunction.open.caf"
 replay alphaMonotone
 expect_text "$scratch/stdout" 'checked unit '
 expect_text "$scratch/stdout" 'axioms (transitive): reflM, toLeft, toRight, transL'
 
-expect_success "$caffeine_bin" prove "$examples/agreement.caf"
-replay evalAgree
+for example in twice evalAgree; do
+    expect_success "$caffeine_bin" prove "$examples/$example.open.caf"
+    cmp -- "$scratch/stdout" "examples/v1/$example.caf"
+    replay "$example"
+done
 expect_text "$scratch/stdout" 'axioms (transitive): none'
 
-# Build the induction skeleton from a single source hole.
-sed '/^[[:space:]]*proof {/,$d' "$examples/agreement.caf" >"$scratch/induct.caf"
-printf '    auto\n}\n' >>"$scratch/induct.caf"
-expect_success "$caffeine_bin" prove "$scratch/induct.caf" evalAgree --induct e
-replay evalAgree
+for variable in auto e; do
+    expect_success "$caffeine_bin" prove "$examples/automatic.open.caf" --induct "$variable"
+    replay evalAgree
+done
 
-expect_success "$caffeine_bin" prove "$examples/twice.caf"
-replay twice
-
-# Explicit lemma selection and the trigger survive front-end parsing and lower
-# to the same proof problem after names containing Unicode pass through Z3.
-sed -e 's/search { trigger/search { use step trigger/' \
-    -e 's/\<step\>/liftΩ/g' -e 's/\<twice\>/applyTwice/g' -e 's/\<f\>/mapΩ/g' \
-    "$examples/twice.caf" >"$scratch/renamed.caf"
+sed -e 's/\<step\>/liftΩ/g' -e 's/\<twice\>/applyTwice/g' -e 's/\<f\>/mapΩ/g' \
+    "$examples/twice.open.caf" >"$scratch/renamed.caf"
 expect_success "$caffeine_bin" prove "$scratch/renamed.caf"
 replay applyTwice
 expect_text "$scratch/stdout" 'axioms (transitive): liftΩ'
 
-expect_success "$caffeine_bin" inspect "$examples/twice.caf" twice --stage core
-expect_text "$scratch/stdout" 'P(f(f(a)))'
-expect_success "$caffeine_bin" inspect "$examples/twice.caf" twice --stage query
-expect_text "$scratch/stdout" 'trigger'
-expect_text "$scratch/stdout" 'P(f(f(a)))'
-expect_success "$caffeine_bin" inspect "$examples/twice.caf" twice --stage preprocessing
-expect_text "$scratch/stdout" 'snapshot (reduced'
-expect_text "$scratch/stdout" ' or '
-expect_text "$scratch/stdout" '@qid(step)'
-expect_success "$caffeine_bin" inspect "$examples/twice.caf" twice --stage search
-expect_text "$scratch/stdout" 'unsat'
-expect_text "$scratch/stdout" 'requested step(a)'
-expect_text "$scratch/stdout" 'requested step(f(a))'
-expect_success "$caffeine_bin" inspect "$examples/twice.caf" twice --stage reconstruction
-expect_text "$scratch/stdout" 'step('
-expect_success "$caffeine_bin" inspect "$examples/twice.caf" twice --stage proof
+# An omitted pattern may still be inferred by Z3.
+sed '/trigger /d' "$examples/twice.open.caf" >"$scratch/inferred.caf"
+expect_success "$caffeine_bin" prove "$scratch/inferred.caf"
 replay twice
-
-# Search failure and reconstruction failure each leave the source incomplete.
-sed 's/ requires h: P(a)//' "$examples/twice.caf" >"$scratch/no-seed.caf"
+sed '/h: P(a)/d' "$examples/twice.open.caf" >"$scratch/no-seed.caf"
 expect_rejection "$caffeine_bin" prove "$scratch/no-seed.caf"
-expect_text "$scratch/stderr" 'Obligation remains open'
-sed 's/search { trigger/search { use missingLemma trigger/' "$examples/twice.caf" >"$scratch/missing-lemma.caf"
-expect_rejection "$caffeine_bin" prove "$scratch/missing-lemma.caf"
-expect_text "$scratch/stderr" 'missingLemma'
+expect_text "$scratch/stderr" 'open goal'
 
-sed -e '/^theorem/i axiom irrelevant(x: A) { x = x }' \
-    -e 's/search { trigger step(x) on P(x) }/search { use irrelevant }/' \
-    "$examples/twice.caf" >"$scratch/wrong-lemma.caf"
-expect_rejection "$caffeine_bin" prove "$scratch/wrong-lemma.caf"
-
+# An unsatisfiable query with no observed instantiations does not grant a proof.
 cat >"$scratch/unsupported.caf" <<'CASE'
 sort A
 predicate P(A)
-axiom falsePremise() { false }
-
+rule falsePremise() { false }
 theorem fromFalse(a: A) {
     show P(a)
-    auto
+    close
 }
 CASE
-expect_success "$caffeine_bin" inspect "$scratch/unsupported.caf" fromFalse --stage search
-expect_text "$scratch/stdout" 'unsat'
+expect_success "$caffeine_bin" inspect "$scratch/unsupported.caf" --stage search
+expect_text "$scratch/stdout" 'Z3 found a contradiction'
 expect_rejection "$caffeine_bin" prove "$scratch/unsupported.caf"
-expect_text "$scratch/stderr" 'reconstruction gap'
+expect_text "$scratch/stderr" 'insufficient for independent replay'
 
-expect_rejection env -i PATH='' "$standalone" prove "$examples/twice.caf"
+# Checked files and ground-only proofs still work in a directory without a worker.
+expect_success env -i PATH='' "$standalone" prove examples/v1/evalAgree.caf
+cmp "$scratch/stdout" examples/v1/evalAgree.caf
+expect_rejection env -i PATH='' "$standalone" prove "$examples/twice.open.caf"
 expect_text "$scratch/stderr" 'worker'
-
-# An apparent verdict on process stdout cannot substitute for a response on
-# the dedicated worker channel.
 printf '#!%s\nprintf "unsat\\n"\n' "$BASH" >"$scratch/standalone/caffeine-worker"
 chmod +x "$scratch/standalone/caffeine-worker"
-expect_rejection env -i PATH='' "$standalone" prove "$examples/twice.caf"
+expect_rejection env -i PATH='' "$standalone" prove "$examples/twice.open.caf"
 expect_text "$scratch/stderr" 'worker'
-
-for example in adjunction agreement twice; do
-    cmp -- "examples/discovery/$example.caf" "$examples/$example.caf"
+for file in "$examples"/*.caf; do
+    cmp -- "examples/v1/${file##*/}" "$file"
 done
-
 bash tests/inspection.sh "$caffeine_bin" "$scratch"
 printf 'Caffeine discovery integration checks passed\n'

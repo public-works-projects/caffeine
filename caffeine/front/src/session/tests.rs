@@ -1,0 +1,110 @@
+use super::*;
+
+const TWICE: &str = include_str!("../../../examples/v1/twice.open.caf");
+
+#[test]
+fn untrusted_success_never_replaces_a_missing_instance() {
+    let doc = parse(TWICE).unwrap();
+    let goal = close_cases(&doc.decls, "twice").unwrap().remove(0).goal;
+    let propose = |events: &[&str]| {
+        hints::propose(
+            TWICE,
+            &doc,
+            &doc.slots[0],
+            &goal,
+            &events.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+            &hints::Order::default(),
+        )
+    };
+    for events in [
+        ["unsat", "requested (step a)"],
+        ["requested (step a)", "requested (step (f a))\nclose"],
+        ["requested (step a)", "requested (step |f(a)|)"],
+        ["requested (step a)", "satisfied (step (f a))"],
+    ] {
+        assert_eq!(propose(&events), None);
+    }
+    let valid = propose(&[
+        "requested (step a)",
+        "requested (step (f a))",
+        "requested (step (f (f a)))",
+    ])
+    .unwrap();
+    assert_eq!(valid, ["use step(a)", "use step(f(a))"]);
+    let inserted = v1::insert(TWICE, &doc.slots[0], &valid);
+    assert_eq!(inserted, include_str!("../../../examples/v1/twice.caf"));
+    assert_eq!(run(&inserted, false).unwrap()["checked"], true);
+    assert_eq!(run(TWICE, false).unwrap()["checked"], false);
+}
+
+#[test]
+fn induction_substitutes_inside_pattern_groups() {
+    let src = "sort A
+data T = Leaf | Node(T)
+predicate P(A, T)
+theorem every(e: T, a: A) {
+    rule h(x: A) {
+        P(x, e)
+        trigger P(x, e)
+    }
+    show P(a, e)
+    induction e {
+        Leaf { close }
+        Node(c) with ih { close }
+    }
+}";
+    let report = run(src, false).unwrap();
+    for (i, term) in ["Leaf", "(Node c)"].iter().enumerate() {
+        let script = report["cases"][i]["smt"].as_str().unwrap();
+        assert!(
+            script.contains(&format!(":pattern ((P x {term})) :qid h")),
+            "{script}"
+        );
+    }
+}
+
+#[test]
+fn missing_close_needs_an_edit_even_on_reflexivity() {
+    let src = "sort A\ntheorem t(x: A) { show x = x }";
+    let out = run(src, true).unwrap();
+    assert_eq!(out["checked"], false);
+    assert_eq!(out["cases"][0]["solver"], "");
+    let accepted = out["proposal"].as_str().unwrap();
+    assert_eq!(run(accepted, false).unwrap()["checked"], true);
+}
+
+#[test]
+fn multibinder_substitutions_follow_binder_order_not_callback_order() {
+    let src = "sort A
+sort B
+predicate P(A, B)
+rule no(x: A, y: B) {
+    not P(x, y)
+    trigger P(x, y)
+}
+theorem pair() {
+    pairFact: exists x: A, y: B. P(x, y)
+    show false
+    close
+}";
+    let doc = parse(src).unwrap();
+    let goal = close_cases(&doc.decls, "pair").unwrap().remove(0).goal;
+    let q = query::lower(&doc, &goal, 1000).unwrap();
+    let events = [
+        "skolem (pairFact y y!0)",
+        "skolem (pairFact x x!1)",
+        "requested (no x!1 y!0)",
+    ]
+    .map(String::from);
+    let lines = hints::propose(src, &doc, &doc.slots[0], &goal, &events, &q.order).unwrap();
+    assert_eq!(lines, ["use pairFact with xa, xb", "use no(xa, xb)"]);
+    let src = src.replace(
+        "pairFact: exists x: A, y: B. P(x, y)",
+        "constant a: A\n    constant b: B\n    P(a, b)",
+    );
+    let doc = parse(&src).unwrap();
+    let goal = close_cases(&doc.decls, "pair").unwrap().remove(0).goal;
+    let events = ["der (no y b)", "der (no x a)"].map(String::from);
+    let lines = hints::propose(&src, &doc, &doc.slots[0], &goal, &events, &q.order).unwrap();
+    assert_eq!(lines, ["use no(a, b)"]);
+}

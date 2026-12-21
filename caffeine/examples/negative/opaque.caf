@@ -5,10 +5,8 @@ function Next(Tree) -> Tree
 
 theorem invalidInduction(t: Tree) {
     show t = t
-    proof {
-        induction t {
-            Leaf => refl
-            Next(child) with ih => refl
-        }
+    induction t {
+        Leaf { close }
+        Next(child) with ih { close }
     }
 }

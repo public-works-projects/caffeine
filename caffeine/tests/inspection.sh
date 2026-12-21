@@ -2,23 +2,32 @@
 set -euo pipefail
 cli=$1
 scratch=$2
-example=examples/discovery
-"$cli" inspect "$example/automatic.caf" --stage search >"$scratch/plain"
-grep -Fq 'Z3 sat (run 1)' "$scratch/plain"
-grep -Fq 'abstract query only' "$scratch/plain"
-"$cli" prove "$example/automatic.caf" --induct auto >"$scratch/inferred.caf"
-env -i PATH='' "$scratch/standalone/caffeine" check --independent "$scratch/inferred.caf" >"$scratch/report"
-grep -Fq 'checked evalAgree' "$scratch/report"
-"$cli" inspect "$example/adjunction.caf" --stage all >"$scratch/all"
-for stage in core query preprocessing search reconstruction proof; do
-    grep -Fxq "[$stage]" "$scratch/all"
+example=examples/v1
+"$cli" inspect "$example/automatic.open.caf" --stage search >"$scratch/plain"
+grep -Fq 'Z3 found a model' "$scratch/plain"
+grep -Fq 'CF-001' "$scratch/plain"
+grep -Fq 'CF-002' "$scratch/plain"
+
+"$cli" inspect "$example/twice.open.caf" --stage all >"$scratch/all"
+for stage in '[Parsed]' '[Asserted]' '[Returned]' 'trigger P(x)' ':pattern ((P x)) :qid step' \
+    'requested (step a)' 'satisfied (step (f (f a)))' 'use step(f(a))'; do
+    grep -Fq "$stage" "$scratch/all"
 done
-grep -Fq 'checked unit  [independent]' "$scratch/all"
-grep -Fq 'checked alphaMonotone  [independent]' "$scratch/all"
-"$cli" inspect "$example/twice.caf" --stage search --rlimit 1 >"$scratch/limited"
-grep -Fq 'Z3 unknown' "$scratch/limited"
-if "$cli" prove "$example/twice.caf" --rlimit 1 >"$scratch/rejected" 2>"$scratch/reason"; then
+
+"$cli" inspect "$example/evalAgree.open.caf" --stage json >"$scratch/observed"
+for event in 'der (h x v)' 'skolem (ih1 x x!0)' 'skolem (ih2 x x!1)' \
+    'requested (h x!0)' 'requested (h x!1)' '"compact":' '"ordered":'; do
+    grep -Fq "$event" "$scratch/observed"
+done
+if grep -Fq '"error":' "$scratch/observed"; then
+    echo 'A snapshot did not round-trip' >&2
+    exit 1
+fi
+test "$(grep -Fo 'Z3 found a contradiction' "$scratch/observed" | wc -l)" -eq 2
+"$cli" inspect "$example/twice.open.caf" --stage search --rlimit 1 >"$scratch/limited"
+grep -Fq 'Z3 gave up' "$scratch/limited"
+if "$cli" prove "$example/twice.open.caf" --rlimit 1 >"$scratch/rejected" 2>"$scratch/reason"; then
     exit 1
 fi
 test ! -s "$scratch/rejected"
-grep -Fq 'Obligation remains open' "$scratch/reason"
+grep -Fq 'remains open' "$scratch/reason"

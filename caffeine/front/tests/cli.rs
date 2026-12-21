@@ -3,8 +3,8 @@
 use std::io::Write;
 use std::process::{Command, Output, Stdio};
 
-const ADJUNCTION: &str = include_str!("../../examples/discovery/adjunction.caf");
-const AGREEMENT: &str = include_str!("../../examples/discovery/agreement.caf");
+const ADJUNCTION: &str = include_str!("../../examples/v1/adjunction.open.caf");
+const AGREEMENT: &str = include_str!("../../examples/v1/evalAgree.open.caf");
 
 fn run(args: &[&str], source: Option<&str>) -> Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_caffeine"))
@@ -56,11 +56,12 @@ fn empty_and_invalid_invocations_report_usage_on_stderr() {
 }
 
 #[test]
-fn selected_proof_leaves_later_auto_untouched() {
+fn selected_proof_leaves_later_open_untouched() {
     let source = r#"
 sort A
-theorem earlier(a: A) { show a = a proof { refl } }
-theorem later(a: A) { show a = a auto }
+theorem earlier(a: A) { show a = a
+    close }
+theorem later(a: A) { show a = a }
 "#;
     let output = run(&["prove", "-", "earlier"], Some(source));
     assert!(output.status.success(), "{output:?}");
@@ -72,7 +73,7 @@ fn offline_inspection_stops_at_an_open_prefix() {
     let output = run(&["inspect", "-", "--stage", "core"], Some(ADJUNCTION));
     assert!(output.status.success(), "{output:?}");
     let report = String::from_utf8(output.stdout).expect("UTF-8 report");
-    assert!(report.contains("unit  [core]"), "{report}");
+    assert!(report.contains("unit / Direct"), "{report}");
     assert!(report.contains("Later queries pending"), "{report}");
     assert!(!report.contains("alphaMonotone"), "{report}");
 
@@ -83,8 +84,7 @@ fn offline_inspection_stops_at_an_open_prefix() {
     assert_eq!(selected.status.code(), Some(1), "{selected:?}");
     assert!(selected.stdout.is_empty());
     assert!(
-        String::from_utf8_lossy(&selected.stderr)
-            .contains("earlier theorem 'unit' still contains auto"),
+        String::from_utf8_lossy(&selected.stderr).contains("Cannot reach theorem"),
         "{selected:?}"
     );
 }
@@ -100,5 +100,5 @@ fn smt_inspection_resets_between_induction_cases() {
             "{script}"
         );
     }
-    assert_eq!(script.matches("(reset)\n").count(), 2, "{script}");
+    assert_eq!(script.matches("(reset)\n").count(), 3, "{script}");
 }

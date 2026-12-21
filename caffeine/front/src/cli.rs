@@ -1,8 +1,14 @@
-use crate::search;
-use caffeine_discovery::Stage;
+use crate::session::Stage;
+
+pub struct Options<'a> {
+    pub stage: Stage,
+    pub limit: u32,
+    pub induct: Option<&'a str>,
+}
 
 pub const HELP: &str = "Caffeine • discovery and independent proof checking
 
+  caffeine studio [FILE]
   caffeine check [--independent] FILE [THEOREM]
   caffeine prove FILE [THEOREM] [--induct NAME|auto] [--rlimit N]
   caffeine inspect FILE [THEOREM] [--stage STAGE [--induct NAME|auto] [--rlimit N]]
@@ -10,12 +16,13 @@ pub const HELP: &str = "Caffeine • discovery and independent proof checking
 
 Use - to read source from stdin. A selection checks the prefix through
 THEOREM after parsing the whole file. All checks run without Z3.
-Stages: core, query, smt, preprocessing, search, reconstruction, proof, all.
+Stages: core, query, smt, preprocessing, search, reconstruction, proof, all, json.
 Discovery writes source to stdout and never edits your files.";
 
 pub enum Invocation<'a> {
     Help,
     Version,
+    Studio(Option<&'a str>),
     Run(Command<'a>),
 }
 
@@ -27,7 +34,7 @@ pub struct Command<'a> {
 
 pub enum Mode<'a> {
     Replay(ReplayOutput),
-    Search(search::Options<'a>),
+    Search(Options<'a>),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -42,6 +49,9 @@ pub fn parse(args: &[String]) -> Option<Invocation<'_>> {
     let rest = match action.as_str() {
         "-h" | "--help" => return Some(Invocation::Help),
         "-V" | "--version" => return Some(Invocation::Version),
+        "studio" if rest.len() <= 1 => {
+            return Some(Invocation::Studio(rest.first().map(String::as_str)));
+        }
         "check" if rest.first().is_some_and(|s| s == "--independent") => &rest[1..],
         "check" | "inspect" | "prove" | "explain-trust" => rest,
         _ => return None,
@@ -96,7 +106,7 @@ impl<'a> Arguments<'a> {
             self.stage
         };
         if let Some(stage) = stage {
-            return Some(Mode::Search(search::Options {
+            return Some(Mode::Search(Options {
                 stage,
                 limit: self.limit.unwrap_or(1_000_000),
                 induct: self.induct,
@@ -124,6 +134,7 @@ fn stage(name: &str) -> Option<Stage> {
         "reconstruction" => Stage::Reconstruction,
         "proof" => Stage::Proof,
         "all" => Stage::All,
+        "json" => Stage::Json,
         _ => return None,
     })
 }

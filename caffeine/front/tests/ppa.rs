@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-const ADJUNCTION: &str = include_str!("../../examples/adjunction.caf");
-const AGREEMENT: &str = include_str!("../../examples/agreement.caf");
+const ADJUNCTION: &str = include_str!("../../examples/v1/adjunction.caf");
+const AGREEMENT: &str = include_str!("../../examples/v1/evalAgree.caf");
 
 struct TestDirectory(PathBuf);
 
@@ -122,7 +122,7 @@ fn adjunction_proofs_report_actual_axiom_dependencies() {
 
 #[test]
 fn removing_one_direction_only_breaks_monotonicity() {
-    let (start, rest) = ADJUNCTION.split_once("axiom toLeft").expect("toLeft axiom");
+    let (start, rest) = ADJUNCTION.split_once("rule toLeft").expect("toLeft axiom");
     let (_, end) = rest.split_once('}').expect("end of toLeft axiom");
     let without_to_left = format!("{start}{end}");
 
@@ -142,8 +142,8 @@ fn inspect_shows_the_statement_and_induction_context() {
         "case VarRef",
         "case Numeral",
         "case Binary",
-        "left for child a : (agree(a, s, t) implies (eval(a, s) = eval(a, t)))",
-        "right for child b : (agree(b, s, t) implies (eval(b, s) = eval(b, t)))",
+        "ih1 for child a : (agree(a, s, t) implies (eval(a, s) = eval(a, t)))",
+        "ih2 for child b : (agree(b, s, t) implies (eval(b, s) = eval(b, t)))",
         "axioms (transitive): none",
     ] {
         has(&output, expected);
@@ -152,70 +152,10 @@ fn inspect_shows_the_statement_and_induction_context() {
 
 #[test]
 fn induction_needs_every_constructor() {
-    let source = replace_once(AGREEMENT, "Numeral(n) => refl", "");
+    let source = replace_once(AGREEMENT, "Numeral(n) {\n            close\n        }", "");
     let diagnostic = rejected(&source, Some("evalAgree"));
     has(&diagnostic, "missing");
     has(&diagnostic, "Numeral");
-}
-
-#[test]
-fn parent_agreement_cannot_be_passed_as_child_agreement() {
-    let source = replace_once(AGREEMENT, "left(fun x hx => h(x)(orLeft(hx)))", "left(h)");
-    let diagnostic = rejected(&source, Some("evalAgree"));
-    has(&diagnostic, "expected");
-    has(&diagnostic, "Binary");
-    has(&diagnostic, "left for child a");
-}
-
-#[test]
-fn induction_requires_generalizing_the_dependent_premise() {
-    let source = replace_once(AGREEMENT, "induction e generalizing h", "induction e");
-    let diagnostic = rejected(&source, Some("evalAgree"));
-    has(&diagnostic, "premise 'h' depends on 'e'");
-    has(&diagnostic, "generalizing");
-}
-
-#[test]
-fn left_child_equality_cannot_replace_right_child_equality() {
-    let source = replace_once(AGREEMENT, "(ha, hb)", "(ha, ha)");
-    let diagnostic = rejected(&source, Some("evalAgree"));
-    has(&diagnostic, "expected");
-    has(&diagnostic, "eval(b,");
-}
-
-#[test]
-fn induction_requires_a_datatype() {
-    let source = r#"
-sort AExp
-function VarRef(AExp) -> AExp
-function Numeral(AExp) -> AExp
-function Binary(AExp, AExp) -> AExp
-
-theorem noInduction(e: AExp) {
-    show e = e
-    proof {
-        induction e {
-            VarRef(v) with smaller => refl
-            Numeral(n) with smaller => refl
-            Binary(a,b) with left, right => refl
-        }
-    }
-}
-"#;
-    let diagnostic = rejected(source, Some("noInduction"));
-    has(&diagnostic, "AExp");
-    has(&diagnostic, "datatype");
-}
-
-#[test]
-fn introduction_requires_a_fresh_local() {
-    let source = replace_once(
-        AGREEMENT,
-        "left(fun x hx => h(x)(orLeft(hx)))",
-        "left(fun s hx => h(s)(orLeft(hx)))",
-    );
-    let diagnostic = rejected(&source, Some("evalAgree"));
-    has(&diagnostic, "'s' is already in scope");
 }
 
 #[test]
