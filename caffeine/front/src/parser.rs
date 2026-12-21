@@ -1,30 +1,28 @@
 use caffeine_kernel::syntax::{
-    Case, Constructor, Decl, DeclKind, Equation, Error, Expr, Param, Pos, Proof, ProofKind,
+    Case, Constructor, Decl, DeclKind, Equation, Error, Expr, Hint, Param, Pos, Proof, ProofKind,
 };
 
 use crate::lexer::{Kind, Token, lex};
 
 pub(super) fn parse(input: &str) -> Result<Vec<Decl>, Error> {
-    let tokens = lex(input).map_err(|(offset, ch)| {
-        position(input, offset).error(format!("unexpected character {ch:?}"))
-    })?;
-
-    let mut positions = Positions::default();
-    let mut parser = Parser {
-        input,
-        positions: tokens
-            .iter()
-            .map(|token| positions.advance(input, token.start))
-            .collect(),
-        tokens,
-        index: 0,
-        depth: 0,
-    };
+    let mut parser = Parser::new(input)?;
     let mut declarations = Vec::new();
     while !parser.at(Kind::End) {
         declarations.push(parser.declaration()?);
     }
     Ok(declarations)
+}
+
+/// Returns one complete proof expression and its spelling without outer trivia.
+pub(super) fn proof_expression(input: &str) -> Result<(Proof, &str), Error> {
+    let mut parser = Parser::new(input)?;
+    let proof = parser.proof()?;
+    if !parser.at(Kind::End) {
+        return Err(parser.expected("the end of the replacement proof expression"));
+    }
+    let start = parser.tokens[0].start;
+    let end = parser.tokens[parser.index - 1].end;
+    Ok((proof, &input[start..end]))
 }
 
 struct Positions {
@@ -76,6 +74,23 @@ struct Parser<'a> {
 }
 
 impl<'a> Parser<'a> {
+    fn new(input: &'a str) -> Result<Self, Error> {
+        let tokens = lex(input).map_err(|(offset, ch)| {
+            position(input, offset).error(format!("unexpected character {ch:?}"))
+        })?;
+        let mut positions = Positions::default();
+        Ok(Self {
+            input,
+            positions: tokens
+                .iter()
+                .map(|token| positions.advance(input, token.start))
+                .collect(),
+            tokens,
+            index: 0,
+            depth: 0,
+        })
+    }
+
     fn pos(&self) -> Pos {
         self.positions[self.index]
     }
@@ -267,15 +282,58 @@ impl<'a> Parser<'a> {
         self.expect(Kind::OpenBrace, "`{`")?;
         self.expect(Kind::Word("show"), "`show`")?;
         let goal = self.expr()?;
-        let pos = self.pos();
-        self.expect(Kind::Word("proof"), "`proof`")?;
-        let proof = self.proof_block(pos)?;
+        let proof = if self.at_auto() {
+            self.auto()?
+        } else {
+            let pos = self.pos();
+            self.expect(Kind::Word("proof"), "`proof` or `auto`")?;
+            self.proof_block(pos, true)?
+        };
         self.expect(Kind::CloseBrace, "`}` after the theorem")?;
         Ok(DeclKind::Theorem {
             params,
             requires,
             goal,
             proof,
+        })
+    }
+
+    fn at_auto(&self) -> bool {
+        matches!(self.current(), Kind::Word("auto" | "search"))
+    }
+
+    fn auto(&mut self) -> Result<Proof, Error> {
+        let pos = self.pos();
+        let start = self.tokens[self.index].start;
+        let mut hints = Vec::new();
+        if self.eat(Kind::Word("search")) {
+            self.expect(Kind::OpenBrace, "`{` before the search hints")?;
+            while !self.eat(Kind::CloseBrace) {
+                if self.eat(Kind::Word("trigger")) {
+                    let lemma = self.name("a lemma name after `trigger`")?;
+                    let params = self.parens(|p| p.name("a trigger parameter"))?;
+                    self.expect(Kind::Word("on"), "`on` before the trigger pattern")?;
+                    hints.push(Hint::Trigger {
+                        lemma,
+                        params,
+                        pattern: self.expr()?,
+                    });
+                } else if self.eat(Kind::Word("use")) {
+                    hints.extend(
+                        self.names("a lemma name after `use`")?
+                            .into_iter()
+                            .map(Hint::Use),
+                    );
+                } else {
+                    return Err(self.expected("`trigger`, `use`, or `}` in the search hints"));
+                }
+            }
+        }
+        let end = self.tokens[self.index].end;
+        self.expect(Kind::Word("auto"), "`auto` after the search hints")?;
+        Ok(Proof {
+            pos,
+            kind: ProofKind::Auto { start, end, hints },
         })
     }
 
@@ -398,7 +456,7 @@ impl<'a> Parser<'a> {
         Ok(ProofKind::Congr(function, slots, proofs))
     }
 
-    fn proof_block(&mut self, pos: Pos) -> Result<Proof, Error> {
+    fn proof_block(&mut self, pos: Pos, theorem_level: bool) -> Result<Proof, Error> {
         self.expect(Kind::OpenBrace, "`{` before the proof")?;
         let mut bindings = Vec::new();
         while self.eat(Kind::Word("have")) {
@@ -406,7 +464,7 @@ impl<'a> Parser<'a> {
             self.expect(Kind::Equal, "`=` after a local proof name")?;
             bindings.push((name, self.proof()?));
         }
-        let proof = self.conclusion()?;
+        let proof = self.conclusion(theorem_level && bindings.is_empty())?;
         self.expect(Kind::CloseBrace, "`}` after the proof")?;
         if bindings.is_empty() && matches!(proof.kind, ProofKind::Induction { .. }) {
             Ok(proof)
@@ -418,12 +476,12 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn conclusion(&mut self) -> Result<Proof, Error> {
+    fn conclusion(&mut self, allow_case_auto: bool) -> Result<Proof, Error> {
         let pos = self.pos();
         if self.eat(Kind::Word("exact")) {
             self.proof()
         } else if self.eat(Kind::Word("induction")) {
-            self.nested(|parser| parser.induction(pos))
+            self.nested(|parser| parser.induction(pos, allow_case_auto))
         } else if self.eat(Kind::Word("refl")) {
             Ok(Proof {
                 pos,
@@ -434,7 +492,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn induction(&mut self, pos: Pos) -> Result<Proof, Error> {
+    fn induction(&mut self, pos: Pos, allow_case_auto: bool) -> Result<Proof, Error> {
         let var = self.name("an induction parameter")?;
         let generalizing = if self.eat(Kind::Word("generalizing")) {
             self.names("a hypothesis to generalize")?
@@ -444,7 +502,7 @@ impl<'a> Parser<'a> {
         self.expect(Kind::OpenBrace, "`{` before the induction cases")?;
         let mut cases = Vec::new();
         while !self.eat(Kind::CloseBrace) {
-            cases.push(self.case()?);
+            cases.push(self.case(allow_case_auto)?);
         }
         Ok(Proof {
             pos,
@@ -456,7 +514,7 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn case(&mut self) -> Result<Case, Error> {
+    fn case(&mut self, allow_auto: bool) -> Result<Case, Error> {
         let pos = self.pos();
         let constructor = self.name("a constructor name or `}`")?;
         let fields = if self.at(Kind::OpenParen) {
@@ -470,10 +528,17 @@ impl<'a> Parser<'a> {
             Vec::new()
         };
         self.expect(Kind::BranchArrow, "`=>` after the case pattern")?;
-        let proof = if self.at(Kind::OpenBrace) {
-            self.nested(|p| p.proof_block(p.pos()))?
+        let proof = if self.at_auto() {
+            if !allow_auto {
+                return Err(self
+                    .pos()
+                    .error("an `auto` case must belong to the theorem's outer induction"));
+            }
+            self.auto()?
+        } else if self.at(Kind::OpenBrace) {
+            self.nested(|p| p.proof_block(p.pos(), false))?
         } else {
-            self.conclusion()?
+            self.conclusion(false)?
         };
         Ok(Case {
             pos,
@@ -498,6 +563,8 @@ fn is_reserved(word: &str) -> bool {
             | "requires"
             | "show"
             | "proof"
+            | "auto"
+            | "search"
             | "have"
             | "exact"
             | "refl"
