@@ -1,0 +1,41 @@
+name: Caffeine independent replay
+on:
+  push:
+    branches: [caffeine]
+    paths: ['caffeine/**', '.github/workflows/caffeine.yml']
+  pull_request:
+    paths: ['caffeine/**', '.github/workflows/caffeine.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: caffeine
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: caffeine
+      - name: Format and lint
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets --offline --locked -- -D warnings
+      - name: Build and replay without Z3 or C++ on PATH
+        run: |
+          tools="$(mktemp -d)"
+          for tool in cargo rustc rustdoc; do
+            ln -s "$(rustup which "$tool")" "$tools/$tool"
+          done
+          for tool in cc as ld; do
+            ln -s "$(command -v "$tool")" "$tools/$tool"
+          done
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/independent"
+          export PATH="$tools"
+          cargo test --workspace --offline --locked
+          cargo run --offline --locked -- check --independent examples/adjunction.caf
+          cargo run --offline --locked -- inspect examples/agreement.caf evalAgree

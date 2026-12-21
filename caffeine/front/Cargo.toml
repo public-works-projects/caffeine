@@ -1,0 +1,12 @@
+[package]
+name = "caffeine-front"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+caffeine-kernel = { path = "../kernel" }
+
+[[bin]]
+name = "caffeine"
+path = "src/main.rs"

@@ -1,0 +1,14 @@
+// A sort and two ordinary functions do not establish a tree datatype.
+sort Tree
+function Leaf() -> Tree
+function Next(Tree) -> Tree
+
+theorem invalidInduction(t: Tree) {
+    show t = t
+    proof {
+        induction t {
+            Leaf => refl
+            Next(child) with ih => refl
+        }
+    }
+}
