@@ -90,7 +90,7 @@ impl Parser<'_> {
     fn quantifier(&mut self, indent: usize) -> Result<Expr, Error> {
         let token = self.bump();
         let exists = token.kind == Kind::Word("exists");
-        let params = self.comma_list(|p| p.param_on(indent))?;
+        let params = self.comma_list(indent, |p| p.param_on(indent))?;
         if params.len() > 96 {
             return Err(token.pos.error("quantifier has more than 96 binders"));
         }
