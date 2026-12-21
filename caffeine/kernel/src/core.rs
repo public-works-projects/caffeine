@@ -77,6 +77,11 @@ impl Term {
         }
     }
 
+    pub(crate) fn as_negation(&self) -> Option<&Term> {
+        let (left, right) = self.as_imp()?;
+        matches!(right.kind(), Kind::False).then_some(left)
+    }
+
     pub fn as_or(&self) -> Option<(&Term, &Term)> {
         match self.kind() {
             Kind::Or(left, right) => Some((left, right)),

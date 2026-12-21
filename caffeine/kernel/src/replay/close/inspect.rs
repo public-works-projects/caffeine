@@ -1,3 +1,4 @@
+use super::notes::Notes;
 use super::{Context, Outcome};
 use crate::core::Term;
 use crate::replay::{Prepared, prepare};
@@ -49,9 +50,11 @@ impl Context<'_> {
         goal: &Term,
         globals: &BTreeMap<String, Term>,
     ) -> Result<CloseCase> {
-        let mut steps = Trace::default();
-        let (base, outcome) =
-            self.evaluate_close(proof, goal, |label, term| steps.push(label, term))?;
+        let mut notes = Notes::default();
+        let reserved = self.reserved_names(theorem);
+        let (base, outcome) = self.evaluate_close(proof, goal, |detail| {
+            notes.observe(detail, &reserved);
+        })?;
         let exported = self.export(theorem, case, goal, globals, |label, term| match &base {
             Some(base) => {
                 label.map_or_else(|| base.goal.clone(), |name| base.hypotheses[name].clone())
@@ -62,33 +65,16 @@ impl Context<'_> {
             Outcome::Checked(_) => None,
             Outcome::Open(reason) => Some(reason),
         };
+        let omitted = base
+            .as_ref()
+            .map_or_else(Vec::new, |base| base.omitted_notes(&reserved));
+        let (steps, effects) = notes.finish();
         Ok(CloseCase {
             goal: exported,
             open,
-            steps: steps.entries,
+            steps,
+            effects,
+            omitted,
         })
-    }
-}
-
-#[derive(Default)]
-struct Trace {
-    entries: Vec<String>,
-    bytes: usize,
-}
-
-impl Trace {
-    fn push(&mut self, label: &str, term: &Term) {
-        const MAX_BYTES: usize = 4 * 1024 * 1024;
-        if self.bytes >= MAX_BYTES {
-            return;
-        }
-        let entry = format!("{label}: {term}");
-        self.bytes += entry.len();
-        if self.bytes > MAX_BYTES {
-            self.entries
-                .push("unfolding trace display limit reached".into());
-        } else {
-            self.entries.push(entry);
-        }
     }
 }

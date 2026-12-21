@@ -35,7 +35,7 @@ impl Context<'_> {
         }
     }
 
-    fn reserved_names(&self, theorem: &str) -> Names {
+    pub(super) fn reserved_names(&self, theorem: &str) -> Names {
         self.theory
             .env
             .names()

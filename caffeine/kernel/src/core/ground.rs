@@ -183,11 +183,10 @@ impl<'a> Problem<'a> {
     }
 
     fn open(&self, assignment: &[Option<bool>]) -> String {
-        let heading = if self.partial_datatypes {
-            "ground check remains open under partial datatype reasoning"
-        } else {
-            "ground countermodel for retained constraints with opaque calls"
-        };
+        let mut explanation = String::from("The ground facts still allow the goal to be false.");
+        if self.partial_datatypes {
+            explanation.push_str(" This check uses partial datatype reasoning.");
+        }
         let values = self
             .terms
             .iter()
@@ -206,14 +205,13 @@ impl<'a> Problem<'a> {
         if choices.len() == 13 {
             choices[12] = "…".into();
         }
-        if choices.is_empty() {
-            return format!(
-                "{heading}. The ground check found no contradiction with the goal false."
-            );
+        if !choices.is_empty() {
+            explanation.push_str(" Ground assignments include ");
+            explanation.push_str(&choices.join(", "));
+            explanation.push('.');
         }
-        format!(
-            "{heading}. Ground assignments include {}.",
-            choices.join(", ")
-        )
+        explanation
+            .push_str(" The source goal remains open. Unexpanded calls are treated as opaque.");
+        explanation
     }
 }

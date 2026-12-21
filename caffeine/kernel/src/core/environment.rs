@@ -184,7 +184,11 @@ fn validate_reserved_rank(name: &str, kind: &DeclKind, pos: Pos) -> Result<(), E
     } else if int_literal(name).is_some() {
         result == "Int" && args.is_empty()
     } else if let Some(operator) = int_operator(name) {
-        let expected = if operator == "+" { "Int" } else { BOOL };
+        let expected = if matches!(operator, "+" | "*") {
+            "Int"
+        } else {
+            BOOL
+        };
         result == expected && args.as_slice() == ["Int", "Int"]
     } else {
         false

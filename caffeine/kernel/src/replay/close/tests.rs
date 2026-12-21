@@ -237,3 +237,5 @@ fn the_trace_reduces_outer_calls_first_and_includes_use_arguments() {
 }
 
 mod limits;
+
+mod diagnostics;

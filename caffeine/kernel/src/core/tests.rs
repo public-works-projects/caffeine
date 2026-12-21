@@ -294,3 +294,5 @@ fn rejects_incomplete_definitions_and_empty_datatypes_without_mutations() {
     );
     assert!(!env.known("evaluate"));
 }
+
+mod ranks;

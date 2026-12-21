@@ -91,7 +91,7 @@ fn twice_needs_both_explicit_instances_and_the_seed() {
             .map(|(_, t)| t.clone())
             .collect();
         let open = refute(&env, &facts, &goal).unwrap_err();
-        assert!(open.contains("ground countermodel"));
+        assert!(open.contains("The ground facts still allow the goal to be false."));
         assert!(open.contains("P(f(f(a))) is false"));
         assert_eq!(refute(&env, &facts, &goal), Err(open));
     }

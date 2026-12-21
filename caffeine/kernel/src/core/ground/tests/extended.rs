@@ -115,7 +115,7 @@ fn binary_agreement_needs_the_two_guarded_disagreements_and_both_instances() {
         let mut incomplete = facts.clone();
         incomplete.remove(omitted);
         let error = refute(&env, &incomplete, &goal).unwrap_err();
-        assert!(error.contains("ground countermodel"));
+        assert!(error.contains("The ground facts still allow the goal to be false."));
         assert!(
             error.contains(
                 "(apply(eval(u, s), eval(v, s)) = apply(eval(u, t), eval(v, t))) is false"

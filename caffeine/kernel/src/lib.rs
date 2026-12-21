@@ -45,6 +45,10 @@ pub struct CloseCase {
     pub goal: Obligation,
     pub open: Option<String>,
     pub steps: Vec<String>,
+    /// Ground facts and local witnesses contributed by each validated use.
+    pub effects: Vec<String>,
+    /// Local premises that the ground checker skips because they contain quantifiers.
+    pub omitted: Vec<String>,
 }
 
 struct Fact {
