@@ -25,8 +25,13 @@ enum class outcome {
 };
 
 struct hooks {
+    // smt.reduced_assertions, context::internalize_assertions after reduction.
     void (*snapshot)(smt::context const&, bool) noexcept = nullptr;
+    // qi.queued, qi_queue::insert. qi.deferred and qi.disposition,
+    // qi_queue::instantiate. Dispositions cover both queue overloads.
     void (*instance)(ast_manager&, smt::fingerprint const*, outcome) noexcept = nullptr;
+    // qi.batch, qi_queue::instantiate with no arguments. The counts are
+    // total, attempted, deferred, and remaining, in that order.
     void (*batch)(outcome, unsigned, unsigned, unsigned, unsigned) noexcept = nullptr;
     void (*fault)(char const*) noexcept = nullptr;
 };

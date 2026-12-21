@@ -17,6 +17,9 @@ fn main() {
     let profile = env::var("CAFFEINE_Z3_CONFIG").unwrap_or_else(|_| "Release".into());
     assert!(matches!(profile.as_str(), "Release" | "Debug"));
     run(Command::new("cmake")
+        // Refresh compiler and flag selection when Cargo reruns this script.
+        // Ninja retains object files and recompiles changed commands.
+        .arg("--fresh")
         .arg("-S")
         .arg(root.join("native"))
         .arg("-B")
@@ -40,7 +43,14 @@ fn main() {
     ]));
     println!("cargo:rustc-link-search=native={}", build_dir.display());
     println!("cargo:rustc-link-lib=static:+whole-archive=caffeine_native");
-    for name in ["CAFFEINE_Z3_CONFIG", "CAFFEINE_Z3_JOBS", "CXX", "CXXFLAGS"] {
+    for name in [
+        "CAFFEINE_Z3_CONFIG",
+        "CAFFEINE_Z3_JOBS",
+        "CC",
+        "CXX",
+        "CXXFLAGS",
+        "PATH",
+    ] {
         println!("cargo:rerun-if-env-changed={name}");
     }
     for path in [
