@@ -1,6 +1,7 @@
 //! Typed first-order terms and definitions checked independently of proof replay.
 mod binding;
 mod environment;
+pub(crate) mod ground;
 mod printing;
 #[cfg(test)]
 mod tests;
