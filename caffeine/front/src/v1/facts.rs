@@ -42,7 +42,7 @@ impl Parser<'_> {
             self.bump();
             Ok(Vec::new())
         } else {
-            self.comma_list(|p| p.expr(indent))
+            self.comma_list(indent, |p| p.expr(indent))
         }
     }
 
@@ -175,7 +175,7 @@ impl Parser<'_> {
         if !self.continuing(indent) || !self.eat(Kind::Word("if")) {
             return Ok(body);
         }
-        let conditions = self.comma_list(|p| p.expr(indent))?;
+        let conditions = self.comma_list(indent, |p| p.expr(indent))?;
         if conditions.len() > 96 {
             return Err(self.pos().error("clause has more than 96 conditions"));
         }

@@ -163,10 +163,11 @@ impl<'a> Parser<'a> {
 
     fn comma_list<T>(
         &mut self,
+        indent: usize,
         mut element: impl FnMut(&mut Self) -> Result<T, Error>,
     ) -> Result<Vec<T>, Error> {
         let mut list = vec![element(self)?];
-        while self.eat(Kind::Symbol(",")) {
+        while self.continuing(indent) && self.eat(Kind::Symbol(",")) {
             list.push(element(self)?);
         }
         Ok(list)
@@ -193,7 +194,7 @@ impl<'a> Parser<'a> {
             if p.at(Kind::Symbol(")")) {
                 Ok(Vec::new())
             } else {
-                p.comma_list(element)
+                p.comma_list(0, element)
             }
         })
     }

@@ -231,6 +231,8 @@ fn malformed_proofs_and_trailing_source_fail_closed() {
         "theorem { show false induction n {} }",
         "show false\nsort A\n",
         "rule r(x: A) {\n   P(x)\n   trigger\n}\n",
+        "rule r() {\n   false if true\n   , false\n}\n",
+        "theorem {\n   show false\n   use h with x\n   , y\n   close\n}\n",
         "theorem t {\n  unless true { }\n  show false\n}\n",
         "theorem t {\n   show forall x: A @qid(q) @qid(r). false\n}\n",
     ] {

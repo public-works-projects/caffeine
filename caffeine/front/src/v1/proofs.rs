@@ -60,7 +60,7 @@ impl Parser<'_> {
             Vec::new()
         };
         let hypotheses = if self.continuing(start.indent) && self.eat(Kind::Word("with")) {
-            self.comma_list(|p| {
+            self.comma_list(start.indent, |p| {
                 p.require_continuation(start.indent)?;
                 p.name("an induction hypothesis name")
             })?
@@ -162,7 +162,7 @@ impl Parser<'_> {
             Vec::new()
         };
         let witnesses = if self.continuing(start.indent) && self.eat(Kind::Word("with")) {
-            self.comma_list(|p| {
+            self.comma_list(start.indent, |p| {
                 p.require_continuation(start.indent)?;
                 p.name("a witness name")
             })?
