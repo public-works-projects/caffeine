@@ -15,6 +15,16 @@ pub(crate) fn collect(theory: &Theory, decl: &Decl) -> Result<Vec<Obligation>> {
     else {
         return Err(decl.pos.error(format!("'{}' is not a theorem", decl.name)));
     };
+    if match &proof.kind {
+        ProofKind::Close { .. } => true,
+        ProofKind::Induction { cases, .. } => cases
+            .iter()
+            .all(|case| matches!(case.proof.kind, ProofKind::Close { .. })),
+        _ => false,
+    } {
+        let cases = super::collect_cases(theory, decl)?;
+        return Ok(cases.into_iter().map(|case| case.goal).collect());
+    }
     let (cx, goal, mut log) = prepare(theory, decl, params, requires, goal)?;
     // Only facts admitted by strict prefix replay are visible.
     let globals = theory
@@ -31,42 +41,47 @@ pub(crate) fn collect(theory: &Theory, decl: &Decl) -> Result<Vec<Obligation>> {
                 &case.proof,
                 goal,
                 &globals,
+                |_, term| case_cx.norm(term, case.proof.pos),
             )?);
             Ok(())
         })?;
     } else {
-        result.push(cx.export(&decl.name, None, proof, &goal, &globals)?);
+        result.push(
+            cx.export(&decl.name, None, proof, &goal, &globals, |_, term| {
+                cx.norm(term, proof.pos)
+            })?,
+        );
     }
     Ok(result)
 }
 
 impl Context<'_> {
-    fn export(
+    pub(super) fn export(
         &self,
         theorem: &str,
         case: Option<&str>,
         proof: &Proof,
         goal: &Term,
         globals: &BTreeMap<String, Term>,
+        mut normalize: impl FnMut(Option<&str>, &Term) -> Result<Term>,
     ) -> Result<Obligation> {
         let reserved = self.reserved_names(theorem);
-        let pos = proof.pos;
         let hypotheses = self
             .proofs
             .iter()
             .map(|(name, fact)| {
                 Ok((
                     name.clone(),
-                    self.norm(&fact.formula, pos)?.to_expr(&reserved),
+                    normalize(Some(name), &fact.formula)?.to_expr(&reserved),
                 ))
             })
             .collect::<Result<BTreeMap<_, _>>>()?;
-        let goal_expr = self.norm(goal, pos)?.to_expr(&reserved);
+        let goal_expr = normalize(None, goal)?.to_expr(&reserved);
         let original = self.pretty_sequent(goal);
         Ok(Obligation {
             theorem: theorem.into(),
             case: case.map(String::from),
-            auto: matches!(proof.kind, ProofKind::Auto { .. }),
+            auto: matches!(proof.kind, ProofKind::Auto { .. } | ProofKind::Close { .. }),
             locals: self.locals.clone(),
             globals: globals
                 .iter()

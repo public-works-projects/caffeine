@@ -39,6 +39,15 @@ pub struct Obligation {
     pub reserved: BTreeSet<String>,
 }
 
+/// Inspection of the original case and its submitted ground proof.
+/// These reports are display artifacts and carry no authority during replay.
+#[derive(Clone, Debug)]
+pub struct CloseCase {
+    pub goal: Obligation,
+    pub open: Option<String>,
+    pub steps: Vec<String>,
+}
+
 struct Fact {
     statement: Term,
     // None marks an axiom. A theorem may have an empty set of premises.
@@ -205,6 +214,21 @@ pub fn check(declarations: &[Decl], selected: Option<&str>) -> Result<Vec<Report
 /// Check the prefix strictly and export the selected theorem's typed sequents.
 /// The selected theorem is never assumed. Its proof does not need to be complete.
 pub fn obligations(declarations: &[Decl], selected: &str) -> Result<Vec<Obligation>> {
+    with_target(declarations, selected, replay::collect)
+}
+
+/// A checked prefix and typed target cases, with independent close status.
+/// An incomplete proof is reported as open. Invalid scopes, sorts, induction
+/// cases or use lines return an error.
+pub fn close_cases(declarations: &[Decl], selected: &str) -> Result<Vec<CloseCase>> {
+    with_target(declarations, selected, replay::collect_cases)
+}
+
+fn with_target<T>(
+    declarations: &[Decl],
+    selected: &str,
+    collect: impl FnOnce(&Theory, &Decl) -> Result<Vec<T>>,
+) -> Result<Vec<T>> {
     let mut theory = Theory::default();
     for decl in declarations {
         let err_context = |mut err: Error| {
@@ -217,7 +241,7 @@ pub fn obligations(declarations: &[Decl], selected: &str) -> Result<Vec<Obligati
                     .pos
                     .error(format!("duplicate declaration '{}'", decl.name)));
             }
-            return replay::collect(&theory, decl).map_err(err_context);
+            return collect(&theory, decl).map_err(err_context);
         }
         theory.declare(decl).map_err(err_context)?;
     }

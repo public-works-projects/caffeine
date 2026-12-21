@@ -17,7 +17,7 @@ impl Env {
 }
 
 impl Clause {
-    fn substitute(&self, values: &[Term]) -> Term {
+    pub(super) fn substitute(&self, values: &[Term]) -> Term {
         let mut replacements = BTreeMap::new();
         for (pattern, value) in self.arguments.iter().zip(values) {
             match pattern {

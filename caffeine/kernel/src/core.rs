@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 pub use environment::Env;
+pub(crate) use environment::Unfolder;
 
 const BOOL: &str = "Bool";
 const EXPRESSION_DEPTH: usize = 256;
