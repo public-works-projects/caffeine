@@ -107,3 +107,13 @@ fn zero_arity_definition_use_is_disclosed() {
     );
     assert!(query.display.contains("(not fact)"));
 }
+
+#[test]
+fn negative_literals_reach_the_worker_as_numeric_atoms() {
+    let query = lower_example(
+        "theorem negative(n: Int) { show n < -1\n close }",
+        "negative",
+    );
+    assert_eq!(assertions(&query.script), ["(assert (not (< n -1)))"]);
+    assert!(query.display.contains("(not (n < -1))"));
+}

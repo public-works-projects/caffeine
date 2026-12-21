@@ -11,11 +11,9 @@ pub(super) fn symbol(s: &str) -> String {
         return op.into();
     }
     if let Some(numeral) = s.strip_prefix("$int.") {
-        return if let Some(magnitude) = numeral.strip_prefix('-') {
-            format!("(- {magnitude})")
-        } else {
-            numeral.into()
-        };
+        // The worker's scanner recognizes signed atoms. A unary minus
+        // application would change the numeral's shape in the parsed capture.
+        return numeral.into();
     }
     if s.is_ascii() && !matches!(s, "let" | "as" | "par" | "match" | "_" | "!") {
         s.into()
