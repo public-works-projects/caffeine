@@ -1,16 +1,22 @@
 #include "caffeine-z3/native/shim.h"
 
+#include "close.h"
+#include "snapshot.h"
 #include "api/api_context.h"
 #include "api/z3.h"
 #include "ast/ast_smt2_pp.h"
+#include "ast/caffeine_preprocess.h"
 #include "smt/caffeine_hooks.h"
 #include "smt/fingerprints.h"
 #include "smt/smt_context.h"
+#include "solver/solver.h"
 
 #include <atomic>
+#include <charconv>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
 namespace {
 using caffeine::outcome;
@@ -19,6 +25,24 @@ std::atomic<bool> started = false;
 
 constexpr size_t max_items = 8192;
 constexpr size_t max_bytes = 4 * 1024 * 1024;
+constexpr std::string_view close_prefix = "; caffeine-close\n";
+
+unsigned close_rlimit(std::string_view query) {
+    query.remove_prefix(close_prefix.size());
+    constexpr std::string_view prefix = "; rlimit ";
+    if (!query.starts_with(prefix))
+        return 1000000;
+    query.remove_prefix(prefix.size());
+    const auto eol = query.find('\n');
+    if (eol == std::string_view::npos)
+        throw std::runtime_error("missing newline after close rlimit");
+    const auto* end = query.data() + eol;
+    unsigned limit = 0;
+    const auto parsed = std::from_chars(query.data(), end, limit);
+    if (parsed.ec != std::errc{} || parsed.ptr != end || limit == 0)
+        throw std::runtime_error("close rlimit must be a nonzero unsigned integer");
+    return limit;
+}
 
 const char* name(outcome reason) {
     switch (reason) {
@@ -39,6 +63,7 @@ const char* name(outcome reason) {
 }
 
 struct capture {
+    Z3_context context;
     ast_manager& owner;
     rust::Vec<rust::String>& assertions;
     rust::Vec<rust::String>& events;
@@ -101,6 +126,56 @@ void on_snapshot(smt::context const& context, bool inconsistent) noexcept {
     });
 }
 
+template <typename Item>
+void record_snapshot(ast_manager& owner, unsigned count, Item&& item) noexcept {
+    record(&owner, [&](capture& state) {
+        caffeine::snapshot_writer writer(state.context, max_bytes - state.bytes);
+        for (unsigned i = 0; i < count; ++i)
+            writer.append(*item(i));
+        state.append(state.assertions, writer.finish());
+    });
+}
+
+void on_parsed(ast_manager& owner, unsigned count, expr* const* formulas) noexcept {
+    record_snapshot(owner, count, [&](unsigned i) { return formulas[i]; });
+}
+
+void on_solver_snapshot(solver const& solver) noexcept {
+    record_snapshot(solver.get_manager(), solver.get_num_assertions(),
+                    [&](unsigned i) { return solver.get_assertion(i); });
+}
+
+void on_substitution(char const* action, ast_manager& owner, quantifier const& quant,
+                     unsigned binder, expr const& term) noexcept {
+    record(&owner, [&](capture& state) {
+        const auto qid = quant.get_qid();
+        if (qid.is_null() || qid.is_numerical())
+            return;
+        if (binder >= quant.get_num_decls()) {
+            on_fault("invalid observed quantifier binder");
+            return;
+        }
+        std::ostringstream display;
+        display << action << " (" << ensure_quote(qid) << ' '
+                << ensure_quote(quant.get_decl_name(binder)) << ' '
+                << mk_ismt2_pp(const_cast<expr*>(&term), owner) << ')';
+        state.append(state.events, display.str());
+    });
+}
+
+void on_der(ast_manager& owner, quantifier const& quant, unsigned binder,
+            expr const& term) noexcept {
+    on_substitution("der", owner, quant, binder, term);
+}
+
+void on_skolem(ast_manager& owner, quantifier const& quant, unsigned binder,
+               app const& term) noexcept {
+    // Witness suggestions require a constant. A generated function can
+    // depend on enclosing binders and has no such interpretation here.
+    if (term.get_num_args() == 0)
+        on_substitution("skolem", owner, quant, binder, term);
+}
+
 void on_instance(ast_manager& owner, smt::fingerprint const* fingerprint,
                  outcome reason) noexcept {
     record(&owner, [&](capture& state) {
@@ -145,12 +220,15 @@ struct context_handle {
 };
 
 struct observing {
-    explicit observing(capture& state) {
+    explicit observing(capture& state, bool close) {
         active = &state;
-        caffeine::observe = {on_snapshot, on_instance, on_batch, on_fault};
+        caffeine::observe = {close ? nullptr : on_snapshot, on_instance, on_batch, on_fault};
+        if (close)
+            caffeine::preprocess = {on_parsed, on_der, on_skolem};
     }
 
     ~observing() {
+        caffeine::preprocess = {};
         caffeine::observe = {};
         active = nullptr;
     }
@@ -169,14 +247,25 @@ rust::String solve_query(rust::Str input, rust::Vec<rust::String>& assertions,
     if (!context.value)
         throw std::runtime_error("could not create Z3 context");
     Z3_set_error_handler(context.value, nullptr);
-    capture state{mk_c(context.value)->m(), assertions, events};
-    observing scope(state);
-    const auto* result = Z3_eval_smtlib2_string(context.value, query.c_str());
+    const bool close = query.starts_with(close_prefix);
+    capture state{context.value, mk_c(context.value)->m(), assertions, events};
+    observing scope(state, close);
+    std::string close_result;
+    const char* result;
+    if (close) {
+        close_result = caffeine::solve_close(
+            context.value, query.c_str(), close_rlimit(query), on_solver_snapshot);
+        result = close_result.c_str();
+    }
+    else
+        result = Z3_eval_smtlib2_string(context.value, query.c_str());
     const auto code = Z3_get_error_code(context.value);
     if (state.error)
         throw std::runtime_error(state.error);
     if (code != Z3_OK)
         throw std::runtime_error(Z3_get_error_msg(context.value, code));
+    if (close && assertions.size() != 3)
+        throw std::runtime_error("incomplete close snapshots");
     if (!result)
         throw std::runtime_error("empty native response");
     if (state.truncated)

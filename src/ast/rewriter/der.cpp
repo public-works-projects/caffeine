@@ -19,6 +19,7 @@ Revision History:
 
 --*/
 #include "ast/rewriter/der.h"
+#include "ast/caffeine_preprocess.h"
 #include "ast/occurs.h"
 #include "ast/for_each_expr.h"
 #include "ast/rewriter/rewriter_def.h"
@@ -402,6 +403,13 @@ void der::apply_substitution(quantifier * q, expr_ref_vector& literals, bool is_
 
     r = m.update_quantifier(q, new_patterns.size(), new_patterns.data(),
                             new_no_patterns.size(), new_no_patterns.data(), new_e);
+    // CAFFEINE-HOOK: der.applied_substitution
+    if (caffeine::preprocess.der)
+        for (unsigned index : m_order) {
+            const unsigned binder = q->get_num_decls() - index - 1;
+            const unsigned slot = m_subst_map.size() - index - 1;
+            caffeine::preprocess.der(m, *q, binder, *m_subst_map.get(slot));
+        }
 }
 
 
