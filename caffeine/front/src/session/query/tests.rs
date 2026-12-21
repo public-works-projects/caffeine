@@ -117,3 +117,18 @@ fn negative_literals_reach_the_worker_as_numeric_atoms() {
     assert_eq!(assertions(&query.script), ["(assert (not (< n -1)))"]);
     assert!(query.display.contains("(not (n < -1))"));
 }
+
+#[test]
+fn explicit_numeric_metadata_discloses_the_solver_translation() {
+    let source = "sort A
+predicate P(A)
+theorem {
+    forall x: A @qid(#17). P(x)
+    show false
+}";
+    let doc = parser::parse(source).unwrap();
+    let name = &doc.decls.last().unwrap().name;
+    let q = lower_example(source, name);
+    assert!(q.script.contains(":qid |#17|"), "{}", q.script);
+    assert!(q.warnings.iter().any(|s| s.contains("Numeric quantifier")));
+}

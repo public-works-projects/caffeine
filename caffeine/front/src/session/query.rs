@@ -217,6 +217,15 @@ pub fn lower(doc: &Document, goal: &Obligation, limit: u32) -> Result<Query, Str
             .enumerate()
             .map(|(i, _)| format!("Copied assertion {}", i + 1))
             .collect();
+        if doc
+            .annotations
+            .iter()
+            .flat_map(|a| [a.qid.as_deref(), a.skid.as_deref()])
+            .flatten()
+            .any(|id| id.starts_with('#'))
+        {
+            q.warnings.push("Numeric quantifier identifiers reopen as text in the Z3 query. Their spelling is preserved, but their internal kind changes.".into());
+        }
         q.display.clone_from(text);
         q.script.push_str(&body);
         return Ok(q);

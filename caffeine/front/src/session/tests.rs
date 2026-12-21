@@ -102,13 +102,6 @@ theorem pair() {
         ["x!1 ↦ xa · proposed witness", "y!0 ↦ xb · proposed witness"]
     );
     assert_eq!(lines.lines, ["use pairFact with xa, xb", "use no(xa, xb)"]);
-    let ambiguous = [
-        "skolem (pairFact y same)",
-        "skolem (pairFact x same)",
-        "requested (no same same)",
-    ]
-    .map(String::from);
-    assert!(hints::propose(src, &doc, &doc.slots[0], &goal, &ambiguous, &q.order).is_none());
     let src = src.replace(
         "pairFact: exists x: A, y: B. P(x, y)",
         "constant a: A\n    constant b: B\n    P(a, b)",
@@ -163,4 +156,29 @@ fn solver_names_cannot_shift_past_a_quantified_argument() {
             "{script}"
         );
     }
+}
+
+#[test]
+fn a_shared_solver_name_does_not_identify_two_witnesses() {
+    let src = "sort A
+predicate P(A)
+rule no(y: A) { not P(y) }
+theorem demo() {
+    fact: exists x: A, y: A. P(y)
+    show false
+    close
+}";
+    let doc = parse(src).unwrap();
+    let goal = close_cases(&doc.decls, "demo").unwrap().remove(0).goal;
+    let q = query::lower(&doc, &goal, 1000).unwrap();
+    let propose = |first: &str| {
+        let events = [
+            format!("skolem (fact x {first})"),
+            "skolem (fact y w)".into(),
+            "requested (no w)".into(),
+        ];
+        hints::propose(src, &doc, &doc.slots[0], &goal, &events, &q.order)
+    };
+    assert!(propose("w").is_none());
+    assert!(propose("other").is_some());
 }
