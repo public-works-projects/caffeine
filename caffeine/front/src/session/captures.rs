@@ -50,6 +50,18 @@ impl Facts {
     }
 }
 
+fn identifier(id: &Value) -> Option<String> {
+    if let Some(n) = id.get("int").and_then(Value::as_u64) {
+        return Some(format!("#{n}"));
+    }
+    let text = id.as_str()?;
+    if text.starts_with('#') {
+        Some(format!("{text:?}"))
+    } else {
+        Some(text.into())
+    }
+}
+
 // Report literal occurrences. The same spelling does not prove that the
 // solver used a particular rule or that it generated a particular clause.
 fn trace(node: &Value, index: usize, names: &mut BTreeMap<String, Vec<String>>) {
@@ -59,7 +71,7 @@ fn trace(node: &Value, index: usize, names: &mut BTreeMap<String, Vec<String>>) 
     match children.first().and_then(Value::as_str) {
         Some("forall" | "exists") if children.len() == 4 => {
             let meta = &children[3];
-            if let Some(qid) = meta["qid"].as_str() {
+            if let Some(qid) = identifier(&meta["qid"]) {
                 let count = meta["patterns"].as_array().map_or(0, Vec::len);
                 names
                     .entry(format!("Quantifier {qid}"))
@@ -140,20 +152,13 @@ pub(super) fn snapshots(assertions: &[String], origins: &[String]) -> Result<Vec
     let mut previous: Option<Facts> = None;
     let mut out = vec![];
     for (i, raw) in assertions.iter().enumerate() {
-        let current = Facts::read(raw);
-        let mut changes = match (&previous, &current) {
-            (None, Some(now)) if i == 0 => positions(origins, now.keys.len()),
-            (Some(old), Some(now)) => now.changes(old, stages[i - 1]),
-            _ => vec!["Cannot compare these captures.".into()],
-        };
+        let mut aliases = vec![];
         let mut entry = json!({"raw":raw,"name":stages[i]});
         for (key, compact) in [("ordered", false), ("compact", true)] {
             match view(raw, compact) {
                 Ok(text) => {
-                    if key == "ordered"
-                        && let Ok(aliases) = snapshot::aliases(&text)
-                    {
-                        changes.extend(aliases);
+                    if key == "ordered" {
+                        aliases = snapshot::aliases(&text).unwrap_or_default();
                     }
                     entry[key] = json!(text);
                 }
@@ -164,6 +169,17 @@ pub(super) fn snapshots(assertions: &[String], origins: &[String]) -> Result<Vec
                 }
             }
         }
+        let current = if entry["ordered_error"].is_string() && entry["compact_error"].is_string() {
+            None
+        } else {
+            Facts::read(raw)
+        };
+        let mut changes = match (&previous, &current) {
+            (None, Some(now)) if i == 0 => positions(origins, now.keys.len()),
+            (Some(old), Some(now)) => now.changes(old, stages[i - 1]),
+            _ => vec!["Cannot compare these captures.".into()],
+        };
+        changes.extend(aliases);
         entry["changes"] = json!(changes);
         out.push(entry);
         previous = current;
@@ -180,6 +196,19 @@ mod tests {
         assert!(rows[0]["error"].is_null());
         assert!(rows[1]["error"].is_string());
         assert!(rows[2]["error"].is_null());
+        assert!(
+            rows[2]["changes"][0]
+                .as_str()
+                .unwrap()
+                .contains("Cannot compare")
+        );
+    }
+
+    #[test]
+    fn metadata_preserves_numeric_and_text_id_distinctions() {
+        assert_eq!(identifier(&json!({"int":17})).unwrap(), "#17");
+        assert_eq!(identifier(&json!("#17")).unwrap(), r##""#17""##);
+        let rows = snapshots(&["[]".into(), "[1]".into(), "[]".into()], &[]).unwrap();
         assert!(
             rows[2]["changes"][0]
                 .as_str()
