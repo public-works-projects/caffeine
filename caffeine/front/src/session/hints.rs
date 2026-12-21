@@ -1,6 +1,6 @@
 //! Advisory matches only. No event text is interpolated as a source edit.
 use caffeine_discovery::SExpr;
-use caffeine_front::v1::{self, Document, Slot};
+use caffeine_front::parser::{self, Document, Slot};
 use caffeine_kernel::{
     Obligation, close_cases,
     syntax::{DeclKind, ProofKind, Use},
@@ -166,8 +166,8 @@ fn existing<'a>(doc: &'a Document, goal: &Obligation) -> Option<&'a [Use]> {
 }
 
 fn replay(source: &str, slot: &Slot, lines: &[String]) -> Option<bool> {
-    let text = v1::insert(source, slot, lines);
-    let doc = v1::parse(&text).ok()?;
+    let text = parser::insert(source, slot, lines);
+    let doc = parser::parse(&text).ok()?;
     let cases = close_cases(&doc.decls, &slot.theorem).ok()?;
     let case = cases.iter().find(|c| c.goal.case == slot.case)?;
     Some(case.open.is_none())
@@ -221,7 +221,7 @@ pub fn propose(
     }
     let lines = minimize(source, slot, hints.lines)?;
     // Match witnesses against the retained edit, not the full candidate set.
-    let edited = v1::parse(&v1::insert(source, slot, &lines)).ok()?;
+    let edited = parser::parse(&parser::insert(source, slot, &lines)).ok()?;
     let retained = existing(&edited, goal)?;
     let aliases = hints
         .witnesses

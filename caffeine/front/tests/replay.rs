@@ -1,9 +1,9 @@
 #![forbid(unsafe_code)]
-use caffeine_front::v1::parse;
+use caffeine_front::parser::parse;
 use caffeine_kernel::{check, close_cases};
 
-const TWICE: &str = include_str!("../../examples/v1/twice.caf");
-const AGREEMENT: &str = include_str!("../../examples/v1/evalAgree.caf");
+const TWICE: &str = include_str!("../../examples/twice.caf");
+const AGREEMENT: &str = include_str!("../../examples/evalAgree.caf");
 
 fn reject(source: &str, detail: &str) {
     let doc = parse(source).expect("input should reach the kernel");

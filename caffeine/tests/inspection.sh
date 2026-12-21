@@ -2,7 +2,7 @@
 set -euo pipefail
 cli=$1
 scratch=$2
-example=examples/v1
+example=examples
 "$cli" inspect "$example/automatic.open.caf" --stage search >"$scratch/plain"
 grep -Fq 'Z3 found a model' "$scratch/plain"
 grep -Fq 'AExp' "$scratch/plain"

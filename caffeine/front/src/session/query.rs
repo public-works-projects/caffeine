@@ -5,7 +5,7 @@ mod tests;
 use super::encode::{Formula, binders, symbol};
 use super::pattern::{self, Prepared};
 use caffeine_discovery::snapshot;
-use caffeine_front::v1::Document;
+use caffeine_front::parser::Document;
 use caffeine_kernel::{
     Obligation,
     syntax::{Case, Decl, DeclKind, Expr, Param, ProofKind},

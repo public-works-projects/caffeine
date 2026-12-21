@@ -7,7 +7,7 @@ scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 examples="$scratch/examples"
 mkdir -- "$examples"
-cp -- examples/v1/*.open.caf "$examples/"
+cp -- examples/*.open.caf "$examples/"
 
 fail() {
     printf 'discovery test failed: %s\n' "$*" >&2
@@ -72,7 +72,7 @@ expect_text "$scratch/stdout" 'axioms (transitive): reflM, toLeft, toRight, tran
 
 for example in twice evalAgree; do
     expect_success "$caffeine_bin" prove "$examples/$example.open.caf"
-    cmp -- "$scratch/stdout" "examples/v1/$example.caf"
+    cmp -- "$scratch/stdout" "examples/$example.caf"
     replay "$example"
 done
 expect_text "$scratch/stdout" 'axioms (transitive): none'
@@ -112,8 +112,8 @@ expect_rejection "$caffeine_bin" prove "$scratch/unsupported.caf"
 expect_text "$scratch/stderr" 'insufficient for independent replay'
 
 # Checked files and ground-only proofs still work in a directory without a worker.
-expect_success env -i PATH='' "$standalone" prove examples/v1/evalAgree.caf
-cmp "$scratch/stdout" examples/v1/evalAgree.caf
+expect_success env -i PATH='' "$standalone" prove examples/evalAgree.caf
+cmp "$scratch/stdout" examples/evalAgree.caf
 expect_rejection env -i PATH='' "$standalone" prove "$examples/twice.open.caf"
 expect_text "$scratch/stderr" 'worker'
 printf '#!%s\nprintf "unsat\\n"\n' "$BASH" >"$scratch/standalone/caffeine-worker"
@@ -121,7 +121,7 @@ chmod +x "$scratch/standalone/caffeine-worker"
 expect_rejection env -i PATH='' "$standalone" prove "$examples/twice.open.caf"
 expect_text "$scratch/stderr" 'worker'
 for file in "$examples"/*.caf; do
-    cmp -- "examples/v1/${file##*/}" "$file"
+    cmp -- "examples/${file##*/}" "$file"
 done
 bash tests/inspection.sh "$caffeine_bin" "$scratch"
 printf 'Caffeine discovery integration checks passed\n'

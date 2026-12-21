@@ -1,9 +1,9 @@
 use super::*;
-use caffeine_front::v1;
+use caffeine_front::parser;
 use caffeine_kernel::close_cases;
 
 fn lower_example(source: &str, theorem: &str) -> Query {
-    let doc = v1::parse(source).unwrap();
+    let doc = parser::parse(source).unwrap();
     let goal = close_cases(&doc.decls, theorem).unwrap().remove(0).goal;
     lower(&doc, &goal, 1500).unwrap()
 }
@@ -79,7 +79,7 @@ theorem {
     show false
 }
 ";
-    let doc = v1::parse(source).unwrap();
+    let doc = parser::parse(source).unwrap();
     let name = &doc.decls.last().unwrap().name;
     let goal = close_cases(&doc.decls, name).unwrap().remove(0).goal;
     let query = lower(&doc, &goal, 1500).unwrap();
@@ -97,7 +97,7 @@ theorem {
 #[test]
 fn zero_arity_definition_use_is_disclosed() {
     let src = "def fact() -> Bool { fact() = false }\ntheorem t() { show fact\n close }";
-    let doc = v1::parse(src).unwrap();
+    let doc = parser::parse(src).unwrap();
     let mut goal = close_cases(&doc.decls, "t").unwrap().remove(0).goal;
     goal.goal = Expr::Name("fact".into());
     let query = lower(&doc, &goal, 1500).unwrap();

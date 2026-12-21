@@ -1,6 +1,6 @@
 use super::*;
 
-const TWICE: &str = include_str!("../../../examples/v1/twice.open.caf");
+const TWICE: &str = include_str!("../../../examples/twice.open.caf");
 
 #[test]
 fn untrusted_success_never_replaces_a_missing_instance() {
@@ -31,8 +31,8 @@ fn untrusted_success_never_replaces_a_missing_instance() {
     ])
     .unwrap();
     assert_eq!(valid.lines, ["use step(a)", "use step(f(a))"]);
-    let inserted = v1::insert(TWICE, &doc.slots[0], &valid.lines);
-    assert_eq!(inserted, include_str!("../../../examples/v1/twice.caf"));
+    let inserted = parser::insert(TWICE, &doc.slots[0], &valid.lines);
+    assert_eq!(inserted, include_str!("../../../examples/twice.caf"));
     assert_eq!(run(&inserted, false).unwrap()["checked"], true);
     assert_eq!(run(TWICE, false).unwrap()["checked"], false);
 }

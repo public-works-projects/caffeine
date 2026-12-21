@@ -11,14 +11,14 @@ mod stages;
 mod tests;
 
 use caffeine_discovery::{Observation, solve_close};
-use caffeine_front::v1::{self, Document, Slot};
+use caffeine_front::parser::{self, Document, Slot};
 use caffeine_kernel::{CloseCase, check, close_cases, syntax::DeclKind};
 use serde_json::{Value, json};
 
 pub use stages::{Stage, search};
 
 fn parse(source: &str) -> Result<Document, String> {
-    v1::parse(source).map_err(|e| super::diagnostic("input", source, e))
+    parser::parse(source).map_err(|e| super::diagnostic("input", source, e))
 }
 
 pub fn run(source: &str, suggest: bool) -> Result<Value, String> {
@@ -104,7 +104,7 @@ fn edit(source: &str, slot: &Slot, lines: &[String], page: &mut Value) -> String
         shown.push("close".into());
     }
     page["lines"] = json!(shown);
-    v1::insert(source, slot, lines)
+    parser::insert(source, slot, lines)
 }
 
 // The edit helper appends uses immediately before close. Only display

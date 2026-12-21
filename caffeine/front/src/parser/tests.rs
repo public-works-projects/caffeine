@@ -1,7 +1,7 @@
 use super::{insert, parse};
 use caffeine_kernel::syntax::{DeclKind, Expr, ProofKind};
 
-mod rc7;
+mod copies;
 
 fn named(name: &str) -> Expr {
     Expr::Name(name.into())

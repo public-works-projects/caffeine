@@ -77,7 +77,7 @@ fn run(command: Command<'_>) -> Result<(), (ExitCode, String)> {
             print!("{text}");
         }
         Mode::Replay(output) => {
-            let reports = caffeine_front::v1::parse(&source)
+            let reports = caffeine_front::parser::parse(&source)
                 .and_then(|doc| caffeine_kernel::check(&doc.decls, selected))
                 .map_err(|err| (ExitCode::FAILURE, diagnostic(path, &source, err)))?;
             for report in reports {

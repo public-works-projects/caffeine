@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-const ADJUNCTION: &str = include_str!("../../examples/v1/adjunction.caf");
-const AGREEMENT: &str = include_str!("../../examples/v1/evalAgree.caf");
+const ADJUNCTION: &str = include_str!("../../examples/adjunction.caf");
+const AGREEMENT: &str = include_str!("../../examples/evalAgree.caf");
 
 struct TestDirectory(PathBuf);
 

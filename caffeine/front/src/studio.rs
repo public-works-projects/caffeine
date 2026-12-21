@@ -10,9 +10,9 @@ use std::sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 
-const TWICE: &str = include_str!("../../examples/v1/twice.open.caf");
-const ADJUNCTION: &str = include_str!("../../examples/v1/adjunction.open.caf");
-const AGREEMENT: &str = include_str!("../../examples/v1/evalAgree.open.caf");
+const TWICE: &str = include_str!("../../examples/twice.open.caf");
+const ADJUNCTION: &str = include_str!("../../examples/adjunction.open.caf");
+const AGREEMENT: &str = include_str!("../../examples/evalAgree.open.caf");
 
 const CLIENT_LIMIT: usize = 8;
 const SOURCE_LIMIT: usize = 1024 * 1024;

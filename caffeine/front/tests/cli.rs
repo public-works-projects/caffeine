@@ -3,8 +3,8 @@
 use std::io::Write;
 use std::process::{Command, Output, Stdio};
 
-const ADJUNCTION: &str = include_str!("../../examples/v1/adjunction.open.caf");
-const AGREEMENT: &str = include_str!("../../examples/v1/evalAgree.open.caf");
+const ADJUNCTION: &str = include_str!("../../examples/adjunction.open.caf");
+const AGREEMENT: &str = include_str!("../../examples/evalAgree.open.caf");
 
 fn run(args: &[&str], source: Option<&str>) -> Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_caffeine"))

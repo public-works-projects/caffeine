@@ -7,7 +7,7 @@ import sys
 
 
 CLI = sys.argv[1]
-EXAMPLES = Path("examples/v1")
+EXAMPLES = Path("examples")
 
 
 def inspect(text):
