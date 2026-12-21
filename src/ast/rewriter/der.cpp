@@ -401,8 +401,9 @@ void der::apply_substitution(quantifier * q, expr_ref_vector& literals, bool is_
         new_no_patterns.push_back(m_subst(q->get_no_pattern(j), m_subst_map.size(), m_subst_map.data()));
     }
 
-    r = m.update_quantifier(q, new_patterns.size(), new_patterns.data(),
-                            new_no_patterns.size(), new_no_patterns.data(), new_e);
+    expr_ref rewritten(m.update_quantifier(q, new_patterns.size(), new_patterns.data(),
+                                           new_no_patterns.size(), new_no_patterns.data(), new_e), m);
+    // The current quantifier can be owned solely by r on a repeat pass.
     // CAFFEINE-HOOK: der.applied_substitution
     if (caffeine::preprocess.der)
         for (unsigned index : m_order) {
@@ -410,6 +411,7 @@ void der::apply_substitution(quantifier * q, expr_ref_vector& literals, bool is_
             const unsigned slot = m_subst_map.size() - index - 1;
             caffeine::preprocess.der(m, *q, binder, *m_subst_map.get(slot));
         }
+    r = std::move(rewritten);
 }
 
 
