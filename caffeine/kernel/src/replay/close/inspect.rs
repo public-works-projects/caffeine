@@ -49,6 +49,11 @@ impl Context<'_> {
         goal: &Term,
     ) -> Result<CloseCase> {
         let mut notes = Notes::default();
+        let mut inherited = proof
+            .start
+            .as_ref()
+            .filter(|_| case.is_some())
+            .map_or(0, |s| s.claims());
         let reserved = self.reserved_names(theorem);
         let mut locals = self.locals.clone();
         let mut instances = Vec::new();
@@ -56,7 +61,13 @@ impl Context<'_> {
         let mut established = Vec::new();
         let outcome = self.evaluate_close(proof, goal, |evidence| match evidence {
             Evidence::Statement(index, term) => {
-                established.push((format!("$check.{index}"), term.to_expr(&reserved)));
+                let kind = if inherited > 0 {
+                    inherited -= 1;
+                    "prefix"
+                } else {
+                    "check"
+                };
+                established.push((format!("${kind}.{index}"), term.to_expr(&reserved)));
                 notes.statement(term, &reserved);
             }
             Evidence::Arithmetic(step, term, private) => {
@@ -64,7 +75,7 @@ impl Context<'_> {
                     established.push((step.name.clone(), term.to_expr(&reserved)));
                 }
                 labels.push(step.name.clone());
-                notes.arithmetic(step, term, &reserved);
+                notes.arithmetic(step, term, private, &reserved);
             }
             Evidence::Application(item, instance, scope) => {
                 for witness in &item.witnesses {

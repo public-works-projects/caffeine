@@ -2,11 +2,12 @@
 //! [NielsonEtAl1999] F. Nielson, H. R. Nielson and C. Hankin, Principles
 //! of Program Analysis, §§1.2–1.3, pp. 3–5. Use block entry and exit
 //! points for exact proof prefixes. No data-flow join across siblings.
+mod guarded;
 use super::{Context, Evidence, Leaf, Outcome, Replay, Term};
 use crate::groups::Group;
 use crate::replay::{prepare, prepare_group};
-use crate::syntax::{Decl, DeclKind, Proof, ProofKind};
-use crate::{Names, ProgramPoint, ProofScope, Result, Theory, VisibleFact};
+use crate::syntax::{Decl, DeclKind, Error, Pos, Proof, ProofKind};
+use crate::{FactOrigin, Names, ProgramPoint, ProofScope, Result, Theory, VisibleFact};
 
 pub(crate) fn scope_at(
     theory: &Theory,
@@ -31,6 +32,10 @@ pub(crate) fn scope_at(
     let mut cx = prepared.cx;
     let mut target = prepared.goal;
     let mut block = proof.body();
+    if matches!(block.kind, ProofKind::Guarded { .. }) {
+        let reserved = cx.reserved_names(&decl.name);
+        return guarded::at(&cx, block, &target, &reserved, point);
+    }
     let mut path = Vec::new();
     for &index in point.path {
         let (child, case, goal) = cx.arm_at(block, &target, index)?;
@@ -59,35 +64,16 @@ fn inspect_block(
             {
                 return Err(block.pos.error("invalid proof boundary"));
             }
-            let mut replay = Replay::new(cx, target, lines);
-            for (i, line) in lines[..point.lines].iter().enumerate() {
-                let mut record = |event: Evidence<'_>| append(&mut scope, reserved, i, event);
-                scope.error = match replay.advance(line, &mut record) {
-                    Ok(None) => continue,
-                    Ok(Some(open)) => {
-                        if let Some((index, _, claim)) = open.checkpoint {
-                            show_statement(&mut scope, index, claim, reserved);
-                        }
-                        Some(open.message)
-                    }
-                    Err(e) => {
-                        if let Some((index, _)) = replay.pending() {
-                            show_statement(&mut scope, index, None, reserved);
-                        }
-                        Some(e.message)
-                    }
-                };
-                return Ok(scope);
-            }
-            if let Some((index, claim)) = replay.next_statement() {
-                show_statement(&mut scope, index, claim, reserved);
-            }
-            if point.closed {
-                match replay.finish(target, true) {
-                    Outcome::Checked(_) => scope.goals.clear(),
-                    Outcome::Open(open) => scope.error = Some(open.message),
-                }
-            }
+            let replay = Replay::new(cx, target, lines);
+            prefix(
+                &mut scope,
+                replay,
+                target,
+                lines,
+                point.lines,
+                point.closed.then_some(block.pos),
+                reserved,
+            );
         }
         ProofKind::Match { close, .. } | ProofKind::Induction { close, .. }
             if point.lines == 0 && (!point.closed || point.after_split && *close) =>
@@ -106,6 +92,50 @@ fn inspect_block(
         _ => return Err(block.pos.error("invalid proof boundary")),
     }
     Ok(scope)
+}
+
+fn prefix<'a, 'p>(
+    scope: &mut ProofScope,
+    mut replay: Replay<'a, 'p>,
+    target: &Term,
+    lines: &'p [crate::syntax::ProofLine],
+    count: usize,
+    close: Option<Pos>,
+    reserved: &Names,
+) -> Option<Replay<'a, 'p>> {
+    for (i, line) in lines[..count].iter().enumerate() {
+        let mut record = |event: Evidence<'_>| append(scope, reserved, i, event);
+        scope.error = match replay.advance(line, &mut record) {
+            Ok(None) => continue,
+            Ok(Some(open)) => {
+                scope.error_pos = open.stopped_at();
+                if let Some((index, _, claim)) = open.checkpoint {
+                    show_statement(scope, index, claim, reserved);
+                }
+                Some(open.message)
+            }
+            Err(e) => {
+                scope.error_pos = Some(e.pos);
+                if let Some((index, _)) = replay.pending() {
+                    show_statement(scope, index, None, reserved);
+                }
+                Some(e.message)
+            }
+        };
+        return None;
+    }
+    if let Some((index, claim)) = replay.next_statement() {
+        show_statement(scope, index, claim, reserved);
+    }
+    if let Some(pos) = close {
+        match replay.finish(target, true) {
+            Outcome::Checked(_) => scope.goals.clear(),
+            Outcome::Open(open) => scope.fail(pos.error(open.message)),
+        }
+        None
+    } else {
+        Some(replay)
+    }
 }
 
 fn show_statement(scope: &mut ProofScope, index: usize, claim: Option<Term>, reserved: &Names) {
@@ -137,7 +167,11 @@ fn initial(cx: &Context<'_>, goal: &Term, path: Vec<String>, reserved: &Names) -
             label: Some(name.clone()),
             text: cx.proofs[name].display_in(reserved).to_string(),
             local_to_goal: false,
-            line: None,
+            origin: if premise.contains(name) {
+                FactOrigin::Premise
+            } else {
+                FactOrigin::Induction
+            },
         });
     }
     ProofScope {
@@ -146,6 +180,7 @@ fn initial(cx: &Context<'_>, goal: &Term, path: Vec<String>, reserved: &Names) -
         facts,
         goals: vec![goal.display_in(reserved).to_string()],
         error: None,
+        error_pos: None,
     }
 }
 
@@ -156,18 +191,20 @@ fn append(scope: &mut ProofScope, reserved: &Names, index: usize, event: Evidenc
             label,
             text: value.display_in(reserved).to_string(),
             local_to_goal,
-            line: Some(index),
+            origin: FactOrigin::Line(index),
         });
     };
     match event {
         Evidence::Statement(_, claim) => {
-            scope.facts.retain(|fact| !fact.local_to_goal);
+            scope
+                .facts
+                .retain(|fact| !fact.local_to_goal || matches!(fact.origin, FactOrigin::Prefix(_)));
             scope.facts.push(VisibleFact {
                 kind: "statement",
                 label: None,
                 text: claim.display_in(reserved).to_string(),
                 local_to_goal: false,
-                line: Some(index),
+                origin: FactOrigin::Line(index),
             });
         }
         Evidence::Arithmetic(step, term, private) => {
@@ -178,6 +215,13 @@ fn append(scope: &mut ProofScope, reserved: &Names, index: usize, event: Evidenc
                 push("use", None, fact, false);
             }
         }
+    }
+}
+
+impl ProofScope {
+    fn fail(&mut self, error: Error) {
+        self.error = Some(error.message);
+        self.error_pos = Some(error.pos);
     }
 }
 
@@ -204,28 +248,45 @@ fn after_split(
             matches!(outer, Outer::Passed).then_some(case.pos),
         )?;
         let name = &case.constructor;
-        let error = match inspect_arm(branch, leaf, goal, matches!(outer, Outer::Pending)) {
-            Ok(Some(Outcome::Checked(_))) => return Ok(()),
-            Ok(Some(Outcome::Open(open))) => {
-                if let Some((_, _, Some(claim))) = open.checkpoint {
-                    goals.push(format!("{name}: close {}", claim.display_in(reserved)));
-                }
-                Some(open.message)
-            }
-            Ok(None) => None,
-            Err(error) => Some(error.message),
-        };
-        goals.push(format!("{name}: {}", goal.display_in(reserved)));
-        if let Some(error) = error {
-            scope
-                .error
-                .get_or_insert_with(|| format!("{name}: {error}"));
-        }
+        let pos = leaf.pos;
+        let outcome = inspect_arm(branch, leaf, goal, matches!(outer, Outer::Pending));
+        note_arm(scope, &mut goals, name, goal, reserved, pos, outcome);
         Ok(())
     });
     match result {
         Ok(()) => scope.goals = goals,
-        Err(e) => scope.error = Some(e.message),
+        Err(e) => scope.fail(e),
+    }
+}
+
+// Keep the first failing transition together with its arm and position
+// while retaining every outstanding sibling goal in source order.
+fn note_arm(
+    scope: &mut ProofScope,
+    goals: &mut Vec<String>,
+    name: &str,
+    goal: &Term,
+    reserved: &Names,
+    pos: Pos,
+    outcome: Result<Option<Outcome>>,
+) {
+    let error = match outcome {
+        Ok(Some(Outcome::Checked(_))) => return,
+        Ok(Some(Outcome::Open(open))) => {
+            let pos = open.stopped_at().unwrap_or(pos);
+            if let Some((_, _, Some(claim))) = open.checkpoint {
+                goals.push(format!("{name}: close {}", claim.display_in(reserved)));
+            }
+            Some(pos.error(open.message))
+        }
+        Ok(None) => None,
+        Err(error) => Some(error),
+    };
+    goals.push(format!("{name}: {}", goal.display_in(reserved)));
+    if scope.error.is_none()
+        && let Some(error) = error
+    {
+        scope.fail(error.pos.error(format!("{name}: {}", error.message)));
     }
 }
 

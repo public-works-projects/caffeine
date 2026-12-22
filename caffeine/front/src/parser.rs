@@ -1,11 +1,13 @@
 //! Parser for the source and snapshot notation used by `close`.
 mod arithmetic;
 mod close;
+mod compare;
 mod declarations;
 mod defined;
 mod edits;
 mod expressions;
 mod facts;
+mod guarded;
 mod lexer;
 mod measure;
 mod offers;
@@ -24,6 +26,7 @@ use caffeine_kernel::{
 use std::{collections::BTreeMap, ops::Range};
 
 pub use edits::insert;
+pub(crate) use lexer::token_range;
 use lexer::{Kind, Token, lex};
 pub use lexer::{Lexeme, LexemeKind, tokenize};
 pub use offers::Offers;
@@ -68,8 +71,22 @@ impl Document {
             .cloned()
     }
 
+    /// Returns the authored head and UTF-8 byte ranges of its arguments.
+    /// Supply the offset of the step's `use` keyword.
+    pub fn use_site(&self, start: usize) -> Option<(&str, &[Range<usize>])> {
+        self.source_index.use_site(start)
+    }
+
     pub(crate) fn arm_span(&self, theorem: &str, path: &[usize]) -> Option<Range<usize>> {
         self.source_index.scope(theorem, path)?.header.clone()
+    }
+
+    pub(crate) fn guard_span(&self, theorem: &str, index: usize) -> Option<Range<usize>> {
+        self.source_index
+            .scope(theorem, &[])?
+            .guards
+            .get(index)
+            .cloned()
     }
 
     pub(crate) fn search_events(
@@ -96,6 +113,7 @@ pub struct Slot {
     /// Ends after the check or bare close, or before `}` if the proof is open.
     pub body_end: usize,
     pub allows: Offers,
+    implicit_else: Option<String>,
 }
 
 impl Slot {

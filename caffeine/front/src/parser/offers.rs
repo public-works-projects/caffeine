@@ -69,13 +69,6 @@ impl SearchHistory {
         self.events.push(event);
     }
 
-    pub fn append(&mut self, other: Self) {
-        let start = self.events.len();
-        self.resets
-            .extend(other.resets.into_iter().map(|index| start + index));
-        self.events.extend(other.events);
-    }
-
     pub fn complete_at(&self, offset: usize) -> usize {
         self.events
             .partition_point(|event| event.span.end <= offset)

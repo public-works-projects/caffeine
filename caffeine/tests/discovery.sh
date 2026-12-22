@@ -68,6 +68,7 @@ expect_text "$scratch/stderr" 'open goal'
 # Solve an intermediate statement, reset permissions, then solve the
 # remaining goal with a fresh search. Recheck both without a worker.
 sed '/^    close$/i\    close P(f(a))\n    .\n    allow step' "$examples/twice.open.caf" >"$scratch/segments.caf"
+expect_success env -i PATH='' "$standalone" check --independent examples/segments.caf
 expect_success "$caffeine_bin" prove "$scratch/segments.caf"
 expect_text "$scratch/stdout" 'use step(a)'
 expect_text "$scratch/stdout" 'use step(f(a))'
@@ -100,6 +101,95 @@ replay evalAgree
 sed '/^            close$/d; $i\    close' examples/swap.caf >"$scratch/shared-match.caf"
 expect_success env -i PATH='' "$standalone" check --independent "$scratch/shared-match.caf"
 expect_text "$scratch/stdout" 'checked countdown '
+
+# The negative case is real even with no else block in the submitted file.
+cat >"$scratch/conditional.caf" <<'CASE'
+sort A
+predicate P(A)
+predicate Q(A)
+spec positive(x: A) { P(x) implies Q(x) }
+postulate positive
+spec negative(x: A) { not P(x) implies Q(x) }
+postulate negative
+spec byCases(x: A) { Q(x) }
+proof byCases {
+    allow negative
+    if P(x) {
+        use positive(x)
+        close
+    }
+    close
+}
+CASE
+expect_rejection env -i PATH='' "$standalone" check --independent "$scratch/conditional.caf"
+expect_text "$scratch/stderr" 'case else: open goal'
+expect_success "$caffeine_bin" prove "$scratch/conditional.caf"
+expect_text "$scratch/stdout" 'else {'
+expect_text "$scratch/stdout" 'use negative(x)'
+replay byCases
+
+# Neither later arm has enough information without the earlier failures.
+cat >"$scratch/ordered.caf" <<'CASE'
+sort A
+predicate P(A)
+predicate Q(A)
+predicate R(A)
+spec first(x: A) { P(x) implies R(x) }
+postulate first
+spec second(x: A) { (not P(x) and Q(x)) implies R(x) }
+postulate second
+spec last(x: A) { (not P(x) and not Q(x)) implies R(x) }
+postulate last
+spec ordered(x: A) { R(x) }
+proof ordered {
+    cases {
+        P(x) { allow first }
+        Q(x) { allow second }
+        _ { allow last }
+    }
+    close
+}
+CASE
+expect_rejection env -i PATH='' "$standalone" check --independent "$scratch/ordered.caf"
+expect_text "$scratch/stderr" 'case 1: open goal'
+expect_success "$caffeine_bin" prove "$scratch/ordered.caf"
+for rule in first second last; do
+    expect_text "$scratch/stdout" "use $rule(x)"
+done
+replay ordered
+
+# A comparison supplies a positive fact per outcome, even in reverse order.
+cat >"$scratch/comparison.caf" <<'CASE'
+predicate R(Int)
+spec below(x: Int) { x < 0 implies R(x) }
+postulate below
+spec same(x: Int) { x = 0 implies R(x) }
+postulate same
+spec above(x: Int) { 0 < x implies R(x) }
+postulate above
+spec sign(x: Int) { R(x) }
+proof sign {
+    match compare(x, 0) {
+        Greater {
+            allow above
+        }
+        Equal {
+            allow same
+        }
+        Less {
+            allow below
+        }
+    }
+    close
+}
+CASE
+expect_rejection env -i PATH='' "$standalone" check --independent "$scratch/comparison.caf"
+expect_text "$scratch/stderr" 'case Greater: open goal'
+expect_success "$caffeine_bin" prove "$scratch/comparison.caf"
+expect_text "$scratch/stdout" 'use above(x)'
+expect_text "$scratch/stdout" 'use same('
+expect_text "$scratch/stdout" 'use below(x)'
+replay sign
 
 for variable in auto e; do
     expect_success "$caffeine_bin" prove "$examples/automatic.open.caf" --induct "$variable"

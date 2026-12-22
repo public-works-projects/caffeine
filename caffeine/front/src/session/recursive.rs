@@ -127,7 +127,7 @@ fn finite<'a>(
             .find(|c| Some(&c.constructor) == goal.case.as_ref())
             .map(|c| c.fields.as_slice())
             .unwrap_or_default(),
-        ProofKind::Close { .. } => &[],
+        ProofKind::Close { .. } | ProofKind::Guarded { .. } => &[],
         _ => return vec![],
     };
     let mut tuples = vec![vec![]];
@@ -177,10 +177,20 @@ fn validate(
         return None;
     }
     let doc = parser::parse(&trial).ok()?;
-    let case = close_cases(&doc.decls, &goal.theorem)
-        .ok()?
-        .into_iter()
-        .find(|c| c.goal.case == goal.case)?;
+    let cases = close_cases(&doc.decls, &goal.theorem).ok()?;
+    let case = cases
+        .iter()
+        .find(|c| c.goal.case == goal.case)
+        .or_else(|| {
+            super::progress::opened_arms(
+                &doc,
+                &goal.theorem,
+                &cases,
+                goal.case.as_deref(),
+                goal.check,
+            )
+            .then(|| &cases[0])
+        })?;
     let (prefix, rest) = case.goal.instances.split_at_checked(goal.instances.len())?;
     let (_, actual, facts) = rest.first()?;
     (actual == name

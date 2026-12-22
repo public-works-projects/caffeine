@@ -1,25 +1,34 @@
 use crate::parser;
-use caffeine_kernel::{ProgramPoint, proof_scope, syntax::Error};
+use caffeine_kernel::{
+    FactOrigin, ProgramPoint, VisibleFact, proof_scope,
+    syntax::{Error, Pos},
+};
 use serde_json::{Value, json};
 use std::ops::Range;
 
 /// Inspect the proof state at a zero-based UTF-8 byte offset in the submitted source.
 pub fn scope_source(source: &str, offset: usize) -> String {
+    if !source.is_char_boundary(offset) {
+        return json!({
+            "status": "unavailable",
+            "error": format!("Byte offset {offset} is outside the source or splits a UTF-8 character."),
+            "error_span": null,
+        }).to_string();
+    }
     match inspect(source, offset) {
         Ok(Some(scope)) => scope,
-        Ok(None) => json!({"status": "outside"}),
-        Err(error) => json!({"status": "unavailable", "error": error}),
+        Ok(None) => json!({"status": "outside", "error_span": null}),
+        Err(error) => json!({
+            "status": "unavailable",
+            "error_span": parser::token_range(source, error.pos).map(range),
+            "error": location(error)
+        }),
     }
     .to_string()
 }
 
-fn inspect(source: &str, offset: usize) -> Result<Option<Value>, String> {
-    if !source.is_char_boundary(offset) {
-        return Err(format!(
-            "Byte offset {offset} is outside the source or splits a UTF-8 character."
-        ));
-    }
-    let doc = parser::parse(source).map_err(location)?;
+fn inspect(source: &str, offset: usize) -> Result<Option<Value>, Error> {
+    let doc = parser::parse(source)?;
     let Some(point) = doc.point_at(offset) else {
         return Ok(None);
     };
@@ -32,26 +41,11 @@ fn inspect(source: &str, offset: usize) -> Result<Option<Value>, String> {
             after_split: point.after_split,
             closed: point.closed,
         },
-    )
-    .map_err(location)?;
+    )?;
     let facts = scope
         .facts
         .into_iter()
-        .map(|fact| {
-            let span = match (fact.line, fact.kind) {
-                (Some(index), _) => doc.step_span(&point.theorem, &point.path, index),
-                (None, "premise") => fact
-                    .label
-                    .as_deref()
-                    .and_then(|label| doc.premise_span(&point.theorem, label)),
-                (None, "induction") => doc.arm_span(&point.theorem, &point.path),
-                _ => None,
-            };
-            json!({
-                "kind": fact.kind, "label": fact.label.filter(|name| !name.starts_with("$fact.")), "text": fact.text,
-                "span": span.map(range), "local_to_goal": fact.local_to_goal,
-            })
-        })
+        .map(|fact| fact_json(source, &doc, &point.theorem, &point.path, fact))
         .collect::<Vec<_>>();
     let goals = scope
         .goals
@@ -72,7 +66,52 @@ fn inspect(source: &str, offset: usize) -> Result<Option<Value>, String> {
         "span": range(point.span), "scope_span": range(point.scope_span),
         "facts": facts, "goals": goals, "allows": allows,
         "error": scope.error,
+        "error_span": scope.error_pos.and_then(|pos| stopped(source, &doc, pos)),
     })))
+}
+
+// Report the stopped statement even when the cursor is in another block.
+// Headers and structural errors can instead identify a single token.
+fn stopped(source: &str, doc: &parser::Document, pos: Pos) -> Option<Value> {
+    let token = parser::token_range(source, pos)?;
+    let span = doc
+        .point_at(token.start)
+        .map(|p| p.span)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(token);
+    Some(range(span))
+}
+
+fn fact_json(
+    source: &str,
+    doc: &parser::Document,
+    theorem: &str,
+    path: &[usize],
+    fact: VisibleFact,
+) -> Value {
+    let span = match fact.origin {
+        FactOrigin::Premise => fact
+            .label
+            .as_deref()
+            .and_then(|label| doc.premise_span(theorem, label)),
+        FactOrigin::Induction => doc.arm_span(theorem, path),
+        FactOrigin::Line(index) => doc.step_span(theorem, path, index),
+        FactOrigin::Prefix(index) => doc.step_span(theorem, &[], index),
+        FactOrigin::Guard(index) => doc.guard_span(theorem, index),
+    };
+    let mut row = json!({
+        "kind": fact.kind, "label": fact.label.filter(|name| !name.starts_with("$fact.")),
+        "text": fact.text, "span": span.clone().map(range), "local_to_goal": fact.local_to_goal,
+    });
+    // A definition call may elaborate to a clause with different arguments.
+    // Keep its authored head and operands separate from the checked formula.
+    if fact.kind == "use"
+        && let Some((name, args)) = span.and_then(|s| doc.use_site(s.start))
+    {
+        row["use_name"] = json!(name);
+        row["arguments"] = args.iter().map(|arg| json!(&source[arg.clone()])).collect();
+    }
+    row
 }
 
 fn range(span: Range<usize>) -> Value {

@@ -18,7 +18,7 @@ pub use components::components;
 pub(crate) use declaration_groups::declaration_groups;
 pub use diagnostics::{CheckFailure, GroundAssignment, GroundValue, OpenArm, OpenGoal};
 pub use groups::CallRow;
-pub use obligation::{CloseCase, Obligation, ProgramPoint, ProofScope, VisibleFact};
+pub use obligation::{CloseCase, FactOrigin, Obligation, ProgramPoint, ProofScope, VisibleFact};
 
 use crate::core::{Env, Locals, Term};
 use crate::syntax::{Error, Expr, Param, Pos};

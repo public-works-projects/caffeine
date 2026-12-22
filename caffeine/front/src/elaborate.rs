@@ -79,34 +79,28 @@ fn uses_mut(proof: &mut Proof) -> Vec<&mut Use> {
         ProofKind::Close { lines, .. } => {
             lines.iter_mut().filter_map(ProofLine::as_use_mut).collect()
         }
+        ProofKind::Guarded { prefix, arms, .. } => prefix
+            .iter_mut()
+            .filter_map(ProofLine::as_use_mut)
+            .chain(arms.iter_mut().flat_map(|arm| uses_mut(&mut arm.proof)))
+            .collect(),
         ProofKind::Todo => vec![],
     }
 }
 
-pub(crate) fn globals<'a>(decl: &'a Decl) -> Vec<&'a Use> {
+pub(crate) fn globals(decl: &Decl) -> Vec<&Use> {
     let DeclKind::Theorem {
         proof, requires, ..
     } = &decl.kind
     else {
         return vec![];
     };
-    let proof = proof.body();
     let mut result = Vec::new();
-    let mut collect = |p: &'a Proof, labels: &[String]| {
-        if let ProofKind::Close { lines, .. } = &p.kind {
-            result.extend(lines.iter().filter_map(ProofLine::as_use).filter(|item| {
-                !labels.contains(&item.name)
-                    && !requires.iter().any(|(label, _)| label == &item.name)
-            }));
-        }
-    };
-    if let ProofKind::Induction { cases, .. } | ProofKind::Match { cases, .. } = &proof.kind {
-        for case in cases {
-            collect(&case.proof, &case.hypotheses);
-        }
-    } else {
-        collect(proof, &[]);
-    }
+    proof.visit_lines(|lines, labels| {
+        result.extend(lines.iter().filter_map(ProofLine::as_use).filter(|item| {
+            !labels.contains(&item.name) && !requires.iter().any(|(label, _)| label == &item.name)
+        }));
+    });
     result
 }
 

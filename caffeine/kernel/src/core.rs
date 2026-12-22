@@ -15,7 +15,7 @@ pub use environment::Env;
 
 const BOOL: &str = "Bool";
 const EXPRESSION_DEPTH: usize = 256;
-const EXPRESSION_NODES: usize = 500_000;
+pub(crate) const EXPRESSION_NODES: usize = 500_000;
 
 pub type Locals = BTreeMap<String, String>;
 

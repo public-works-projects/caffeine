@@ -1,6 +1,6 @@
 //! Call edges use resolved proof labels. The replay itself checks each use;
 //! the graph has no authority to add facts or certify an application.
-use crate::syntax::{Decl, DeclKind, Proof, ProofKind};
+use crate::syntax::{Decl, DeclKind, ProofKind};
 use crate::{components, declaration_groups};
 use std::collections::BTreeMap;
 
@@ -67,28 +67,18 @@ fn call_edges(units: &[&[Decl]]) -> Vec<Vec<usize>> {
                 {
                     edges.push(index);
                 }
-                let mut add = |body: &Proof, local: &[String]| {
-                    if let ProofKind::Close { lines, .. } = &body.kind {
-                        edges.extend(
-                            lines
-                                .iter()
-                                .filter_map(crate::syntax::ProofLine::as_use)
-                                .filter(|call| {
-                                    !local.contains(&call.name)
-                                        && !requires.iter().any(|(n, _)| n == &call.name)
-                                })
-                                .filter_map(|call| by_name.get(call.name.as_str()).copied()),
-                        );
-                    }
-                };
-                match &proof.body().kind {
-                    ProofKind::Match { cases, .. } | ProofKind::Induction { cases, .. } => {
-                        for case in cases {
-                            add(&case.proof, &case.hypotheses);
-                        }
-                    }
-                    _ => add(proof.body(), &[]),
-                }
+                proof.visit_lines(|lines, local| {
+                    edges.extend(
+                        lines
+                            .iter()
+                            .filter_map(crate::syntax::ProofLine::as_use)
+                            .filter(|call| {
+                                !local.contains(&call.name)
+                                    && !requires.iter().any(|(n, _)| n == &call.name)
+                            })
+                            .filter_map(|call| by_name.get(call.name.as_str()).copied()),
+                    );
+                });
             }
             edges.sort_unstable();
             edges.dedup();

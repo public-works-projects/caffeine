@@ -2,7 +2,7 @@
 use crate::parser::{self, Document, Slot};
 use caffeine_discovery::SExpr;
 use caffeine_kernel::{
-    CloseCase, Obligation, close_cases,
+    Obligation, close_cases,
     syntax::{DeclKind, Pos, ProofKind, ProofLine, Use},
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -59,6 +59,21 @@ fn existing_uses<'a>(doc: &'a Document, goal: &Obligation) -> Option<Vec<&'a Use
         return None;
     };
     let proof = proof.body();
+    if let ProofKind::Guarded {
+        prefix, test, arms, ..
+    } = &proof.kind
+    {
+        let Some(arm) = goal.case.as_deref() else {
+            return uses_before(prefix, goal.check);
+        };
+        let index = (0..arms.len()).find(|&i| test.arm_name(i).as_deref() == Some(arm))?;
+        let ProofKind::Close { lines, .. } = &arms.get(index)?.proof.kind else {
+            return None;
+        };
+        let mut uses = uses_before(prefix, None)?;
+        uses.extend(uses_before(lines, goal.check)?);
+        return Some(uses);
+    }
     let proof =
         if let ProofKind::Induction { cases, .. } | ProofKind::Match { cases, .. } = &proof.kind {
             &cases
@@ -69,21 +84,25 @@ fn existing_uses<'a>(doc: &'a Document, goal: &Obligation) -> Option<Vec<&'a Use
             proof
         };
     if let ProofKind::Close { lines, .. } = &proof.kind {
-        let end = match goal.check {
-            Some(check) => {
-                lines
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, line)| matches!(line, ProofLine::Check { .. }))
-                    .nth(check)?
-                    .0
-            }
-            None => lines.len(),
-        };
-        Some(lines[..end].iter().filter_map(ProofLine::as_use).collect())
+        uses_before(lines, goal.check)
     } else {
         None
     }
+}
+
+fn uses_before(lines: &[ProofLine], check: Option<usize>) -> Option<Vec<&Use>> {
+    let end = match check {
+        Some(check) => {
+            lines
+                .iter()
+                .enumerate()
+                .filter(|(_, line)| matches!(line, ProofLine::Check { .. }))
+                .nth(check)?
+                .0
+        }
+        None => lines.len(),
+    };
+    Some(lines[..end].iter().filter_map(ProofLine::as_use).collect())
 }
 
 fn replay(source: &str, slot: &Slot, candidates: &[Candidate]) -> Option<bool> {
@@ -98,15 +117,14 @@ pub(super) fn replay_lines(source: &str, slot: &Slot, lines: &[String]) -> Optio
     let text = parser::insert(source, slot, lines);
     let doc = parser::parse(&text).ok()?;
     let cases = close_cases(&doc.decls, &slot.theorem).ok()?;
-    let case = cases.iter().find(|c| c.goal.case == slot.case)?;
-    Some(discharged(slot.check, case))
-}
-
-pub(super) fn discharged(check: Option<usize>, next: &CloseCase) -> bool {
-    match check {
-        Some(index) => next.goal.check.is_none_or(|next| next > index),
-        None => next.goal.check.is_none() && !next.needs_search,
-    }
+    let progress = super::progress::after(
+        &doc,
+        &slot.theorem,
+        &cases,
+        slot.case.as_deref(),
+        slot.check,
+    )?;
+    Some(!matches!(progress, super::progress::Progress::Pending))
 }
 
 pub fn complete_without_search(source: &str, slot: &Slot) -> bool {

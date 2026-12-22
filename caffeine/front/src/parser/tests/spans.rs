@@ -179,3 +179,74 @@ proof first { }
     assert_eq!(doc.premise_span("first", "$fact.0"), None);
     assert!(doc.point_at(source.len() + 1).is_none());
 }
+
+#[test]
+fn use_site_retains_the_written_constructor_arguments_after_elaboration() {
+    use caffeine_kernel::syntax::{DeclKind, ProofKind};
+
+    let source = "data Tree = Leaf | Node(Tree, Tree)
+def keep(t: Tree, a: Tree) -> Tree {
+    keep(Leaf, a) = a
+    keep(Node(l, r), a) = Node(l, r)
+}
+spec demo(α: Tree, β: Tree) { α = α }
+proof demo {
+    use keep(
+        Node(α, // inside an argument
+             β), // outside that argument
+        (if α = β then α else β)
+    )
+    close
+}"
+    .replace('\n', "\r\n");
+    let doc = parse(&source).unwrap();
+    let definition_use = doc.step_span("demo", &[], 0).unwrap();
+    let (head, args) = doc.use_site(definition_use.start).unwrap();
+    assert_eq!(head, "keep");
+    assert_eq!(
+        args,
+        [
+            span(&source, "Node(α, // inside an argument\r\n             β)"),
+            span(&source, "(if α = β then α else β)")
+        ]
+    );
+    assert!(doc.use_site(definition_use.start + 1).is_none());
+
+    let decl = doc.decls.iter().find(|decl| decl.name == "demo").unwrap();
+    let DeclKind::Theorem { proof, .. } = &decl.kind else {
+        panic!("expected theorem");
+    };
+    let ProofKind::Close { lines, .. } = &proof.kind else {
+        panic!("expected linear proof");
+    };
+    let elaborated = lines[0].as_use().unwrap();
+    assert_eq!(elaborated.name, "keep_Node");
+    assert_eq!(elaborated.args.len(), 3);
+}
+
+#[test]
+fn use_sites_in_an_arm_distinguish_arguments_witnesses_and_steps_without_uses() {
+    let source = "spec demo(x: Int) { x = x }
+proof demo {
+    if x = x {
+        use é(x + 2) with λ, μ
+        use choose with z
+        use empty()
+        arith same: x = x by norm
+        close
+    } else { close }
+}";
+    let doc = parse(source).unwrap();
+    let expected: [(&str, Vec<Range<usize>>); 3] = [
+        ("é", vec![span(source, "x + 2")]),
+        ("choose", vec![]),
+        ("empty", vec![]),
+    ];
+    for (index, (head, args)) in expected.iter().enumerate() {
+        let start = doc.step_span("demo", &[0], index).unwrap().start;
+        assert_eq!(doc.use_site(start), Some((*head, args.as_slice())));
+    }
+    let arithmetic = doc.step_span("demo", &[0], 3).unwrap().start;
+    assert!(doc.use_site(arithmetic).is_none());
+    assert!(doc.use_site(span(source, "with λ, μ").start).is_none());
+}

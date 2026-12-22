@@ -127,6 +127,7 @@ proof demo {
     );
     assert_eq!(later["facts"], before["facts"]);
     assert_eq!(later["error"], after["error"]);
+    assert_eq!(later["error_span"], span(source, bad));
 }
 
 #[test]
@@ -282,4 +283,12 @@ fn focus_covers_the_enclosing_proof_or_arm_independently_of_the_active_line() {
     let gap = after(src, step);
     assert_eq!(gap["scope_span"], span(src, arm));
     assert_eq!(gap["span"]["start"], gap["span"]["end"]);
+}
+
+#[test]
+fn unavailable_scope_locates_the_bad_token_even_on_a_unicode_line() {
+    let source = "spec t(λ: Int) { true }\r\nproof t { use λ(%) }";
+    let reply = before(source, "use");
+    assert_eq!(reply["status"], "unavailable");
+    assert_eq!(reply["error_span"], span(source, "%"));
 }

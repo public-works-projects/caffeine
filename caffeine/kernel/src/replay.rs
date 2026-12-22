@@ -95,15 +95,14 @@ fn check_prepared(d: &Decl, proof: &Proof, prepared: Prepared<'_>) -> CheckResul
         &goal,
         &mut log,
         |scope, case, proof, goal, branch| {
+            let pos = proof.pos;
             match scope.close_outcome(proof, goal)? {
                 Outcome::Checked(used) => direct.extend(used),
                 Outcome::Open(open) => {
                     let arm = crate::OpenArm {
                         error: open_error(
                             case,
-                            open.checkpoint
-                                .as_ref()
-                                .map_or(proof.pos, |(_, pos, _)| *pos),
+                            open.checkpoint.as_ref().map_or(pos, |(_, pos, _)| *pos),
                             open.message,
                             branch,
                         ),
@@ -146,6 +145,14 @@ pub(super) fn assumption(
     Ok(prepare(theory, decl, params, requires, goal)?.statement)
 }
 
+fn case_label(name: &str) -> String {
+    if name.starts_with("case ") {
+        name.to_owned()
+    } else {
+        format!("case {name}")
+    }
+}
+
 fn open_error(
     case: Option<&str>,
     pos: Pos,
@@ -154,7 +161,8 @@ fn open_error(
 ) -> crate::syntax::Error {
     match case {
         Some(name) => pos.error(format!(
-            "case {name}: open goal: {reason}\n  {}",
+            "{}: open goal: {reason}\n  {}",
+            case_label(name),
             context.join("\n  ")
         )),
         None => pos.error(format!("open goal: {reason}")),
@@ -229,12 +237,19 @@ impl Context<'_> {
         proof: &Proof,
         goal: &Term,
         log: &mut Vec<String>,
-        mut visit: impl FnMut(&Self, Option<&str>, Leaf<'_>, &Term, &mut Vec<String>) -> Result<()>,
+        mut visit: impl FnMut(
+            &Context<'_>,
+            Option<&str>,
+            Leaf<'_>,
+            &Term,
+            &mut Vec<String>,
+        ) -> Result<()>,
     ) -> Result<()> {
         let proof = proof.body();
         match &proof.kind {
             ProofKind::Todo => Err(proof.pos.error("todo is not a proof")),
             ProofKind::Measured { .. } => Err(proof.pos.error("expected a single proof measure")),
+            ProofKind::Guarded { .. } => self.guard_cases(proof, goal, log, visit),
             ProofKind::Close { .. } => visit(self, None, Leaf::new(proof, None)?, goal, log),
             ProofKind::Induction { close, .. } | ProofKind::Match { close, .. } => self
                 .induction_cases(proof, goal, log, |cx, case, goal, branch| {

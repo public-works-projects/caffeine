@@ -83,6 +83,17 @@ pub fn tokenize(source: &str) -> Vec<Lexeme<'_>> {
     lexemes
 }
 
+/// Locate a one-based diagnostic without materializing a second token array.
+pub(crate) fn token_range(source: &str, pos: Pos) -> Option<std::ops::Range<usize>> {
+    let mut scanner = Scanner::new(source);
+    while let Some((token, _)) = scanner.token() {
+        if token.pos == pos {
+            return Some(token.start..token.end);
+        }
+    }
+    (scanner.pos == pos).then_some(source.len()..source.len())
+}
+
 pub(super) fn lex(source: &str) -> Result<Vec<Token<'_>>, Error> {
     let mut scanner = Scanner::new(source);
     let mut tokens = Vec::new();

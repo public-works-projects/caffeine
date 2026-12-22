@@ -5,17 +5,18 @@ use std::ops::Range;
 use super::{
     Kind, Parser, Slot, Token,
     edits::{indent_before, line_start},
-    offers::{SearchEvent, SearchHistory, SharedOffers},
+    offers::{SearchEvent, SearchHistory, SharedOffers, SlotOffers},
     proofs::ParsedProof,
     spans::ScopeSpans,
 };
 
 #[derive(Default)]
-struct ProofLines {
-    lines: Vec<ProofLine>,
-    spans: Vec<Range<usize>>,
+pub(super) struct ProofLines {
+    pub lines: Vec<ProofLine>,
+    pub spans: Vec<Range<usize>>,
     checks: Vec<Range<usize>>,
-    search: SearchHistory,
+    last_start: Option<usize>,
+    pub search: SearchHistory,
 }
 
 impl Parser<'_> {
@@ -27,12 +28,19 @@ impl Parser<'_> {
         fallback_indent: String,
         inherited: Option<SharedOffers>,
     ) -> Result<ParsedProof, Error> {
-        let ProofLines {
-            lines,
-            spans,
-            checks,
-            search,
-        } = self.close_lines()?;
+        let body = self.close_lines()?;
+        self.finish_close_proof(theorem, case, start, fallback_indent, inherited, body)
+    }
+
+    pub(super) fn finish_close_proof(
+        &mut self,
+        theorem: &str,
+        case: Option<String>,
+        start: Token<'_>,
+        fallback_indent: String,
+        inherited: Option<SharedOffers>,
+        body: ProofLines,
+    ) -> Result<ParsedProof, Error> {
         let stop = self.current();
         let complete = self.eat(Kind::Word("close"));
         if !self.at(Kind::Symbol("}")) {
@@ -42,31 +50,21 @@ impl Parser<'_> {
                 "`use`, `allow`, `.`, `arith`, `close`, or `}`"
             }));
         }
-        let mut offers = search.slots(inherited);
-        for (ordinal, span) in checks.into_iter().enumerate() {
-            let (indent, own_line) = indent_before(self.source, span.start);
-            self.document.slots.push(Slot {
-                theorem: theorem.into(),
-                case: case.clone(),
-                check: Some(ordinal),
-                insert: insertion(self.source, span.start, own_line),
-                indent: if own_line {
-                    indent.to_owned()
-                } else {
-                    fallback_indent.clone()
-                },
-                complete: true,
-                body_start: span.start,
-                body_end: span.end,
-                allows: offers.at(span.start),
-            });
-        }
+        let mut offers = body.search.slots(inherited);
+        self.check_slots(
+            theorem,
+            case.as_deref(),
+            &fallback_indent,
+            &body,
+            &mut offers,
+        );
         let (stop_indent, own_line) = indent_before(self.source, stop.start);
-        let (first_indent, first_own_line) = indent_before(self.source, start.start);
+        // A deeper line would continue the preceding statement. Even an
+        // inline body inherits the indentation of its first token's line.
         let indent = if complete && own_line {
             stop_indent.to_owned()
-        } else if start.start != stop.start && first_own_line {
-            first_indent.to_owned()
+        } else if let Some(last) = body.last_start {
+            indent_before(self.source, last).0.to_owned()
         } else {
             fallback_indent
         };
@@ -80,30 +78,60 @@ impl Parser<'_> {
             body_start: start.start,
             body_end: if complete { stop.end } else { stop.start },
             allows: offers.at(stop.start),
+            implicit_else: None,
         });
         Ok(ParsedProof {
             proof: Proof {
                 pos: stop.pos,
-                kind: ProofKind::Close { lines, complete },
+                kind: ProofKind::Close {
+                    lines: body.lines,
+                    complete,
+                },
             },
             scope: ScopeSpans {
                 range: start.start..self.current().end,
                 case,
-                search,
-                lines: spans,
+                search: body.search,
+                lines: body.spans,
                 close: complete.then_some(stop.start..stop.end),
                 ..ScopeSpans::default()
             },
         })
     }
 
-    fn close_lines(&mut self) -> Result<ProofLines, Error> {
+    pub(super) fn check_slots(
+        &mut self,
+        theorem: &str,
+        case: Option<&str>,
+        fallback_indent: &str,
+        body: &ProofLines,
+        offers: &mut SlotOffers<'_>,
+    ) {
+        for (ordinal, span) in body.checks.iter().enumerate() {
+            let (indent, own_line) = indent_before(self.source, span.start);
+            self.document.slots.push(Slot {
+                theorem: theorem.into(),
+                case: case.map(str::to_owned),
+                check: Some(ordinal),
+                insert: insertion(self.source, span.start, own_line),
+                indent: if own_line { indent } else { fallback_indent }.to_owned(),
+                complete: true,
+                body_start: span.start,
+                body_end: span.end,
+                allows: offers.at(span.start),
+                implicit_else: None,
+            });
+        }
+    }
+
+    pub(super) fn close_lines(&mut self) -> Result<ProofLines, Error> {
         let mut body = ProofLines::default();
         loop {
             let start = self.current();
             let line = match start.kind {
                 Kind::Word("allow") | Kind::Symbol(".") => {
                     body.search.push(self.search_line()?);
+                    body.last_start = Some(start.start);
                     continue;
                 }
                 Kind::Word("arith") => ProofLine::Arithmetic(self.arithmetic_line()?),
@@ -124,6 +152,7 @@ impl Parser<'_> {
                 }
                 _ => return Ok(body),
             };
+            body.last_start = Some(start.start);
             body.lines.push(line);
             body.spans.push(start.start..self.last_end());
         }
@@ -135,7 +164,7 @@ impl Parser<'_> {
             && (next.pos.line == close.pos.line || next.indent > close.indent)
     }
 
-    pub(super) fn search_line(&mut self) -> Result<SearchEvent, Error> {
+    fn search_line(&mut self) -> Result<SearchEvent, Error> {
         let start = self.bump();
         let name = if start.kind == Kind::Word("allow") {
             self.require_continuation(start.indent)?;
@@ -155,8 +184,14 @@ impl Parser<'_> {
         let start = self.bump();
         self.require_continuation(start.indent)?;
         let name = self.name("an instance source")?;
+        let mut arg_spans = Vec::new();
         let args = if self.continuing(start.indent) && self.at(Kind::Symbol("(")) {
-            self.arguments(|p| p.expr(start.indent))?
+            self.arguments(|p| {
+                let first = p.current().start;
+                let arg = p.expr(start.indent)?;
+                arg_spans.push(first..p.last_end());
+                Ok(arg)
+            })?
         } else {
             Vec::new()
         };
@@ -168,6 +203,9 @@ impl Parser<'_> {
         } else {
             Vec::new()
         };
+        self.document
+            .source_index
+            .add_use(start.start, name.clone(), arg_spans);
         Ok(Use {
             pos: start.pos,
             name,
@@ -177,7 +215,7 @@ impl Parser<'_> {
     }
 }
 
-fn insertion(source: &str, offset: usize, own_line: bool) -> usize {
+pub(super) fn insertion(source: &str, offset: usize, own_line: bool) -> usize {
     if own_line {
         line_start(source, offset)
     } else {

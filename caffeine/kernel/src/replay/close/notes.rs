@@ -110,11 +110,17 @@ impl Notes {
         &mut self,
         step: &crate::syntax::ArithmeticStep,
         value: &Term,
+        private: bool,
         reserved: &Names,
     ) {
+        let scope = if private {
+            "local to this refutation"
+        } else {
+            "established here"
+        };
         self.effects.push(|| {
             format!(
-                "arith {} · local to this refutation\n  {}",
+                "arith {} · {scope}\n  {}",
                 step.name,
                 value.display_in(reserved)
             )

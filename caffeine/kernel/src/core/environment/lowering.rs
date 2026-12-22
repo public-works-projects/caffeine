@@ -89,6 +89,13 @@ impl Env {
         ))
     }
 
+    /// Use the same checked builtin rank as source inequalities.
+    pub(crate) fn int_less(&self, left: Term, right: Term, pos: Pos) -> Result<Term, Error> {
+        let result = self.lower_app("$int.lt", vec![left, right], pos)?;
+        result.require_size(0, pos)?;
+        Ok(result)
+    }
+
     fn lower_app(&self, name: &str, args: Vec<Term>, pos: Pos) -> Result<Term, Error> {
         if name == "$ite" {
             return self.lower_conditional(args, pos);

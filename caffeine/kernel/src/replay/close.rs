@@ -1,5 +1,6 @@
 //! Independent ground refutation of typed source obligations.
 mod arithmetic;
+mod guards;
 mod inspect;
 mod point;
 mod state;
@@ -30,15 +31,23 @@ pub(super) struct Open {
     // The statement address survives a blocked prefix even when no
     // well-typed statement can be exported from that prefix.
     pub checkpoint: Option<(usize, crate::syntax::Pos, Option<Term>)>,
+    // Resource exhaustion can stop before the pending check's location.
+    interrupted_at: Option<Pos>,
     pub assignment: Option<GroundAssignment>,
 }
 
 impl Open {
+    fn stopped_at(&self) -> Option<Pos> {
+        self.interrupted_at
+            .or_else(|| self.checkpoint.as_ref().map(|(_, pos, _)| *pos))
+    }
+
     fn message(message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
             assignment: None,
             checkpoint: None,
+            interrupted_at: None,
         }
     }
 
@@ -58,6 +67,7 @@ impl Open {
             message,
             assignment,
             checkpoint: None,
+            interrupted_at: None,
         }
     }
 }
@@ -68,6 +78,7 @@ enum Evidence<'a> {
     Statement(usize, &'a Term),
 }
 
+#[derive(Clone)]
 struct Instance {
     arguments: Vec<Term>,
     facts: Vec<Term>,
@@ -75,11 +86,11 @@ struct Instance {
 
 // R-TERM-04 SCOPE-CLOSE. A shared check covers each pending leaf.
 // It contributes no assumptions. A local close retains its own location.
-#[derive(Clone, Copy)]
 pub(super) struct Leaf<'p> {
     pub pos: Pos,
     lines: &'p [ProofLine],
     complete: bool,
+    start: Option<Box<guards::Start<'p>>>,
 }
 
 impl<'p> Leaf<'p> {
@@ -95,6 +106,7 @@ impl<'p> Leaf<'p> {
             },
             lines,
             complete: *complete || covered.is_some(),
+            start: None,
         })
     }
 }
@@ -110,7 +122,15 @@ impl Context<'_> {
         goal: &Term,
         observe: impl FnMut(Evidence<'_>),
     ) -> Result<Outcome> {
-        let mut replay = Replay::new(self, goal, proof.lines);
+        let mut observe = observe;
+        let mut replay = if let Some(seed) = proof.start {
+            match seed.enter(&mut observe) {
+                Ok(replay) => replay,
+                Err(open) => return Ok(self.explained(open)),
+            }
+        } else {
+            Replay::new(self, goal, proof.lines)
+        };
         if let Some(open) = replay.run(proof.lines, observe)? {
             return Ok(self.explained(open));
         }

@@ -20,7 +20,7 @@ impl Pos {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Param {
     pub name: String,
     pub sort: String,
@@ -32,7 +32,7 @@ pub struct Constructor {
     pub fields: Vec<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Expr {
     Name(String),
     App(String, Vec<Expr>),
@@ -90,6 +90,12 @@ pub enum ProofKind {
         /// A bare close following the split covers each still-open arm.
         close: bool,
     },
+    Guarded {
+        prefix: Vec<ProofLine>,
+        test: BranchTest,
+        arms: Vec<GuardArm>,
+        close: bool,
+    },
     Todo,
     Close {
         lines: Vec<ProofLine>,
@@ -101,6 +107,61 @@ pub enum ProofKind {
         /// A bare close following the split covers each still-open arm.
         close: bool,
     },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BranchTest {
+    If(Expr),
+    /// One expression per tested arm. The last arm is the default.
+    Cases(Vec<Expr>),
+    Compare {
+        left: Box<Expr>,
+        right: Box<Expr>,
+        order: Vec<Comparison>,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Comparison {
+    Less,
+    Equal,
+    Greater,
+}
+
+impl Comparison {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Less => "Less",
+            Self::Equal => "Equal",
+            Self::Greater => "Greater",
+        }
+    }
+}
+
+impl BranchTest {
+    /// Replay forks one path per test and a final default.
+    pub const MAX_TESTS: usize = 64;
+
+    pub fn case_name(index: usize) -> String {
+        format!("case {}", index + 1)
+    }
+
+    /// Stable display paths use position, even for repeated tests.
+    pub fn arm_name(&self, index: usize) -> Option<String> {
+        match self {
+            Self::If(_) => ["if", "else"].get(index).map(|s| (*s).into()),
+            Self::Cases(tests) if index < tests.len() => Some(Self::case_name(index)),
+            Self::Cases(tests) if index == tests.len() => Some("_".into()),
+            Self::Cases(_) => None,
+            Self::Compare { order, .. } => order.get(index).map(|tag| tag.name().into()),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GuardArm {
+    pub pos: Pos,
+    pub proof: Proof,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -162,6 +223,31 @@ impl Measure {
 }
 
 impl Proof {
+    /// Enumerate authored calls once, including the shared prefix. The
+    /// scheduler and frontend must agree on which labels are hypotheses.
+    /// Replay separately validates every arm shape and local binding.
+    pub fn visit_lines<'p>(&'p self, mut visit: impl FnMut(&'p [ProofLine], &[String])) {
+        match &self.body().kind {
+            ProofKind::Close { lines, .. } => visit(lines, &[]),
+            ProofKind::Induction { cases, .. } | ProofKind::Match { cases, .. } => {
+                for case in cases {
+                    if let ProofKind::Close { lines, .. } = &case.proof.kind {
+                        visit(lines, &case.hypotheses);
+                    }
+                }
+            }
+            ProofKind::Guarded { prefix, arms, .. } => {
+                visit(prefix, &[]);
+                for arm in arms {
+                    if let ProofKind::Close { lines, .. } = &arm.proof.kind {
+                        visit(lines, &[]);
+                    }
+                }
+            }
+            ProofKind::Todo | ProofKind::Measured { .. } => {}
+        }
+    }
+
     pub fn body(&self) -> &Proof {
         match &self.kind {
             ProofKind::Measured { proof, .. } => proof,
