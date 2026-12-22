@@ -1,13 +1,11 @@
 use super::Slot;
 
-/// Insert suggested `use` lines at one parsed proof slot. The resulting
+/// Insert suggested `use` and `arith` lines at one parsed proof slot. The resulting
 /// source still has to parse and check independently.
 pub fn insert(source: &str, slot: &Slot, lines: &[String]) -> String {
     if slot.insert > source.len()
         || !source.is_char_boundary(slot.insert)
-        || lines
-            .iter()
-            .any(|line| !line.starts_with("use ") || line.contains(['\r', '\n']))
+        || !ordered_lines(lines)
         || (slot.complete && lines.is_empty())
     {
         return source.to_owned();
@@ -36,6 +34,20 @@ pub fn insert(source: &str, slot: &Slot, lines: &[String]) -> String {
     }
     updated.push_str(&source[slot.insert..]);
     updated
+}
+
+fn ordered_lines(lines: &[String]) -> bool {
+    let mut arithmetic = false;
+    lines.iter().all(|line| {
+        if line.contains(['\r', '\n']) {
+            return false;
+        }
+        if line.starts_with("arith ") {
+            arithmetic = true;
+            return true;
+        }
+        !arithmetic && line.starts_with("use ")
+    })
 }
 
 pub(super) fn line_start(source: &str, offset: usize) -> usize {

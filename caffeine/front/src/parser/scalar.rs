@@ -10,6 +10,11 @@ pub(super) struct Scalars {
 }
 
 impl Scalars {
+    pub(super) fn negative(&mut self, term: Expr) -> Expr {
+        let minus_one = self.number("-1");
+        self.operator("*", minus_one, term)
+    }
+
     pub(super) fn number(&mut self, spelling: &str) -> Expr {
         self.int_used = true;
         let digits = spelling.trim_start_matches('-').trim_start_matches('0');

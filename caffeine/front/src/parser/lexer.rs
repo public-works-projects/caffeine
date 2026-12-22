@@ -210,13 +210,7 @@ impl<'a> Scanner<'a> {
             '<' => Symbol("<"),
             '>' => Symbol(">"),
             '-' if self.take('>') => Symbol("->"),
-            '-' if self
-                .chars
-                .peek()
-                .is_some_and(|&(_, ch)| ch.is_ascii_digit()) =>
-            {
-                self.number(start)
-            }
+            '-' => Symbol("-"),
             ch if ch.is_ascii_digit() => self.number(start),
             '#' => Kind::AttributeValue(self.word(start)),
             '"' => self.quoted(start),
