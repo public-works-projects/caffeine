@@ -18,16 +18,12 @@ use crate::{
     suggestion::{Case, Snapshot},
 };
 
-/// The first is the default. The compact one stays reachable, never chosen for the user.
-const RENDERINGS: [&str; 2] = ["Ordered", "Compact"];
-
 pub struct PreprocessingEditor {
     document: Entity<Document>,
     readout: Entity<Readout>,
     choice: Choice,
     /// The stage's name in the reply; the first stage when it has no such stage.
     stage: String,
-    compact: bool,
     /// The rows under the text, rebuilt only when the reply or a choice
     /// changes them, so scrolling survives everything else.
     rows: Rc<Vec<lists::Row>>,
@@ -49,7 +45,6 @@ impl Editor for PreprocessingEditor {
             readout: cx.new(|cx| Readout::new(checker, window, cx)),
             choice: Choice::restore(&saved["case"]),
             stage: saved["stage"].as_str().unwrap_or_default().to_owned(),
-            compact: saved["rendering"].as_str() == Some("compact"),
             rows: Rc::default(),
             headings: String::new(),
             list: lists::state(0),
@@ -82,23 +77,13 @@ impl Editor for PreprocessingEditor {
             .unwrap_or(0);
         let mut all = vec![controls::picker(&cases, case, Self::pick, cx)];
         if !names.is_empty() {
-            let rendering = self.compact as usize;
             all.push(controls::switch("Stage", &names, at, Self::set_stage, cx));
-            let pick = Self::set_rendering;
-            all.push(controls::switch(
-                "Rendering",
-                &RENDERINGS,
-                rendering,
-                pick,
-                cx,
-            ));
         }
         all
     }
 
     fn save(&self, _: &App) -> Value {
-        let rendering = if self.compact { "compact" } else { "ordered" };
-        json!({ "case": self.choice.save(), "stage": self.stage, "rendering": rendering })
+        json!({ "case": self.choice.save(), "stage": self.stage })
     }
 }
 
@@ -119,11 +104,6 @@ impl PreprocessingEditor {
         self.chose(window, cx);
     }
 
-    fn set_rendering(&mut self, rendering: usize, window: &mut Window, cx: &mut Context<Self>) {
-        self.compact = rendering == 1;
-        self.chose(window, cx);
-    }
-
     /// The view's own state changed: show it and have the layout saved.
     fn chose(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.refresh(window, cx);
@@ -135,13 +115,9 @@ impl PreprocessingEditor {
         named.or_else(|| case.snapshots.first())
     }
 
-    /// The stage's text in the shown rendering, and whether it is in fact
-    /// the reason there is no text.
+    /// The stage's text, and whether it is in fact the reason there is none.
     fn text<'a>(&self, stage: &'a Snapshot) -> (&'a str, bool) {
-        match self.compact {
-            true => (&stage.compact, stage.compact_error.is_some()),
-            false => (&stage.ordered, stage.ordered_error.is_some()),
-        }
+        (&stage.ordered, stage.ordered_error.is_some())
     }
 
     /// Put the text of the shown stage into the readout.

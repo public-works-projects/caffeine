@@ -63,7 +63,8 @@ pub struct SolverResult {
     pub reason_unknown: Option<String>,
 }
 
-/// The assertions inside Z3 at one stage, in two renderings.
+/// The assertions inside Z3 at one stage. A reply may still carry the
+/// retired compact rendering; it is not read.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Snapshot {
     pub name: String,
@@ -71,9 +72,6 @@ pub struct Snapshot {
     #[serde(default)]
     pub ordered: String,
     pub ordered_error: Option<String>,
-    #[serde(default)]
-    pub compact: String,
-    pub compact_error: Option<String>,
     /// How the assertions differ from the stage before.
     #[serde(default)]
     pub changes: Vec<String>,
