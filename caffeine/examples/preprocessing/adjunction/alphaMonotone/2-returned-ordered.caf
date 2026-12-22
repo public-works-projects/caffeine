@@ -8,27 +8,18 @@ constant x: L
 constant y: L
 
 theorem {
-    rule reflM(z: M) {
-        leM(z, z)
-        trigger leM(z, z)
+    rule unit(x_: L) {
+        leL(x_, gamma(alpha(x_)))
+        trigger alpha(x_)
     }
     rule transL(x_: L, y_: L, z: L) {
         leL(x_, z) or not leL(y_, z) or not leL(x_, y_)
         trigger leL(x_, z), leL(y_, z)
     }
-    rule toRight(x_: L, z: M) {
-        not leM(alpha(x_), z) or leL(x_, gamma(z))
-        trigger leM(alpha(x_), z)
-        trigger leL(x_, gamma(z))
-    }
     rule toLeft(x_: L, z: M) {
         not leL(x_, gamma(z)) or leM(alpha(x_), z)
         trigger leL(x_, gamma(z))
         trigger leM(alpha(x_), z)
-    }
-    rule unit(x_: L) {
-        leL(x_, gamma(alpha(x_)))
-        trigger alpha(x_)
     }
     leL(x, y)
     not leM(alpha(x), alpha(y))

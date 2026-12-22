@@ -8,20 +8,14 @@ constant x: L
 constant y: L
 
 theorem {
-    rule reflM(z: M) {
-        leM(z, z)
+    rule unit(x_: L) {
+        leL(x_, gamma(alpha(x_)))
     }
     rule transL(x_: L, y_: L, z: L) {
         leL(x_, y_) implies (leL(y_, z) implies leL(x_, z))
     }
-    rule toRight(x_: L, z: M) {
-        leM(alpha(x_), z) implies leL(x_, gamma(z))
-    }
     rule toLeft(x_: L, z: M) {
         leL(x_, gamma(z)) implies leM(alpha(x_), z)
-    }
-    rule unit(x_: L) {
-        leL(x_, gamma(alpha(x_)))
     }
     leL(x, y)
     not leM(alpha(x), alpha(y))
