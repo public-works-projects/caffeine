@@ -20,13 +20,15 @@ macro_rules! example {
 }
 
 /// Name, file name and text, in the order of the menu.
-pub const ALL: [(&str, &str, &str); 6] = [
+pub const ALL: [(&str, &str, &str); 8] = [
     example!("twice", "twice.caf"),
     example!("mutual", "mutual.caf"),
     example!("evalAgree", "evalAgree.caf"),
     example!("evalAgree (open)", "evalAgree.open.caf"),
     example!("arithmetic", "arithmetic.caf"),
     example!("arithmetic (open)", "arithmetic.open.caf"),
+    example!("swap", "swap.caf"),
+    example!("swap (open)", "swap.open.caf"),
 ];
 
 /// Put an example in place of the text, under its file's name. Every Source
