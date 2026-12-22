@@ -151,3 +151,52 @@ fn all_referenced_rows_contribute_to_goal_dependence() {
         ],
     );
 }
+
+#[test]
+fn reset_preserves_ordinary_rows_and_budgets_and_retires_private_labels() {
+    let theory = theory();
+    let mut scope = scope(&theory);
+    let old_bound = bound("$int.ge", "x");
+    let new_bound = bound("$int.ge", "y");
+    let mut checker = Arithmetic::new(&Term::negate(lower(&scope, &old_bound)));
+    let reflexivity = equal(name("x"), name("x"));
+    check_steps(
+        &mut checker,
+        &scope,
+        [
+            (step("plain", reflexivity.clone(), A::Norm), false),
+            (step("private", old_bound.clone(), lin("1", "@goal")), true),
+            (step("copied", old_bound.clone(), lin("1", "private")), true),
+        ],
+    );
+    let budget = (checker.steps, checker.references, checker.nodes);
+    checker.reset_goal(&Term::negate(lower(&scope, &new_bound)));
+    assert_eq!((checker.steps, checker.references, checker.nodes), budget);
+    for retired in ["private", "copied"] {
+        assert!(checker.has_label(retired));
+        assert!(!checker.depends_on_goal(retired));
+        let reused = step(retired, reflexivity.clone(), A::Norm);
+        assert!(matches!(
+            checker.check(&scope, &[], &reused),
+            Err(UseError::Malformed(error)) if error.message.contains("repeated arithmetic label")
+        ));
+        // A retired label must not fall through to a premise with that name.
+        scope
+            .proofs
+            .insert(retired.into(), lower(&scope, &old_bound));
+        let leaked = step("leaked", old_bound.clone(), lin("1", retired));
+        assert!(matches!(
+            checker.check(&scope, &[], &leaked),
+            Err(UseError::Malformed(error)) if error.message.contains("earlier ground fact")
+        ));
+        assert!(!checker.has_label("leaked"));
+    }
+    check_steps(
+        &mut checker,
+        &scope,
+        [
+            (step("from_plain", reflexivity, lin("1", "plain")), false),
+            (step("new_goal", new_bound, lin("1", "@goal")), true),
+        ],
+    );
+}

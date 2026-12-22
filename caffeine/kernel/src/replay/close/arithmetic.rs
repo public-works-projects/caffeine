@@ -30,6 +30,7 @@ struct Rows<'a> {
 enum CheckedRow {
     Ordinary(Term),
     Private(Term),
+    Retired,
 }
 
 impl Rows<'_> {
@@ -48,6 +49,7 @@ impl Rows<'_> {
             match self.derived.get(reference) {
                 Some(CheckedRow::Ordinary(term)) => Some((term, false)),
                 Some(CheckedRow::Private(term)) => Some((term, true)),
+                Some(CheckedRow::Retired) => None,
                 None => self.premises.get(reference).map(|term| (term, false)),
             }
         };
@@ -73,10 +75,7 @@ pub(super) struct Arithmetic {
 impl Arithmetic {
     pub(super) fn new(goal: &Term) -> Self {
         Self {
-            negated_goal: goal
-                .as_negation()
-                .cloned()
-                .unwrap_or_else(|| Term::negate(goal.clone())),
+            negated_goal: refutation_assumption(goal),
             derived: BTreeMap::new(),
             checker: Checker::default(),
             nodes: super::USE_NODES,
@@ -91,6 +90,16 @@ impl Arithmetic {
 
     pub(super) fn depends_on_goal(&self, name: &str) -> bool {
         matches!(self.derived.get(name), Some(CheckedRow::Private(_)))
+    }
+
+    pub(super) fn reset_goal(&mut self, goal: &Term) {
+        self.negated_goal = refutation_assumption(goal);
+        for row in self.derived.values_mut() {
+            if matches!(row, CheckedRow::Private(_)) {
+                // Keep the label reserved after dropping the refutation-local term.
+                *row = CheckedRow::Retired;
+            }
+        }
     }
 
     pub(super) fn check(
@@ -159,6 +168,12 @@ impl Arithmetic {
         }
         Ok(())
     }
+}
+
+fn refutation_assumption(goal: &Term) -> Term {
+    goal.as_negation()
+        .cloned()
+        .unwrap_or_else(|| Term::negate(goal.clone()))
 }
 
 fn verify(
