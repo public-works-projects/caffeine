@@ -1,11 +1,19 @@
 #![forbid(unsafe_code)]
 
-//! The in-process end of a solver request. The native host runs it once per
-//! subprocess. Studio can inject it into a session inside its Wasm worker.
+//! Solver entry point for a disposable host. Native workers serve one query
+//! per process. An Emscripten worker can run successive queries in fresh
+//! contexts. Only pass source across the browser boundary: arbitrary SMT
+//! commands could modify global options between calls.
 
 use caffeine_discovery::Observation;
 
-pub fn solve(script: String) -> Result<Observation, String> {
+/// Return the full session reply, including per-case observations and a
+/// kernel-checked proposal if reconstruction succeeded.
+pub fn suggest_source(source: &str) -> String {
+    caffeine_front::service::suggest_source(source, solve)
+}
+
+fn solve(script: String) -> Result<Observation, String> {
     let result = caffeine_z3::solve(&script)?;
     Ok(Observation {
         output: result.output,

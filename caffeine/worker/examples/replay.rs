@@ -1,36 +1,53 @@
-//! Exercise the real linked solver and independently recheck the proposed edits.
+//! Exercise the linked solver, the host JSON contract and independent replay.
 #![forbid(unsafe_code)]
-use caffeine_front::{parser, session};
+use caffeine_front::service::check_source;
+use serde_json::Value;
 
-fn replay(source: &str, expected: &str) {
-    let mut calls = 0;
-    let reply = session::run_with_solver(source, true, |query| {
-        calls += 1;
-        let observation = caffeine_worker::solve(query)?;
-        assert_eq!(observation.assertions.len(), 3);
-        assert!(!observation.events.is_empty());
-        Ok(observation)
-    })
-    .unwrap();
-    assert!(calls > 0);
+fn replay(source: &str, expected: &str, queries: usize) {
+    let check: Value = serde_json::from_str(&check_source(source)).unwrap();
+    assert_eq!(check["status"], "open");
+    let reply: Value = serde_json::from_str(&caffeine_worker::suggest_source(source)).unwrap();
     assert_eq!(reply["checked"], false);
+    assert_eq!(reply["solver_failed"], false);
+    let cases = reply["cases"].as_array().unwrap();
+    let observed = cases.iter().filter(|page| page["solver"] != "").count();
+    assert_eq!(observed, queries, "{reply}");
+    for page in cases.iter().filter(|page| page["solver"] != "") {
+        assert_eq!(page["snapshots"].as_array().unwrap().len(), 3);
+        assert!(!page["events"].as_array().unwrap().is_empty());
+    }
     let proposal = reply["proposal"]
         .as_str()
         .unwrap_or_else(|| panic!("{reply}"));
     assert_eq!(proposal, expected);
-    let parsed = parser::parse(proposal).unwrap();
-    caffeine_kernel::check(&parsed.decls, None).unwrap();
-    println!("replayed {calls} solver queries");
+    let proof: Value = serde_json::from_str(&check_source(proposal)).unwrap();
+    assert_eq!(proof["checked"], true);
+    println!("Independently replayed proof after {observed} Z3 call(s)");
 }
 
-fn main() {
+fn twice() {
     replay(
         include_str!("../../examples/twice.open.caf"),
         include_str!("../../examples/twice.caf"),
+        1,
     );
+}
+
+fn main() {
+    twice();
     #[cfg(target_os = "emscripten")]
-    replay(
-        include_str!("../../examples/evalAgree.open.caf"),
-        include_str!("../../examples/evalAgree.caf"),
-    );
+    {
+        replay(
+            include_str!("../../examples/evalAgree.open.caf"),
+            include_str!("../../examples/evalAgree.caf"),
+            2,
+        );
+        twice();
+        assert!(caffeine_z3::solve("; caffeine-close\n(invalid").is_err());
+        let failed = caffeine_worker::suggest_source(include_str!("../../examples/twice.open.caf"));
+        let reply: Value = serde_json::from_str(&failed).unwrap();
+        assert_eq!(reply["solver_failed"], true);
+        assert_eq!(reply["checked"], false);
+        assert_eq!(reply["proposal"], Value::Null);
+    }
 }

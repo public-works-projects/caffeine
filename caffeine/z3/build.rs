@@ -92,8 +92,15 @@ fn main() {
 }
 
 fn wasm_config(root: &std::path::Path) -> Command {
-    let flags = env::var("CXXFLAGS_wasm32_unknown_emscripten")
-        .unwrap_or_else(|_| "-fwasm-exceptions".into());
+    let flags = env::var("CXXFLAGS_wasm32_unknown_emscripten").unwrap_or_default();
+    assert!(
+        flags.split_whitespace().any(|f| f == "-fwasm-exceptions")
+            && !flags.split_whitespace().any(|f| matches!(
+                f,
+                "-pthread" | "-fexceptions" | "-fno-exceptions" | "-fno-wasm-exceptions"
+            )),
+        "use caffeine/build-emscripten.sh for single-threaded Wasm exception handling"
+    );
     let mut configure = Command::new("emcmake");
     configure
         .args(["cmake", "-S"])

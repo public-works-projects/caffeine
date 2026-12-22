@@ -71,13 +71,19 @@ fn rejected(failure: CheckFailure) -> Value {
 /// an optional rechecked proposal. Per-query failures stay in case notes.
 pub fn suggest_source(
     source: &str,
-    solve: impl FnMut(String) -> Result<Observation, String>,
+    mut solve: impl FnMut(String) -> Result<Observation, String>,
 ) -> String {
-    session::run_with_solver(source, true, solve)
-        .unwrap_or_else(|error| {
-            json!({
-                "checked": false, "cases": [], "proposal": null, "error": error,
-            })
+    let mut failed = false;
+    let mut reply = session::run_with_solver(source, true, |script| {
+        solve(script).inspect_err(|_| failed = true)
+    })
+    .unwrap_or_else(|error| {
+        json!({
+            "checked": false, "cases": [], "proposal": null, "error": error,
         })
-        .to_string()
+    });
+    // A browser host must discard a poisoned solver module. A normal
+    // unknown result or an insufficient set of hints is not a host failure.
+    reply["solver_failed"] = json!(failed);
+    reply.to_string()
 }

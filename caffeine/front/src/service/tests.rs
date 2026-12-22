@@ -43,6 +43,7 @@ fn host_failure_cannot_close_the_document() {
     let answer = suggest_source(OPEN, |_| Err("worker stopped".into()));
     let reply: Value = serde_json::from_str(&answer).unwrap();
     assert_eq!(reply["cases"][0]["notes"][0], "worker stopped");
+    assert_eq!(reply["solver_failed"], true);
     assert_eq!(reply["checked"], false);
     assert_eq!(reply["proposal"], Value::Null);
 }

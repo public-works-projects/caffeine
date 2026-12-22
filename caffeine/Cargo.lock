@@ -44,8 +44,8 @@ dependencies = [
  "caffeine-discovery",
  "caffeine-evidence",
  "caffeine-front",
- "caffeine-kernel",
  "caffeine-z3",
+ "serde_json",
 ]
 
 [[package]]
