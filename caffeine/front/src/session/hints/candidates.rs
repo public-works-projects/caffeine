@@ -1,9 +1,12 @@
 use super::{
-    Allowed, BTreeMap, BTreeSet, Obligation, SExpr, Search, Slot, Use,
-    bindings::{Group, symbol},
-    terms::{Terms, witnesses_after},
+    Allowed, BTreeMap, BTreeSet, Document, Obligation, SExpr, Search, Slot, Use,
+    bindings::Group,
+    terms::{Terms, fresh_application, leading_sorts, witness_sorts_after, witnesses_after},
 };
-use caffeine_kernel::syntax::Expr;
+use caffeine_kernel::syntax::{DeclKind, Expr};
+
+mod witnesses;
+use witnesses::Witness;
 
 const MAX_CANDIDATES: usize = 96;
 
@@ -13,24 +16,26 @@ pub(super) struct Candidate {
     pub events: Vec<usize>,
 }
 
-struct Witness {
-    name: String,
-    /// None means an existing source use introduced this name.
-    proposed: Option<String>,
-}
-
 pub(super) struct Candidates<'a> {
     goal: &'a Obligation,
     uses: &'a [Use],
     allowed: BTreeSet<&'a str>,
+    constructors: BTreeSet<&'a str>,
     taken: BTreeSet<String>,
     witnesses: BTreeMap<String, Witness>,
+    witness_pool: BTreeMap<String, Vec<String>>,
     instances: BTreeSet<(String, String)>,
     pub lines: Vec<Candidate>,
 }
 
 impl<'a> Candidates<'a> {
-    pub fn new(goal: &'a Obligation, slot: &Slot, allowed: &'a Allowed, uses: &'a [Use]) -> Self {
+    pub fn new(
+        goal: &'a Obligation,
+        doc: &'a Document,
+        slot: &Slot,
+        allowed: &'a Allowed,
+        uses: &'a [Use],
+    ) -> Self {
         let allowed = slot
             .allows
             .iter()
@@ -41,12 +46,33 @@ impl<'a> Candidates<'a> {
         let mut taken = goal.reserved.clone();
         taken.extend(goal.locals.keys().cloned());
         taken.extend(uses.iter().flat_map(|item| item.witnesses.iter().cloned()));
+        let constructors = doc
+            .decls
+            .iter()
+            .filter_map(|decl| match &decl.kind {
+                DeclKind::Data(constructors) => Some(constructors),
+                _ => None,
+            })
+            .flatten()
+            .map(|ctor| ctor.name.as_str())
+            .collect();
+        let mut witness_pool = BTreeMap::<String, Vec<String>>::new();
+        for name in uses.iter().flat_map(|item| &item.witnesses) {
+            if let Some(sort) = goal.locals.get(name) {
+                witness_pool
+                    .entry(sort.clone())
+                    .or_default()
+                    .push(name.clone());
+            }
+        }
         Self {
             goal,
             uses,
             allowed,
+            constructors,
             taken,
             witnesses: BTreeMap::new(),
+            witness_pool,
             instances: BTreeSet::new(),
             lines: Vec::new(),
         }
@@ -71,29 +97,72 @@ impl<'a> Candidates<'a> {
         events: Vec<usize>,
         search: &mut Search,
     ) {
-        let Some(count) = self
+        let Some(args) = self.translate(terms) else {
+            search.untranslatable(events, "untranslatable_arguments");
+            return;
+        };
+        self.specialize(fact, terms.len(), &args, events, search);
+    }
+
+    fn terms<'t>(&'t self) -> Terms<'t, impl Fn(&str) -> Option<&'t str> + 't> {
+        Terms::new(self.goal, &self.constructors, |name| {
+            self.witnesses.get(name).map(|w| w.name.as_str())
+        })
+    }
+
+    pub fn translate(&self, terms: &[&SExpr<'_>]) -> Option<String> {
+        self.terms().arguments(terms)
+    }
+
+    pub fn specialize(
+        &mut self,
+        fact: &str,
+        arity: usize,
+        args: &str,
+        events: Vec<usize>,
+        search: &mut Search,
+    ) {
+        let Some(sorts) = self
             .fact(fact)
-            .and_then(|formula| witnesses_after(formula, terms.len()))
+            .and_then(|formula| witness_sorts_after(formula, arity))
         else {
             search.untranslatable(events, "unsupported_specialization");
             return;
         };
-        let Some(args) = Terms::new(self.goal, |name| {
-            self.witnesses.get(name).map(|w| w.name.as_str())
-        })
-        .arguments(terms) else {
-            search.untranslatable(events, "untranslatable_arguments");
-            return;
-        };
-        if self.reserve(fact, &args, &events, search) {
+        if self.reserve(fact, args, &events, search) {
             // An observed outer instantiation may leave a supported existential
             // in the source. Introduce fresh source names without claiming any
             // link to solver-generated terms absent from the Skolem trace.
-            let names = (0..count)
-                .map(|_| fresh_witness(&mut self.taken))
-                .collect::<Vec<_>>();
-            self.add(fact, &args, &names, events);
+            let names = self.fresh_names(&sorts);
+            self.add(fact, args, &names, events);
         }
+    }
+
+    pub fn choices(&self, fact: &str, terms: &[&SExpr<'_>]) -> Option<Vec<Vec<String>>> {
+        let sorts = leading_sorts(self.fact(fact)?);
+        if sorts.len() != terms.len() {
+            return None;
+        }
+        let reader = self.terms();
+        terms
+            .iter()
+            .zip(sorts)
+            .map(|(term, sort)| {
+                if let Some(text) = reader.term(term) {
+                    if reader.known_sort(term).is_some_and(|known| known != sort) {
+                        return None;
+                    }
+                    return Some(vec![text]);
+                }
+                if fresh_application(term).is_some_and(|name| {
+                    !self.goal.signatures.contains_key(name) && !self.goal.locals.contains_key(name)
+                }) {
+                    self.witness_pool.get(sort).cloned()
+                } else {
+                    None
+                }
+            })
+            .collect()
     }
 
     pub fn substitutions(&mut self, groups: Vec<Group<'_, '_>>, search: &mut Search) {
@@ -155,109 +224,4 @@ impl<'a> Candidates<'a> {
             events,
         });
     }
-
-    pub fn skolems(&mut self, groups: Vec<Group<'_, '_>>, search: &mut Search) {
-        let mut seen = BTreeSet::new();
-        let mut ambiguous = BTreeSet::new();
-        for id in groups
-            .iter()
-            .flat_map(|group| &group.terms)
-            .filter_map(|term| symbol(term))
-        {
-            if !seen.insert(id) || self.taken.contains(id) {
-                ambiguous.insert(id);
-            }
-        }
-        for group in groups {
-            let ids = group
-                .terms
-                .iter()
-                .map(|term| symbol(term))
-                .collect::<Option<Vec<_>>>();
-            match ids {
-                Some(ids) if ids.iter().all(|id| !ambiguous.contains(id)) => {
-                    self.link(group.fact, ids, group.events, search);
-                }
-                _ => search.untranslatable(group.events, "ambiguous_witness"),
-            }
-        }
-    }
-
-    fn link(&mut self, fact: &str, ids: Vec<&str>, events: Vec<usize>, search: &mut Search) {
-        if self
-            .fact(fact)
-            .and_then(|formula| witnesses_after(formula, 0))
-            != Some(ids.len())
-        {
-            search.untranslatable(events, "witness_instance_unavailable");
-            return;
-        }
-        let mut submitted = self
-            .uses
-            .iter()
-            .filter(|u| u.name == fact && u.args.is_empty());
-        let existing = submitted.next();
-        if submitted.next().is_some()
-            || existing.is_some_and(|item| item.witnesses.len() != ids.len())
-        {
-            search.untranslatable(events, "ambiguous_witness");
-            return;
-        }
-        let (names, proposed) = if let Some(item) = existing {
-            self.instances.insert((fact.into(), String::new()));
-            search.unused(events, "already_submitted");
-            (item.witnesses.clone(), None)
-        } else if self.reserve(fact, "", &events, search) {
-            let names = ids
-                .iter()
-                .map(|_| fresh_witness(&mut self.taken))
-                .collect::<Vec<_>>();
-            self.add(fact, "", &names, events);
-            (
-                names,
-                self.lines.last().map(|candidate| candidate.line.clone()),
-            )
-        } else {
-            return;
-        };
-        for (solver, name) in ids.into_iter().zip(names) {
-            self.witnesses.insert(
-                solver.into(),
-                Witness {
-                    name,
-                    proposed: proposed.clone(),
-                },
-            );
-        }
-    }
-
-    pub fn aliases(&self, retained: &[Candidate]) -> Vec<String> {
-        self.witnesses
-            .iter()
-            .filter_map(|(solver, proof)| {
-                let role = match &proof.proposed {
-                    None => "source witness",
-                    Some(line) if retained.iter().any(|item| &item.line == line) => {
-                        "proposed witness"
-                    }
-                    _ => return None,
-                };
-                Some(format!("{solver} ↦ {} · {role}", proof.name))
-            })
-            .collect()
-    }
-}
-
-fn fresh_witness(taken: &mut BTreeSet<String>) -> String {
-    for i in 0.. {
-        let name = if i < 26 {
-            format!("x{}", char::from(b'a' + i as u8))
-        } else {
-            format!("w{i}")
-        };
-        if taken.insert(name.clone()) {
-            return name;
-        }
-    }
-    unreachable!()
 }

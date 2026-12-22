@@ -171,3 +171,83 @@ theorem demo(a: A) {
     assert_eq!(proposal.lines, ["use back(a) with xa"]);
     assert!(proposal.aliases.is_empty());
 }
+
+#[test]
+fn binary_trace_reconstructs_with_projections_and_unlinked_witnesses() {
+    let source = include_str!("../../../../examples/evalAgree.open.caf");
+    let doc = parser::parse(source).unwrap();
+    let goal = close_cases(&doc.decls, "evalAgree").unwrap().remove(2).goal;
+    let slot = doc
+        .slots
+        .iter()
+        .find(|slot| slot.case.as_deref() == Some("Binary"))
+        .unwrap();
+    let query = super::super::query::lower(&doc, &goal, 1000).unwrap();
+    let fields = "($caffeine.field.Binary.0 (Binary o a b)) ($caffeine.field.Binary.1 (Binary o a b)) ($caffeine.field.Binary.2 (Binary o a b))";
+    let events = [
+        format!("requested (eval_Binary {fields} s)"),
+        format!("requested (eval_Binary {fields} t)"),
+        "requested (agree_forward (Binary o a b) s t)".into(),
+        "requested (agree_backward a s t)".into(),
+        "requested (agree_backward b s t)".into(),
+        "requested (agree_forward (v3!0 t s a))".into(),
+        "requested (agree_forward (v3!0 t s b))".into(),
+        format!("requested (free_Binary (v3!0 t s a) {fields})"),
+        format!("requested (free_Binary (v3!0 t s b) {fields})"),
+    ];
+    let search = propose(
+        source,
+        &doc,
+        slot,
+        &goal,
+        &events,
+        &query.order,
+        &query.allowed,
+    );
+    let proposal = search
+        .proposal
+        .expect("Binary must replay using the candidate terms");
+    assert_eq!(proposal.lines.len(), 8);
+    assert!(proposal.aliases.is_empty());
+    assert_eq!(search.unused_allows.unwrap(), []);
+    assert_eq!(
+        dropped(&search.untranslatable_events),
+        [
+            (2, "partial_instantiation"),
+            (5, "partial_instantiation"),
+            (6, "partial_instantiation"),
+            (7, "unlinked_solver_term"),
+            (8, "unlinked_solver_term")
+        ]
+    );
+}
+
+#[test]
+fn a_projection_requires_its_actual_constructor() {
+    let source = "sort A
+data Tree = Leaf(A) | Other(A)
+predicate P(A)
+rule seed(x: A) { P(x) }
+theorem demo(v: A) {
+    show P(v)
+    close
+}";
+    let good = "requested (seed ($caffeine.field.Leaf.0 (Leaf v)))";
+    let bad = "requested (seed ($caffeine.field.Leaf.0 (Other v)))";
+    let replay = |event| {
+        solve(
+            source,
+            &["seed"],
+            &[("seed", &["seed"])],
+            &[event],
+            Order::new(),
+        )
+    };
+    assert_eq!(replay(good).proposal.unwrap().lines, ["use seed(v)"]);
+    let rejected = replay(bad);
+    assert!(rejected.proposal.is_none());
+    assert_eq!(
+        dropped(&rejected.untranslatable_events),
+        [(0, "untranslatable_arguments")]
+    );
+}

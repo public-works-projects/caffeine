@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod bindings;
 mod candidates;
+mod partial;
 mod terms;
 #[cfg(test)]
 mod tests;
@@ -115,17 +116,20 @@ pub fn propose(
     allowed: &Allowed,
 ) -> Search {
     let mut search = Search::default();
-    let mut hints = Candidates::new(goal, slot, allowed, existing(doc, goal).unwrap_or_default());
+    let mut hints = Candidates::new(
+        goal,
+        doc,
+        slot,
+        allowed,
+        existing(doc, goal).unwrap_or_default(),
+    );
     let trace = reachable(events, &hints, &mut search);
     hints.skolems(
         ordered(&trace, Kind::Skolem, order, &mut search),
         &mut search,
     );
     hints.substitutions(ordered(&trace, Kind::Der, order, &mut search), &mut search);
-    for item in trace.iter().filter(|item| item.kind == Kind::Requested) {
-        let terms = item.terms.iter().collect::<Vec<_>>();
-        hints.instance(item.fact, &terms, vec![item.index], &mut search);
-    }
+    partial::requested(&mut hints, &trace, &mut search);
     hints.ground_facts(&mut search);
     if let Some(retained) = minimize(source, slot, std::mem::take(&mut hints.lines), &mut search) {
         let kept = retained

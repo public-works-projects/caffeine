@@ -1,16 +1,21 @@
-use super::{Obligation, SExpr, bindings::symbol};
+use super::{BTreeSet, Obligation, SExpr, bindings::symbol};
 use caffeine_kernel::syntax::Expr;
 
 const MAX_WITNESSES_PER_USE: usize = 96;
 
 pub(super) struct Terms<'a, F> {
     goal: &'a Obligation,
+    constructors: &'a BTreeSet<&'a str>,
     witness: F,
 }
 
 impl<'a, F: Fn(&str) -> Option<&'a str>> Terms<'a, F> {
-    pub fn new(goal: &'a Obligation, witness: F) -> Self {
-        Self { goal, witness }
+    pub fn new(goal: &'a Obligation, constructors: &'a BTreeSet<&'a str>, witness: F) -> Self {
+        Self {
+            goal,
+            constructors,
+            witness,
+        }
     }
 
     pub fn arguments(&self, args: &[&SExpr<'_>]) -> Option<String> {
@@ -24,7 +29,10 @@ impl<'a, F: Fn(&str) -> Option<&'a str>> Terms<'a, F> {
         args.into_iter().map(|arg| self.term(arg)).collect()
     }
 
-    fn term(&self, node: &SExpr<'_>) -> Option<String> {
+    pub fn term(&self, node: &SExpr<'_>) -> Option<String> {
+        if let Some(field) = self.project(node) {
+            return self.term(field);
+        }
         if let (Some(raw), Some(name)) = (node.atom(), symbol(node)) {
             return self.atom(name, raw == name);
         }
@@ -43,6 +51,57 @@ impl<'a, F: Fn(&str) -> Option<&'a str>> Terms<'a, F> {
             return None;
         }
         Some(format!("{name}({})", args.join(", ")))
+    }
+
+    // The generated accessor has definite value only on its own constructor.
+    // Never project an accessor on a variable or on a different constructor.
+    fn project<'t, 's>(&self, node: &'t SExpr<'s>) -> Option<&'t SExpr<'s>> {
+        let [accessor, value] = node.list()? else {
+            return None;
+        };
+        let (ctor, field) = symbol(accessor)?
+            .strip_prefix("$caffeine.field.")?
+            .rsplit_once('.')?;
+        let (head, args) = value.list()?.split_first()?;
+        let rank = &self.goal.signatures.get(ctor)?.0;
+        if self.constructors.contains(ctor)
+            && symbol(head) == Some(ctor)
+            && args.len() == rank.len()
+        {
+            args.get(field.parse::<usize>().ok()?)
+        } else {
+            None
+        }
+    }
+
+    pub fn known_sort<'t>(&'t self, node: &SExpr<'_>) -> Option<&'t str> {
+        if let Some(field) = self.project(node) {
+            return self.known_sort(field);
+        }
+        if let Some(name) = symbol(node) {
+            let resolved = (self.witness)(name).unwrap_or(name);
+            return match resolved {
+                "true" | "false" => Some("Bool"),
+                n if decimal(n.strip_prefix('-').unwrap_or(n)) => Some("Int"),
+                n => self
+                    .goal
+                    .locals
+                    .get(n)
+                    .or_else(|| self.goal.signatures.get(n).map(|(_, sort)| sort))
+                    .map(String::as_str),
+            };
+        }
+        let (head, _) = node.list()?.split_first()?;
+        let name = symbol(head)?;
+        match name {
+            "+" | "*" | "-" => Some("Int"),
+            "not" | "and" | "or" | "=>" | "=" | "<" | ">" | "<=" | ">=" => Some("Bool"),
+            _ => self
+                .goal
+                .signatures
+                .get(name)
+                .map(|(_, sort)| sort.as_str()),
+        }
     }
 
     fn atom(&self, name: &str, plain: bool) -> Option<String> {
@@ -66,6 +125,13 @@ impl<'a, F: Fn(&str) -> Option<&'a str>> Terms<'a, F> {
     }
 }
 
+pub(super) fn fresh_application<'a>(node: &SExpr<'a>) -> Option<&'a str> {
+    let (head, args) = node.list()?.split_first()?;
+    let name = symbol(head)?;
+    let (stem, number) = name.rsplit_once('!')?;
+    (!args.is_empty() && !stem.is_empty() && decimal(number)).then_some(name)
+}
+
 fn decimal(name: &str) -> bool {
     !name.is_empty() && name.bytes().all(|c| c.is_ascii_digit())
 }
@@ -82,31 +148,54 @@ fn builtin(name: &str, args: &[String]) -> Option<String> {
     }
 }
 
-pub(super) fn witnesses_after(mut formula: &Expr, args: usize) -> Option<usize> {
+pub(super) fn witnesses_after(formula: &Expr, args: usize) -> Option<usize> {
+    witness_sorts_after(formula, args).map(|sorts| sorts.len())
+}
+
+pub(super) fn leading_sorts(mut formula: &Expr) -> Vec<&str> {
+    let mut sorts = Vec::new();
+    while let Expr::Forall(param, body) = formula {
+        sorts.push(param.sort.as_str());
+        formula = body;
+    }
+    sorts
+}
+
+pub(super) fn witness_sorts_after<'a>(mut formula: &'a Expr, args: usize) -> Option<Vec<&'a str>> {
     for _ in 0..args {
         let Expr::Forall(_, body) = formula else {
             return None;
         };
         formula = body;
     }
-    witness_count(formula, true).filter(|count| *count <= MAX_WITNESSES_PER_USE)
+    let mut sorts = Vec::new();
+    witness_sorts(formula, true, &mut sorts)?;
+    Some(sorts)
 }
 
 // Mirror only the syntactic polarity used by CLOSE-WITNESS. Replay alone
 // decides whether the specialization and generated names produce valid uses.
-fn witness_count(formula: &Expr, positive: bool) -> Option<usize> {
+fn witness_sorts<'a>(formula: &'a Expr, positive: bool, sorts: &mut Vec<&'a str>) -> Option<()> {
     match formula {
         Expr::Forall(_, _) if positive => None,
-        Expr::Forall(_, body) => Some(1 + witness_count(body, positive)?),
+        Expr::Forall(param, body) => {
+            if sorts.len() == MAX_WITNESSES_PER_USE {
+                return None;
+            }
+            sorts.push(&param.sort);
+            witness_sorts(body, positive, sorts)
+        }
         Expr::Or(left, right) => {
-            Some(witness_count(left, positive)? + witness_count(right, positive)?)
+            witness_sorts(left, positive, sorts)?;
+            witness_sorts(right, positive, sorts)
         }
         Expr::Imp(left, right) => {
-            Some(witness_count(left, !positive)? + witness_count(right, positive)?)
+            witness_sorts(left, !positive, sorts)?;
+            witness_sorts(right, positive, sorts)
         }
-        Expr::Eq(left, right) => (ground(left) && ground(right)).then_some(0),
-        Expr::App(_, args) => args.iter().all(ground).then_some(0),
-        Expr::Name(_) | Expr::False => Some(0),
+        Expr::Eq(left, right) => (ground(left) && ground(right)).then_some(()),
+        Expr::App(_, args) => args.iter().all(ground).then_some(()),
+        Expr::Name(_) | Expr::False => Some(()),
     }
 }
 
