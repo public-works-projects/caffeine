@@ -72,6 +72,7 @@ impl Context<'_> {
         let omitted = self.omitted_notes(&exported.reserved);
         Ok(CloseCase {
             goal: exported,
+            needs_search: open.is_some(),
             open,
             steps: Vec::new(),
             effects: notes.finish(),

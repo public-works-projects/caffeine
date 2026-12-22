@@ -201,7 +201,7 @@ impl Inspection<'_> {
                 .and_then(|()| query::lower(&current, &case.goal, self.limit))
                 .unwrap_or_else(query::Query::unavailable);
             let mut page = initial(&case, &q, self.doc, &self.dependencies);
-            if case.open.is_some() {
+            if case.needs_search {
                 if self.suggest {
                     let source = &self.working;
                     match suggest_case(source, &parse(source)?, &case, &q, &mut page, solver) {

@@ -84,7 +84,7 @@ fn replay(source: &str, slot: &Slot, candidates: &[Candidate]) -> Option<bool> {
     let doc = parser::parse(&text).ok()?;
     let cases = close_cases(&doc.decls, &slot.theorem).ok()?;
     let case = cases.iter().find(|c| c.goal.case == slot.case)?;
-    Some(case.open.is_none())
+    Some(!case.needs_search)
 }
 
 pub fn complete_without_search(source: &str, slot: &Slot) -> bool {

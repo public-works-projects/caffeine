@@ -26,6 +26,9 @@ pub struct Obligation {
 pub struct CloseCase {
     pub goal: Obligation,
     pub open: Option<String>,
+    /// A locally complete arm can still be open because its group is unfinished.
+    /// This flag guides editing only. It cannot certify the group.
+    pub needs_search: bool,
     pub steps: Vec<String>,
     /// Ground facts and local witnesses contributed by each validated use.
     pub effects: Vec<String>,

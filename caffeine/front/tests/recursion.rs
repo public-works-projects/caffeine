@@ -152,3 +152,22 @@ proof unsupported { close }";
             .contains("unspecified")
     );
 }
+
+#[test]
+fn collect_edits_across_members_before_checking_the_whole_group() {
+    use caffeine_front::service::suggest_source;
+    let source = TREES.replace("            close\n", "");
+    let reply: Value =
+        serde_json::from_str(&suggest_source(&source, |_| panic!("no search needed"))).unwrap();
+    assert_eq!(reply["checked"], false, "{reply}");
+    let cases = reply["cases"].as_array().unwrap();
+    assert_eq!(cases.len(), 4);
+    assert!(cases.iter().all(|c| c["checked"] == false));
+    let proposal = reply["proposal"].as_str().expect("a joint proposal");
+    assert_eq!(check(proposal)["checked"], true);
+    let broken = source.replace("use treeIdentity(t)", "");
+    let invalid: Value =
+        serde_json::from_str(&suggest_source(&broken, |_| Err("no evidence".into()))).unwrap();
+    assert_eq!(invalid["checked"], false);
+    assert!(invalid["proposal"].is_null());
+}
