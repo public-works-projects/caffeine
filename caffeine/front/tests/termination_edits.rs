@@ -79,6 +79,18 @@ proof g {
     );
     assert_eq!(response["edited"], expected);
     assert_eq!(response["edited_checked"], true, "{response}");
+
+    let annotated = source.replace(
+        "decreases n rank 1",
+        "decreases n // why λ\r\n        rank 1",
+    );
+    let with_comment = expected.replace(
+        "decreases n // retain",
+        "// why λ\r\n    decreases n // retain",
+    );
+    let response = reply(&annotated);
+    assert_eq!(response["edited"], with_comment);
+    assert_eq!(response["edited_checked"], true);
 }
 
 #[test]

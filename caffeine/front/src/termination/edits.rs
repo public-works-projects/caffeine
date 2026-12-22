@@ -46,7 +46,7 @@ impl<'a> Proposals<'a> {
                 let replacement = if range.is_empty() {
                     insertion(self.source, range.start, self.newline, line)
                 } else {
-                    line.clone()
+                    replace_measure(self.source, range.start, old, self.newline, line)
                 };
                 edits.push(Edit { range, replacement });
             }
@@ -63,6 +63,24 @@ impl<'a> Proposals<'a> {
         value["edited_status"] = json!(status);
         value["edited_checked"] = json!(status.map(|status| status == "checked"));
     }
+}
+
+// A continued measure can contain line comments. Keep them in order above
+// the new measure. The trailing comment is outside the parser-owned span.
+fn replace_measure(source: &str, at: usize, old: &str, newline: &str, line: &str) -> String {
+    let prefix = source[..at].rsplit(['\r', '\n']).next().unwrap_or("");
+    let indent = &prefix[..prefix.len() - prefix.trim_start().len()];
+    let mut text = String::new();
+    for comment in parser::tokenize(old)
+        .into_iter()
+        .filter(|t| t.kind == parser::LexemeKind::Comment)
+    {
+        text.push_str(comment.text);
+        text.push_str(newline);
+        text.push_str(indent);
+    }
+    text.push_str(line);
+    text
 }
 
 fn insertion(source: &str, at: usize, newline: &str, line: &str) -> String {

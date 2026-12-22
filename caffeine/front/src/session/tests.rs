@@ -85,6 +85,23 @@ fn missing_close_needs_an_edit_even_on_reflexivity() {
     assert_eq!(run(accepted, false).unwrap()["checked"], true);
 }
 
+fn pair_suggestion(src: &str, events: &[String]) -> hints::Proposal {
+    let doc = parse(src).unwrap();
+    let goal = close_cases(&doc.decls, "pair").unwrap().remove(0).goal;
+    let q = query::lower(&doc, &goal, 1000).unwrap();
+    hints::propose(
+        src,
+        &doc,
+        &doc.slots[0],
+        &goal,
+        events,
+        &q.order,
+        &q.allowed,
+    )
+    .proposal
+    .unwrap()
+}
+
 #[test]
 fn multibinder_substitutions_follow_binder_order_not_callback_order() {
     let src = "sort A
@@ -103,26 +120,13 @@ proof pair {
     allow no
     close
 }";
-    let doc = parse(src).unwrap();
-    let goal = close_cases(&doc.decls, "pair").unwrap().remove(0).goal;
-    let q = query::lower(&doc, &goal, 1000).unwrap();
     let events = [
         "skolem (pairFact y y!0)",
         "skolem (pairFact x x!1)",
         "requested (no x!1 y!0)",
     ]
     .map(String::from);
-    let lines = hints::propose(
-        src,
-        &doc,
-        &doc.slots[0],
-        &goal,
-        &events,
-        &q.order,
-        &q.allowed,
-    )
-    .proposal
-    .unwrap();
+    let lines = pair_suggestion(src, &events);
     assert_eq!(
         lines.aliases,
         ["x!1 ↦ xa · proposed witness", "y!0 ↦ xb · proposed witness"]
@@ -132,20 +136,8 @@ proof pair {
         "pairFact: exists x: A, y: B. P(x, y)",
         "constant a: A\n    constant b: B\n    P(a, b)",
     );
-    let doc = parse(&src).unwrap();
-    let goal = close_cases(&doc.decls, "pair").unwrap().remove(0).goal;
     let events = ["der (no y b)", "der (no x a)"].map(String::from);
-    let lines = hints::propose(
-        &src,
-        &doc,
-        &doc.slots[0],
-        &goal,
-        &events,
-        &q.order,
-        &q.allowed,
-    )
-    .proposal
-    .unwrap();
+    let lines = pair_suggestion(&src, &events);
     assert_eq!(lines.lines, ["use no(a, b)"]);
 }
 

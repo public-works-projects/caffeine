@@ -16,7 +16,7 @@ mod tests;
 
 use crate::parser::{self, Document};
 use caffeine_discovery::{Observation, solve_close};
-use caffeine_kernel::{CloseCase, check, check_detailed, close_cases, syntax::DeclKind};
+use caffeine_kernel::{CloseCase, check, check_detailed, close_cases};
 use serde_json::{Value, json};
 
 pub use stages::{Options, Stage, search};
@@ -133,6 +133,28 @@ struct Inspection<'a> {
 }
 
 impl Inspection<'_> {
+    fn visit(
+        &mut self,
+        selected: Option<&str>,
+        summary: &str,
+        solver: &mut Solver<'_>,
+    ) -> Result<(), String> {
+        let proofs = crate::termination::proofs(self.doc);
+        for (i, decl) in proofs.iter().enumerate() {
+            let proceed = self.theorem(&decl.name, i + 1 < proofs.len(), solver)?;
+            if selected == Some(&decl.name) {
+                return Ok(());
+            }
+            if !proceed {
+                break;
+            }
+        }
+        if let Some(name) = selected {
+            return Err(format!("Cannot reach theorem '{name}': {summary}"));
+        }
+        Ok(())
+    }
+
     // Pin ranges to the submitted document. Later theorems are evaluated
     // against the tentatively edited prefix and must retain that dependency.
     fn theorem(
@@ -201,25 +223,7 @@ fn evaluate(
         limit,
         suggest,
     };
-    let mut found = selected.is_none();
-    let theorems = doc
-        .decls
-        .iter()
-        .filter(|d| matches!(&d.kind, DeclKind::Theorem {proof,..} if !matches!(proof.kind,caffeine_kernel::syntax::ProofKind::Todo)));
-    let last = theorems.clone().next_back().map(|d| &d.name);
-    for d in theorems {
-        let can_continue = inspection.theorem(&d.name, Some(&d.name) != last, solver)?;
-        if selected == Some(&d.name) {
-            found = true;
-            break;
-        }
-        if !can_continue {
-            break;
-        }
-    }
-    if !found && let Some(name) = selected {
-        return Err(format!("Cannot reach theorem '{name}': {summary}"));
-    }
+    inspection.visit(selected, &summary, solver)?;
     let Inspection {
         mut pages, working, ..
     } = inspection;
