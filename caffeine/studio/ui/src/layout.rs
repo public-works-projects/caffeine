@@ -13,7 +13,7 @@ use web_sys::console;
 use crate::{
     area::Area,
     commands::{self as command, Direction, neighbour},
-    storage,
+    examples, storage,
     workspace::Workspace,
 };
 
@@ -160,14 +160,8 @@ impl Workspace {
         log("layout reset".to_owned());
     }
 
-    /// Put the bundled example in place of the text. Every Source view takes
-    /// it as one edit, so undo there brings the replaced text back.
     fn load_example(&mut self, cx: &mut Context<Self>) {
-        let document = self.env.ctx.document.clone();
-        document.update(cx, |document, cx| {
-            document.set_source(crate::EXAMPLE.into(), cx)
-        });
-        log("example loaded: twice".to_owned());
+        examples::load(&self.env.ctx.document.clone(), examples::FIRST, cx);
     }
 
     /// Attach every area command to the window's root element.

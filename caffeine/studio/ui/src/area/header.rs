@@ -18,7 +18,9 @@ use super::{Area, HEADER_HEIGHT, controls};
 use crate::commands::{
     CloseArea, LoadExample, ResetLayout, SplitDown, SplitRight, SwapWithNext, ToggleMaximise,
 };
+use crate::document::Document;
 use crate::editor::{Control, EditorTypes};
+use crate::examples;
 
 /// What follows the pointer while an area is dragged.
 struct Ghost(SharedString);
@@ -68,6 +70,16 @@ fn returning(mut control: Control, editor: &FocusHandle) -> Control {
         window.defer(cx, move |window, cx| editor.focus(window, cx));
     });
     control
+}
+
+/// Every example after the first, which has a command and a key of its own.
+fn example_items(menu: PopupMenu, document: &Entity<Document>) -> PopupMenu {
+    let rest = examples::ALL.iter().enumerate().skip(examples::FIRST + 1);
+    rest.fold(menu, |menu, (index, (name, _))| {
+        let document = document.clone();
+        let item = PopupMenuItem::new(format!("Load example: {name}"));
+        menu.item(item.on_click(move |_, _, cx| examples::load(&document, index, cx)))
+    })
 }
 
 impl Area {
@@ -141,6 +153,7 @@ impl Area {
     ) -> impl IntoElement + use<> {
         let target = self.editor.focus_handle(cx);
         let (area, kinds, shown) = (cx.weak_entity(), self.env.types.clone(), self.kind());
+        let document = self.env.ctx.document.clone();
         let zoom = if self.maximised {
             "Restore"
         } else {
@@ -156,7 +169,7 @@ impl Area {
                     true => type_items(menu.label("Editor type"), &kinds, shown, &area).separator(),
                     false => menu,
                 };
-                (controls
+                let menu = (controls
                     .iter()
                     .fold(menu.scrollable(true), controls::section))
                 .action_context(target.clone())
@@ -168,7 +181,10 @@ impl Area {
                 .menu("Close area", Box::new(CloseArea))
                 .separator()
                 .menu("Reset layout", Box::new(ResetLayout))
-                .menu("Load example: twice", Box::new(LoadExample))
+                .separator()
+                .label("Examples")
+                .menu("Load example: twice", Box::new(LoadExample));
+                example_items(menu, &document)
             })
     }
 

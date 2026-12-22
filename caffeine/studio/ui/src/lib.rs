@@ -11,6 +11,7 @@ mod commands;
 mod controls;
 mod document;
 mod editor;
+mod examples;
 mod facts;
 mod layout;
 mod module;
@@ -38,9 +39,6 @@ use gpui_kit::{
 };
 use wasm_bindgen::prelude::*;
 
-/// The reference example shown when the studio opens.
-pub(crate) const EXAMPLE: &str = include_str!("../../examples/twice.caf");
-
 const EXAMPLE_NAME: &str = "twice.caf";
 
 /// GPUI Web hard-wires its `.SystemUIFont` alias, the last-resort family, to
@@ -53,7 +51,7 @@ const SOURCE_FONT: &str = "Source Code Pro";
 /// The example source, for the `?selftest` mode of start.js.
 #[wasm_bindgen]
 pub fn example_source() -> String {
-    EXAMPLE.to_owned()
+    examples::ALL[examples::FIRST].1.to_owned()
 }
 
 /// Open the studio on `source`; without one, on the text kept from the last
@@ -73,7 +71,7 @@ pub fn run(source: Option<String>) {
     };
     let (source, old) = match source {
         Some(source) => (source, false),
-        None => kept().unwrap_or_else(|| (EXAMPLE.to_owned(), false)),
+        None => kept().unwrap_or_else(|| (examples::ALL[examples::FIRST].1.to_owned(), false)),
     };
     platform::web_init();
     let platform = Rc::new(WebPlatform::new_with_backend(
