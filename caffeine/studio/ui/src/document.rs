@@ -7,6 +7,8 @@
 mod discovery;
 mod place;
 
+pub use place::Standing;
+
 use std::{cell::Cell, mem, rc::Rc, time::Duration};
 
 use gpui_kit::{Context, SharedString, Task};
@@ -122,7 +124,6 @@ impl Document {
             _discover: None,
             place: place::Place::default(),
         };
-        this.outline(cx);
         this.check_after(Duration::ZERO, cx);
         this
     }
@@ -183,7 +184,7 @@ impl Document {
         }
         self.source = source;
         self.revision += 1;
-        self.outline(cx);
+        self.relocate(cx);
         self.check_after(DEBOUNCE, cx);
     }
 

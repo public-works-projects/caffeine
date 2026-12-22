@@ -1,23 +1,23 @@
 //! The focus: the proof, and within it the arm, that the cursor of the
-//! source editor last used is in. Every view of one proof or one case shows
-//! what belongs to it.
+//! source editor last used is in, with what the language says is in scope
+//! at that cursor. Every view of one proof or one case shows what belongs
+//! to it.
 //!
-//! The lookup is the one function `at`. It reads the worker's outline of
-//! the text; a finer answer for the cursor from the language itself (a line
-//! within a proof, with the facts in scope there) takes its place without
-//! any view changing.
+//! The lookup is the one function `read`, over the language's own answer
+//! for a cursor. No view asks anything else where the cursor is.
 
 use std::ops::Range;
 
 use serde::Deserialize;
 
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+/// The innermost arm around the cursor, or the whole proof outside every arm.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Focus {
     pub spec: String,
     /// The arms entered, outermost first; empty outside every arm.
-    #[serde(default)]
     pub path: Vec<String>,
-    /// Half-open, in zero-based UTF-8 bytes of the text it was found in.
+    /// From the pattern, or the proof's first word, through the closing
+    /// brace. Half-open, in zero-based UTF-8 bytes of the text asked about.
     pub span: Span,
 }
 
@@ -27,32 +27,99 @@ pub struct Span {
     pub end: usize,
 }
 
-/// The proofs of one text and their arms. Empty for a text that has none
-/// or does not parse.
-#[derive(Default, Deserialize)]
-pub struct Outline {
+/// What is in scope at one cursor.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Scope {
+    pub focus: Focus,
+    /// The statement the cursor is on; empty between statements.
+    pub line: Span,
+    /// In the order they came into scope.
+    pub facts: Vec<Fact>,
+    pub goals: Vec<Goal>,
+    /// The specs the search may use here.
+    pub allows: Vec<Allow>,
+    /// Why replay stopped before the cursor. What is listed is then the
+    /// state the rejected step was given.
+    pub error: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Fact {
+    pub kind: String,
+    pub label: Option<String>,
+    pub text: String,
+    /// Where the text brings it in, when that is one place.
+    pub span: Option<Span>,
+    /// Private working towards the goal, not a fact later steps may use.
     #[serde(default)]
-    scopes: Vec<Focus>,
-    #[serde(default)]
+    pub local_to_goal: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Goal {
+    pub kind: String,
+    pub text: String,
+    /// Zero-based among the arm's statement checks; none for the result.
+    pub check_index: Option<usize>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Allow {
+    pub name: String,
+    pub span: Span,
+}
+
+/// The language's answer for one cursor.
+pub enum Point {
+    Scope(Scope),
+    /// The cursor is in no proof.
+    Outside,
+    /// There is no answer, and why, in the language's words.
+    Unavailable(String),
+}
+
+/// The reply as the language serialises it.
+#[derive(Deserialize)]
+struct Raw {
     status: String,
+    #[serde(default)]
+    spec: String,
+    #[serde(default)]
+    path: Vec<String>,
+    span: Option<Span>,
+    scope_span: Option<Span>,
+    #[serde(default)]
+    facts: Vec<Fact>,
+    #[serde(default)]
+    goals: Vec<Goal>,
+    #[serde(default)]
+    allows: Vec<Allow>,
+    error: Option<String>,
 }
 
-impl Outline {
-    /// The worker's outline, when the text has one.
-    pub fn parse(json: &str) -> Option<Self> {
-        let outline: Self = serde_json::from_str(json).ok()?;
-        (outline.status == "outline").then_some(outline)
+/// Read the language's answer for a cursor: the one lookup of the focus.
+pub fn read(json: &str) -> Point {
+    let raw: Raw = match serde_json::from_str(json) {
+        Ok(raw) => raw,
+        Err(err) => return Point::Unavailable(format!("unreadable reply: {err}")),
+    };
+    match (raw.status.as_str(), raw.span, raw.scope_span) {
+        ("scope", Some(line), Some(span)) => Point::Scope(Scope {
+            focus: Focus {
+                spec: raw.spec,
+                path: raw.path,
+                span,
+            },
+            line,
+            facts: raw.facts,
+            goals: raw.goals,
+            allows: raw.allows,
+            error: raw.error,
+        }),
+        ("outside", _, _) => Point::Outside,
+        ("unavailable", _, _) => Point::Unavailable(raw.error.unwrap_or_default()),
+        (status, _, _) => Point::Unavailable(format!("a reply of status `{status}`")),
     }
-}
-
-/// What a cursor at byte `offset` of the outlined text is in: the smallest
-/// scope around it. `None` outside every proof.
-pub fn at(outline: &Outline, offset: usize) -> Option<Focus> {
-    let around = outline
-        .scopes
-        .iter()
-        .filter(|scope| scope.span.range().contains(&offset));
-    around.min_by_key(|scope| scope.span.range().len()).cloned()
 }
 
 impl Span {

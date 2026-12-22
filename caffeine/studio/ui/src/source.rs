@@ -16,7 +16,7 @@ use gpui_kit::{
         ActiveTheme,
         input::{
             Editor as CodeEditor, EditorState, GutterDecoration, GutterDecorationCollection,
-            InputEvent,
+            InputEvent, RangeDecoration, RangeDecorationCollection, RangeDecorationStyle,
         },
     },
     prelude::*,
@@ -27,9 +27,16 @@ use serde_json::{Value, json};
 use crate::{
     document::Document,
     editor::{Editor, EditorCtx},
-    focus::Focus,
+    focus::{Focus, Span},
     tokens,
 };
+
+#[derive(Default, PartialEq)]
+struct Marked {
+    focus: Option<Focus>,
+    line: Option<Span>,
+    pointed: Option<Span>,
+}
 
 pub struct SourceEditor {
     document: Entity<Document>,
@@ -38,9 +45,14 @@ pub struct SourceEditor {
     revision: u64,
     /// The cursor as the document was last told it.
     caret: usize,
-    /// The gutter bar beside the focus, and the focus it was drawn for.
+    /// The gutter bars beside the focus and the statement the cursor is
+    /// on, the part of the text another view points out, and what all of
+    /// them were last drawn for.
     marks: GutterDecorationCollection,
-    marked: Option<Focus>,
+    pointer: RangeDecorationCollection,
+    marked: Marked,
+    /// The last request to move the cursor that was seen.
+    jumped: u64,
     _subscriptions: [Subscription; 3],
 }
 
@@ -68,7 +80,10 @@ impl Editor for SourceEditor {
                 tokens::install(&mut input, checker, cx);
             }
             input.set_selected_range(caret..caret, cx);
-            marks = Some(input.create_gutter_decorations_collection(Vec::new(), cx));
+            marks = Some((
+                input.create_gutter_decorations_collection(Vec::new(), cx),
+                input.create_range_decorations_collection(Vec::new(), cx),
+            ));
             input
         });
         let edits = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, _, cx| {
@@ -85,15 +100,20 @@ impl Editor for SourceEditor {
         });
         let changes = cx.observe_in(&document, window, |this, _, window, cx| {
             this.pull(window, cx);
+            this.jump(window, cx);
             this.mark(cx);
         });
+        let (marks, pointer) = marks.expect("the input was built");
+        let jumped = document.read(cx).jump().0;
         let mut this = Self {
             document,
             input,
             revision,
             caret,
-            marks: marks.expect("the input was built"),
-            marked: None,
+            marks,
+            pointer,
+            marked: Marked::default(),
+            jumped,
             _subscriptions: [edits, changes, moves],
         };
         this.report(true, cx);
@@ -136,18 +156,62 @@ impl SourceEditor {
             .update(cx, |document, cx| document.set_cursor(view, cursor, cx));
     }
 
-    /// Draw the gutter bar beside the focus, when the focus has changed.
+    /// Draw what the document's focus asks for, when that has changed: a
+    /// bar beside the focused proof or arm, a stronger one beside the
+    /// statement the cursor is on, and a fill over what another view
+    /// points out. Places read for an older text are left as they are,
+    /// where the kit has kept them on their lines.
     fn mark(&mut self, cx: &mut Context<Self>) {
-        let focus = self.document.read(cx).focus().cloned();
-        if focus == self.marked {
+        let document = self.document.read(cx);
+        let wanted = match document.scope().filter(|_| document.scope_current()) {
+            Some(scope) => Marked {
+                focus: Some(scope.focus.clone()),
+                line: Some(scope.line).filter(|line| !line.range().is_empty()),
+                pointed: document.pointed(),
+            },
+            None => Marked {
+                pointed: None,
+                ..std::mem::take(&mut self.marked)
+            },
+        };
+        if wanted == self.marked {
             return;
         }
-        let color = cx.theme().primary.opacity(0.7);
-        let bars = focus
-            .iter()
-            .map(|focus| GutterDecoration::new(focus.span.range()).with_color(color));
+        let primary = cx.theme().primary;
+        let bar = |span: Span, opacity| {
+            GutterDecoration::new(span.range()).with_color(primary.opacity(opacity))
+        };
+        let around = wanted.focus.iter().map(|focus| bar(focus.span, 0.45));
+        let bars = around.chain(wanted.line.map(|line| bar(line, 1.)));
         self.marks.set(bars.collect(), cx);
-        self.marked = focus;
+        let fill = wanted.pointed.map(|span| {
+            RangeDecoration::new(span.range())
+                .with_style(RangeDecorationStyle::Fill)
+                .with_color(primary.opacity(0.3))
+        });
+        self.pointer.set(fill.into_iter().collect(), cx);
+        self.marked = wanted;
+    }
+
+    /// Put the cursor where the document was asked to have it, in the view
+    /// whose cursor counts, and take the keyboard.
+    fn jump(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (asked, offset) = self.document.read(cx).jump();
+        if asked == self.jumped {
+            return;
+        }
+        self.jumped = asked;
+        let view = self.document.read(cx).cursor_view();
+        if view.is_some_and(|view| view != cx.entity_id()) {
+            return;
+        }
+        self.input.update(cx, |input, cx| {
+            let offset = offset.min(input.value().len());
+            input.set_selected_range(offset..offset, cx);
+        });
+        let keyboard = self.input.focus_handle(cx);
+        window.focus(&keyboard, cx);
+        self.report(true, cx);
     }
 
     /// Bring this view up to date with the document, keeping its own caret.

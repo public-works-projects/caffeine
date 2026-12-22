@@ -29,7 +29,7 @@ pub enum Ask {
     Check,
     Tokens,
     Termination,
-    Outline,
+    Scope,
     Suggest,
     Specialization,
 }
@@ -40,7 +40,7 @@ impl Ask {
             Self::Check => "check",
             Self::Tokens => "tokens",
             Self::Termination => "termination",
-            Self::Outline => "outline",
+            Self::Scope => "scope",
             Self::Suggest => "suggest",
             Self::Specialization => "specialization",
         }
@@ -92,6 +92,16 @@ impl Module {
 
     /// Send `source` to one entry of the module; the receiver yields its reply.
     pub fn request(&self, ask: Ask, source: &str) -> oneshot::Receiver<Outcome> {
+        self.request_at(ask, source, None)
+    }
+
+    /// The same, about the place at byte `offset` of `source`.
+    pub fn request_at(
+        &self,
+        ask: Ask,
+        source: &str,
+        offset: Option<usize>,
+    ) -> oneshot::Receiver<Outcome> {
         let id = self.next_id.replace(self.next_id.get().wrapping_add(1));
         let (sender, receiver) = oneshot::channel();
         console::log_1(
@@ -102,7 +112,7 @@ impl Module {
             )
             .into(),
         );
-        match self.post(id, ask, source) {
+        match self.post(id, ask, source, offset) {
             Ok(()) => {
                 self.pending.borrow_mut().insert(id, sender);
             }
@@ -113,11 +123,14 @@ impl Module {
         receiver
     }
 
-    fn post(&self, id: u32, ask: Ask, source: &str) -> Result<(), JsValue> {
+    fn post(&self, id: u32, ask: Ask, source: &str, offset: Option<usize>) -> Result<(), JsValue> {
         let message = Object::new();
         Reflect::set(&message, &"id".into(), &id.into())?;
         Reflect::set(&message, &"kind".into(), &ask.kind().into())?;
         Reflect::set(&message, &"source".into(), &source.into())?;
+        if let Some(offset) = offset {
+            Reflect::set(&message, &"offset".into(), &(offset as u32).into())?;
+        }
         self.worker.post_message(&message)
     }
 }
