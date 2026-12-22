@@ -109,8 +109,8 @@ impl TerminationEditor {
         self.asked == Some(self.document.read(cx).revision())
     }
 
-    /// Put the proposed lines into the text, as one edit. A reply for an
-    /// older text is never applied.
+    /// Put the reply's edited text in place of the text, as one edit. A
+    /// reply for an older text is never applied.
     fn insert(&mut self, cx: &mut Context<Self>) {
         let Search::Answered(reply) = &self.search else {
             return;
@@ -164,13 +164,12 @@ impl TerminationEditor {
         }
         let theme = cx.theme();
         let row = div().flex().flex_wrap().items_center().gap_2();
-        if !reply.insertable() {
-            let why = "Not inserted for you: a measure is already stated, or the lines \
-                       could not be placed.";
+        if reply.edited.is_none() {
+            let why = "Not inserted for you: the reply has no edited text for these lines.";
             return Some(row.text_color(theme.muted_foreground).child(why));
         }
-        let (effect, color) = match reply.edited_status.as_deref() {
-            Some("checked") => ("With these lines the text is Checked.", theme.success),
+        let (effect, color) = match reply.edited_checked {
+            Some(true) => ("With these lines the text is Checked.", theme.success),
             _ => (
                 "With these lines the text is still not Checked.",
                 theme.warning,

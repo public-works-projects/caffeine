@@ -1,4 +1,4 @@
-//! The termination reply, as the worker serialises it. No language logic here.
+//! The termination reply, as the language serialises it. No language logic here.
 
 use std::collections::BTreeMap;
 
@@ -12,10 +12,10 @@ pub struct Recursion {
     pub groups: Vec<Group>,
     #[serde(default)]
     pub partial_definitions: Vec<Partial>,
-    /// The text with every proposed line in place, when the worker could
-    /// place them, and the checker's status for that text.
+    /// The whole text with every proposed line in place, and whether that
+    /// text is Checked. Both absent when the reply proposes no edit.
     pub edited: Option<String>,
-    pub edited_status: Option<String>,
+    pub edited_checked: Option<bool>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -37,6 +37,9 @@ pub struct Group {
     pub error: Option<Place>,
     /// A `decreases` line for each member, when the search found them.
     pub proposal: Option<BTreeMap<String, String>>,
+    /// Whether the group is checked as the text stands. A checked group is
+    /// offered no edit.
+    pub checked: Option<bool>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -45,7 +48,6 @@ pub struct Row {
     pub callee: String,
     pub case: Option<String>,
     pub line: usize,
-    pub column: usize,
     #[serde(default)]
     pub implicit: bool,
     /// One row per argument of the callee, one cell per parameter of the
@@ -64,11 +66,5 @@ pub struct Partial {
 impl Recursion {
     pub fn parse(json: &str) -> Result<Self, String> {
         serde_json::from_str(json).map_err(|err| format!("unreadable reply: {err}"))
-    }
-
-    /// Whether the proposed lines can be inserted: the worker placed them
-    /// and the text they give is still read by the checker.
-    pub fn insertable(&self) -> bool {
-        self.edited.is_some() && self.edited_status.as_deref() != Some("input-error")
     }
 }

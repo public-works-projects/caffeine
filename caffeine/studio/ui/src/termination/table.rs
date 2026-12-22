@@ -6,6 +6,7 @@ use gpui_kit::{component::ActiveTheme, prelude::*, *};
 use crate::recursion::{Group, Row};
 
 const NONE: &str = "No proposal: no certificate was found within this search.";
+const CHECKED: &str = "Checked as it stands: no edit is offered.";
 
 pub fn group(group: &Group, cx: &App) -> Div {
     let theme = cx.theme();
@@ -38,6 +39,7 @@ pub fn group(group: &Group, cx: &App) -> Div {
                             .child(line.clone()),
                     )
             })),
+        None if group.checked == Some(true) => dim(CHECKED, cx),
         None => dim(NONE, cx),
     };
     div()
