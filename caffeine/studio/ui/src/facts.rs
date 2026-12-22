@@ -47,16 +47,16 @@ fn open_goal(reply: &Reply) -> Option<&Diagnostic> {
 
 /// The header strip: which goal, how many rows, and the reply's qualifiers.
 fn strip(goal: &Diagnostic, notes: &mut Notes) {
-    let mut line = format!("theorem {}", goal.theorem.as_deref().unwrap_or_default());
+    let mut line = format!("spec {}", goal.theorem.as_deref().unwrap_or_default());
     if let Some(case) = &goal.case {
         line.push_str(&format!(", case {case}"));
     }
     let Some(assignment) = &goal.assignment else {
+        // Constraints may be retained with no assignment to show for them;
+        // the diagnostic then says what the goal still needs.
         notes.push((line, Tone::Plain));
-        notes.push((
-            "No ground constraints were retained.".to_owned(),
-            Tone::Muted,
-        ));
+        notes.push(("No assignment to display.".to_owned(), Tone::Muted));
+        notes.push((goal.message.clone(), Tone::Plain));
         return;
     };
     line.push_str(&format!(" · rows {}", assignment.values.len()));

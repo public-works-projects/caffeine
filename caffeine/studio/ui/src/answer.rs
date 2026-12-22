@@ -133,7 +133,7 @@ impl Render for AnswerEditor {
                 .font_family(mono.clone())
                 .child(theorem.statement.clone());
             (div().flex().flex_wrap().gap_x_2())
-                .child(format!("theorem {}", theorem.name))
+                .child(format!("spec {}", theorem.name))
                 .child(statement)
                 .children(rests_on(theorem).map(|rests| div().text_color(dim).child(rests)))
         });
