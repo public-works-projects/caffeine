@@ -1,7 +1,7 @@
 use super::{
     Names, Proof, Weights, linear_line,
     polynomial::Polynomial,
-    source::{SourceRow, as_row, rendered},
+    source::{Row, SourceRow, as_row, rendered},
 };
 use caffeine_kernel::Obligation;
 use num_bigint::{BigInt, Sign};
@@ -18,12 +18,7 @@ pub(super) fn from_source(
     accept: &mut impl FnMut(&[String]) -> bool,
 ) -> Option<Proof> {
     if let Some(target) = as_row(goal, &goal.goal)
-        && target.poly.is_constant()
-        && (if target.equality {
-            target.poly.offset() == 0.into()
-        } else {
-            !target.contradiction()
-        })
+        && target.proved_by_norm()
         && let Some(text) = rendered(goal, &goal.goal)
     {
         let lines = vec![format!("arith {label}: {text} by norm")];
@@ -61,6 +56,22 @@ fn input_rows(source: &[SourceRow]) -> Vec<Combination> {
         }
     }
     rows
+}
+
+pub(super) fn prove_bound(source: &[SourceRow], target: Row) -> Option<Weights> {
+    // AR-LIN / [BrockschmidtEtAl2017], Brockschmidt et al., CADE 2017,
+    // §5.1. For the integer bound p >= 0, combine ambient rows with
+    // the synthetic -p-1 >= 0. A contradiction S-p-1 = c < 0 with
+    // synthetic weight one yields p = S + (-c-1), a valid weakening.
+    const NEGATED_ATOM: &str = "$negative_decrease_atom";
+    let negative = target.negated()?;
+    let mut input = input_rows(source);
+    input.push(Combination::input(NEGATED_ATOM.into(), negative.poly, 1));
+    let mut weights = linear::contradiction(&input)?.weights;
+    if weights.remove(NEGATED_ATOM)? != BigInt::from(1) || weights.is_empty() {
+        return None;
+    }
+    Some(weights)
 }
 
 fn solve(

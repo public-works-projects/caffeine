@@ -12,6 +12,10 @@ pub(super) struct Row {
 }
 
 impl Row {
+    pub(super) fn proved_by_norm(&self) -> bool {
+        self.poly.is_constant() && !self.contradiction()
+    }
+
     pub(super) fn negated(self) -> Option<Self> {
         if self.equality {
             return None;
@@ -44,14 +48,32 @@ pub(super) struct SourceRow {
 }
 
 pub(super) fn source_rows(goal: &Obligation) -> Vec<SourceRow> {
+    let mut rows = ambient_rows(goal, usize::MAX, |_| true);
+    if let Some(row) = as_row(goal, &goal.goal).and_then(Row::negated) {
+        rows.push(SourceRow {
+            name: "@goal".into(),
+            origin: "Negated goal".into(),
+            row,
+        });
+    }
+    rows
+}
+
+pub(super) fn ambient_rows(
+    goal: &Obligation,
+    max_entries: usize,
+    mut available: impl FnMut(&Expr) -> bool,
+) -> Vec<SourceRow> {
     let premises = goal
         .hypotheses
         .iter()
+        .take(max_entries)
         .filter(|(name, _)| identifier(name))
         .map(|(name, fact)| (name.clone(), format!("Premise {name}"), fact));
     let uses = goal
         .instances
         .iter()
+        .take(max_entries)
         .enumerate()
         .filter_map(|(index, (pos, name, facts))| {
             let [fact] = facts.as_slice() else {
@@ -63,9 +85,12 @@ pub(super) fn source_rows(goal: &Obligation) -> Vec<SourceRow> {
                 fact,
             ))
         });
-    let mut rows: Vec<_> = premises
+    premises
         .chain(uses)
         .filter_map(|(name, origin, fact)| {
+            if !available(fact) {
+                return None;
+            }
             Some(SourceRow {
                 name,
                 origin,
@@ -73,15 +98,7 @@ pub(super) fn source_rows(goal: &Obligation) -> Vec<SourceRow> {
             })
         })
         .take(32)
-        .collect();
-    if let Some(row) = as_row(goal, &goal.goal).and_then(Row::negated) {
-        rows.push(SourceRow {
-            name: "@goal".into(),
-            origin: "Negated goal".into(),
-            row,
-        });
-    }
-    rows
+        .collect()
 }
 
 pub(super) fn as_row(goal: &Obligation, fact: &Expr) -> Option<Row> {
@@ -160,11 +177,11 @@ fn normalize(goal: &Obligation, expr: &Expr, depth: usize) -> Option<Polynomial>
     }
 }
 
-pub(super) fn rendered(goal: &Obligation, expr: &Expr) -> Option<String> {
+pub(in crate::session) fn rendered(goal: &Obligation, expr: &Expr) -> Option<String> {
     Some(describe(goal, expr, DEPTH)?.0)
 }
 
-pub(super) fn sort(goal: &Obligation, expr: &Expr) -> Option<String> {
+pub(in crate::session) fn sort(goal: &Obligation, expr: &Expr) -> Option<String> {
     Some(describe(goal, expr, DEPTH)?.1)
 }
 

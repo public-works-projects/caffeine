@@ -2,6 +2,8 @@ use super::suggest;
 use caffeine_kernel::{Obligation, syntax::Expr};
 use serde_json::{Value, json};
 
+mod decrease;
+
 fn name(name: &str) -> Expr {
     Expr::Name(name.into())
 }
