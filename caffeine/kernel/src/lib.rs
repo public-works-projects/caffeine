@@ -2,18 +2,22 @@
 #![forbid(unsafe_code)]
 
 mod admission;
+mod checking;
 mod components;
 mod core;
 mod declaration_groups;
 mod diagnostics;
+mod groups;
 mod obligation;
 mod replay;
 pub mod syntax;
 pub mod termination;
 
+pub use checking::{check, check_detailed, close_cases, termination_rows};
 pub use components::components;
 pub(crate) use declaration_groups::declaration_groups;
 pub use diagnostics::{CheckFailure, GroundAssignment, GroundValue, OpenGoal};
+pub use groups::CallRow;
 pub use obligation::{CloseCase, Obligation};
 
 use crate::core::{Env, Locals, Term};
@@ -125,71 +129,4 @@ impl Theory {
 fn close(params: &[Param], body: Term, pos: Pos) -> Result<Term> {
     body.require_size(params.len(), pos)?;
     Ok(params.iter().rev().fold(body, |t, p| Term::forall(p, t)))
-}
-
-/// Check all declarations or the prefix ending with the selected theorem.
-/// The caller must still parse the entire document.
-pub fn check(declarations: &[Decl], selected: Option<&str>) -> Result<Vec<Report>> {
-    check_detailed(declarations, selected).map_err(CheckFailure::into_error)
-}
-
-/// Check the same prefix as [`check`], with structured failure information.
-pub fn check_detailed(declarations: &[Decl], selected: Option<&str>) -> CheckResult<Vec<Report>> {
-    let mut theory = Theory::default();
-    let mut reports = vec![];
-    for group in declaration_groups(declarations) {
-        let report = theory
-            .declare_group(group)
-            .map_err(|failure| failure.in_declaration(&group[0].name))?;
-        if let Some(d) = group.iter().find(|decl| selected == Some(&decl.name)) {
-            return match report {
-                Some(report) => Ok(vec![report]),
-                None => Err(d.pos.error(format!("'{}' is not a theorem", d.name)).into()),
-            };
-        }
-        if let Some(report) = report {
-            reports.push(report);
-        }
-    }
-    let start = Pos { line: 1, column: 1 };
-    if let Some(name) = selected {
-        return Err(start.error(format!("unknown theorem '{name}'")).into());
-    }
-    if reports.is_empty() && !theory.facts.values().any(|fact| fact.premises.is_none()) {
-        return Err(start.error("no theorems to check").into());
-    }
-    Ok(reports)
-}
-
-/// A checked prefix and typed target cases, with independent close status.
-/// An incomplete proof is reported as open. Invalid scopes, sorts, induction
-/// cases or use lines return an error. The target theorem is never assumed.
-pub fn close_cases(declarations: &[Decl], selected: &str) -> Result<Vec<CloseCase>> {
-    with_target(declarations, selected, replay::collect_cases)
-}
-
-fn with_target<T>(
-    declarations: &[Decl],
-    selected: &str,
-    collect: impl FnOnce(&Theory, &Decl) -> Result<Vec<T>>,
-) -> Result<Vec<T>> {
-    let mut theory = Theory::default();
-    for group in declaration_groups(declarations) {
-        if let Some(decl) = group.iter().find(|decl| decl.name == selected) {
-            if theory.known(&decl.name) {
-                return Err(decl
-                    .pos
-                    .error(format!("duplicate declaration '{}'", decl.name)));
-            }
-            return collect(&theory, decl).map_err(|error| {
-                CheckFailure::from(error)
-                    .in_declaration(&decl.name)
-                    .into_error()
-            });
-        }
-        theory
-            .declare_group(group)
-            .map_err(|failure| failure.in_declaration(&group[0].name).into_error())?;
-    }
-    Err(Pos { line: 1, column: 1 }.error(format!("unknown theorem '{selected}'")))
 }

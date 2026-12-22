@@ -1,0 +1,102 @@
+//! Schedule proof components and share the checked prefix across entry points.
+mod schedule;
+
+use crate::syntax::{Decl, Pos};
+use crate::{CheckFailure, CheckResult, CloseCase, Report, Result, Theory, groups, replay};
+use schedule::{Unit, schedule};
+
+/// Check all declarations or the prefix ending with the selected theorem
+/// and its proof dependencies. The caller still parses the entire document.
+pub fn check(declarations: &[Decl], selected: Option<&str>) -> Result<Vec<Report>> {
+    check_detailed(declarations, selected).map_err(CheckFailure::into_error)
+}
+
+/// Check the same prefix as [`check`], with structured failure information.
+pub fn check_detailed(declarations: &[Decl], selected: Option<&str>) -> CheckResult<Vec<Report>> {
+    let mut theory = Theory::default();
+    let mut reports = vec![];
+    for unit in schedule(declarations) {
+        let target = selected.and_then(|name| unit.find(name));
+        let results = admit(&mut theory, unit)?;
+        if let Some(target) = target {
+            return results
+                .into_iter()
+                .find(|report| report.name == target.name)
+                .map(|report| vec![report])
+                .ok_or_else(|| {
+                    target
+                        .pos
+                        .error(format!("'{}' is not a theorem", target.name))
+                        .into()
+                });
+        }
+        reports.extend(results);
+    }
+    if let Some(name) = selected {
+        return Err(unknown(name).into());
+    }
+    Ok(reports)
+}
+
+/// Inspect typed target cases. Cases inside an unfinished recursive proof
+/// component remain open, even when their own local refutations succeed.
+pub fn close_cases(declarations: &[Decl], selected: &str) -> Result<Vec<CloseCase>> {
+    with_target(declarations, selected, |theory, target, unit| match unit {
+        Unit::Ordinary(_) => replay::collect_cases(theory, target),
+        Unit::Recursive(members) => groups::inspect(theory, &members, target),
+    })
+}
+
+/// Inspect typed call comparisons for the target's recursive component.
+/// These observations may guide the choice of a certificate.
+pub fn termination_rows(declarations: &[Decl], selected: &str) -> Result<Vec<groups::CallRow>> {
+    with_target(declarations, selected, |theory, target, unit| match unit {
+        Unit::Ordinary(_) => groups::rows(theory, &[target]),
+        Unit::Recursive(members) => groups::rows(theory, &members),
+    })
+}
+
+fn with_target<T>(
+    declarations: &[Decl],
+    selected: &str,
+    collect: impl FnOnce(&Theory, &Decl, Unit<'_>) -> Result<Vec<T>>,
+) -> Result<Vec<T>> {
+    let mut theory = Theory::default();
+    for unit in schedule(declarations) {
+        if let Some(target) = unit.find(selected) {
+            if theory.known(&target.name) {
+                return Err(target
+                    .pos
+                    .error(format!("duplicate declaration '{}'", target.name)));
+            }
+            return collect(&theory, target, unit).map_err(|e| {
+                CheckFailure::from(e)
+                    .in_declaration(&target.name)
+                    .into_error()
+            });
+        }
+        admit(&mut theory, unit).map_err(CheckFailure::into_error)?;
+    }
+    Err(unknown(selected))
+}
+
+fn admit(theory: &mut Theory, unit: Unit<'_>) -> CheckResult<Vec<Report>> {
+    match unit {
+        Unit::Ordinary(decls) => theory
+            .declare_group(decls)
+            .map(|report| report.into_iter().collect())
+            .map_err(|e| e.in_declaration(&decls[0].name)),
+        Unit::Recursive(members) => {
+            let checked = groups::check(theory, &members)?;
+            Ok(members
+                .into_iter()
+                .zip(checked)
+                .map(|(decl, proof)| theory.remember_checked(decl, proof))
+                .collect())
+        }
+    }
+}
+
+fn unknown(name: &str) -> crate::syntax::Error {
+    Pos { line: 1, column: 1 }.error(format!("unknown theorem '{name}'"))
+}

@@ -1,7 +1,8 @@
 use super::notes::Notes;
 use super::{Context, Outcome};
 use crate::core::Term;
-use crate::replay::{Prepared, prepare};
+use crate::groups::Group;
+use crate::replay::{Prepared, prepare, prepare_group};
 use crate::syntax::{Decl, DeclKind, Proof};
 use crate::{CloseCase, Result, Theory};
 
@@ -15,9 +16,22 @@ pub(crate) fn collect_cases(theory: &Theory, decl: &Decl) -> Result<Vec<CloseCas
     else {
         return Err(decl.pos.error(format!("'{}' is not a theorem", decl.name)));
     };
+    collect_prepared(prepare(theory, decl, params, requires, goal)?, decl, proof)
+}
+
+pub(crate) fn collect_group_cases(
+    theory: &Theory,
+    decl: &Decl,
+    group: &Group<'_>,
+) -> Result<Vec<CloseCase>> {
+    let (prepared, proof) = prepare_group(theory, decl, group)?;
+    collect_prepared(prepared, decl, proof)
+}
+
+fn collect_prepared(prepared: Prepared<'_>, decl: &Decl, proof: &Proof) -> Result<Vec<CloseCase>> {
     let Prepared {
         cx, goal, mut log, ..
-    } = prepare(theory, decl, params, requires, goal)?;
+    } = prepared;
     let mut cases = Vec::new();
     cx.visit_cases(proof, &goal, &mut log, |cx, case, proof, goal, _| {
         cases.push(cx.inspect_close(&decl.name, case, proof, goal)?);

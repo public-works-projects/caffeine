@@ -5,7 +5,7 @@ mod notes;
 mod tests;
 mod witness;
 
-pub(crate) use inspect::collect_cases;
+pub(crate) use inspect::{collect_cases, collect_group_cases};
 
 use super::Context;
 use crate::core::{Locals, Term, ground};
@@ -103,6 +103,9 @@ impl Context<'_> {
                 }
             }
         }
+        if scope.group.as_ref().is_some_and(|group| group.advisory()) {
+            return Ok(Outcome::Open(Open::message("advisory call comparison")));
+        }
         if let Some(reason) = notes::goal_blocker(goal, complete) {
             return Ok(Outcome::Open(Open::message(reason)));
         }
@@ -119,11 +122,15 @@ impl Context<'_> {
         used: &mut Names,
         budget: &mut usize,
     ) -> std::result::Result<Instance, UseError> {
+        let mut recursive = false;
         let formula = if let Some(formula) = self.proofs.get(&item.name) {
             formula.clone()
         } else if let Some(fact) = self.theory.facts.get(&item.name) {
             used.insert(item.name.clone());
             fact.statement.clone()
+        } else if let Some(statement) = self.group.as_ref().and_then(|g| g.statement(&item.name)) {
+            recursive = true;
+            statement.clone()
         } else {
             return Err(item
                 .pos
@@ -132,6 +139,12 @@ impl Context<'_> {
         };
         account(&formula, budget)?;
         let (formula, arguments) = self.specialize_use(item, formula, budget)?;
+        if recursive {
+            self.group
+                .as_ref()
+                .expect("recursive application scope")
+                .application(&item.name, &arguments, item.pos, false)?;
+        }
         let facts = witness::introduce(self, item, formula)?;
         for fact in &facts {
             account(fact, budget)?;

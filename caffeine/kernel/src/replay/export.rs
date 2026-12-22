@@ -51,6 +51,12 @@ impl Context<'_> {
             .chain(self.proofs.keys())
             .chain(self.theory.facts.keys())
             .map(String::clone)
+            .chain(
+                self.group
+                    .iter()
+                    .flat_map(|group| group.names())
+                    .map(str::to_owned),
+            )
             .chain(["Bool".into(), "false".into(), theorem.into()])
             .collect()
     }
