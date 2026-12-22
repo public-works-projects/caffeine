@@ -44,12 +44,14 @@ fn induction_substitutes_inside_pattern_groups() {
     let src = "sort A
 data T = Leaf | Node(T)
 predicate P(A, T)
-theorem every(e: T, a: A) {
-    rule h(x: A) {
+spec every(e: T, a: A) {
+    spec h(x: A) {
         P(x, e)
         trigger P(x, e)
     }
     show P(a, e)
+}
+proof every {
     induction e {
         Leaf { close }
         Node(c) with ih { close }
@@ -75,7 +77,7 @@ theorem every(e: T, a: A) {
 
 #[test]
 fn missing_close_needs_an_edit_even_on_reflexivity() {
-    let src = "sort A\ntheorem t(x: A) { show x = x }";
+    let src = "sort A\nspec t(x: A) { x = x }\nproof t {\n}";
     let out = run(src, true).unwrap();
     assert_eq!(out["checked"], false);
     assert_eq!(out["cases"][0]["solver"], "");
@@ -88,13 +90,16 @@ fn multibinder_substitutions_follow_binder_order_not_callback_order() {
     let src = "sort A
 sort B
 predicate P(A, B)
-rule no(x: A, y: B) {
+spec no(x: A, y: B) {
     not P(x, y)
     trigger P(x, y)
 }
-theorem pair() {
+postulate no
+spec pair() {
     pairFact: exists x: A, y: B. P(x, y)
     show false
+}
+proof pair {
     allow no
     close
 }";
@@ -155,9 +160,11 @@ def inner(a: A) -> Bool {
 def someP(a: A) -> Bool {
     someP(a) = inner(a)
 }
-theorem t(a: A) {
+spec t(a: A) {
     h: someP(a) implies forall y: A. Q(y)
     show false
+}
+proof t {
     close
 }";
     let page = run(src, false).unwrap();
@@ -178,7 +185,7 @@ fn solver_names_cannot_shift_past_a_quantified_argument() {
         ),
     ] {
         let src = format!(
-            "sort A\npredicate P(A)\npredicate Q(A)\n{def}\ntheorem t() {{\n    h: {call} implies forall y: A. Q(y)\n    show false\n    close\n}}"
+            "sort A\npredicate P(A)\npredicate Q(A)\n{def}\nspec t() {{\n    h: {call} implies forall y: A. Q(y)\n    show false\n}}\nproof t {{ close }}"
         );
         let page = run(&src, false).unwrap();
         let script = page["cases"][0]["smt"].as_str().unwrap();
@@ -195,10 +202,13 @@ fn solver_names_cannot_shift_past_a_quantified_argument() {
 fn a_shared_solver_name_does_not_identify_two_witnesses() {
     let src = "sort A
 predicate P(A)
-rule no(y: A) { not P(y) }
-theorem demo() {
+spec no(y: A) { not P(y) }
+postulate no
+spec demo() {
     fact: exists x: A, y: A. P(y)
     show false
+}
+proof demo {
     allow no
     close
 }";
@@ -240,9 +250,10 @@ fn injected_solver_processes_each_open_case_and_rechecks_one_proposal() {
     let source = "sort A
 data T = Leaf | Node(T)
 predicate P(T)
-rule all(x: T) { P(x) }
-theorem demo(e: T) {
-    show P(e)
+spec all(x: T) { P(x) }
+postulate all
+spec demo(e: T) { P(e) }
+proof demo {
     allow all
     induction e {
         Leaf { close }
@@ -290,7 +301,7 @@ fn injected_solver_status_or_failure_cannot_authorize_an_edit() {
 
 #[test]
 fn injected_solver_reopens_snapshot_without_proof_edits() {
-    let source = "theorem {\n    true\n    show false\n}\n";
+    let source = "spec {\n    true\n    show false\n}\n";
     let report = run_with_solver(source, true, |query| {
         assert!(query.contains("(assert true)\n"));
         assert!(!query.contains("(not false)"));
@@ -305,7 +316,8 @@ fn injected_solver_reopens_snapshot_without_proof_edits() {
 fn a_later_spec_can_guide_search_without_becoming_an_assumption() {
     let src = "sort A
 predicate P(A)
-rule seed(x: A) { P(x) }
+spec seed(x: A) { P(x) }
+postulate seed
 spec first(x: A) { P(x) }
 proof first {
     allow later
@@ -329,6 +341,6 @@ proof later {
 
 #[test]
 fn local_fact_is_not_a_recursive_use_of_a_spec_with_the_same_name() {
-    let src = "theorem t() {\n    t: false\n    show false\n    use t\n    close\n}";
+    let src = "spec t() {\n    t: false\n    show false\n}\nproof t {\n    use t\n    close\n}";
     assert!(check(&parse(src).unwrap().decls, None).is_ok());
 }
