@@ -2,10 +2,16 @@
 
 use serde::Deserialize;
 
+use crate::reply::Diagnostic;
+
 #[derive(Clone, Debug, Deserialize)]
 pub struct Suggestion {
     #[serde(default)]
     pub cases: Vec<Case>,
+    /// What the checker makes of the submitted text: its status, and the
+    /// diagnostic when it is not checked. Apart from any proposal.
+    pub status: Option<String>,
+    pub diagnostic: Option<Diagnostic>,
     /// The complete source that replay accepted, when there is one.
     pub proposal: Option<String>,
     /// Why there is no session at all.
@@ -42,7 +48,7 @@ pub struct Case {
     /// Where each assertion of the query comes from, in order.
     #[serde(default)]
     pub origins: Vec<String>,
-    /// Why each declaration of the query is there. Not in the text's order.
+    /// Why each declaration of the query is there, in the text's order.
     #[serde(default)]
     pub declaration_origins: Vec<String>,
     /// The `allow` lines the proposal did not need; none before a proposal.
@@ -98,7 +104,10 @@ pub struct Allow {
 pub struct EventNote {
     /// Zero-based, into the case's observations.
     pub index: usize,
+    /// A stable code.
     pub reason: String,
+    /// The same in words.
+    pub message: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]

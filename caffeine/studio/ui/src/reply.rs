@@ -75,10 +75,17 @@ impl Reply {
 
     /// The headline for the answer pane.
     pub fn headline(&self) -> &'static str {
-        match (self.checked, self.status.as_str()) {
-            (true, _) => "Checked",
-            (false, "open") => "Open",
-            (false, _) => "Input error",
+        match self.checked {
+            true => "Checked",
+            false => headline(&self.status),
         }
+    }
+}
+
+/// The headline for a text that is not checked, by its status.
+pub fn headline(status: &str) -> &'static str {
+    match status {
+        "open" => "Open",
+        _ => "Input error",
     }
 }

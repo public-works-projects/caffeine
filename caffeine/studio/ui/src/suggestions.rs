@@ -140,7 +140,9 @@ fn leftovers(case: &Case, cx: &App) -> Div {
     let events = lists.into_iter().filter(|(_, list)| !list.is_empty());
     let events = events.map(|(heading, list)| {
         let rows = list.iter().map(|event| {
-            let said = case.observations.get(event.index).cloned();
+            // Without the reply's own words, the event's sentence stands in.
+            let said =
+                (event.message.clone()).or_else(|| case.observations.get(event.index).cloned());
             (div().flex().gap_x_2())
                 .child(cases::raw(
                     format!("{:>4} {}", event.index + 1, event.reason),
@@ -195,11 +197,15 @@ impl Render for SuggestionsEditor {
         let document = document.read(cx);
         let mut notes = cases::standing(document);
         let observed = document.observed();
+        // A session failure has said this already, in the failure's place.
+        let told = observed.iter().filter(|seen| seen.reply.error.is_none());
+        notes.extend(told.flat_map(|seen| cases::submitted(&seen.reply)));
         let open: Vec<&Case> = (observed.iter())
             .flat_map(|observed| &observed.reply.cases)
             .filter(|case| !case.checked)
             .collect();
-        if observed.is_some() && open.is_empty() {
+        let failed = observed.iter().any(|seen| seen.reply.error.is_some());
+        if observed.is_some() && open.is_empty() && !failed {
             notes.push(("No case is open.".to_owned(), Tone::Muted));
         }
         let blocks: Vec<Div> = open.iter().map(|case| case_block(case, cx)).collect();

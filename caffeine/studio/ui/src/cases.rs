@@ -6,7 +6,8 @@ use serde_json::{Value, json};
 
 use crate::{
     document::{CheckState, Discovery, Document},
-    suggestion::Case,
+    reply::headline,
+    suggestion::{Case, Suggestion},
 };
 
 /// The case a view was last told to show. Empty until the user picks one.
@@ -87,7 +88,7 @@ pub fn standing(document: &Document) -> Notes {
         notes.push(("stale: from an older text".to_owned(), Tone::Warning));
     }
     if let Some(error) = &observed.reply.error {
-        notes.push((error.clone(), Tone::Danger));
+        notes.extend(failure(&observed.reply, error));
     } else if observed.reply.cases.is_empty() {
         notes.push(("The reply has no cases.".to_owned(), Tone::Muted));
     }
@@ -96,6 +97,30 @@ pub fn standing(document: &Document) -> Notes {
         notes.push((failed.to_owned(), Tone::Danger));
     }
     notes
+}
+
+/// Why there is no session. When the reply places the fault in the
+/// submitted text, that is said as the answer editor says it; otherwise
+/// the session's own words are all there is.
+fn failure(reply: &Suggestion, error: &str) -> Notes {
+    match submitted(reply) {
+        notes if notes.is_empty() => vec![(error.to_owned(), Tone::Danger)],
+        notes => notes,
+    }
+}
+
+/// What the checker makes of the text the reply is about, when that text
+/// is not checked. It is about the text as submitted, not about a proposal.
+pub fn submitted(reply: &Suggestion) -> Notes {
+    let Some(diagnostic) = &reply.diagnostic else {
+        return Notes::new();
+    };
+    let headline = headline(reply.status.as_deref().unwrap_or_default());
+    let at = format!("line {}, column {}", diagnostic.line, diagnostic.column);
+    vec![
+        (format!("Submitted text · {headline} · {at}"), Tone::Danger),
+        (diagnostic.message.clone(), Tone::Plain),
+    ]
 }
 
 /// Z3's own answer for the case, with its reason when it could not decide,

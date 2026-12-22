@@ -136,18 +136,13 @@ impl QueryEditor {
 }
 
 /// Why each assertion and each declaration is in the query, as the reply
-/// gives it. Assertions are numbered in the order of the text.
+/// gives it. Both lists are numbered in the order of the text.
 fn reasons(case: &Case, cx: &App) -> Stateful<Div> {
     let theme = cx.theme();
-    let list = |heading: String, reasons: &[String], numbered: bool| {
+    let list = |heading: String, reasons: &[String]| {
         let rows = reasons.iter().enumerate().map(|(at, reason)| {
-            let ordinal = if numbered {
-                format!("{:>3}", at + 1)
-            } else {
-                "  ·".to_owned()
-            };
             (div().flex().gap_x_2())
-                .child(cases::raw(ordinal, cx))
+                .child(cases::raw(format!("{:>3}", at + 1), cx))
                 .child(reason.clone())
         });
         (div().flex().flex_col())
@@ -172,8 +167,8 @@ fn reasons(case: &Case, cx: &App) -> Stateful<Div> {
         .text_xs()
         .border_t_1()
         .border_color(theme.border)
-        .child(list(assertions, &case.origins, true))
-        .child(list(declarations, &case.declaration_origins, false))
+        .child(list(assertions, &case.origins))
+        .child(list(declarations, &case.declaration_origins))
 }
 
 impl Focusable for QueryEditor {
