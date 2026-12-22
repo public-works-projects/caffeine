@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub mod parser;
+pub mod service;
 pub mod session;
 
 /// Format a source error with its location and the relevant line of text.
