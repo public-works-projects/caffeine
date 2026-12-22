@@ -24,6 +24,8 @@ pub use lexer::{Lexeme, LexemeKind, tokenize};
 #[derive(Debug, Default)]
 pub struct Document {
     pub decls: Vec<Decl>,
+    /// Named top-level specs in source order, including equations consumed by `defined`.
+    pub spec_names: Vec<String>,
     pub slots: Vec<Slot>,
     pub(crate) measure_slots: BTreeMap<String, std::ops::Range<usize>>,
     pub triggers: BTreeMap<String, Vec<Vec<Expr>>>,

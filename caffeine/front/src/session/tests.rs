@@ -310,6 +310,12 @@ fn injected_solver_reopens_snapshot_without_proof_edits() {
     .unwrap();
     assert_eq!(report["cases"][0]["solver"], "Z3 thinks the goal follows");
     assert!(report["proposal"].is_null());
+    assert!(
+        report["cases"][0]["notes"][0]
+            .as_str()
+            .unwrap()
+            .contains("original source")
+    );
 }
 
 #[test]

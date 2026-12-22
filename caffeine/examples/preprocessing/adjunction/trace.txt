@@ -3,7 +3,7 @@ Open
 [Submitted proof]
 The ground facts still allow the goal to be false. Ground assignments include leL(x, gamma(alpha(x))) is false. The source goal remains open. Unexpanded calls are treated as opaque.
 [Names]
-allow toRight at line 22 · toRight · binder x → x_
+allow toRight at line 32 · toRight · binder x → x_
 Z3 thinks the goal follows
 [Parsed]
 sort L
@@ -27,8 +27,8 @@ spec {
 }
 
 [Ordered facts]
-Fact 1 · allow reflM at line 21 · reflM
-Fact 2 · allow toRight at line 22 · toRight
+Fact 1 · allow reflM at line 31 · reflM
+Fact 2 · allow toRight at line 32 · toRight
 Fact 3 · Negated goal
 [Asserted]
 sort L
@@ -99,10 +99,10 @@ unit
 [Submitted proof]
 The ground facts still allow the goal to be false. Ground assignments include leL(x, y) is true, leM(alpha(x), alpha(y)) is false. The source goal remains open. Unexpanded calls are treated as opaque.
 [Names]
-allow unit at line 31 · unit · binder x → x_
-allow transL at line 32 · transL · binder x → x_
-allow transL at line 32 · transL · binder y → y_
-allow toLeft at line 33 · toLeft · binder x → x_
+allow unit at line 43 · unit · binder x → x_
+allow transL at line 44 · transL · binder x → x_
+allow transL at line 44 · transL · binder y → y_
+allow toLeft at line 45 · toLeft · binder x → x_
 Z3 thinks the goal follows
 [Parsed]
 sort L
@@ -131,9 +131,9 @@ spec {
 }
 
 [Ordered facts]
-Fact 1 · allow unit at line 31 · unit
-Fact 2 · allow transL at line 32 · transL
-Fact 3 · allow toLeft at line 33 · toLeft
+Fact 1 · allow unit at line 43 · unit
+Fact 2 · allow transL at line 44 · transL
+Fact 3 · allow toLeft at line 45 · toLeft
 Fact 4 · Premise h
 Fact 5 · Negated goal
 [Asserted]

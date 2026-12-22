@@ -67,6 +67,7 @@ impl Specs {
             return Err(decl.pos.error(format!("duplicate spec `{}`", decl.name)));
         }
         self.positions.push(index);
+        parser.document.spec_names.push(decl.name.clone());
         parser.document.decls.push(decl);
         Ok(())
     }

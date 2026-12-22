@@ -21,7 +21,7 @@ pub(super) fn suggest_case(
         }
         observe(q, page, solver)?;
         return Err(
-            "Inspecting a captured state. Name the spec and add a separate proof to check it.".into(),
+            "This solver snapshot is for inspection. Edit the proof in the original source.".into(),
         );
     }
     if !slot.complete && hints::complete_without_search(source, slot) {
@@ -133,13 +133,11 @@ fn event_note(event: hints::EventDrop) -> Value {
         }
         "witness_instance_unavailable" => "This use cannot introduce the witnesses shown by Z3.",
         "invalid_event" => "The worker returned an event that Caffeine could not read.",
-        "no_replayed_arithmetic_step" => {
-            "No arithmetic step from this event passed independent checking."
-        }
+        "no_replayed_arithmetic_step" => "This event did not yield a checked arithmetic step.",
         "use_rejected" => "Caffeine could not replay the proposed use in this proof.",
         "already_submitted" => "This use is already present in the submitted proof.",
         "duplicate" => "This event repeats a binding or use already considered.",
-        "unneeded_for_replay" => "The proof checks without this event.",
+        "unneeded_for_replay" => "This case replayed without this event.",
         "no_checked_proposal" => "The proposed uses did not produce a checked proof.",
         "candidate_limit" => "The search reached its limit on proposed proof lines.",
         _ => "Caffeine could not use this event in the proposed proof.",

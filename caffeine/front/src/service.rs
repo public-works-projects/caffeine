@@ -83,7 +83,10 @@ pub fn suggest_source(
 /// operation checks the combined edit separately and never runs discovery.
 pub fn termination_source(source: &str) -> String {
     match parser::parse(source) {
-        Err(e) => json!({"error":{"line":e.pos.line,"column":e.pos.column,"message":e.message}}),
+        Err(e) => json!({
+            "error":{"line":e.pos.line,"column":e.pos.column,"message":e.message},
+            "edited":null,"edited_checked":null,"edited_status":null,"groups":[]
+        }),
         Ok(doc) => {
             let mut value = json!({"error":null});
             crate::termination::attach_source(&doc, source, &mut value);
