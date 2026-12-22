@@ -122,17 +122,21 @@ def preprocessing_examples(runs):
 
 
 def generated_symbols():
-    arith, = inspect("""theorem t(n: Int, k: Int) {
+    arith, = inspect("""spec t(n: Int, k: Int) {
     h: n < k
     g: n + 1 >= k
     show false
+}
+proof t {
     close
 }""")["cases"]
     skolem, = inspect("""sort A
 predicate R(A, A)
-theorem t(a: A) {
+spec t(a: A) {
     h: forall x: A. exists y: A. R(x, y)
     show false
+}
+proof t {
     close
 }""")["cases"]
     check_copies(arith)

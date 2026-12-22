@@ -3,9 +3,9 @@
 #[cfg(test)]
 mod tests;
 
-use crate::{parser, session};
+use crate::{diagnostics::failure_fields, parser, session};
 use caffeine_discovery::Observation;
-use caffeine_kernel::{CheckFailure, GroundAssignment, Report, check_detailed};
+use caffeine_kernel::{CheckFailure, Report, check_detailed};
 use serde_json::{Value, json};
 
 /// A JSON document check. Locations are one-based, as in kernel diagnostics.
@@ -37,32 +37,9 @@ fn checked(reports: &[Report]) -> Value {
     })
 }
 
-fn assignment(sample: &GroundAssignment) -> Value {
-    let values: Vec<_> = sample
-        .values
-        .iter()
-        .map(|item| json!({"term": item.term, "value": item.value}))
-        .collect();
-    json!({
-        "values": values, "partial_datatypes": sample.partial_datatypes,
-        "truncated": sample.truncated,
-    })
-}
-
 fn rejected(failure: CheckFailure) -> Value {
     let err = failure.error();
-    let mut diagnostic = json!({
-        "line": err.pos.line, "column": err.pos.column, "message": err.message,
-    });
-    let status = match &failure {
-        CheckFailure::Rejected(_) => "input-error",
-        CheckFailure::Open(goal) => {
-            diagnostic["theorem"] = json!(goal.theorem);
-            diagnostic["case"] = json!(goal.case);
-            diagnostic["assignment"] = goal.assignment.as_ref().map_or(Value::Null, assignment);
-            "open"
-        }
-    };
+    let (status, diagnostic) = failure_fields(&failure);
     json!({
         "checked": false, "status": status, "theorems": [], "error": diagnostic,
         "summary": format!("{}:{}: {}", err.pos.line, err.pos.column, err.message),
@@ -70,7 +47,8 @@ fn rejected(failure: CheckFailure) -> Value {
 }
 
 /// The same session JSON as native discovery, including every case and
-/// an optional rechecked proposal. Per-query failures stay in case notes.
+/// an optional rechecked proposal. The structured diagnostic always describes
+/// the submitted file. A session failure also retains its original error text.
 pub fn suggest_source(
     source: &str,
     mut solve: impl FnMut(String) -> Result<Observation, String>,
@@ -80,8 +58,19 @@ pub fn suggest_source(
         solve(script).inspect_err(|_| failed = true)
     })
     .unwrap_or_else(|error| {
+        // Inspection can fail on a tentatively edited prefix. Obtain the
+        // original source location directly rather than decoding error text.
+        let failure = parser::parse(source)
+            .map_err(CheckFailure::Rejected)
+            .and_then(|doc| check_detailed(&doc.decls, None))
+            .err();
+        let (status, diagnostic) = failure
+            .as_ref()
+            .map(failure_fields)
+            .unwrap_or(("session-error", Value::Null));
         json!({
             "checked": false, "cases": [], "proposal": null, "error": error,
+            "status":status, "diagnostic":diagnostic,
         })
     });
     // A browser host must discard a poisoned solver module. A normal
@@ -91,7 +80,7 @@ pub fn suggest_source(
 }
 
 /// Return typed call comparisons and editable decrease proposals. This
-/// operation never runs discovery or certifies a proposed proof.
+/// operation checks the combined edit separately and never runs discovery.
 pub fn termination_source(source: &str) -> String {
     match parser::parse(source) {
         Err(e) => json!({"error":{"line":e.pos.line,"column":e.pos.column,"message":e.message}}),

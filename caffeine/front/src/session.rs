@@ -16,7 +16,7 @@ mod tests;
 
 use crate::parser::{self, Document};
 use caffeine_discovery::{Observation, solve_close};
-use caffeine_kernel::{CloseCase, check, close_cases, syntax::DeclKind};
+use caffeine_kernel::{CloseCase, check, check_detailed, close_cases, syntax::DeclKind};
 use serde_json::{Value, json};
 
 pub use stages::{Options, Stage, search};
@@ -188,10 +188,10 @@ fn evaluate(
     solver: &mut Solver<'_>,
 ) -> Result<Value, String> {
     let doc = parse(source)?;
-    let status = check(&doc.decls, selected);
+    let status = check_detailed(&doc.decls, selected);
     let summary = match &status {
         Ok(reports) => format!("Checked independently · {} theorem(s)", reports.len()),
-        Err(e) => e.message.clone(),
+        Err(e) => e.error().message.clone(),
     };
     let mut inspection = Inspection {
         doc: &doc,
@@ -231,8 +231,15 @@ fn evaluate(
             proposal = Some(working);
         }
     }
-    let mut result =
-        json!({"checked":status.is_ok(),"summary":summary,"cases":pages,"proposal":proposal});
+    let (state, diagnostic) = status
+        .as_ref()
+        .err()
+        .map(crate::diagnostics::failure_fields)
+        .unwrap_or(("checked", Value::Null));
+    let mut result = json!({
+        "checked":status.is_ok(),"status":state,"diagnostic":diagnostic,
+        "summary":summary,"cases":pages,"proposal":proposal,
+    });
     crate::assumptions::attach(&doc, &mut result);
     Ok(result)
 }

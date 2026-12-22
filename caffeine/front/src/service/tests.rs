@@ -166,9 +166,12 @@ fn todo_alone_is_an_assumption_and_its_statement_must_typecheck() {
 fn allow_warnings_respect_arm_scope_and_exact_equation_names() {
     let source = "data N = Z | S(N)
 def f(n: N) -> N { f(n) = n }
-rule f_other() { true }
-theorem t(n: N) {
+spec f_other() { true }
+postulate f_other
+spec t(n: N) {
     show n = n
+}
+proof t {
     allow f
     induction n {
         Z {
@@ -187,4 +190,64 @@ theorem t(n: N) {
     assert_eq!(warnings.len(), 2);
     assert!(warnings[0].as_str().unwrap().contains("allow f is"));
     assert!(warnings[1].as_str().unwrap().contains("allow f_other is"));
+}
+
+#[test]
+fn suggestions_report_the_submitted_location_even_with_a_proposal() {
+    for source in [
+        OPEN,
+        "spec bad { ? }",
+        "spec bad { true }\nproof bad {\n    use missing\n    close\n}",
+        TWICE,
+    ] {
+        let submitted = check(source);
+        let raw = suggest_source(source, |_| {
+            assert_eq!(source, OPEN);
+            Ok(Observation {
+                output: "unsat\n".into(),
+                assertions: vec!["[]".into(); 3],
+                events: vec!["requested (step a)".into(), "requested (step (f a))".into()],
+                ..Observation::default()
+            })
+        });
+        let suggestion: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(suggestion["status"], submitted["status"]);
+        assert_eq!(suggestion["diagnostic"], submitted["error"]);
+        assert_eq!(suggestion["checked"], submitted["checked"]);
+        assert_eq!(suggestion["solver_failed"], false);
+        if source == OPEN {
+            assert_eq!(suggestion["proposal"], TWICE);
+            assert_eq!(suggestion["diagnostic"]["theorem"], "twice");
+        }
+    }
+}
+
+#[test]
+fn event_explanations_keep_their_codes_and_trace_positions() {
+    let raw = suggest_source(OPEN, |_| {
+        Ok(Observation {
+            output: "unsat\n".into(),
+            assertions: vec!["[]".into(); 3],
+            events: [
+                "requested (step a)",
+                "requested (step a)",
+                "requested (absent a)",
+                "requested (step (f a))",
+            ]
+            .map(String::from)
+            .into(),
+            ..Observation::default()
+        })
+    });
+    let reply: Value = serde_json::from_str(&raw).unwrap();
+    let page = &reply["cases"][0];
+    for (key, index, reason) in [
+        ("unused_events", 1, "duplicate"),
+        ("untranslatable_events", 2, "fact_not_offered"),
+    ] {
+        let row = &page[key][0];
+        assert_eq!(row["reason"], reason);
+        assert_eq!(row["index"], index);
+        assert!(row["message"].as_str().unwrap().ends_with('.'));
+    }
 }
