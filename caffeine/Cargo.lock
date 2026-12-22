@@ -41,8 +41,11 @@ version = "0.1.0"
 name = "caffeine-worker"
 version = "0.1.0"
 dependencies = [
+ "caffeine-discovery",
  "caffeine-evidence",
+ "caffeine-front",
  "caffeine-z3",
+ "serde_json",
 ]
 
 [[package]]

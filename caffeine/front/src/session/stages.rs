@@ -1,5 +1,5 @@
 use super::{automatic, evaluate};
-use crate::cli::Options;
+use caffeine_discovery::solve_close;
 use serde_json::Value;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -13,6 +13,12 @@ pub enum Stage {
     Proof,
     All,
     Json,
+}
+
+pub struct Options<'a> {
+    pub stage: Stage,
+    pub limit: u32,
+    pub induct: Option<&'a str>,
 }
 
 fn string(v: &Value) -> &str {
@@ -120,6 +126,7 @@ pub fn search(source: &str, selected: Option<&str>, opts: Options<'_>) -> Result
         selected,
         !matches!(opts.stage, Core | Query | Smt),
         opts.limit,
+        &mut solve_close,
     )?;
     if opts.stage == Json {
         return Ok(report.to_string() + "\n");

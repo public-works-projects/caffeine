@@ -1,5 +1,5 @@
 use super::*;
-use caffeine_front::parser;
+use crate::parser;
 use caffeine_kernel::close_cases;
 
 fn lower_example(source: &str, theorem: &str) -> Query {

@@ -182,3 +182,75 @@ theorem demo() {
     assert!(propose("w").is_none());
     assert!(propose("other").is_some());
 }
+
+fn observed(events: &[&str]) -> Observation {
+    Observation {
+        output: "unsat\n".into(),
+        assertions: vec!["[]".into(); 3],
+        events: events.iter().map(|event| (*event).into()).collect(),
+        ..Observation::default()
+    }
+}
+
+#[test]
+fn injected_solver_processes_each_open_case_and_rechecks_one_proposal() {
+    let source = include_str!("../../../examples/evalAgree.open.caf");
+    let mut requests = Vec::new();
+    let report = run_with_solver(source, true, |query| {
+        let events: &[_] = if requests.is_empty() {
+            assert!(query.contains("(= x v)"), "{query}");
+            &["der (h x v)"]
+        } else {
+            assert!(query.contains(":qid ih1") && query.contains(":qid ih2"));
+            &[
+                "skolem (ih1 x x!0)",
+                "skolem (ih2 x x!1)",
+                "requested (h x!0)",
+                "requested (h x!1)",
+            ]
+        };
+        requests.push(query);
+        Ok(observed(events))
+    })
+    .unwrap();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(report["checked"], false);
+    assert_eq!(report["cases"][1]["name"], "Numeral");
+    assert_eq!(report["cases"][1]["checked"], true);
+    assert_eq!(report["cases"][1]["solver"], "");
+    let accepted = report["proposal"].as_str().unwrap();
+    assert_eq!(accepted, include_str!("../../../examples/evalAgree.caf"));
+    let rechecked = run_with_solver(accepted, true, |_| panic!("checked cases need no solver"));
+    assert_eq!(rechecked.unwrap()["checked"], true);
+}
+
+#[test]
+fn injected_solver_status_or_failure_cannot_authorize_an_edit() {
+    let untouched = run_with_solver(TWICE, false, |_| panic!("inspection needs no solver"));
+    assert_eq!(untouched.unwrap()["checked"], false);
+
+    let status_only = run_with_solver(TWICE, true, |_| Ok(observed(&[]))).unwrap();
+    assert_eq!(
+        status_only["cases"][0]["solver"],
+        "Z3 found a contradiction"
+    );
+    assert_eq!(status_only["checked"], false);
+    assert!(status_only["proposal"].is_null());
+
+    let failure = run_with_solver(TWICE, true, |_| Err("callback failed".into())).unwrap();
+    assert_eq!(failure["cases"][0]["notes"], json!(["callback failed"]));
+    assert!(failure["proposal"].is_null());
+}
+
+#[test]
+fn injected_solver_reopens_snapshot_without_proof_edits() {
+    let source = "theorem {\n    true\n    show false\n}\n";
+    let report = run_with_solver(source, true, |query| {
+        assert!(query.contains("(assert true)\n"));
+        assert!(!query.contains("(not false)"));
+        Ok(observed(&[]))
+    })
+    .unwrap();
+    assert_eq!(report["cases"][0]["solver"], "Z3 found a contradiction");
+    assert!(report["proposal"].is_null());
+}

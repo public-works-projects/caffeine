@@ -91,8 +91,9 @@ fn twice_needs_both_explicit_instances_and_the_seed() {
             .map(|(_, t)| t.clone())
             .collect();
         let open = refute(&env, &facts, &goal).unwrap_err();
-        assert!(open.contains("The ground facts still allow the goal to be false."));
-        assert!(open.contains("P(f(f(a))) is false"));
+        let message = open.message();
+        assert!(message.contains("The ground facts still allow the goal to be false."));
+        assert!(message.contains("P(f(f(a))) is false"));
         assert_eq!(refute(&env, &facts, &goal), Err(open));
     }
 }
@@ -161,6 +162,7 @@ fn constructors_are_disjoint_and_injective_but_other_functions_need_not_be() {
     assert!(
         refute(&env, &[equal_apps("f")], &equal)
             .unwrap_err()
+            .message()
             .contains("partial datatype")
     );
     let succ_x = lower(&env, &app("succ", vec![name("x")]));
@@ -178,6 +180,7 @@ fn constructor_cycle_via_two_equalities_closes_but_one_edge_does_not() {
     assert!(
         refute(&env, &[one], &falsity(&env))
             .unwrap_err()
+            .message()
             .contains("With partial datatype reasoning, a Boolean assignment survives")
     );
 }
@@ -217,11 +220,13 @@ fn unsupported_nonbooleans_and_nested_quantifiers_fail_even_after_false() {
     assert!(
         refute(&env, &[false_term.clone(), nested], &false_term)
             .unwrap_err()
+            .message()
             .contains("quantified")
     );
     assert!(
         refute(&env, &[], &nonboolean)
             .unwrap_err()
+            .message()
             .contains("Boolean")
     );
 }

@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 
 pub use edits::insert;
 use lexer::{Kind, Token, lex};
+pub use lexer::{Lexeme, LexemeKind, tokenize};
 
 #[derive(Debug, Default)]
 pub struct Document {
@@ -245,7 +246,8 @@ impl<'a> Parser<'a> {
     }
 }
 
-fn reserved(word: &str) -> bool {
+/// Returns whether a word is reserved by the source grammar.
+pub fn reserved(word: &str) -> bool {
     matches!(
         word,
         "sort"

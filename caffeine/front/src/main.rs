@@ -1,31 +1,16 @@
 #![forbid(unsafe_code)]
 
 mod cli;
-mod session;
 mod studio;
 
-use caffeine_kernel::{Report, syntax::Error};
+use caffeine_front::{diagnostic, parser, session};
+use caffeine_kernel::Report;
 use cli::{Command, HELP, Invocation, Mode, ReplayOutput};
 use std::{
     env, fs,
     io::{self, Read},
     process::ExitCode,
 };
-
-fn diagnostic(path: &str, source: &str, err: Error) -> String {
-    let (line, col) = (err.pos.line, err.pos.column);
-    let mut message = format!("{path}:{line}:{col}: error: {}", err.message);
-    let source = source.replace("\r\n", "\n").replace('\r', "\n");
-    if let Some(text) = source.lines().nth(line.saturating_sub(1)) {
-        let pad: String = text
-            .chars()
-            .take(col.saturating_sub(1))
-            .map(|c| if c == '\t' { c } else { ' ' })
-            .collect();
-        message.push_str(&format!("\n  | {text}\n  | {pad}^"));
-    }
-    message
-}
 
 fn names(values: &[String]) -> String {
     if values.is_empty() {
@@ -77,7 +62,7 @@ fn run(command: Command<'_>) -> Result<(), (ExitCode, String)> {
             print!("{text}");
         }
         Mode::Replay(output) => {
-            let reports = caffeine_front::parser::parse(&source)
+            let reports = parser::parse(&source)
                 .and_then(|doc| caffeine_kernel::check(&doc.decls, selected))
                 .map_err(|err| (ExitCode::FAILURE, diagnostic(path, &source, err)))?;
             for report in reports {

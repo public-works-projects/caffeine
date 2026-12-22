@@ -216,12 +216,9 @@ struct observing {
         active = nullptr;
     }
 };
-}
 
-rust::String solve_query(rust::Str input, rust::Vec<rust::String>& assertions,
-                         rust::Vec<rust::String>& events) {
-    if (started.exchange(true))
-        throw std::runtime_error("Z3 worker already used");
+rust::String solve_once(rust::Str input, rust::Vec<rust::String>& assertions,
+                        rust::Vec<rust::String>& events) {
     const std::string query(input);
     if (query.find('\0') != std::string::npos)
         throw std::runtime_error("query contains a NUL byte");
@@ -245,4 +242,19 @@ rust::String solve_query(rust::Str input, rust::Vec<rust::String>& assertions,
     if (state.truncated)
         state.events.push_back(rust::String("truncated (observation_limit)"));
     return rust::String(result);
+}
+}
+
+rust::String solve_query(rust::Str input, rust::Vec<rust::String>& assertions,
+                         rust::Vec<rust::String>& events) {
+    if (started.exchange(true))
+        throw std::runtime_error("Z3 worker already used");
+    auto result = solve_once(input, assertions, events);
+#ifdef __EMSCRIPTEN__
+    // A browser session may have several open cases. Reuse the module only
+    // after both the observation scope and the context have been destroyed.
+    // An exception poisons this instance until the host replaces it.
+    started.store(false);
+#endif
+    return result;
 }

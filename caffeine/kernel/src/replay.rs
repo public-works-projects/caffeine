@@ -7,7 +7,7 @@ pub(super) use close::collect_cases;
 
 use crate::core::{Locals, Term};
 use crate::syntax::{Decl, Expr, Param, Pos, Proof, ProofKind};
-use crate::{Names, Result, Theory, close as close_statement};
+use crate::{CheckFailure, CheckResult, Names, OpenGoal, Result, Theory, close as close_statement};
 use close::Outcome;
 use std::collections::BTreeMap;
 
@@ -39,7 +39,7 @@ pub(super) fn check(
     requires: &[(String, Expr)],
     goal: &Expr,
     proof: &Proof,
-) -> Result<Checked> {
+) -> CheckResult<Checked> {
     let Prepared {
         cx,
         goal,
@@ -55,15 +55,20 @@ pub(super) fn check(
         |scope, case, proof, goal, branch| {
             match scope.close_outcome(proof, goal)? {
                 Outcome::Checked(used) => direct.extend(used),
-                Outcome::Open(reason) => {
-                    first_open.get_or_insert_with(|| open_error(case, proof.pos, reason, branch));
+                Outcome::Open(open) => {
+                    first_open.get_or_insert_with(|| OpenGoal {
+                        error: open_error(case, proof.pos, open.message, branch),
+                        theorem: d.name.clone(),
+                        case: case.map(str::to_owned),
+                        assignment: open.assignment,
+                    });
                 }
             }
             Ok(())
         },
     )?;
     if let Some(error) = first_open {
-        return Err(error);
+        return Err(CheckFailure::Open(error));
     }
     Ok(Checked {
         statement,

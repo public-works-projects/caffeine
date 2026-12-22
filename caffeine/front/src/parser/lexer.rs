@@ -1,12 +1,42 @@
 use caffeine_kernel::syntax::{Error, Pos};
 use std::{iter::Peekable, str::CharIndices};
 
+#[cfg(test)]
+mod tests;
+
+/// The lexical class of a source fragment, before parsing or name resolution.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LexemeKind {
+    Name,
+    Number,
+    Symbol,
+    Attribute,
+    Comment,
+    Invalid,
+}
+
+/// A single-line source fragment. `start..end` is its UTF-8 byte range.
+/// Line and column are zero-based. Column and length count Unicode scalars.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Lexeme<'a> {
+    pub kind: LexemeKind,
+    pub text: &'a str,
+    pub start: usize,
+    pub end: usize,
+    pub line: usize,
+    pub column: usize,
+    pub length: usize,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Kind<'a> {
     Word(&'a str),
     Number(&'a str),
     AttributeValue(&'a str),
     Symbol(&'static str),
+    Comment,
+    Invalid(char),
+    UnterminatedQuote,
     End,
 }
 
@@ -25,16 +55,48 @@ impl<'a> Token<'a> {
     }
 }
 
+/// Tokenizes source for editors, retaining comments and invalid fragments.
+/// Whitespace is omitted. LF, CRLF and CR end a line and any unterminated quote.
+pub fn tokenize(source: &str) -> Vec<Lexeme<'_>> {
+    let mut scanner = Scanner::new(source);
+    let mut lexemes = Vec::new();
+    while let Some((token, length)) = scanner.token() {
+        let kind = match token.kind {
+            Kind::Word(_) => LexemeKind::Name,
+            Kind::Number(_) => LexemeKind::Number,
+            Kind::Symbol(_) => LexemeKind::Symbol,
+            Kind::AttributeValue(_) => LexemeKind::Attribute,
+            Kind::Comment => LexemeKind::Comment,
+            Kind::Invalid(_) | Kind::UnterminatedQuote => LexemeKind::Invalid,
+            Kind::End => unreachable!("only the parser needs an end token"),
+        };
+        lexemes.push(Lexeme {
+            kind,
+            text: token.text(source),
+            start: token.start,
+            end: token.end,
+            line: token.pos.line - 1,
+            column: token.pos.column - 1,
+            length,
+        });
+    }
+    lexemes
+}
+
 pub(super) fn lex(source: &str) -> Result<Vec<Token<'_>>, Error> {
-    let mut scanner = Scanner {
-        source,
-        chars: source.char_indices().peekable(),
-        pos: Pos { line: 1, column: 1 },
-        indent: None,
-    };
+    let mut scanner = Scanner::new(source);
     let mut tokens = Vec::new();
-    while let Some(token) = scanner.token()? {
-        tokens.push(token);
+    while let Some((token, _)) = scanner.token() {
+        match token.kind {
+            Kind::Comment => (),
+            Kind::Invalid(ch) => {
+                return Err(token.pos.error(format!("unexpected character {ch:?}")));
+            }
+            Kind::UnterminatedQuote => {
+                return Err(token.pos.error("unterminated quoted annotation"));
+            }
+            _ => tokens.push(token),
+        }
     }
     tokens.push(Token {
         kind: Kind::End,
@@ -54,29 +116,52 @@ struct Scanner<'a> {
 }
 
 impl<'a> Scanner<'a> {
-    fn token(&mut self) -> Result<Option<Token<'a>>, Error> {
-        while let Some((start, ch)) = self.chars.next() {
-            match ch {
-                '\n' | '\r' => self.newline(ch),
-                ch if ch.is_whitespace() => self.pos.column += 1,
-                '/' if self.take('/') => self.comment(),
-                _ => {
-                    let kind = self.kind(start, ch)?;
-                    let end = self.end();
-                    let pos = self.pos;
-                    let indent = *self.indent.get_or_insert(pos.column - 1);
-                    self.pos.column += self.source[start..end].chars().count();
-                    return Ok(Some(Token {
-                        kind,
-                        start,
-                        end,
-                        pos,
-                        indent,
-                    }));
-                }
-            }
+    fn new(source: &'a str) -> Self {
+        Self {
+            source,
+            chars: source.char_indices().peekable(),
+            pos: Pos { line: 1, column: 1 },
+            indent: None,
         }
-        Ok(None)
+    }
+
+    fn token(&mut self) -> Option<(Token<'a>, usize)> {
+        while let Some((start, ch)) = self.chars.next() {
+            let kind = match ch {
+                '\n' | '\r' => {
+                    self.newline(ch);
+                    continue;
+                }
+                ch if ch.is_whitespace() => {
+                    self.pos.column += 1;
+                    continue;
+                }
+                '/' if self.take('/') => {
+                    self.comment();
+                    Kind::Comment
+                }
+                _ => self.kind(start, ch),
+            };
+            let end = self.end();
+            let pos = self.pos;
+            if kind != Kind::Comment && self.indent.is_none() {
+                self.indent = Some(pos.column - 1);
+            }
+            let indent = self.indent.unwrap_or(0);
+            let length = self.source[start..end].chars().count();
+            self.pos.column += length;
+            return Some((
+                Token {
+                    kind,
+                    start,
+                    end,
+                    pos,
+                    indent,
+                },
+                length,
+            ));
+        }
+        None
     }
 
     fn newline(&mut self, ch: char) {
@@ -89,14 +174,11 @@ impl<'a> Scanner<'a> {
     }
 
     fn comment(&mut self) {
-        self.pos.column += 2;
         while self
             .chars
             .next_if(|&(_, ch)| ch != '\n' && ch != '\r')
             .is_some()
-        {
-            self.pos.column += 1;
-        }
+        {}
     }
 
     fn take(&mut self, target: char) -> bool {
@@ -107,9 +189,9 @@ impl<'a> Scanner<'a> {
         self.chars.peek().map_or(self.source.len(), |&(i, _)| i)
     }
 
-    fn kind(&mut self, start: usize, ch: char) -> Result<Kind<'a>, Error> {
+    fn kind(&mut self, start: usize, ch: char) -> Kind<'a> {
         use Kind::Symbol;
-        Ok(match ch {
+        match ch {
             '(' => Symbol("("),
             ')' => Symbol(")"),
             '{' => Symbol("{"),
@@ -137,10 +219,10 @@ impl<'a> Scanner<'a> {
             }
             ch if ch.is_ascii_digit() => self.number(start),
             '#' => Kind::AttributeValue(self.word(start)),
-            '"' => Kind::AttributeValue(self.quoted(start)?),
+            '"' => self.quoted(start),
             ch if ch.is_alphabetic() || ch == '_' => Kind::Word(self.word(start)),
-            ch => return Err(self.pos.error(format!("unexpected character {ch:?}"))),
-        })
+            ch => Kind::Invalid(ch),
+        }
     }
 
     fn number(&mut self, start: usize) -> Kind<'a> {
@@ -157,17 +239,14 @@ impl<'a> Scanner<'a> {
         &self.source[start..self.end()]
     }
 
-    fn quoted(&mut self, start: usize) -> Result<&'a str, Error> {
+    fn quoted(&mut self, start: usize) -> Kind<'a> {
         let mut escaped = false;
-        for (_, ch) in self.chars.by_ref() {
-            if matches!(ch, '\r' | '\n') {
-                break;
-            }
+        while let Some((_, ch)) = self.chars.next_if(|&(_, ch)| ch != '\r' && ch != '\n') {
             if ch == '"' && !escaped {
-                return Ok(&self.source[start..self.end()]);
+                return Kind::AttributeValue(&self.source[start..self.end()]);
             }
             escaped = ch == '\\' && !escaped;
         }
-        Err(self.pos.error("unterminated quoted annotation"))
+        Kind::UnterminatedQuote
     }
 }

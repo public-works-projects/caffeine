@@ -2,14 +2,18 @@
 #![forbid(unsafe_code)]
 
 mod core;
+mod diagnostics;
 mod replay;
 pub mod syntax;
+
+pub use diagnostics::{CheckFailure, GroundAssignment, GroundValue, OpenGoal};
 
 use crate::core::{Env, Locals, Term};
 use crate::syntax::{Decl, DeclKind, Error, Expr, Param, Pos};
 use std::collections::{BTreeMap, BTreeSet};
 
 type Result<T> = std::result::Result<T, Error>;
+type CheckResult<T> = std::result::Result<T, CheckFailure>;
 type Names = BTreeSet<String>;
 
 /// A report is output only. The checker never accepts a report as a premise.
@@ -136,10 +140,22 @@ impl Theory {
         Ok(t)
     }
 
-    fn declare(&mut self, d: &Decl) -> Result<Option<Report>> {
+    fn check_declaration_names(&self, d: &Decl) -> Result<()> {
         if self.known(&d.name) {
             return Err(d.pos.error(format!("duplicate declaration '{}'", d.name)));
         }
+        if let DeclKind::Data(constructors) = &d.kind {
+            for c in constructors {
+                if self.facts.contains_key(&c.name) {
+                    return Err(d.pos.error(format!("duplicate declaration '{}'", c.name)));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn declare(&mut self, d: &Decl) -> CheckResult<Option<Report>> {
+        self.check_declaration_names(d)?;
         let fact = match &d.kind {
             DeclKind::Axiom(params, formula) => {
                 let locals = self.context(params, d.pos)?;
@@ -176,14 +192,7 @@ impl Theory {
                 );
                 return Ok(Some(report));
             }
-            kind => {
-                if let DeclKind::Data(ctors) = kind {
-                    for c in ctors {
-                        if self.facts.contains_key(&c.name) {
-                            return Err(d.pos.error(format!("duplicate declaration '{}'", c.name)));
-                        }
-                    }
-                }
+            _ => {
                 self.env.declare(d)?;
                 return Ok(None);
             }
@@ -201,17 +210,21 @@ fn close(params: &[Param], body: Term, pos: Pos) -> Result<Term> {
 /// Check all declarations or the prefix ending with the selected theorem.
 /// The caller must still parse the entire document.
 pub fn check(declarations: &[Decl], selected: Option<&str>) -> Result<Vec<Report>> {
+    check_detailed(declarations, selected).map_err(CheckFailure::into_error)
+}
+
+/// Check the same prefix as [`check`], with structured failure information.
+pub fn check_detailed(declarations: &[Decl], selected: Option<&str>) -> CheckResult<Vec<Report>> {
     let mut theory = Theory::default();
     let mut reports = vec![];
     for d in declarations {
-        let report = theory.declare(d).map_err(|mut err| {
-            err.message = format!("in '{}': {}", d.name, err.message);
-            err
-        })?;
+        let report = theory
+            .declare(d)
+            .map_err(|failure| failure.in_declaration(&d.name))?;
         if selected == Some(&d.name) {
             return match report {
                 Some(report) => Ok(vec![report]),
-                None => Err(d.pos.error(format!("'{}' is not a theorem", d.name))),
+                None => Err(d.pos.error(format!("'{}' is not a theorem", d.name)).into()),
             };
         }
         if let Some(report) = report {
@@ -220,10 +233,10 @@ pub fn check(declarations: &[Decl], selected: Option<&str>) -> Result<Vec<Report
     }
     let start = Pos { line: 1, column: 1 };
     if let Some(name) = selected {
-        return Err(start.error(format!("unknown theorem '{name}'")));
+        return Err(start.error(format!("unknown theorem '{name}'")).into());
     }
     if reports.is_empty() {
-        return Err(start.error("no theorems to check"));
+        return Err(start.error("no theorems to check").into());
     }
     Ok(reports)
 }
@@ -254,7 +267,10 @@ fn with_target<T>(
             }
             return collect(&theory, decl).map_err(err_context);
         }
-        theory.declare(decl).map_err(err_context)?;
+        theory
+            .declare(decl)
+            .map_err(CheckFailure::into_error)
+            .map_err(err_context)?;
     }
     Err(Pos { line: 1, column: 1 }.error(format!("unknown theorem '{selected}'")))
 }

@@ -24,6 +24,15 @@ class ReviewTests(unittest.TestCase):
             self.assertEqual(list(measure(Path("test.caf"), data)), [(SOURCE, 1, length)])
         self.assertEqual(list(measure(Path("caffeine/kernel/lib.rs"), b"")), [(KERNEL, 1, 0)])
 
+    def test_binary_fonts_only(self):
+        for filename, signature in [("a.otf", b"OTTO"), ("a.ttf", b"\0\1\0\0")]:
+            with self.subTest(filename=filename):
+                binary = signature + b"\0\n" * 700
+                self.assertEqual(list(measure(Path(filename), binary)), [])
+                self.assertEqual(list(measure(Path("LICENSE.txt"), binary)), [(SOURCE, 1, 700)])
+                text = b"OTTO" + b"line\n" * 700
+                self.assertEqual(list(measure(Path(filename), text)), [(SOURCE, 1, 700)])
+
     def test_function_spans(self):
         rust = b'''impl X {
     pub fn f(

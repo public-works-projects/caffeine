@@ -1,16 +1,9 @@
+use super::Observation;
 use caffeine_evidence::{Frame, LIMIT, Message, build_id, invalid};
 use std::io::{self, Read};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
-
-#[derive(Default, Debug)]
-pub struct Observation {
-    pub output: String,
-    pub assertions: Vec<String>,
-    pub events: Vec<String>,
-    pub run: u64,
-}
 
 fn receive(mut input: impl Read, run: u64, build: &str) -> io::Result<Observation> {
     let mut result = Observation {
@@ -46,7 +39,6 @@ fn receive(mut input: impl Read, run: u64, build: &str) -> io::Result<Observatio
     Err(invalid("too many worker frames"))
 }
 
-#[cfg(unix)]
 pub fn solve(script: String) -> Result<Observation, String> {
     use std::os::{fd::OwnedFd, unix::net::UnixStream};
     use std::sync::mpsc;
@@ -100,11 +92,6 @@ pub fn solve(script: String) -> Result<Observation, String> {
     }
     let _ = channel.join();
     result
-}
-
-#[cfg(not(unix))]
-pub fn solve(_script: String) -> Result<Observation, String> {
-    Err("discovery requires a Unix worker build".into())
 }
 
 #[cfg(test)]

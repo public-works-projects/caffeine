@@ -63,7 +63,7 @@ impl Context<'_> {
         });
         let open = match outcome {
             Outcome::Checked(_) => None,
-            Outcome::Open(reason) => Some(reason),
+            Outcome::Open(open) => Some(open.message),
         };
         let omitted = base
             .as_ref()
