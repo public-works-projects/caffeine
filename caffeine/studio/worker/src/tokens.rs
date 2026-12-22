@@ -80,8 +80,8 @@ fn names(document: &Document) -> Names {
         let kind = match &decl.kind {
             DeclKind::Sort => "sort",
             DeclKind::Function(..) | DeclKind::Def(..) => "function",
-            DeclKind::Axiom(..) => "rule",
-            DeclKind::Theorem { .. } => "theorem",
+            // A named statement is a spec whatever justifies it.
+            DeclKind::Axiom(..) | DeclKind::Theorem { .. } => continue,
             DeclKind::Data(constructors) => {
                 for constructor in constructors {
                     names.insert(constructor.name.clone(), "constructor");
@@ -90,6 +90,9 @@ fn names(document: &Document) -> Names {
             }
         };
         names.insert(decl.name.clone(), kind);
+    }
+    for name in &document.spec_names {
+        names.insert(name.clone(), "spec");
     }
     names
 }
@@ -128,19 +131,47 @@ mod tests {
             (2, 10, 1, "function"),
             (2, 12, 1, "sort"),
             (3, 0, 4, "keyword"),
-            (3, 5, 1, "rule"),
+            (3, 5, 1, "spec"),
             (3, 7, 1, "parameter"),
             (3, 10, 1, "sort"),
             (4, 4, 1, "function"),
             (4, 6, 1, "parameter"),
             (6, 0, 9, "keyword"),
-            (6, 10, 1, "rule"),
+            (6, 10, 1, "spec"),
         ];
         let expect: Vec<_> = expect
             .iter()
             .map(|&(l, s, n, k)| (l, s, n, k.to_owned()))
             .collect();
         assert_eq!(found, expect);
+    }
+
+    /// A spec has one kind whether it is postulated, proved or an equation
+    /// of a definition.
+    #[test]
+    fn every_named_spec_has_the_same_kind() {
+        let source = "sort A\nfunction f(A) -> A\nspec p(x: A) { f(x) = x }\npostulate p\n\
+                      spec q(x: A) { f(x) = x }\nproof q {\n    allow p\n    use p(x)\n    close\n}\n\
+                      function double(Int) -> Int\nspec double_eq(x: Int) { double(x) = x + x }\n\
+                      defined double by double_eq\n";
+        let found = kinds(source);
+        let at = |line: u64, start: u64| {
+            let token = found.iter().find(|t| t.0 == line && t.1 == start);
+            token.map(|t| t.3.as_str())
+        };
+        let names = [
+            (2, 5),
+            (3, 10),
+            (4, 5),
+            (5, 6),
+            (6, 10),
+            (7, 8),
+            (11, 5),
+            (12, 18),
+        ];
+        for (line, start) in names {
+            assert_eq!(at(line, start), Some("spec"), "line {line}: {found:?}");
+        }
     }
 
     /// The words of the redesigned forms are keywords because the language

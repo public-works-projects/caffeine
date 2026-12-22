@@ -26,8 +26,7 @@ const LEGEND: &[(&str, &str)] = &[
     ("sort", "type"),
     ("function", "function"),
     ("constructor", "constructor"),
-    ("rule", "attribute"),
-    ("theorem", "title"),
+    ("spec", "title"),
     ("parameter", "variable.special"),
     ("label", "property"),
     // No theme name means "error"; the theme paints this one in its danger colour.
