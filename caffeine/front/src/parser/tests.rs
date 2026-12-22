@@ -9,6 +9,7 @@ mod defined;
 mod forms;
 mod guarded;
 mod native_snapshots;
+mod numeric_measures;
 mod ordered_cases;
 mod redesign;
 mod spans;
