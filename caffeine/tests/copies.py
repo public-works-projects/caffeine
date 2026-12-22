@@ -54,6 +54,8 @@ def guided():
     var, num, binary = agreement["cases"]
     first, second = adjunction["cases"]
     assert agreement["proposal"] and not agreement["checked"]
+    assert "use eval(VarRef(v), s)" in var["lines"]
+    assert all(not line.startswith(("use eval_", "use free_")) for c in agreement["cases"] for line in c["lines"])
     assert [len(c["lines"]) for c in agreement["cases"]] == [4, 2, 8]
     assert [len(c["preview_effects"]) for c in agreement["cases"]] == [4, 2, 8]
     assert not second["checked"] and second["dependencies"] == ["unit"]
@@ -65,12 +67,18 @@ def guided():
     assert all("data AExp" in snap["ordered"] for snap in binary["snapshots"])
     automatic, = inspect(example("automatic"), "--rlimit", "3000")["cases"]
     assert automatic["solver"] == "Z3 could not decide"
-    for case in [direct, var, num, binary, first, second, automatic]:
+    weighted, = inspect(example("arithmetic"))["cases"]
+    for case in [direct, var, num, binary, first, second, automatic, weighted]:
         assert not case["checked"] and case["solver"]
         answer = "unknown" if case is automatic else "unsat"
         assert case["solver_result"]["answer"] == answer
         assert len(case["event_kinds"]) == len(case["events"]) == len(case["observations"])
         assert case["query"] and "(assert " not in case["query"]
+        preamble, _ = case["query"].split("spec {", 1)
+        assert len(preamble.strip().splitlines()) == len(case["declaration_origins"])
+        for event in case["untranslatable_events"] + case["unused_events"]:
+            assert event["reason"] and event["message"].endswith(".")
+            assert 0 <= event["index"] < len(case["events"])
         check_copies(case)
     extra = example("twice").replace("sort A", "sort A\nconstant unused: A // unused")
     other, = inspect(extra)["cases"]
@@ -81,6 +89,7 @@ def guided():
 
     return {
         "twice": {"Direct": direct},
+        "arithmetic": {"Direct": weighted},
         "evalAgree": {"VarRef": var, "Numeral": num, "Binary": binary},
         "automatic": {"Direct": automatic},
         "adjunction": {"unit": first, "alphaMonotone": second},
@@ -148,4 +157,4 @@ proof t {
 if __name__ == "__main__":
     preprocessing_examples(guided())
     generated_symbols()
-    print("Copy checks passed for seven example queries and two generated-symbol cases")
+    print("Copy checks passed for eight example queries and two generated-symbol cases")

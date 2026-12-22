@@ -54,7 +54,7 @@ pub(crate) fn attach(doc: &Document, value: &mut Value) {
             by_name.insert(proofs[i].name.as_str(), deps.clone());
         }
     }
-    crate::termination::attach(doc, value, false);
+    crate::termination::attach(doc, value);
     value["warnings"] = json!(crate::warnings(doc, None));
     for (list, key) in [("theorems", "name"), ("cases", "theorem")] {
         if let Some(rows) = value[list].as_array_mut() {

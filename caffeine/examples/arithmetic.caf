@@ -55,7 +55,7 @@ spec cancel(x: Int) {
     show double(x) - x = x
 }
 proof cancel {
-    use double_eq(x)
+    use double(x)
     arith same: double(x) - x = x by lin 1 @1
     close
 }

@@ -86,7 +86,7 @@ pub fn termination_source(source: &str) -> String {
         Err(e) => json!({"error":{"line":e.pos.line,"column":e.pos.column,"message":e.message}}),
         Ok(doc) => {
             let mut value = json!({"error":null});
-            crate::termination::attach(&doc, &mut value, true);
+            crate::termination::attach_source(&doc, source, &mut value);
             value
         }
     }
