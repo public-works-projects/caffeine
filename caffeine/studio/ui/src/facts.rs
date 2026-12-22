@@ -1,13 +1,18 @@
-//! The facts editor: for an open goal, the ground constraints the kernel
-//! retained. They are what it kept, not a counterexample to the source.
+//! The facts editor: what is in scope where the source cursor is, as the
+//! language reports it for that cursor. When the checker's open goal is in
+//! the focus, the ground constraints the kernel retained for it follow;
+//! they are what it kept, not a counterexample to the source.
+
+mod scope;
 
 use gpui_kit::{component::ActiveTheme, prelude::*, *};
 use serde_json::Value;
 
 use crate::{
     cases::{self, Notes, Tone},
-    document::{CheckState, Document},
+    document::{CheckState, Document, Standing},
     editor::{Editor, EditorCtx},
+    focus::Focus,
     reply::{Assignment, Diagnostic, Reply},
 };
 
@@ -19,7 +24,7 @@ pub struct FactsEditor {
 
 impl Editor for FactsEditor {
     const KIND: &'static str = "facts";
-    const LABEL: &'static str = "Open goal facts";
+    const LABEL: &'static str = "Facts here";
 
     fn build(ctx: &EditorCtx, _: &Value, _: &mut Window, cx: &mut Context<Self>) -> Self {
         Self {
@@ -49,7 +54,33 @@ fn open_goal(reply: &Reply) -> Option<&Diagnostic> {
     reply.error.as_ref().filter(|error| error.theorem.is_some())
 }
 
-/// Said when the one open goal the checker reports is not in the focus.
+/// The open goal the checker reports in the focus: the one its diagnostic
+/// is about, or another open arm that diagnostic lists. With no focus, the
+/// one it is about.
+fn here(reported: &Diagnostic, focus: Option<&Focus>) -> Option<Diagnostic> {
+    let Some(focus) = focus else {
+        return Some(reported.clone());
+    };
+    let spec = reported.theorem.as_deref().unwrap_or_default();
+    if focus.holds(spec, reported.case.as_deref()) {
+        return Some(reported.clone());
+    }
+    let arms = reported.other_arms.iter();
+    let arm = arms
+        .into_iter()
+        .find(|arm| focus.holds(spec, arm.case.as_deref()))?;
+    Some(Diagnostic {
+        line: arm.line,
+        column: arm.column,
+        message: arm.message.clone(),
+        theorem: reported.theorem.clone(),
+        case: arm.case.clone(),
+        assignment: arm.assignment.clone(),
+        other_arms: Vec::new(),
+    })
+}
+
+/// Said when no open goal the checker reports is in the focus.
 fn away(goal: &Diagnostic, focus: &str) -> (String, Tone) {
     let mut place = format!("spec {}", goal.theorem.as_deref().unwrap_or_default());
     if let Some(case) = &goal.case {
@@ -61,7 +92,10 @@ fn away(goal: &Diagnostic, focus: &str) -> (String, Tone) {
 
 /// The header strip: which goal, how many rows, and the reply's qualifiers.
 fn strip(goal: &Diagnostic, notes: &mut Notes) {
-    let mut line = format!("spec {}", goal.theorem.as_deref().unwrap_or_default());
+    let mut line = format!(
+        "Open goal · spec {}",
+        goal.theorem.as_deref().unwrap_or_default()
+    );
     if let Some(case) = &goal.case {
         line.push_str(&format!(", case {case}"));
     }
@@ -107,11 +141,58 @@ fn table(assignment: &Assignment, cx: &App) -> Div {
         .children(rows)
 }
 
+/// Where the cursor stands, when it is not simply in a proof.
+fn standing(document: &Document, notes: &mut Notes) {
+    match document.standing() {
+        Standing::Inside => {}
+        Standing::Unasked if document.scope().is_none() => {
+            notes.push(("Place the cursor in a proof.".to_owned(), Tone::Muted));
+        }
+        Standing::Unasked => {}
+        Standing::Outside => {
+            let kept = match document.focus() {
+                Some(focus) => format!("Cursor outside a proof. Kept: {}.", focus.label()),
+                None => "Cursor outside a proof.".to_owned(),
+            };
+            notes.push((kept, Tone::Muted));
+        }
+        Standing::Unavailable(error) => {
+            notes.push(("Scope unavailable".to_owned(), Tone::Danger));
+            notes.push((error.clone(), Tone::Plain));
+        }
+    }
+    if document.scope().is_some() && !document.scope_current() {
+        notes.push((
+            "stale: the scope is from an older text".to_owned(),
+            Tone::Warning,
+        ));
+    }
+    if let Some(error) = document.scope().and_then(|scope| scope.error.as_ref()) {
+        notes.push((
+            "A step was rejected. What follows is the state it was given.".to_owned(),
+            Tone::Danger,
+        ));
+        notes.push((error.clone(), Tone::Plain));
+    }
+}
+
 impl Render for FactsEditor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (scope, old) = {
+            let document = self.document.read(cx);
+            let scope = document.scope().cloned();
+            (
+                scope,
+                document.scope().is_some() && !document.scope_current(),
+            )
+        };
+        let lists = scope
+            .map(|scope| self.lists(&scope, cx))
+            .unwrap_or_default();
         let document = self.document.read(cx);
-        let answered = document.answered();
         let mut notes = Notes::new();
+        standing(document, &mut notes);
+        let answered = document.answered();
         match document.state() {
             CheckState::Pending => notes.push(("Checking…".to_owned(), Tone::Muted)),
             CheckState::Failed(message) => {
@@ -119,37 +200,40 @@ impl Render for FactsEditor {
             }
             CheckState::Answered(_) => {}
         }
-        if answered.as_ref().is_some_and(|answered| answered.stale) {
-            notes.push(("stale: from an older text".to_owned(), Tone::Warning));
-        }
-        let goal = answered
+        let stale = answered.as_ref().is_some_and(|answered| answered.stale);
+        let reported = answered
             .as_ref()
             .and_then(|answered| open_goal(answered.reply));
+        let focus = document.focus();
+        let goal = reported.and_then(|reported| here(reported, focus));
+        let goal = goal.as_ref();
         // A goal outside the focus is said to be elsewhere, not shown.
-        let elsewhere = goal.zip(document.focus()).filter(|(goal, focus)| {
-            !focus.holds(
-                goal.theorem.as_deref().unwrap_or_default(),
-                goal.case.as_deref(),
-            )
-        });
-        let goal = goal.filter(|_| elsewhere.is_none());
-        match (goal, &answered) {
-            (Some(goal), _) => strip(goal, &mut notes),
-            (None, Some(_)) if elsewhere.is_some() => {
-                notes.extend(elsewhere.map(|(goal, focus)| away(goal, &focus.label())));
+        let elsewhere = reported.zip(focus).filter(|_| goal.is_none());
+        let mut open = Notes::new();
+        match (goal, elsewhere) {
+            (Some(goal), _) => strip(goal, &mut open),
+            (None, Some((goal, focus))) => open.push(away(goal, &focus.label())),
+            (None, None) if answered.is_some() => {
+                open.push(("No open goal.".to_owned(), Tone::Muted));
             }
-            (None, Some(_)) => notes.push(("No open goal.".to_owned(), Tone::Muted)),
             (None, None) => {}
         }
         let assignment = goal.and_then(|goal| goal.assignment.as_ref());
-        let stale = answered.is_some_and(|answered| answered.stale);
         div()
             .id("facts")
             .track_focus(&self.focus)
             .size_full()
             .overflow_y_scroll()
             .text_xs()
-            .child(cases::block(notes, cx))
+            .when(!notes.is_empty(), |pane| {
+                pane.child(cases::block(notes, cx))
+            })
+            .children(
+                lists
+                    .into_iter()
+                    .map(|list| list.when(old, |list| list.opacity(0.5))),
+            )
+            .child(cases::block(open, cx).when(stale, |block| block.opacity(0.5)))
             .children(
                 assignment.map(|assignment| {
                     table(assignment, cx).when(stale, |table| table.opacity(0.5))
