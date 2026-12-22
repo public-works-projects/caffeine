@@ -84,8 +84,9 @@ impl Env {
                 );
             }
             DeclKind::Data(_) => self.declare_datatypes(std::slice::from_ref(decl), fact_exists)?,
-            DeclKind::Def(params, output, equations) => {
-                return self.declare_def(name, params, output, equations, *pos, fact_exists);
+            DeclKind::Def(..) => {
+                let mut definitions = self.declare_defs(std::slice::from_ref(decl), fact_exists)?;
+                return Ok(definitions.pop().expect("one admitted definition"));
             }
             _ => return Err(pos.error("expected a sort, function, datatype, or definition")),
         }

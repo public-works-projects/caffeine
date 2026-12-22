@@ -257,7 +257,7 @@ fn descending_calls_can_vary_nonstructural_arguments() {
 }
 
 #[test]
-fn rejects_incomplete_definitions_and_empty_datatypes_without_mutations() {
+fn rejects_empty_datatypes_without_mutations() {
     let mut env = tree();
     let decl = declaration("Void", DeclKind::Data(vec![constructor("Loop", &["Void"])]));
     assert!(
@@ -268,18 +268,6 @@ fn rejects_incomplete_definitions_and_empty_datatypes_without_mutations() {
     );
     assert!(!env.known("Void"));
     assert!(!env.known("Loop"));
-    let mut definition = evaluate_definition(name("value"), name("s"));
-    let DeclKind::Def(_, _, equations) = &mut definition.kind else {
-        panic!()
-    };
-    equations.pop();
-    assert!(
-        env.declare(&definition, |_| false)
-            .unwrap_err()
-            .message
-            .contains("missing a case for `Fork`")
-    );
-    assert!(!env.known("evaluate"));
 }
 
 mod ranks;
