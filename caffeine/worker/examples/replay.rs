@@ -33,6 +33,22 @@ fn twice() {
     );
 }
 
+#[cfg(target_os = "emscripten")]
+fn limited() {
+    // The pairing rule generates more events than the trace can retain.
+    let source = include_str!("observation-limit.caf");
+    let reply: Value = serde_json::from_str(&caffeine_worker::suggest_source(source)).unwrap();
+    assert_eq!(reply["solver_failed"], false);
+    assert_eq!(reply["checked"], false);
+    assert_eq!(reply["proposal"], Value::Null);
+    let page = &reply["cases"][0];
+    assert_eq!(page["solver"], "Z3 gave up");
+    assert_eq!(page["snapshots"].as_array().unwrap().len(), 3);
+    let events = page["events"].as_array().unwrap();
+    assert_eq!(events.last().unwrap(), "truncated (observation_limit)");
+    println!("Retained all three snapshots after trace truncation");
+}
+
 fn main() {
     twice();
     #[cfg(target_os = "emscripten")]
@@ -42,6 +58,7 @@ fn main() {
             include_str!("../../examples/evalAgree.caf"),
             2,
         );
+        limited();
         twice();
         assert!(caffeine_z3::solve("; caffeine-close\n(invalid").is_err());
         let failed = caffeine_worker::suggest_source(include_str!("../../examples/twice.open.caf"));
