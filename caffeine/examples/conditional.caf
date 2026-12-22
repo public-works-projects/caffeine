@@ -1,0 +1,13 @@
+predicate Ready(Int)
+predicate Done(Int)
+
+spec run(x: Int) { Ready(x) implies Done(x) }
+postulate run
+
+spec finish(x: Int) { Done(x) or not Ready(x) }
+proof finish {
+    if Ready(x) {
+        use run(x)
+    }
+    close
+}

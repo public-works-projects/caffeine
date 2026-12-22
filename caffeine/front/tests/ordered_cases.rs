@@ -112,15 +112,12 @@ fn each_cursor_guard_points_to_the_exact_originating_expression() {
         (
             "use second(x)",
             "case 2",
-            &[("(P(x) implies false)", "P(x)"), ("Q(x)", "Q(x)")][..],
+            &[("not P(x)", "P(x)"), ("Q(x)", "Q(x)")][..],
         ),
         (
             "use fallback(x)",
             "_",
-            &[
-                ("(P(x) implies false)", "P(x)"),
-                ("(Q(x) implies false)", "Q(x)"),
-            ][..],
+            &[("not P(x)", "P(x)"), ("not Q(x)", "Q(x)")][..],
         ),
     ];
     for (marker, name, expected) in rows {

@@ -36,6 +36,7 @@ impl<'a> Parser<'a> {
     ) -> Result<GuardedArms, Error> {
         self.require_continuation(start.indent)?;
         let compare = self.bump();
+        self.document.contextual.insert(compare.start);
         self.require_continuation(start.indent)?;
         let (left, right) = self.parenthesized(|parser| {
             let left = parser.expr(start.indent)?;
@@ -53,6 +54,7 @@ impl<'a> Parser<'a> {
         let fallback_indent = format!("{indent}    ");
         while !self.at(Kind::Symbol("}")) {
             let (tag, token) = self.comparison_header(&order)?;
+            self.document.contextual.insert(token.start);
             arms.push(self.indented_arm(
                 theorem,
                 tag.name(),

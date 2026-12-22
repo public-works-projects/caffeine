@@ -119,7 +119,7 @@ fn add_guard(scope: &mut ProofScope, arm: &Arm<'_>, reserved: &Names) {
         scope.facts.push(VisibleFact {
             kind: "guard",
             label: None,
-            text: fact.display_in(reserved).to_string(),
+            text: fact.guard_text(reserved),
             local_to_goal: false,
             origin: FactOrigin::Guard(i),
         });

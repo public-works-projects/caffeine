@@ -23,7 +23,10 @@ use caffeine_kernel::{
     Obligation,
     syntax::{Decl, Error, Expr, Param, Pos},
 };
-use std::{collections::BTreeMap, ops::Range};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ops::Range,
+};
 
 pub use edits::insert;
 pub(crate) use edits::insert_working;
@@ -41,6 +44,7 @@ pub struct Document {
     pub slots: Vec<Slot>,
     pub(crate) measure_slots: BTreeMap<String, std::ops::Range<usize>>,
     source_index: spans::SourceIndex,
+    contextual: BTreeSet<usize>,
     pub triggers: BTreeMap<String, Vec<Vec<Expr>>>,
     pub trigger_binders: BTreeMap<String, Vec<Param>>,
     pub annotations: Vec<QuantifierAnnotations>,
@@ -51,6 +55,12 @@ pub struct Document {
 }
 
 impl Document {
+    /// True at the starting UTF-8 byte of a comparison header, outcome
+    /// or ordered default. The same word elsewhere can be an ordinary name.
+    pub fn contextual_keyword(&self, start: usize) -> bool {
+        self.contextual.contains(&start)
+    }
+
     pub(crate) fn point_at(&self, offset: usize) -> Option<SourcePoint> {
         self.source_index.point(offset)
     }

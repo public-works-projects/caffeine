@@ -57,7 +57,7 @@ fn prefix_guard_and_child_facts_keep_their_own_ranges() {
     assert_eq!(other["path"], json!(["else"]));
     assert_eq!(other["allows"][0]["name"], "positive");
     assert_eq!(other["facts"].as_array().unwrap().len(), 4);
-    assert_eq!(other["facts"][3]["text"], "(P(x) implies false)");
+    assert_eq!(other["facts"][3]["text"], "not P(x)");
     assert_eq!(text(SOURCE, &other["facts"][3]), "P(x)");
 }
 
