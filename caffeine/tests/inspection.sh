@@ -17,10 +17,14 @@ done
 
 "$cli" inspect "$example/evalAgree.open.caf" --stage json >"$scratch/observed"
 for event in 'der (h x v)' 'skolem (ih1 x x!0)' 'skolem (ih2 x x!1)' \
-    'requested (h x!0)' 'requested (h x!1)' '"compact":' '"ordered":'; do
+    'requested (h x!0)' 'requested (h x!1)' '"ordered":'; do
     grep -Fq "$event" "$scratch/observed"
 done
 "$cli" inspect "$example/adjunction.open.caf" --stage json >>"$scratch/observed"
+if grep -Eq '"compact(_error)?":' "$scratch/observed"; then
+    echo 'Unexpected compact snapshot field' >&2
+    exit 1
+fi
 if grep -Fq '"error":' "$scratch/observed"; then
     echo 'A snapshot did not round-trip' >&2
     exit 1

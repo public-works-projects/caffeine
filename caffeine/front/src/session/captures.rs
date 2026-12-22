@@ -6,9 +6,9 @@ use caffeine_kernel::close_cases;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, VecDeque};
 
-fn view(raw: &str, compact: bool) -> Result<String, String> {
-    snapshot::verify(raw, compact)?;
-    let text = snapshot::render(raw, compact)?;
+fn view(raw: &str) -> Result<String, String> {
+    snapshot::verify(raw)?;
+    let text = snapshot::render(raw)?;
     let parsed = parse(&text)?;
     if parsed.snapshot.is_none() {
         return Err("The source reader did not preserve this snapshot".into());
@@ -25,7 +25,13 @@ struct Facts {
 
 impl Facts {
     fn read(raw: &str) -> Option<Self> {
-        let roots: Vec<Value> = serde_json::from_str(raw).ok()?;
+        let mut roots: Vec<Value> = serde_json::from_str(raw).ok()?;
+        if roots
+            .last()
+            .is_some_and(|entry| entry.get("datatypes").is_some())
+        {
+            roots.pop();
+        }
         let mut names = BTreeMap::new();
         for (i, fact) in roots.iter().enumerate() {
             trace(fact, i + 1, &mut names);
@@ -152,27 +158,19 @@ pub(super) fn snapshots(assertions: &[String], origins: &[String]) -> Result<Vec
     let mut previous: Option<Facts> = None;
     let mut out = vec![];
     for (i, raw) in assertions.iter().enumerate() {
-        let mut aliases = vec![];
         let mut entry = json!({"raw":raw,"name":stages[i]});
-        for (key, compact) in [("ordered", false), ("compact", true)] {
-            match view(raw, compact) {
-                Ok(text) => {
-                    if key == "ordered" {
-                        aliases = snapshot::aliases(&text).unwrap_or_default();
-                    }
-                    entry[key] = json!(text);
-                }
-                Err(error) => {
-                    entry["error"] = json!(error);
-                    entry[format!("{key}_error")] = json!(error);
-                    entry[key] = json!(format!("Snapshot unavailable: {error}"));
-                }
+        let (current, aliases) = match view(raw) {
+            Ok(text) => {
+                let aliases = snapshot::aliases(&text).unwrap_or_default();
+                entry["ordered"] = json!(text);
+                (Facts::read(raw), aliases)
             }
-        }
-        let current = if entry["ordered_error"].is_string() && entry["compact_error"].is_string() {
-            None
-        } else {
-            Facts::read(raw)
+            Err(error) => {
+                entry["error"] = json!(error);
+                entry["ordered_error"] = json!(error);
+                entry["ordered"] = json!(format!("Snapshot unavailable: {error}"));
+                (None, Vec::new())
+            }
         };
         let mut changes = match (&previous, &current) {
             (None, Some(now)) if i == 0 => positions(origins, now.keys.len()),
@@ -232,5 +230,15 @@ mod tests {
             ]
         );
         assert_eq!(positions(&[], 2).len(), 1);
+    }
+
+    #[test]
+    fn datatype_header_is_outside_the_assertion_list() {
+        let fact = json!(["app", "true", 256, "Bool", []]);
+        let raw = json!([fact, {"datatypes": []}]);
+        assert_eq!(
+            Facts::read(&raw.to_string()).unwrap().keys,
+            [fact.to_string()]
+        );
     }
 }

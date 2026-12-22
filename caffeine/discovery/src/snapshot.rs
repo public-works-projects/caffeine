@@ -58,13 +58,6 @@ impl Expr {
             _ => None,
         }
     }
-
-    fn negative(&self) -> Option<&Self> {
-        match self.operands("not")? {
-            [arg] => Some(arg),
-            _ => None,
-        }
-    }
 }
 
 struct Snapshot {
@@ -91,16 +84,16 @@ impl Snapshot {
 }
 
 /// Render one captured assertion vector in the Caffeine snapshot grammar.
-pub fn render(json: &str, compact: bool) -> Result<String, String> {
-    print::snapshot(&Snapshot::read(json)?, compact)
+pub fn render(json: &str) -> Result<String, String> {
+    print::snapshot(&Snapshot::read(json)?)
 }
 
 /// Parse the emitted text and compare its typed structure with the captured
-/// assertion vector. Compact mode permits exactly the clause and group sugar.
-pub fn verify(json: &str, compact: bool) -> Result<(), String> {
+/// assertion vector in capture order.
+pub fn verify(json: &str) -> Result<(), String> {
     let snapshot = Snapshot::read(json)?;
-    let rendered = print::snapshot(&snapshot, compact)?;
-    verify::snapshot(&snapshot, &rendered, compact)
+    let rendered = print::snapshot(&snapshot)?;
+    verify::snapshot(&snapshot, &rendered)
 }
 
 /// Reopen a printed snapshot as declarations followed by assertions in SMT-LIB.
@@ -161,7 +154,6 @@ fn name(text: &str) -> bool {
                 | "if"
                 | "then"
                 | "else"
-                | "unless"
                 | "forall"
                 | "exists"
                 | "true"
@@ -181,5 +173,10 @@ fn name(text: &str) -> bool {
                 | "with"
                 | "close"
                 | "induction"
+                | "spec"
+                | "proof"
+                | "postulate"
+                | "todo"
+                | "allow"
         )
 }

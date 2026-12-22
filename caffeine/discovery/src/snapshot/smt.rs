@@ -2,7 +2,7 @@ use super::{
     Binder, Expr, Head, Id, Quant,
     declarations::{Signature, integer, logical_rank},
     original_symbol,
-    parse::{Fact, Read},
+    parse::Read,
 };
 use caffeine_evidence::LIMIT;
 
@@ -27,37 +27,9 @@ pub(super) fn script(Read { signature, facts }: Read) -> Result<String, String> 
             format!("(declare-fun {symbol} ({}) {output})", inputs.join(" ")),
         )?;
     }
-    for fact in facts {
-        match fact {
-            Fact::Clause(clause) => {
-                let term = boolean(&clause.expand(), &signature, &[])?;
-                line(&mut script, format!("(assert {term})"))?;
-            }
-            Fact::Rule(head, body) => {
-                let quant = Quant {
-                    head,
-                    body: body.expand(),
-                };
-                let term = quantifier(&quant, &signature, &[])?;
-                line(&mut script, format!("(assert {term})"))?;
-            }
-            Fact::Group {
-                negative,
-                guard,
-                members,
-            } => {
-                let guard = boolean(&guard, &signature, &[])?;
-                let guard = if negative {
-                    format!("(not {guard})")
-                } else {
-                    guard
-                };
-                for member in members {
-                    let assertion = boolean(&member, &signature, &[])?;
-                    line(&mut script, format!("(assert (or {guard} {assertion}))"))?;
-                }
-            }
-        }
+    for fact in &facts {
+        let assertion = boolean(fact, &signature, &[])?;
+        line(&mut script, format!("(assert {assertion})"))?;
     }
     Ok(script)
 }

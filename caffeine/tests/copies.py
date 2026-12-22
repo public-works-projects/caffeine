@@ -29,20 +29,17 @@ def check_copies(case):
     assert [s["name"] for s in captures] == ["Parsed", "Asserted", "Returned"]
     for snap in captures:
         assert "error" not in snap, snap
-        for mode in ("ordered", "compact"):
-            source = snap[mode]
-            reopened = inspect(source)
-            assert not reopened["checked"] and not reopened["proposal"], source
-            page, = reopened["cases"]
-            assert page["snapshots"], (source, page)
-            parsed = page["snapshots"][0]
-            assert "error" not in parsed, (source, parsed)
-            if mode == "ordered":
-                assert json.loads(parsed["raw"]) == json.loads(snap["raw"]), (
-                    case["name"], snap["name"], source, parsed["ordered"]
-                )
-            else:
-                assert parsed[mode] == source, (source, parsed[mode])
+        assert "compact" not in snap and "compact_error" not in snap, snap
+        source = snap["ordered"]
+        reopened = inspect(source)
+        assert not reopened["checked"] and not reopened["proposal"], source
+        page, = reopened["cases"]
+        assert page["snapshots"], (source, page)
+        parsed = page["snapshots"][0]
+        assert "error" not in parsed, (source, parsed)
+        assert json.loads(parsed["raw"]) == json.loads(snap["raw"]), (
+            case["name"], snap["name"], source, parsed["ordered"]
+        )
 
 
 def example(name):
@@ -80,7 +77,7 @@ def guided():
     extra = example("twice").replace("sort A", "sort A\nconstant unused: A // unused")
     other, = inspect(extra)["cases"]
     for a, b in zip(direct["snapshots"], other["snapshots"], strict=True):
-        for key in ["raw", "ordered", "compact"]:
+        for key in ["raw", "ordered"]:
             assert a[key] == b[key], key
 
 
@@ -104,9 +101,8 @@ def preprocessing_examples(runs):
         for label, case in cases.items():
             for index, snap in enumerate(case["snapshots"]):
                 stage = snap["name"].lower()
-                for mode in ("ordered", "compact"):
-                    path = directory / label / f"{index}-{stage}-{mode}.caf"
-                    expected[path] = snap[mode].encode()
+                path = directory / label / f"{index}-{stage}-ordered.caf"
+                expected[path] = snap["ordered"].encode()
     for path, content in expected.items():
         if args.write_examples:
             path.parent.mkdir(parents=True, exist_ok=True)

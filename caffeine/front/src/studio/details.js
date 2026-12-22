@@ -24,17 +24,17 @@ export function caseStatus(goal, previous, canReveal, search, pending) {
     }
 }
 
-export function inspectPayload(goal, stage, index, view) {
+export function inspectPayload(goal, stage, index) {
     switch (stage) {
         case "input": return {text: goal.input || "", notice: goal.diagnostic};
         case "steps": return {text: goal.steps?.[index] || "", notice: "Definition unfolding " + (index + 1)};
         case "snapshots": {
             const snapshot = goal.snapshots?.[index];
             return {
-                text: snapshot?.[view] || "",
+                text: snapshot?.ordered || "",
                 snapshot: !!snapshot,
                 changes: snapshot?.changes,
-                error: snapshot?.[view + "_error"],
+                error: snapshot?.ordered_error,
             };
         }
         case "query": return {text: goal.query || "", snapshot: true};
