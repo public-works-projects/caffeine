@@ -40,8 +40,12 @@ fn solve(
     )
 }
 
+fn dropped(rows: &[EventDrop]) -> Vec<(usize, &'static str)> {
+    rows.iter().map(|row| (row.index, row.reason)).collect()
+}
+
 #[test]
-fn candidates_must_be_allowed_and_drops_reference_the_original_events() {
+fn drops_reference_the_original_events() {
     let search = solve(
         TWICE,
         &["step", "unused_group"],
@@ -76,35 +80,21 @@ fn candidates_must_be_allowed_and_drops_reference_the_original_events() {
         ["unused_group"]
     );
     assert_eq!(
-        search.unused_events,
-        [
-            EventDrop {
-                index: 3,
-                reason: "duplicate"
-            },
-            EventDrop {
-                index: 6,
-                reason: "unneeded_for_replay"
-            },
-        ]
+        dropped(&search.unused_events),
+        [(3, "duplicate"), (6, "unneeded_for_replay")]
     );
     assert_eq!(
-        search.untranslatable_events,
+        dropped(&search.untranslatable_events),
         [
-            EventDrop {
-                index: 0,
-                reason: "fact_not_offered"
-            },
-            EventDrop {
-                index: 4,
-                reason: "untranslatable_arguments"
-            },
-            EventDrop {
-                index: 7,
-                reason: "invalid_event"
-            },
+            (0, "fact_not_offered"),
+            (4, "untranslatable_arguments"),
+            (7, "invalid_event"),
         ]
     );
+}
+
+#[test]
+fn a_solver_candidate_requires_an_offer_in_the_source_slot() {
     let forbidden = solve(
         TWICE,
         &["step"],
@@ -115,11 +105,8 @@ fn candidates_must_be_allowed_and_drops_reference_the_original_events() {
     assert!(forbidden.proposal.is_none());
     assert!(forbidden.unused_allows.is_none());
     assert_eq!(
-        forbidden.untranslatable_events,
-        [EventDrop {
-            index: 0,
-            reason: "fact_not_offered"
-        }]
+        dropped(&forbidden.untranslatable_events),
+        [(0, "fact_not_offered")]
     );
 }
 
@@ -134,19 +121,10 @@ fn failed_reconstruction_reports_translatable_and_untranslatable_events() {
     );
     assert!(search.proposal.is_none());
     assert!(search.unused_allows.is_none());
+    assert_eq!(dropped(&search.unused_events), [(0, "no_checked_proposal")]);
     assert_eq!(
-        search.unused_events,
-        [EventDrop {
-            index: 0,
-            reason: "no_checked_proposal"
-        }]
-    );
-    assert_eq!(
-        search.untranslatable_events,
-        [EventDrop {
-            index: 1,
-            reason: "untranslatable_arguments"
-        }]
+        dropped(&search.untranslatable_events),
+        [(1, "untranslatable_arguments")]
     );
 }
 
