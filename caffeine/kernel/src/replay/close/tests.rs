@@ -60,9 +60,11 @@ fn theorem(premises: Vec<(&str, Expr)>, goal: Expr, uses: Vec<Use>, complete: bo
             proof: Proof {
                 pos: POS,
                 kind: ProofKind::Close {
-                    uses,
+                    lines: uses
+                        .into_iter()
+                        .map(crate::syntax::ProofLine::Use)
+                        .collect(),
                     complete,
-                    arithmetic: vec![],
                 },
             },
         },

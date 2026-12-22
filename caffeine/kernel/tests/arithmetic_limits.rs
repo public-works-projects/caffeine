@@ -1,5 +1,5 @@
 use caffeine_kernel::syntax::{ArithmeticRule, ArithmeticStep, Decl, DeclKind, Expr, Param};
-use caffeine_kernel::syntax::{Pos, Proof, ProofKind};
+use caffeine_kernel::syntax::{Pos, Proof, ProofKind, ProofLine};
 use caffeine_kernel::{CheckFailure, check_detailed, close_cases};
 
 const POS: Pos = Pos { line: 4, column: 1 };
@@ -34,13 +34,12 @@ fn linear_proof(guard_depth: usize, references: usize) -> [Decl; 3] {
     let proof = Proof {
         pos: POS,
         kind: ProofKind::Close {
-            uses: vec![],
-            arithmetic: vec![ArithmeticStep {
+            lines: vec![ProofLine::Arithmetic(ArithmeticStep {
                 pos: POS,
                 name: "claimed".into(),
                 conclusion: premise.clone(),
                 rule: ArithmeticRule::Lin(rows),
-            }],
+            })],
             complete: true,
         },
     };

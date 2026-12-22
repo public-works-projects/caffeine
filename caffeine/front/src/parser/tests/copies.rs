@@ -253,9 +253,9 @@ fn proof_and_use_positions_point_to_their_own_tokens() {
                 column: expected_column
             }
         );
-        let ProofKind::Close { uses, .. } = &proof.kind else {
+        let ProofKind::Close { lines, .. } = &proof.kind else {
             unreachable!()
         };
-        assert_eq!(uses[0].pos, Pos { line: 3, column: 5 });
+        assert_eq!(lines[0].as_use().unwrap().pos, Pos { line: 3, column: 5 });
     }
 }

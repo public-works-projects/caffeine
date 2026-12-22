@@ -3,7 +3,7 @@ use crate::parser::{self, Document, Slot};
 use caffeine_discovery::SExpr;
 use caffeine_kernel::{
     Obligation, close_cases,
-    syntax::{DeclKind, Pos, ProofKind, Use},
+    syntax::{DeclKind, Pos, ProofKind, ProofLine, Use},
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -53,7 +53,7 @@ impl Search {
     }
 }
 
-fn existing<'a>(doc: &'a Document, goal: &Obligation) -> Option<&'a [Use]> {
+fn existing_uses<'a>(doc: &'a Document, goal: &Obligation) -> Option<Vec<&'a Use>> {
     let d = doc.decls.iter().find(|d| d.name == goal.theorem)?;
     let DeclKind::Theorem { proof, .. } = &d.kind else {
         return None;
@@ -68,8 +68,8 @@ fn existing<'a>(doc: &'a Document, goal: &Obligation) -> Option<&'a [Use]> {
         } else {
             proof
         };
-    if let ProofKind::Close { uses, .. } = &proof.kind {
-        Some(uses)
+    if let ProofKind::Close { lines, .. } = &proof.kind {
+        Some(lines.iter().filter_map(ProofLine::as_use).collect())
     } else {
         None
     }
@@ -144,7 +144,7 @@ pub(super) fn from_query(
         doc,
         slot,
         allowed,
-        existing(doc, goal).unwrap_or_default(),
+        existing_uses(doc, goal).unwrap_or_default(),
     );
     hints
         .lines

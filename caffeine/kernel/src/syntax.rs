@@ -90,8 +90,7 @@ pub enum ProofKind {
     },
     Todo,
     Close {
-        uses: Vec<Use>,
-        arithmetic: Vec<ArithmeticStep>,
+        lines: Vec<ProofLine>,
         complete: bool,
     },
     Induction {
@@ -167,7 +166,30 @@ impl Proof {
     }
 }
 
-/// Untrusted working submitted after the concrete proof applications.
+/// Replay in vector order. Positions are diagnostic metadata only.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ProofLine {
+    Use(Use),
+    Arithmetic(ArithmeticStep),
+}
+
+impl ProofLine {
+    pub fn as_use(&self) -> Option<&Use> {
+        match self {
+            Self::Use(item) => Some(item),
+            _ => None,
+        }
+    }
+
+    pub fn as_use_mut(&mut self) -> Option<&mut Use> {
+        match self {
+            Self::Use(item) => Some(item),
+            _ => None,
+        }
+    }
+}
+
+/// Untrusted working submitted at this point in the proof.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ArithmeticStep {
     pub pos: Pos,

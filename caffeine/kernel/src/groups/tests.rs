@@ -55,8 +55,10 @@ fn proof(kind: ProofKind) -> Proof {
 
 fn close(uses: Vec<Use>) -> Proof {
     proof(ProofKind::Close {
-        arithmetic: vec![],
-        uses,
+        lines: uses
+            .into_iter()
+            .map(crate::syntax::ProofLine::Use)
+            .collect(),
         complete: true,
     })
 }
