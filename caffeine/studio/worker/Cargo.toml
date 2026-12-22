@@ -1,0 +1,15 @@
+[package]
+name = "caffeine-studio-worker"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+# Emscripten emits checker.js and checker.wasm for a binary, not for a cdylib.
+[[bin]]
+name = "checker"
+path = "src/main.rs"
+
+[dependencies]
+caffeine-front = { path = "../../front" }
+caffeine-kernel = { path = "../../kernel" }
+serde_json = "1"
