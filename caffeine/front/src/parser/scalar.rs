@@ -31,6 +31,10 @@ impl Scalars {
     }
 
     pub(super) fn operator(&mut self, symbol: &str, left: Expr, right: Expr) -> Expr {
+        Expr::App(self.register_operator(symbol).into(), vec![left, right])
+    }
+
+    pub(super) fn register_operator(&mut self, symbol: &str) -> &'static str {
         let rank = match symbol {
             "+" => "$int.add",
             "*" => "$int.mul",
@@ -42,7 +46,7 @@ impl Scalars {
         };
         self.int_used = true;
         self.operators.insert(rank);
-        Expr::App(rank.into(), vec![left, right])
+        rank
     }
 
     pub(super) fn declare(&self, decls: &mut Vec<Decl>) -> usize {

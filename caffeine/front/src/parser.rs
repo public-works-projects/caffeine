@@ -1,6 +1,7 @@
 //! Parser for the source and snapshot notation used by `close`.
 mod arithmetic;
 mod close;
+mod compare;
 mod declarations;
 mod defined;
 mod edits;

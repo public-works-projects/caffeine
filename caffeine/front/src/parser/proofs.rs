@@ -54,7 +54,9 @@ impl Parser<'_> {
     ) -> Result<ParsedProof, Error> {
         let body = self.current();
         let prefix = self.close_lines()?;
+        let compare = self.at_compare_match();
         if prefix.lines.is_empty()
+            && !compare
             && matches!(self.current().kind, Kind::Word("match" | "induction"))
         {
             return self.split_proof(theorem, params, requires, anchor, prefix.search);
@@ -65,7 +67,7 @@ impl Parser<'_> {
         } else {
             format!("{indent}    ")
         };
-        if matches!(self.current().kind, Kind::Word("if" | "cases")) {
+        if compare || matches!(self.current().kind, Kind::Word("if" | "cases")) {
             return self.guarded_proof(theorem, anchor, &default_indent, prefix);
         }
         self.finish_close_proof(theorem, None, body, default_indent, None, prefix)

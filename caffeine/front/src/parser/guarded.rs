@@ -12,10 +12,10 @@ use super::{
     spans::ScopeSpans,
 };
 
-struct GuardedArms {
-    test: BranchTest,
-    arms: Vec<(GuardArm, ScopeSpans)>,
-    guards: Vec<Range<usize>>,
+pub(super) struct GuardedArms {
+    pub test: BranchTest,
+    pub arms: Vec<(GuardArm, ScopeSpans)>,
+    pub guards: Vec<Range<usize>>,
 }
 
 impl Parser<'_> {
@@ -38,10 +38,10 @@ impl Parser<'_> {
             &mut prefix.search.slots(None),
         );
         let first_arm_slot = self.document.slots.len();
-        let GuardedArms { test, arms, guards } = if start.kind == Kind::Word("cases") {
-            self.ordered_arms(theorem, start, indent, inherited)?
-        } else {
-            self.if_arms(theorem, start, indent, inherited)?
+        let GuardedArms { test, arms, guards } = match start.kind {
+            Kind::Word("cases") => self.ordered_arms(theorem, start, indent, inherited)?,
+            Kind::Word("match") => self.compare_arms(theorem, start, indent, inherited)?,
+            _ => self.if_arms(theorem, start, indent, inherited)?,
         };
         let (arms, scopes) = arms.into_iter().unzip();
         let split_end = self.last_end();
@@ -127,7 +127,7 @@ impl Parser<'_> {
             let test = self.statement_expr(header.indent)?.expr;
             let guard = header.start..self.last_end();
             let name = BranchTest::case_name(tests.len());
-            let arm = self.ordered_arm(
+            let arm = self.indented_arm(
                 theorem,
                 &name,
                 header,
@@ -145,7 +145,7 @@ impl Parser<'_> {
                 .pos
                 .error("ordered `cases` requires at least one guard before `_`"));
         }
-        arms.push(self.ordered_arm(
+        arms.push(self.indented_arm(
             theorem,
             "_",
             default,
@@ -168,7 +168,7 @@ impl Parser<'_> {
         })
     }
 
-    fn ordered_arm(
+    pub(super) fn indented_arm(
         &mut self,
         theorem: &str,
         case: &str,
