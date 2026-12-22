@@ -1,0 +1,74 @@
+#![cfg(target_family = "wasm")]
+#![forbid(unsafe_code)]
+
+//! The interface module: a GPUI window that sends source text to the Caffeine
+//! worker and renders its reply. It holds no language logic.
+
+mod answer;
+mod area;
+mod checker;
+mod commands;
+mod document;
+mod editor;
+mod layout;
+mod reply;
+mod skin;
+mod source;
+mod storage;
+mod theme;
+mod tokens;
+mod workspace;
+
+use std::{borrow::Cow, rc::Rc};
+
+use gpui_kit::{
+    web::{WebBackendPreference, WebPlatform},
+    *,
+};
+use wasm_bindgen::prelude::*;
+
+/// The reference example shown when the studio opens.
+const EXAMPLE: &str = include_str!("../../examples/twice.caf");
+
+const EXAMPLE_NAME: &str = "twice.caf";
+
+/// GPUI Web hard-wires its `.SystemUIFont` alias, the last-resort family, to
+/// IBM Plex Sans, so that face is always bundled; it is also the UI font.
+const UI_FONT: &str = "IBM Plex Sans";
+
+/// The monospace face of the source pane and of quoted statements.
+const SOURCE_FONT: &str = "Source Code Pro";
+
+/// The example source, for the `?selftest` mode of start.js.
+#[wasm_bindgen]
+pub fn example_source() -> String {
+    EXAMPLE.to_owned()
+}
+
+#[wasm_bindgen]
+pub fn run() {
+    platform::web_init();
+    let platform = Rc::new(WebPlatform::new_with_backend(
+        false,
+        WebBackendPreference::WebGpu,
+    ));
+
+    Application::with_platform(platform).run(|cx| {
+        cx.text_system()
+            .add_fonts(vec![
+                Cow::Borrowed(include_bytes!("../../fonts/IBMPlexSans-Regular.ttf")),
+                Cow::Borrowed(include_bytes!("../../fonts/SourceCodePro-Regular.otf")),
+                Cow::Borrowed(include_bytes!("../../fonts/SourceCodePro-It.otf")),
+                Cow::Borrowed(include_bytes!("../../fonts/SourceCodePro-Bold.otf")),
+            ])
+            .expect("load the bundled fonts");
+        gpui_kit::init(cx);
+        commands::bind_keys(cx);
+        theme::apply(UI_FONT, SOURCE_FONT, cx);
+
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| workspace::Workspace::new(EXAMPLE_NAME, EXAMPLE, window, cx))
+        })
+        .detach_and_log_err(cx);
+    });
+}
