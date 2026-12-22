@@ -1,7 +1,11 @@
 //! The answer editor: the checker's verdict on the document and nothing
 //! else. It is compact, for it usually lives in a short area.
 
-use gpui_kit::{component::ActiveTheme, prelude::*, *};
+use gpui_kit::{
+    component::{ActiveTheme, scroll::ScrollableElement},
+    prelude::*,
+    *,
+};
 use serde_json::Value;
 
 use crate::{
@@ -30,7 +34,7 @@ impl Editor for AnswerEditor {
     }
 
     fn title(&self, cx: &App) -> SharedString {
-        self.document.read(cx).name().clone()
+        self.document.read(cx).title()
     }
 }
 
@@ -76,15 +80,20 @@ fn verdict(reply: &Reply, notes: &mut Notes) {
     }
 }
 
-/// The warnings as a section of their own, then what the text assumes and
-/// what it leaves unfinished. None of them changes the verdict.
-fn remarks(reply: &Reply, notes: &mut Notes) {
+/// The warnings as a section of their own. They do not change the verdict.
+fn warnings(reply: &Reply, notes: &mut Notes) {
     if !reply.warnings.is_empty() {
         let heading = format!("Warnings ({})", reply.warnings.len());
         notes.push((heading, Tone::Warning));
         let warnings = reply.warnings.iter();
         notes.extend(warnings.map(|warning| (format!("  {warning}"), Tone::Warning)));
     }
+}
+
+/// What the whole text assumes and what it leaves unfinished, set after
+/// the specs, each of which says the same of itself.
+fn totals(reply: &Reply) -> Notes {
+    let mut notes = Notes::new();
     let lists = [
         ("Assumptions (postulates", &reply.postulates),
         ("Unfinished (todo", &reply.todo),
@@ -95,6 +104,7 @@ fn remarks(reply: &Reply, notes: &mut Notes) {
             notes.push((line, Tone::Plain));
         }
     }
+    notes
 }
 
 /// What one spec rests on, to set after its statement.
@@ -119,8 +129,11 @@ impl Render for AnswerEditor {
                 notes.push(("stale: from an older text".to_owned(), Tone::Warning));
             }
             verdict(answered.reply, &mut notes);
-            remarks(answered.reply, &mut notes);
+            warnings(answered.reply, &mut notes);
         }
+        let totals: Notes = (answered.iter())
+            .flat_map(|answered| totals(answered.reply))
+            .collect();
         let (mono, dim) = (
             cx.theme().mono_font_family.clone(),
             cx.theme().muted_foreground,
@@ -140,10 +153,12 @@ impl Render for AnswerEditor {
             .id("answer")
             .track_focus(&self.focus)
             .size_full()
-            .overflow_y_scroll()
             .text_xs()
             .when(stale, |pane| pane.opacity(0.5))
             .child(cases::block(notes, cx).border_b_0())
             .child(div().flex().flex_col().px_2().children(specs))
+            .child(cases::block(totals, cx).border_b_0())
+            // The area is often short: the bar shows there is more below.
+            .overflow_y_scrollbar()
     }
 }
