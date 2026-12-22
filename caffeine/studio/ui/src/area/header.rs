@@ -1,6 +1,8 @@
 //! The area header: editor type, title, and the area menu. The title is
 //! also the handle an area is dragged by.
 
+use std::rc::Rc;
+
 use gpui_kit::{
     base::dock::{DragPanel, PanelId},
     component::{
@@ -54,6 +56,18 @@ fn type_items(
             let _ = area.update(cx, |area, cx| area.show(kind, window, cx));
         }))
     })
+}
+
+/// The control, made to hand the keyboard back to the editor once it is
+/// used: after the button or menu that was clicked has settled its own focus.
+fn returning(mut control: Control, editor: &FocusHandle) -> Control {
+    let (pick, editor) = (control.pick, editor.clone());
+    control.pick = Rc::new(move |index, window, cx| {
+        pick(index, window, cx);
+        let editor = editor.clone();
+        window.defer(cx, move |window, cx| editor.focus(window, cx));
+    });
+    control
 }
 
 impl Area {
@@ -163,7 +177,9 @@ impl Area {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let controls = self.editor.controls(window, cx);
+        let focus = self.editor.focus_handle(cx);
+        let controls = self.editor.controls(window, cx).into_iter();
+        let controls: Vec<Control> = controls.map(|control| returning(control, &focus)).collect();
         let (inline, types) = self.room(&controls);
         let drawn: Vec<AnyElement> = match inline {
             true => controls.iter().map(controls::inline).collect(),

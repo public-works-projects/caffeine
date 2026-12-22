@@ -117,7 +117,9 @@ impl Area {
             .types
             .get(kind)
             .build(&self.env.ctx, &Value::Null, window, cx);
-        self.editor.focus_handle(cx).focus(window, cx);
+        // Deferred: a menu that asked for this hands focus back as it closes.
+        let editor = self.editor.focus_handle(cx);
+        window.defer(cx, move |window, cx| editor.focus(window, cx));
         (self.env.changed)(cx);
         cx.notify();
     }
