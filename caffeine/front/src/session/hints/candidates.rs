@@ -19,7 +19,7 @@ pub(super) struct Candidate {
 
 pub(super) struct Candidates<'a> {
     goal: &'a Obligation,
-    uses: &'a [Use],
+    uses: Vec<&'a Use>,
     allowed: BTreeSet<&'a str>,
     constructors: BTreeSet<&'a str>,
     taken: BTreeSet<String>,
@@ -35,7 +35,7 @@ impl<'a> Candidates<'a> {
         doc: &'a Document,
         slot: &Slot,
         allowed: &'a Allowed,
-        uses: &'a [Use],
+        uses: Vec<&'a Use>,
     ) -> Self {
         let allowed = slot
             .allows

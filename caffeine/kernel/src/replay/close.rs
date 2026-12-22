@@ -10,7 +10,7 @@ pub(crate) use inspect::{collect_cases, collect_group_cases};
 
 use super::Context;
 use crate::core::{Locals, Term, ground};
-use crate::syntax::{ArithmeticStep, Error, Proof, ProofKind, Use};
+use crate::syntax::{ArithmeticStep, Error, Proof, ProofKind, ProofLine, Use};
 use crate::{GroundAssignment, Names, Result};
 
 const USE_NODES: usize = 500_000;
@@ -73,15 +73,10 @@ impl Context<'_> {
         goal: &Term,
         observe: impl FnMut(Evidence<'_>),
     ) -> Result<Outcome> {
-        let ProofKind::Close {
-            uses,
-            complete,
-            arithmetic,
-        } = &proof.kind
-        else {
+        let ProofKind::Close { lines, complete } = &proof.kind else {
             return Err(proof.pos.error("expected a close proof"));
         };
-        match self.try_close(goal, uses, arithmetic, *complete, observe)? {
+        match self.try_close(goal, lines, *complete, observe)? {
             Outcome::Open(mut open) => {
                 open.message = self.explain_open(open.message);
                 Ok(Outcome::Open(open))
@@ -93,66 +88,48 @@ impl Context<'_> {
     fn try_close(
         &self,
         goal: &Term,
-        uses: &[Use],
-        steps: &[ArithmeticStep],
+        lines: &[ProofLine],
         complete: bool,
         mut observe: impl FnMut(Evidence<'_>),
     ) -> Result<Outcome> {
-        let mut scope = self.clone();
         let advisory = self.group.as_ref().is_some_and(|group| group.advisory());
-        let mut facts: Vec<_> = self
-            .proofs
-            .values()
-            .filter(|formula| !formula.has_quantifier())
-            .cloned()
-            .collect();
-        let mut used = Names::new();
-        let mut budget = USE_NODES;
-        let mut references = Vec::new();
-        for item in uses {
-            match scope.use_fact(item, &mut used, &mut budget) {
-                Ok(instance) => {
-                    observe(Evidence::Application(item, &instance, &scope.locals));
-                    if !steps.is_empty() {
-                        references.push(arithmetic::whole_fact(&instance));
-                    }
-                    facts.extend(instance.facts);
-                }
-                Err(UseError::Malformed(err)) => return Err(err),
-                Err(UseError::Limit) if advisory => {
-                    return Err(item
-                        .pos
-                        .error("termination row extraction exceeded the use instantiation size or depth limit"));
-                }
+        let mut replay = Replay::new(self, goal);
+        for line in lines {
+            let result = match line {
+                ProofLine::Use(item) => replay.apply(item, &mut observe),
+                // Termination search only collects calls. It must reach later
+                // calls even if an arithmetic certificate is still incomplete.
+                ProofLine::Arithmetic(_) if advisory => continue,
+                ProofLine::Arithmetic(step) => replay.derive(step, &mut observe),
+            };
+            match result {
+                Ok(()) => (),
+                Err(UseError::Malformed(e)) => return Err(e),
                 Err(UseError::Limit) => {
-                    return Ok(Outcome::Open(Open::message(
-                        "use instantiation size or depth limit exceeded",
-                    )));
+                    let message = match line {
+                        ProofLine::Use(item) if advisory => return Err(item.pos.error(
+                            "termination row extraction exceeded the use instantiation size or depth limit",
+                        )),
+                        ProofLine::Use(_) => "use instantiation size or depth limit exceeded",
+                        ProofLine::Arithmetic(_) => "arithmetic certificate exceeds the checking budget",
+                    };
+                    return Ok(Outcome::Open(Open::message(message)));
                 }
             }
         }
         if advisory {
             return Ok(Outcome::Open(Open::message("advisory call comparison")));
         }
-        if !steps.is_empty() {
-            match arithmetic::check(&scope, goal, steps, &references, &mut facts, &mut observe) {
-                Ok(()) => (),
-                Err(UseError::Malformed(e)) => return Err(e),
-                Err(UseError::Limit) => {
-                    return Ok(Outcome::Open(Open::message(
-                        "arithmetic certificate exceeds the checking budget",
-                    )));
-                }
-            }
-        }
         if let Some(reason) = notes::goal_blocker(goal, complete) {
             return Ok(Outcome::Open(Open::message(reason)));
         }
         // CLOSE-OPAQUE. Retain ranked applications and add only explicit instances.
-        match ground::refute(&self.theory.env, &facts, goal) {
-            Ok(()) => Ok(Outcome::Checked(used)),
-            Err(failure) => Ok(Outcome::Open(Open::ground(failure, steps.last()))),
-        }
+        Ok(
+            match ground::refute(&self.theory.env, &replay.facts, goal) {
+                Ok(()) => Outcome::Checked(replay.used),
+                Err(failure) => Outcome::Open(Open::ground(failure, replay.last)),
+            },
+        )
     }
 
     fn use_fact(
@@ -230,6 +207,73 @@ impl Context<'_> {
                 .into());
         }
         Ok((formula, arguments))
+    }
+}
+
+// R-TERM-04 TERM-PREFIX. Facts, witnesses, and application indices
+// advance together. Each budget belongs to the entire proof path.
+struct Replay<'a, 'p> {
+    scope: Context<'a>,
+    facts: Vec<Term>,
+    used: Names,
+    budget: usize,
+    applications: Vec<Option<Term>>,
+    arithmetic: arithmetic::Arithmetic,
+    last: Option<&'p ArithmeticStep>,
+}
+
+impl<'a, 'p> Replay<'a, 'p> {
+    fn new(cx: &Context<'a>, goal: &Term) -> Self {
+        Self {
+            scope: cx.clone(),
+            facts: cx
+                .proofs
+                .values()
+                .filter(|f| !f.has_quantifier())
+                .cloned()
+                .collect(),
+            used: Names::new(),
+            budget: USE_NODES,
+            applications: Vec::new(),
+            arithmetic: arithmetic::Arithmetic::new(goal),
+            last: None,
+        }
+    }
+
+    fn apply(
+        &mut self,
+        item: &Use,
+        observe: &mut impl FnMut(Evidence<'_>),
+    ) -> std::result::Result<(), UseError> {
+        for name in &item.witnesses {
+            if self.arithmetic.has_label(name) {
+                return Err(item
+                    .pos
+                    .error(format!("'{name}' is already in scope, choose a fresh name"))
+                    .into());
+            }
+        }
+        let instance = self
+            .scope
+            .use_fact(item, &mut self.used, &mut self.budget)?;
+        observe(Evidence::Application(item, &instance, &self.scope.locals));
+        self.applications.push(arithmetic::whole_fact(&instance));
+        self.facts.extend(instance.facts);
+        Ok(())
+    }
+
+    fn derive(
+        &mut self,
+        step: &'p ArithmeticStep,
+        observe: &mut impl FnMut(Evidence<'_>),
+    ) -> std::result::Result<(), UseError> {
+        let value = self
+            .arithmetic
+            .check(&self.scope, &self.applications, step)?;
+        observe(Evidence::Arithmetic(step, &value));
+        self.facts.push(value);
+        self.last = Some(step);
+        Ok(())
     }
 }
 

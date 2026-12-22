@@ -68,9 +68,11 @@ fn call_edges(units: &[&[Decl]]) -> Vec<Vec<usize>> {
                     edges.push(index);
                 }
                 let mut add = |body: &Proof, local: &[String]| {
-                    if let ProofKind::Close { uses, .. } = &body.kind {
+                    if let ProofKind::Close { lines, .. } = &body.kind {
                         edges.extend(
-                            uses.iter()
+                            lines
+                                .iter()
+                                .filter_map(crate::syntax::ProofLine::as_use)
                                 .filter(|call| {
                                     !local.contains(&call.name)
                                         && !requires.iter().any(|(n, _)| n == &call.name)

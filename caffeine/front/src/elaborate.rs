@@ -1,7 +1,9 @@
 //! Working surface conveniences. Only ordinary checked clause applications
 //! and proof declarations reach replay. No search hint is a dependency.
 use crate::parser::Document;
-use caffeine_kernel::syntax::{Decl, DeclKind, Equation, Error, Expr, Proof, ProofKind, Use};
+use caffeine_kernel::syntax::{
+    Decl, DeclKind, Equation, Error, Expr, Proof, ProofKind, ProofLine, Use,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) fn prepare(doc: &mut Document) -> Result<(), Error> {
@@ -74,7 +76,9 @@ fn uses_mut(proof: &mut Proof) -> Vec<&mut Use> {
             .iter_mut()
             .flat_map(|c| uses_mut(&mut c.proof))
             .collect(),
-        ProofKind::Close { uses, .. } => uses.iter_mut().collect(),
+        ProofKind::Close { lines, .. } => {
+            lines.iter_mut().filter_map(ProofLine::as_use_mut).collect()
+        }
         ProofKind::Todo => vec![],
     }
 }
@@ -89,8 +93,8 @@ pub(crate) fn globals<'a>(decl: &'a Decl) -> Vec<&'a Use> {
     let proof = proof.body();
     let mut result = Vec::new();
     let mut collect = |p: &'a Proof, labels: &[String]| {
-        if let ProofKind::Close { uses, .. } = &p.kind {
-            result.extend(uses.iter().filter(|item| {
+        if let ProofKind::Close { lines, .. } = &p.kind {
+            result.extend(lines.iter().filter_map(ProofLine::as_use).filter(|item| {
                 !labels.contains(&item.name)
                     && !requires.iter().any(|(label, _)| label == &item.name)
             }));

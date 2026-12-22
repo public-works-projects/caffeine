@@ -201,8 +201,7 @@ fn checking_and_inspection_admit_the_same_consecutive_group() {
             proof: Proof {
                 pos: POS,
                 kind: ProofKind::Close {
-                    arithmetic: vec![],
-                    uses: vec![],
+                    lines: vec![],
                     complete: true,
                 },
             },
