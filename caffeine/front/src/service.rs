@@ -30,7 +30,7 @@ fn checked(reports: &[Report]) -> Value {
     let summary = crate::diagnostics::checked_summary(specs.len());
     json!({
         "checked": true, "status": "checked", "summary": summary,
-        "theorems": specs, "error": null,
+        "specs": specs, "error": null,
     })
 }
 
@@ -38,7 +38,7 @@ fn rejected(failure: CheckFailure) -> Value {
     let err = failure.error();
     let (status, diagnostic) = failure_fields(&failure);
     json!({
-        "checked": false, "status": status, "theorems": [], "error": diagnostic,
+        "checked": false, "status": status, "specs": [], "error": diagnostic,
         "summary": format!("{}:{}: {}", err.pos.line, err.pos.column, err.message),
     })
 }

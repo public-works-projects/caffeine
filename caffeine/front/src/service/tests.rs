@@ -11,7 +11,7 @@ fn check(text: &str) -> Value {
 fn reply_matches_the_submitted_text() {
     let accepted = check(TWICE);
     assert_eq!(accepted["checked"], true);
-    assert_eq!(accepted["theorems"][0]["name"], "twice");
+    assert_eq!(accepted["specs"][0]["name"], "twice");
     let open = check(&TWICE.replace("    use step(f(a))\n", ""));
     assert_eq!(open["checked"], false);
     assert_eq!(open["status"], "open");
@@ -154,7 +154,7 @@ fn a_redundant_allow_warns_without_invalidating_a_proof() {
 fn todo_alone_is_an_assumption_and_its_statement_must_typecheck() {
     let result = check("spec gap { false }\ntodo gap");
     assert_eq!(result["checked"], true);
-    assert_eq!(result["theorems"], json!([]));
+    assert_eq!(result["specs"], json!([]));
     assert_eq!(result["todo"], json!(["gap"]));
     assert_eq!(
         check("spec gap { missing }\ntodo gap")["status"],
@@ -256,17 +256,18 @@ fn event_explanations_keep_their_codes_and_trace_positions() {
 fn check_lists_only_proved_specs_and_keeps_their_dependencies() {
     let one = check(TWICE);
     assert_eq!(one["summary"], "1 spec checked");
-    assert_eq!(one["theorems"][0]["postulates"], json!(["step"]));
-    assert!(one["theorems"][0]["statement"].is_string());
+    assert_eq!(one["specs"][0]["postulates"], json!(["step"]));
+    assert!(one["specs"][0]["statement"].is_string());
     let none = check("spec gap { false }\ntodo gap");
     assert_eq!(none["summary"], "0 specs checked");
     let two = check("spec x { true }\nproof x { close }\nspec y { true }\nproof y { close }");
     assert_eq!(two["summary"], "2 specs checked");
-    assert_eq!(two["theorems"].as_array().unwrap().len(), 2);
+    assert_eq!(two["specs"].as_array().unwrap().len(), 2);
     for reply in [one, none, two, check(OPEN), check("?")] {
-        assert!(reply["theorems"].is_array());
+        assert!(reply.get("theorems").is_none());
+        assert!(reply["specs"].is_array());
         if reply["checked"] == false {
-            assert_eq!(reply["theorems"], json!([]));
+            assert_eq!(reply["specs"], json!([]));
         }
     }
 }
@@ -279,4 +280,5 @@ fn checked_suggestion_keeps_case_identity_and_uses_spec_wording() {
     assert_eq!(session["cases"][0]["theorem"], "twice");
     assert_eq!(session["cases"][0]["postulates"], json!(["step"]));
     assert!(session.get("specs").is_none());
+    assert!(session.get("theorems").is_none());
 }
