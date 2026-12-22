@@ -14,6 +14,7 @@ class sort;
 class symbol;
 
 namespace caffeine {
+struct unsupported_snapshot_sort {};
 class snapshot_writer {
     Z3_context m_context;
     std::size_t m_limit;

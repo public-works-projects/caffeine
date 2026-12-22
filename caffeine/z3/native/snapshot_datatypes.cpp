@@ -17,6 +17,9 @@ void snapshot_writer::sort_name(sort* type) {
         text("}");
         return;
     }
+    // A bare name would collapse distinct instances during copy and replay.
+    if (type->is_type_var() || type->get_num_parameters() != 0)
+        throw unsupported_snapshot_sort{};
     name(type->get_name());
 }
 
@@ -42,7 +45,7 @@ void snapshot_writer::datatype(sort* type) {
         throw std::runtime_error("observed datatype has no definition");
     auto const& def = plugin.get_def(type);
     if (!def.params().empty())
-        throw std::runtime_error("parametric datatype snapshots are unsupported");
+        throw unsupported_snapshot_sort{};
     text("[");
     name(type->get_name());
     text(",[");
