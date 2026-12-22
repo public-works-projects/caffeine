@@ -1,7 +1,8 @@
 #include "snapshot.h"
 
-#include "api/api_util.h"
+#include "api/api_context.h"
 #include "ast/ast.h"
+#include "ast/datatype_decl_plugin.h"
 #include <stdexcept>
 #include <utility>
 
@@ -67,7 +68,7 @@ void snapshot_writer::expression(expr const& term, unsigned depth) {
         text("[\"var\",");
         number(to_var(&term)->get_idx());
         text(",");
-        name(term.get_sort()->get_name());
+        sort_name(term.get_sort());
         text("]");
     }
     else if (is_forall(&term) || is_exists(&term))
@@ -85,12 +86,16 @@ void snapshot_writer::application(app const& term, unsigned depth) {
             throw std::runtime_error("invalid solver numeral");
         string(value);
     }
+    else if (kind == Z3_OP_DT_IS || kind == Z3_OP_DT_RECOGNISER) {
+        auto* constructor = mk_c(m_context)->dtutil().get_recognizer_constructor(term.get_decl());
+        name(constructor->get_name());
+    }
     else
         name(term.get_decl()->get_name());
     text(",");
     number(kind);
     text(",");
-    name(term.get_sort()->get_name());
+    sort_name(term.get_sort());
     text(",[");
     for (unsigned i = 0; i < term.get_num_args(); ++i) {
         separator(i);
@@ -106,7 +111,7 @@ void snapshot_writer::quantified(quantifier const& term, unsigned depth) {
         text("[");
         name(term.get_decl_name(i));
         text(",");
-        name(term.get_decl_sort(i)->get_name());
+        sort_name(term.get_decl_sort(i));
         text("]");
     }
     text("],");
@@ -148,6 +153,7 @@ void snapshot_writer::append(expr const& term) {
 }
 
 std::string snapshot_writer::finish() {
+    datatype_metadata();
     text("]");
     return std::move(m_text);
 }

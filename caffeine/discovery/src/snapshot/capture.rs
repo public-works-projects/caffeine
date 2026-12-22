@@ -1,6 +1,7 @@
 use super::{
     Binder, Expr, Head, Id, Quant,
-    declarations::{Signature, logical_rank},
+    datatypes::{self, sort_reference},
+    declarations::{Role, Signature, logical_rank},
     source_symbol,
 };
 use serde_json::{Map, Value};
@@ -9,6 +10,26 @@ const DEPTH_LIMIT: usize = 128;
 // Z3_OP_UNINTERPRETED at the fork pin and in the stock Z3 4.13.3 archive.
 const FORK_UNINTERPRETED: u64 = 49167;
 const STOCK_4_13_3_UNINTERPRETED: u64 = 45102;
+const CONSTRUCTOR: u64 = 2048;
+const RECOGNIZER: u64 = 2049;
+const INDEXED_TESTER: u64 = 2050;
+const ACCESSOR: u64 = 2051;
+
+pub(super) fn snapshot_header<'a>(
+    roots: &'a [Value],
+    signature: &mut Signature,
+) -> Result<&'a [Value], String> {
+    let Some((header, assertions)) = roots.split_last().filter(|(last, _)| last.is_object()) else {
+        return Ok(roots);
+    };
+    let (types, references) = datatypes::decode(header)?;
+    signature.register_datatypes(types)?;
+    for (sort, datatype) in references {
+        signature.record_type_reference(sort, datatype)?;
+    }
+    signature.install_datatype_ranks()?;
+    Ok(assertions)
+}
 
 pub(super) fn fact(raw: &Value, signature: &mut Signature) -> Result<Expr, String> {
     let (fact, sort) = descend(raw, signature, &mut Vec::new(), 0)?;
@@ -30,13 +51,9 @@ fn text(node: &Value) -> Result<&str, String> {
         .ok_or_else(|| "expected a textual snapshot symbol".into())
 }
 
-fn sort_name(node: &Value) -> Result<String, String> {
-    let sort = text(node)?;
-    Ok(if matches!(sort, "Bool" | "Int") {
-        sort.into()
-    } else {
-        source_symbol(sort)
-    })
+fn sort_name(node: &Value, signature: &mut Signature) -> Result<String, String> {
+    let (sort, datatype) = sort_reference(node)?;
+    signature.record_type_reference(sort, datatype)
 }
 
 fn descend(
@@ -52,30 +69,17 @@ fn descend(
     match data {
         [tag, symbol, kind, sort, args] if tag == "app" && kind.as_u64().is_some() => {
             let symbol = text(symbol)?;
-            let sort = signature.record_sort(sort_name(sort)?)?;
+            let sort = sort_name(sort, signature)?;
             let (args, types) = array(args)?
                 .iter()
                 .map(|arg| descend(arg, signature, scope, depth + 1))
                 .collect::<Result<Vec<_>, _>>()?
                 .into_iter()
                 .unzip::<_, _, Vec<_>, Vec<_>>();
-            let symbol = if matches!(
-                kind.as_u64(),
-                Some(FORK_UNINTERPRETED | STOCK_4_13_3_UNINTERPRETED)
-            ) {
-                let name = source_symbol(symbol);
-                signature.record_application(&name, &types, &sort)?;
-                name
-            } else if logical_rank(symbol, &types, &sort)? {
-                symbol.into()
-            } else {
-                return Err(format!(
-                    "unsupported interpreted snapshot symbol '{symbol}' of kind {kind}"
-                ));
-            };
+            let symbol = application(symbol, kind.as_u64().unwrap(), &types, &sort, signature)?;
             Ok((Expr::app(symbol, args), sort))
         }
-        [tag, index, sort] if tag == "var" => variable(index, sort, scope),
+        [tag, index, sort] if tag == "var" => variable(index, sort, signature, scope),
         [tag, binders, body, meta] if tag == "forall" || tag == "exists" => {
             let quant = quantifier(
                 tag == "forall",
@@ -92,12 +96,48 @@ fn descend(
     }
 }
 
-fn variable(index: &Value, sort: &Value, scope: &[Binder]) -> Result<(Expr, String), String> {
+fn application(
+    symbol: &str,
+    kind: u64,
+    inputs: &[String],
+    sort: &str,
+    signature: &mut Signature,
+) -> Result<String, String> {
+    let name = source_symbol(symbol);
+    let role = match kind {
+        FORK_UNINTERPRETED | STOCK_4_13_3_UNINTERPRETED => {
+            signature.record_application(&name, inputs, sort)?;
+            return Ok(name);
+        }
+        CONSTRUCTOR => Role::Constructor,
+        ACCESSOR => Role::Accessor,
+        RECOGNIZER | INDEXED_TESTER => {
+            let tester = datatypes::tester(&name);
+            signature.check_datatype_application(&tester, inputs, sort, &Role::Tester(name))?;
+            return Ok(tester);
+        }
+        _ if logical_rank(symbol, inputs, sort)? => return Ok(symbol.into()),
+        _ => {
+            return Err(format!(
+                "unsupported interpreted snapshot symbol '{symbol}' of kind {kind}"
+            ));
+        }
+    };
+    signature.check_datatype_application(&name, inputs, sort, &role)?;
+    Ok(name)
+}
+
+fn variable(
+    index: &Value,
+    sort: &Value,
+    signature: &mut Signature,
+    scope: &[Binder],
+) -> Result<(Expr, String), String> {
     let index = index
         .as_u64()
         .and_then(|n| usize::try_from(n).ok())
         .ok_or("invalid binder index")?;
-    let sort = sort_name(sort)?;
+    let sort = sort_name(sort, signature)?;
     let binding = scope
         .iter()
         .rev()
@@ -125,7 +165,7 @@ fn binder(node: &Value, signature: &mut Signature) -> Result<Binder, String> {
         return Err("expected a binder and sort".into());
     };
     let identifier = source_symbol(text(identifier)?);
-    let sort = signature.record_sort(sort_name(sort)?)?;
+    let sort = sort_name(sort, signature)?;
     Ok(Binder {
         name: identifier,
         sort,

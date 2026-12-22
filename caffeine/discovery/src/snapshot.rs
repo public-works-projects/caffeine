@@ -1,6 +1,7 @@
 //! Copyable discovery snapshots. The checker never consumes this representation.
 mod aliases;
 mod capture;
+mod datatypes;
 mod declarations;
 mod parse;
 mod print;
@@ -75,6 +76,7 @@ impl Snapshot {
             .as_array()
             .ok_or("expected an array of snapshot facts")?;
         let mut signature = declarations::Signature::default();
+        let roots = capture::snapshot_header(roots, &mut signature)?;
         let facts = roots
             .iter()
             .map(|node| capture::fact(node, &mut signature))
@@ -113,6 +115,7 @@ fn source_symbol(symbol: &str) -> String {
     if name(symbol)
         && !matches!(symbol, "Bool" | "Int" | "ite")
         && !symbol.starts_with(ALIAS_PREFIX)
+        && !symbol.starts_with(datatypes::TESTER_PREFIX)
     {
         return symbol.into();
     }

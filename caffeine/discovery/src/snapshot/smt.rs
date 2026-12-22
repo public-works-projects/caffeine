@@ -14,6 +14,7 @@ pub(super) fn script(Read { signature, facts }: Read) -> Result<String, String> 
             format!("(declare-sort {} 0)", sort_name(sort)?),
         )?;
     }
+    signature.emit_datatypes(&mut script)?;
     for (name, rank) in signature.functions() {
         let inputs = rank
             .inputs
@@ -34,7 +35,7 @@ pub(super) fn script(Read { signature, facts }: Read) -> Result<String, String> 
     Ok(script)
 }
 
-fn line(script: &mut String, command: String) -> Result<(), String> {
+pub(super) fn line(script: &mut String, command: String) -> Result<(), String> {
     if script.len() + command.len() + 1 > LIMIT {
         return Err("reopened SMT snapshot exceeds the observation limit".into());
     }
@@ -43,7 +44,7 @@ fn line(script: &mut String, command: String) -> Result<(), String> {
     Ok(())
 }
 
-fn sort_name(sort: &str) -> Result<String, String> {
+pub(super) fn sort_name(sort: &str) -> Result<String, String> {
     if matches!(sort, "Bool" | "Int") {
         Ok(sort.into())
     } else {
@@ -51,7 +52,7 @@ fn sort_name(sort: &str) -> Result<String, String> {
     }
 }
 
-fn source_name(name: &str) -> Result<String, String> {
+pub(super) fn source_name(name: &str) -> Result<String, String> {
     symbol(&original_symbol(name)?)
 }
 
@@ -116,7 +117,11 @@ fn application(
         if inputs != rank.inputs {
             return Err(format!("ill-sorted snapshot application '{head}'"));
         }
-        (source_name(head)?, rank.output.clone())
+        let symbol = match signature.tester(head) {
+            Some(ctor) => format!("(_ is {})", source_name(ctor)?),
+            None => source_name(head)?,
+        };
+        (symbol, rank.output.clone())
     } else {
         let sort = match head {
             "ite" => inputs
