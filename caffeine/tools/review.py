@@ -15,6 +15,7 @@ from tree_sitter import Language, Parser
 
 ROOT = Path(__file__).resolve().parents[2]
 HOOKS = Path("src/smt/caffeine_hooks.h")
+ARITHMETIC = Path("src/smt/caffeine_arithmetic.h")
 PREPROCESS = Path("src/ast/caffeine_preprocess.h")
 WORKFLOW = Path(".github/workflows/caffeine.yml")
 GRAMMARS = {
@@ -55,10 +56,10 @@ FUNCTION = Limits(40, 60, 100)
 
 def tracked():
     result = subprocess.check_output(
-        ["git", "ls-files", "-z", "--", "caffeine", HOOKS, PREPROCESS, WORKFLOW], cwd=ROOT
+        ["git", "ls-files", "-z", "--", "caffeine", HOOKS, ARITHMETIC, PREPROCESS, WORKFLOW], cwd=ROOT
     )
     paths = set(map(Path, result.decode().rstrip("\0").split("\0")))
-    for expected in (HOOKS, PREPROCESS, WORKFLOW, Path("caffeine/kernel/src/lib.rs")):
+    for expected in (HOOKS, ARITHMETIC, PREPROCESS, WORKFLOW, Path("caffeine/kernel/src/lib.rs")):
         if expected not in paths:
             raise ValueError(f"missing expected source {expected}")
     return sorted(p for p in paths if p.suffix != ".lock" and p.name != ".gitignore")

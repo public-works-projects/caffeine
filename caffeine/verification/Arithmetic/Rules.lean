@@ -186,6 +186,8 @@ theorem linear_bound (values : Valuation) (rows : List WeightedRow)
     rw [Polynomial.eval_add, Polynomial.eval_scale]
     exact Int.add_nonneg (weight_nonnegative _ _ valid.1 valid.2) rest
 
+-- [BrockschmidtEtAl2017], Brockschmidt et al., CADE 2017, §5.1.
+-- Extend the nonnegative combination to equalities and constant slack.
 theorem linear_bound_with_residual (values : Valuation) (rows : List WeightedRow)
     (premises : ∀ entry ∈ rows, entry.row.holds values ∧ entry.hasValidSign)
     {residual : Int} (sign : 0 ≤ residual) :

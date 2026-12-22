@@ -41,7 +41,13 @@
           for unit in Sparse Rules Replay; do
             lean -DwarningAsError=true -o "$out/Arithmetic/$unit.olean" "Arithmetic/$unit.lean"
           done
-          lean -DwarningAsError=true -o "$out/Arithmetic.olean" Arithmetic.lean
+          lean -DwarningAsError=true -o "$out/Arithmetic.olean" Arithmetic.lean > "$out/audit"
+          cat "$out/audit"
+          test "$(grep -c "^#print axioms " Arithmetic.lean)" -ge 20
+          test "$(wc -l < "$out/audit")" -eq "$(grep -c "^#print axioms " Arithmetic.lean)"
+          if grep -Ev "(does not depend on any axioms|depends on axioms: \[propext\])$" "$out/audit"; then
+            exit 1
+          fi
         '';
       };
       apps.${system}.default = {

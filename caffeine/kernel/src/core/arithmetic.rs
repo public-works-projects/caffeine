@@ -85,7 +85,8 @@ impl Checker {
 }
 
 // R-ARITH-01 / AR-LIN adapts the certifying Farkas direction from
-// Brockschmidt et al., CADE 2017, §5.1 to polynomial rows. The sum of
+// [BrockschmidtEtAl2017], Brockschmidt et al., CADE 2017, §5.1 to
+// polynomial rows with signed equality weights and weakening. The sum of
 // nonnegative weighted bounds is nonnegative, and weighted equalities add zero.
 fn linear(normal: &mut Normalizer<'_>, goal: &Goal, rows: Vec<(&str, &Term)>) -> Result<()> {
     normal.work.spend(rows.len())?;

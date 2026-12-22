@@ -67,11 +67,13 @@ fn conflict(data: &Value) -> Option<String> {
         return None;
     }
     let row = |r: &Value| {
-        let at = |key: &str| term(terms.get(usize::try_from(r.get(key)?.as_u64()?).ok()?)?);
+        let at = |key: &str| {
+            tree::arithmetic_term(terms.get(usize::try_from(r.get(key)?.as_u64()?).ok()?)?)
+        };
         let fact = if r.get("atom").is_some() {
             let atom = at("atom")?;
             if r.get("negated")?.as_bool()? {
-                format!("not ({atom})")
+                format!("not {atom}")
             } else {
                 atom
             }

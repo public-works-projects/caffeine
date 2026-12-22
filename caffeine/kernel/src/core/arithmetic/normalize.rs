@@ -21,7 +21,8 @@ impl<'work> Normalizer<'work> {
         }
     }
 
-    // R-ARITH-01 / AR-NORM follows the reflection invariant in Grégoire and
+    // R-ARITH-01 / AR-NORM follows the reflection invariant of
+    // [GregoireMahboubi2005], Grégoire and
     // Mahboubi, TPHOLs 2005, §3.2. Our sparse coefficient representation
     // denotes the same integer as the typed expression under any valuation.
     pub(super) fn integer(&mut self, term: &Term, depth: usize) -> Result<Polynomial> {

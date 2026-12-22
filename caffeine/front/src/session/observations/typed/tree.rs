@@ -214,3 +214,42 @@ fn ranks(body: &Value) -> Option<String> {
     }
     Some(printed.join(", "))
 }
+
+// Keep ranks and sorts in the typed payload. The readable conflict uses
+// Caffeine operators and explicitly groups all operands of mixed operations.
+pub(super) fn arithmetic_term(node: &Value) -> Option<String> {
+    arithmetic_at(node, 8)
+}
+
+fn arithmetic_at(node: &Value, depth: usize) -> Option<String> {
+    let [tag, name, kind, _, args] = node.as_array()?.as_slice() else {
+        return term(node);
+    };
+    if tag != "app" {
+        return None;
+    }
+    let name = symbol(name)?;
+    let args = args.as_array()?;
+    if args.is_empty() {
+        return Some(name);
+    }
+    if depth == 0 {
+        return Some("…".into());
+    }
+    let render = |node| arithmetic_at(node, depth - 1);
+    match (name.as_str(), kind.as_u64()?, args.as_slice()) {
+        ("-", 520, [one]) => Some(format!("-({})", render(one)?)),
+        ("=" | "<" | ">" | "<=" | ">=" | "+" | "-" | "*", 258 | 514..=519 | 521, [_, _, ..]) => {
+            let mut operands = args
+                .iter()
+                .take(ITEMS)
+                .map(render)
+                .collect::<Option<Vec<_>>>()?;
+            if args.len() > ITEMS {
+                operands.push("…".into());
+            }
+            Some(format!("({})", operands.join(&format!(" {name} "))))
+        }
+        _ => Some(format!("{name}({})", items(args.iter().map(render))?)),
+    }
+}

@@ -186,6 +186,8 @@ def normalize : Expr → Polynomial
   | .sub a b => a.normalize.subtract b.normalize
   | .mul a b => a.normalize.multiply b.normalize
 
+-- [GregoireMahboubi2005], Grégoire and Mahboubi, TPHOLs 2005, §3.2.
+-- We prove the reflection invariant using a list of sparse monomials.
 -- AR-NORM. The shared valuation interprets each opaque Core atom by its ID.
 -- Soundness does not require distinct atoms to have different values.
 theorem norm_correct (values : Valuation) (e : Expr) :
