@@ -16,6 +16,7 @@
       };
     in {
       devShells.${system} = {
+        proofs = pkgs.mkShell { packages = [ pkgs.lean4 ]; };
         default = pkgs.mkShell {
           packages = with pkgs; [ cargo rustc rustfmt clippy ninja cmake python3 ];
         };
@@ -30,6 +31,17 @@
       };
       packages.${system}.default = checker;
       checks.${system}.default = checker;
+      checks.${system}.arithmetic = pkgs.runCommand "caffeine-arithmetic-rules" {
+        nativeBuildInputs = [ pkgs.lean4 ];
+      } ''
+        cd ${./verification}
+        mkdir -p "$out/Arithmetic"
+        export LEAN_PATH="$out"
+        for unit in Sparse Rules Replay; do
+          lean -DwarningAsError=true -o "$out/Arithmetic/$unit.olean" "Arithmetic/$unit.lean"
+        done
+        lean -DwarningAsError=true -o "$out/Arithmetic.olean" Arithmetic.lean
+      '';
       apps.${system}.default = {
         type = "app";
         meta.description = "Check Caffeine proofs independently";
