@@ -124,7 +124,6 @@ pub fn label(case: &Case) -> String {
 #[derive(Clone, Copy)]
 pub enum Tone {
     Plain,
-    Good,
     Muted,
     Warning,
     Danger,
@@ -223,7 +222,6 @@ pub fn block(notes: Notes, cx: &App) -> Div {
     for (text, tone) in notes {
         let color = match tone {
             Tone::Plain => theme.foreground,
-            Tone::Good => theme.success,
             Tone::Muted => theme.muted_foreground,
             Tone::Warning => theme.warning,
             Tone::Danger => theme.danger,

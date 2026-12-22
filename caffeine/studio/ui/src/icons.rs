@@ -24,6 +24,8 @@ pub enum Kind {
     Use,
     Arithmetic,
     Statement,
+    /// What the test of the arm the cursor is in says there.
+    Guard,
     Goal,
     /// A statement still to be checked on the way to the goal.
     StatementGoal,
@@ -56,6 +58,7 @@ impl Kind {
             Self::Use => file!("sharpdevelop", "Icons.16x16.Reference"),
             Self::Arithmetic => file!("fugue", "calculator"),
             Self::Statement => file!("fugue", "tick-small"),
+            Self::Guard => file!("fugue", "arrow-split"),
             Self::Goal | Self::StatementGoal => file!("fugue", "target"),
             Self::Decrease => file!("fugue", "hourglass"),
             Self::Allowed => file!("fugue", "book-open-text"),
@@ -78,6 +81,7 @@ impl Kind {
             Self::Use => "use of a spec",
             Self::Arithmetic => "arithmetic fact",
             Self::Statement => "checked statement",
+            Self::Guard => "guard of this arm",
             Self::Goal => "goal",
             Self::StatementGoal => "statement to check",
             Self::Decrease => "call that must decrease",
@@ -101,6 +105,7 @@ impl Kind {
             "use" => Self::Use,
             "arithmetic" => Self::Arithmetic,
             "statement" => Self::Statement,
+            "guard" => Self::Guard,
             _ => Self::Unknown,
         }
     }

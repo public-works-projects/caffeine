@@ -76,7 +76,7 @@ fn dim(text: &'static str, cx: &App) -> Div {
 fn call(group: &Group, row: &Row, window: &Window, cx: &App) -> Div {
     let theme = cx.theme();
     let mut place = match &row.case {
-        Some(case) => format!("case {case} · line {}", row.line),
+        Some(case) => format!("arm {case} · line {}", row.line),
         None => format!("line {}", row.line),
     };
     if row.implicit {

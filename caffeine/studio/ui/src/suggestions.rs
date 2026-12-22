@@ -103,10 +103,14 @@ fn case_block(case: &Case, window: &Window, cx: &App) -> Div {
         .flex()
         .flex_col()
         .child(
-            (div().flex().flex_wrap().gap_x_2())
+            // The icon keeps its place when the words wrap.
+            (div().flex().gap_x_2())
                 .child(icons::icon("kind", after_what, window))
-                .child(heading)
-                .children(cases::raw_answer(case).map(|(raw, _)| cases::raw(raw, cx))),
+                .child(
+                    (div().flex().flex_wrap().gap_x_2().min_w_0().flex_1())
+                        .child(heading)
+                        .children(cases::raw_answer(case).map(|(raw, _)| cases::raw(raw, cx))),
+                ),
         )
         .children(after.map(|after| div().text_color(theme.muted_foreground).child(after)))
         .child(

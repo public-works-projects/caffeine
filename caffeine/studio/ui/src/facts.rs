@@ -84,7 +84,7 @@ fn here(reported: &Diagnostic, focus: Option<&Focus>) -> Option<Diagnostic> {
 fn away(goal: &Diagnostic, focus: &str) -> (String, Tone) {
     let mut place = format!("spec {}", goal.theorem.as_deref().unwrap_or_default());
     if let Some(case) = &goal.case {
-        place.push_str(&format!(", case {case}"));
+        place.push_str(&format!(", arm {case}"));
     }
     let line = format!("No open goal is reported in {focus}. The reported one is in {place}.");
     (line, Tone::Muted)
@@ -97,7 +97,7 @@ fn strip(goal: &Diagnostic, notes: &mut Notes) {
         goal.theorem.as_deref().unwrap_or_default()
     );
     if let Some(case) = &goal.case {
-        line.push_str(&format!(", case {case}"));
+        line.push_str(&format!(", arm {case}"));
     }
     let Some(assignment) = &goal.assignment else {
         // Constraints may be retained with no assignment to show for them.

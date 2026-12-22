@@ -8,7 +8,7 @@ use gpui_kit::{component::ActiveTheme, prelude::*, *};
 
 use super::FactsEditor;
 use crate::{
-    focus::{Scope, Span},
+    focus::{Fact, Scope, Span},
     icons::{self, Kind},
 };
 
@@ -45,6 +45,33 @@ impl FactsEditor {
             .on_click(keep)
     }
 
+    /// A use as the text has it. The name leads to the spec it names,
+    /// when the text declares one of that name.
+    fn origin(&self, at: usize, fact: &Fact, scope: &Scope, cx: &mut Context<Self>) -> Option<Div> {
+        let written = fact.origin()?;
+        let name = fact.use_name.clone()?;
+        let rest = written[name.len()..].to_owned();
+        let place = scope
+            .declared(&name)
+            .filter(|_| self.document.read(cx).scope_current());
+        let place = place.map(|spec| (spec.line, spec.column));
+        let link = cx.theme().link;
+        let name = div().id(("origin", at)).child(name);
+        let name = match place {
+            Some((line, column)) => name
+                .text_color(link)
+                .cursor_pointer()
+                .hover(|name| name.underline())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.document
+                        .update(cx, |document, cx| document.go_to(line, column, cx));
+                })),
+            None => name,
+        };
+        Some(div().flex().child(name).child(rest))
+    }
+
     fn section(&self, heading: String, rows: Vec<Stateful<Div>>, cx: &App) -> Div {
         let theme = cx.theme();
         div()
@@ -75,11 +102,16 @@ impl FactsEditor {
         };
         let facts = scope.facts.iter().enumerate().map(|(at, fact)| {
             let label = fact.label.clone().map(|label| div().child(label));
+            let origin =
+                (self.origin(at, fact, scope, cx)).map(|origin| origin.font_family(mono.clone()));
             let text = div().font_family(mono.clone()).child(fact.text.clone());
+            // Beside what a use is called, its formula steps back.
+            let text = text.when(origin.is_some(), |text| text.text_color(dim));
             (self
                 .row(("fact", at), fact.span, cx)
                 .child(kind(Kind::of_fact(&fact.kind), &fact.kind)))
             .children(label)
+            .children(origin)
             // Dimmed and tagged: later steps may not use it.
             .child(text.when(fact.local_to_goal, |text| text.text_color(dim)))
             .children(

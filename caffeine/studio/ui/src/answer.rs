@@ -153,7 +153,7 @@ impl AnswerEditor {
                         .update(cx, |document, cx| document.go_to(line, column, cx));
                 });
                 let place = match case {
-                    Some(case) => format!("case {case} · line {line}, column {column}"),
+                    Some(case) => format!("arm {case} · line {line}, column {column}"),
                     None => format!("line {line}, column {column}"),
                 };
                 (div().id(("arm", at)).pl_2())
