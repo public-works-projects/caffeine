@@ -9,7 +9,7 @@ use crate::core::{Locals, Term};
 use crate::groups::{Group, Scope};
 use crate::syntax::{Decl, DeclKind, Expr, Param, Pos, Proof, ProofKind};
 use crate::{CheckFailure, CheckResult, Names, OpenGoal, Result, Theory, close as close_statement};
-use close::Outcome;
+use close::{Leaf, Outcome};
 use std::collections::BTreeMap;
 
 pub(super) struct Checked {
@@ -89,7 +89,7 @@ fn check_prepared(d: &Decl, proof: &Proof, prepared: Prepared<'_>) -> CheckResul
         statement,
     } = prepared;
     let mut direct = Names::new();
-    let mut first_open = None;
+    let mut first_open: Option<OpenGoal> = None;
     cx.visit_cases(
         proof,
         &goal,
@@ -98,7 +98,7 @@ fn check_prepared(d: &Decl, proof: &Proof, prepared: Prepared<'_>) -> CheckResul
             match scope.close_outcome(proof, goal)? {
                 Outcome::Checked(used) => direct.extend(used),
                 Outcome::Open(open) => {
-                    first_open.get_or_insert_with(|| OpenGoal {
+                    let arm = crate::OpenArm {
                         error: open_error(
                             case,
                             open.checkpoint
@@ -107,10 +107,20 @@ fn check_prepared(d: &Decl, proof: &Proof, prepared: Prepared<'_>) -> CheckResul
                             open.message,
                             branch,
                         ),
-                        theorem: d.name.clone(),
                         case: case.map(str::to_owned),
                         assignment: open.assignment,
-                    });
+                    };
+                    if let Some(first) = &mut first_open {
+                        first.other_arms.push(arm);
+                    } else {
+                        first_open = Some(OpenGoal {
+                            error: arm.error,
+                            theorem: d.name.clone(),
+                            case: arm.case,
+                            assignment: arm.assignment.map(Box::new),
+                            other_arms: Vec::new(),
+                        });
+                    }
                 }
             }
             Ok(())
@@ -219,18 +229,18 @@ impl Context<'_> {
         proof: &Proof,
         goal: &Term,
         log: &mut Vec<String>,
-        mut visit: impl FnMut(&Self, Option<&str>, &Proof, &Term, &mut Vec<String>) -> Result<()>,
+        mut visit: impl FnMut(&Self, Option<&str>, Leaf<'_>, &Term, &mut Vec<String>) -> Result<()>,
     ) -> Result<()> {
         let proof = proof.body();
         match &proof.kind {
             ProofKind::Todo => Err(proof.pos.error("todo is not a proof")),
             ProofKind::Measured { .. } => Err(proof.pos.error("expected a single proof measure")),
-            ProofKind::Close { .. } => visit(self, None, proof, goal, log),
-            ProofKind::Induction { .. } | ProofKind::Match { .. } => {
-                self.induction_cases(proof, goal, log, |cx, case, goal, branch| {
-                    visit(cx, Some(&case.constructor), &case.proof, goal, branch)
-                })
-            }
+            ProofKind::Close { .. } => visit(self, None, Leaf::new(proof, None)?, goal, log),
+            ProofKind::Induction { close, .. } | ProofKind::Match { close, .. } => self
+                .induction_cases(proof, goal, log, |cx, case, goal, branch| {
+                    let leaf = Leaf::new(&case.proof, close.then_some(case.pos))?;
+                    visit(cx, Some(&case.constructor), leaf, goal, branch)
+                }),
         }
     }
 }

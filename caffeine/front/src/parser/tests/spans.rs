@@ -120,7 +120,8 @@ spec recurse(n: N) {
     let root = doc.point_at(root_brace).unwrap();
     assert!(root.path.is_empty());
     assert_eq!(root.lines, 0);
-    assert!(root.closed);
+    assert!(root.after_split);
+    assert!(!root.closed);
     assert!(doc.point_at(root_brace + 1).is_none());
     assert_eq!(
         doc.premise_span("recurse", "hyp"),
@@ -155,6 +156,7 @@ proof t {
     assert!(point.closed);
     let between = doc.point_at(brace + 1).unwrap();
     assert!(between.path.is_empty());
+    assert!(!between.after_split);
     assert!(!between.closed);
     let header = span(source, "S(k)");
     assert_eq!(doc.arm_span("t", &[1]), Some(header.clone()));

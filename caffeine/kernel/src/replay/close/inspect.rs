@@ -45,7 +45,7 @@ impl Context<'_> {
         &self,
         theorem: &str,
         case: Option<&str>,
-        proof: &Proof,
+        proof: super::Leaf<'_>,
         goal: &Term,
     ) -> Result<CloseCase> {
         let mut notes = Notes::default();

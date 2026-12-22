@@ -90,6 +90,17 @@ for example in twice evalAgree; do
 done
 expect_text "$scratch/stdout" 'axioms (transitive): none'
 
+# A single close covers all three proofs. The worker must still insert
+# each line inside its own constructor arm and leave the shared close alone.
+sed '/^            close$/d; $i\    close' "$examples/evalAgree.open.caf" >"$scratch/shared.caf"
+expect_success "$caffeine_bin" prove "$scratch/shared.caf"
+test "$(grep -c '^[[:space:]]*close$' "$scratch/stdout")" -eq 1
+test "$(grep -c '^[[:space:]]*use ' "$scratch/stdout")" -eq 14
+replay evalAgree
+sed '/^            close$/d; $i\    close' examples/swap.caf >"$scratch/shared-match.caf"
+expect_success env -i PATH='' "$standalone" check --independent "$scratch/shared-match.caf"
+expect_text "$scratch/stdout" 'checked countdown '
+
 for variable in auto e; do
     expect_success "$caffeine_bin" prove "$examples/automatic.open.caf" --induct "$variable"
     replay evalAgree

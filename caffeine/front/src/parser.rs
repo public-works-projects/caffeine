@@ -89,6 +89,7 @@ pub struct Slot {
     pub check: Option<usize>,
     pub insert: usize,
     pub indent: String,
+    /// Inserting lines here requires no additional closing token when true.
     pub complete: bool,
     /// Starts at an intermediate check or at the start of the final proof body.
     pub body_start: usize,

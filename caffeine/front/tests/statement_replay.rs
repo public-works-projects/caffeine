@@ -168,3 +168,34 @@ proof pair {
     let valid = source.replace(" and x > 0", "");
     assert_eq!(check(&valid)["checked"], true);
 }
+
+#[test]
+fn shared_close_cannot_rescue_a_failed_statement_or_skip_a_sibling() {
+    let src = "data Side = Left | Right
+predicate P(Side)
+spec demo(s: Side) { P(s) }
+proof demo {
+    match s {
+        Left { close false }
+        Right { }
+    }
+    close
+}";
+    let reply = check(src);
+    assert_eq!(reply["status"], "open", "{reply}");
+    assert_eq!(reply["error"]["case"], "Left");
+    assert_eq!(reply["error"]["line"], 6);
+    let other = &reply["error"]["other_arms"][0];
+    assert_eq!(other["case"], "Right");
+    assert_eq!(other["line"], 7);
+    let view = scope(src, "    close\n}");
+    let goals = view["goals"].as_array().unwrap();
+    assert_eq!(goals.len(), 3, "{view}");
+    assert_eq!(goals[0]["text"], "Left: close false");
+    assert_eq!(goals[2]["text"], "Right: P(Right)");
+    assert!(
+        !check(&src.replace("P(s)", "true"))["checked"]
+            .as_bool()
+            .unwrap()
+    );
+}

@@ -29,6 +29,7 @@ fn inspect(source: &str, offset: usize) -> Result<Option<Value>, String> {
         ProgramPoint {
             path: &point.path,
             lines: point.lines,
+            after_split: point.after_split,
             closed: point.closed,
         },
     )
@@ -68,7 +69,8 @@ fn inspect(source: &str, offset: usize) -> Result<Option<Value>, String> {
         .collect::<Vec<_>>();
     Ok(Some(json!({
         "status": "scope", "spec": point.theorem, "path": scope.path,
-        "span": range(point.span), "facts": facts, "goals": goals, "allows": allows,
+        "span": range(point.span), "scope_span": range(point.scope_span),
+        "facts": facts, "goals": goals, "allows": allows,
         "error": scope.error,
     })))
 }

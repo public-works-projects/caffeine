@@ -24,7 +24,19 @@ pub(crate) fn failure_fields(failure: &CheckFailure) -> (&'static str, Value) {
         CheckFailure::Open(goal) => {
             diagnostic["theorem"] = json!(goal.theorem);
             diagnostic["case"] = json!(goal.case);
-            diagnostic["assignment"] = goal.assignment.as_ref().map_or(Value::Null, assignment);
+            diagnostic["assignment"] = goal.assignment.as_deref().map_or(Value::Null, assignment);
+            let other_arms: Vec<_> = goal
+                .other_arms
+                .iter()
+                .map(|arm| {
+                    json!({
+                        "case": arm.case, "line": arm.error.pos.line, "column": arm.error.pos.column,
+                        "message": arm.error.message,
+                        "assignment": arm.assignment.as_ref().map_or(Value::Null, assignment),
+                    })
+                })
+                .collect();
+            diagnostic["other_arms"] = json!(other_arms);
             "open"
         }
     };

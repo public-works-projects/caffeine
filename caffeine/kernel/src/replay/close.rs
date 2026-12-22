@@ -15,7 +15,7 @@ pub(crate) use inspect::{collect_cases, collect_group_cases};
 
 use super::Context;
 use crate::core::{Locals, Term, ground};
-use crate::syntax::{ArithmeticStep, Error, Proof, ProofKind, ProofLine, Use};
+use crate::syntax::{ArithmeticStep, Error, Pos, Proof, ProofKind, ProofLine, Use};
 use crate::{GroundAssignment, Names, Result};
 
 const USE_NODES: usize = 500_000;
@@ -73,28 +73,48 @@ struct Instance {
     facts: Vec<Term>,
 }
 
+// R-TERM-04 SCOPE-CLOSE. A shared check covers each pending leaf.
+// It contributes no assumptions. A local close retains its own location.
+#[derive(Clone, Copy)]
+pub(super) struct Leaf<'p> {
+    pub pos: Pos,
+    lines: &'p [ProofLine],
+    complete: bool,
+}
+
+impl<'p> Leaf<'p> {
+    pub(super) fn new(proof: &'p Proof, covered: Option<Pos>) -> Result<Self> {
+        let ProofKind::Close { lines, complete } = &proof.kind else {
+            return Err(proof.pos.error("expected a close proof"));
+        };
+        Ok(Self {
+            pos: if *complete {
+                proof.pos
+            } else {
+                covered.unwrap_or(proof.pos)
+            },
+            lines,
+            complete: *complete || covered.is_some(),
+        })
+    }
+}
+
 impl Context<'_> {
-    pub(super) fn close_outcome(&self, proof: &Proof, goal: &Term) -> Result<Outcome> {
+    pub(super) fn close_outcome(&self, proof: Leaf<'_>, goal: &Term) -> Result<Outcome> {
         self.evaluate_close(proof, goal, |_| {})
     }
 
     fn evaluate_close(
         &self,
-        proof: &Proof,
+        proof: Leaf<'_>,
         goal: &Term,
         observe: impl FnMut(Evidence<'_>),
     ) -> Result<Outcome> {
-        let ProofKind::Close { lines, complete } = &proof.kind else {
-            return Err(proof.pos.error("expected a close proof"));
-        };
-        let mut replay = Replay::new(self, goal, lines);
-        let mut observe = observe;
-        for line in lines {
-            if let Some(open) = replay.advance(line, &mut observe)? {
-                return Ok(self.explained(open));
-            }
+        let mut replay = Replay::new(self, goal, proof.lines);
+        if let Some(open) = replay.run(proof.lines, observe)? {
+            return Ok(self.explained(open));
         }
-        Ok(match replay.finish(goal, *complete) {
+        Ok(match replay.finish(goal, proof.complete) {
             Outcome::Open(open) => self.explained(open),
             checked => checked,
         })

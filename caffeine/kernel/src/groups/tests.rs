@@ -109,6 +109,7 @@ fn predicate(name: &str, sort: &str) -> Decl {
 
 fn phase_pair(base: Expr, rank: u32, child: Expr) -> Vec<Decl> {
     let a = proof(ProofKind::Match {
+        close: false,
         var: "a".into(),
         cases: vec![
             case("Z", &[], vec![use_("base", vec![])]),
@@ -228,6 +229,7 @@ fn mutual_datatype_fields_can_decrease_across_sorts() {
         DeclKind::Data(vec![ctor("Nil", &[]), ctor("Cons", &["Tree", "Forest"])]),
     );
     let trees = proof(ProofKind::Match {
+        close: false,
         var: "t".into(),
         cases: vec![
             case("Leaf", &[], vec![]),
@@ -235,6 +237,7 @@ fn mutual_datatype_fields_can_decrease_across_sorts() {
         ],
     });
     let forests = proof(ProofKind::Match {
+        close: false,
         var: "f".into(),
         cases: vec![
             case("Nil", &[], vec![]),
@@ -273,6 +276,7 @@ fn implicit_hypotheses_in_a_recursive_component_also_need_descent() {
     let mut successor = case("S", &["k"], vec![use_("both", vec![n("k"), n("other")])]);
     successor.hypotheses.push("ih".into());
     let body = proof(ProofKind::Induction {
+        close: false,
         var: "value".into(),
         cases: vec![case("Z", &[], vec![]), successor],
     });
@@ -300,6 +304,7 @@ fn a_measure_applies_to_implicit_induction_without_explicit_recursive_calls() {
     let mut successor = case("S", &["k"], vec![]);
     successor.hypotheses.push("ih".into());
     let induction = proof(ProofKind::Induction {
+        close: false,
         var: "value".into(),
         cases: vec![case("Z", &[], vec![]), successor],
     });
@@ -336,6 +341,7 @@ fn advisory_extraction_reports_budget_exhaustion_instead_of_returning_partial_ro
         column: 4,
     };
     let body = proof(ProofKind::Match {
+        close: false,
         var: "value".into(),
         cases: vec![
             case("Z", &[], vec![]),

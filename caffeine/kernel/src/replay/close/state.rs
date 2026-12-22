@@ -51,6 +51,19 @@ impl<'a, 'p> Replay<'a, 'p> {
         }
     }
 
+    pub(super) fn run(
+        &mut self,
+        lines: &'p [ProofLine],
+        mut observe: impl FnMut(Evidence<'_>),
+    ) -> Result<Option<Open>> {
+        for line in lines {
+            if let Some(open) = self.advance(line, &mut observe)? {
+                return Ok(Some(open));
+            }
+        }
+        Ok(None)
+    }
+
     /// Both the checker and cursor inspection stop at the first failure.
     /// Only successful transitions publish evidence. Discard the working
     /// state on failure, including any partially introduced witnesses.

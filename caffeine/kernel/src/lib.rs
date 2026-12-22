@@ -16,7 +16,7 @@ pub mod termination;
 pub use checking::{check, check_detailed, close_cases, proof_scope, termination_rows};
 pub use components::components;
 pub(crate) use declaration_groups::declaration_groups;
-pub use diagnostics::{CheckFailure, GroundAssignment, GroundValue, OpenGoal};
+pub use diagnostics::{CheckFailure, GroundAssignment, GroundValue, OpenArm, OpenGoal};
 pub use groups::CallRow;
 pub use obligation::{CloseCase, Obligation, ProgramPoint, ProofScope, VisibleFact};
 
