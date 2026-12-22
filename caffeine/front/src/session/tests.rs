@@ -292,3 +292,35 @@ fn injected_solver_reopens_snapshot_without_proof_edits() {
     assert_eq!(report["cases"][0]["solver"], "Z3 thinks the goal follows");
     assert!(report["proposal"].is_null());
 }
+
+#[test]
+fn a_later_spec_can_guide_search_without_becoming_an_assumption() {
+    let src = "sort A
+predicate P(A)
+rule seed(x: A) { P(x) }
+spec first(x: A) { P(x) }
+proof first {
+    allow later
+    close
+}
+spec later(y: A) { P(y) }
+proof later {
+    use seed(y)
+    close
+}";
+    let report = run_with_solver(src, true, |query| {
+        assert!(query.contains(":qid later") && !query.contains("seed"));
+        Ok(observed(&["requested (later x)"]))
+    })
+    .unwrap();
+    assert_eq!(report["checked"], false);
+    let proposal = report["proposal"].as_str().unwrap();
+    assert!(proposal.contains("use later(x)"));
+    assert!(check(&parse(proposal).unwrap().decls, None).is_ok());
+}
+
+#[test]
+fn local_fact_is_not_a_recursive_use_of_a_spec_with_the_same_name() {
+    let src = "theorem t() {\n    t: false\n    show false\n    use t\n    close\n}";
+    assert!(check(&parse(src).unwrap().decls, None).is_ok());
+}

@@ -49,8 +49,6 @@ proof evalAgree {
         Binary(o, a, b) with ih1, ih2 {
             use eval(Binary(o, a, b), s)
             use eval(Binary(o, a, b), t)
-            use ih1
-            use ih2
             use agree_backward(a, s, t) with xa
             use agree_backward(b, s, t) with xb
             use agree_forward(Binary(o, a, b), s, t, xa)

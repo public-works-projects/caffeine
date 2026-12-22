@@ -2,6 +2,7 @@
 mod automatic;
 mod captures;
 mod encode;
+mod forward;
 mod hints;
 mod observations;
 mod pattern;
@@ -195,8 +196,9 @@ impl Inspection<'_> {
             .map_err(|e| super::diagnostic("input", &self.working, e))?;
         let mut edited = false;
         let mut blocked = false;
-        for case in cases {
-            let q = query::lower(&current, &case.goal, self.limit)
+        for mut case in cases {
+            let q = forward::offers(&current, &mut case.goal)
+                .and_then(|()| query::lower(&current, &case.goal, self.limit))
                 .unwrap_or_else(query::Query::unavailable);
             let mut page = initial(&case, &q, self.doc, &self.dependencies);
             if case.open.is_some() {

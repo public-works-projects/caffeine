@@ -129,7 +129,7 @@ fn unused_pending_work_still_blocks_a_file() {
 
 #[test]
 fn circular_claims_cannot_be_assumed() {
-    let src = "spec a() { false }\nproof a { use b\n close }\nspec b() { false }\nproof b { use a\n close }";
+    let src = "spec a() { false }\nproof a {\n    use b\n    close }\nspec b() { false }\nproof b {\n    use a\n    close }";
     let result = check(src);
     assert_eq!(result["checked"], false);
     assert!(result["summary"].as_str().unwrap().contains("cycle"));

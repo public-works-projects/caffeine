@@ -163,7 +163,7 @@ fn patterns<'a>(
         .trigger_binders
         .get(key)
         .ok_or("Missing trigger binder scope")?;
-    pattern::prepare(groups, source, expr, goal, arm)
+    pattern::prepare(groups, source, expr, goal, arm, key.contains('/'))
 }
 
 pub fn lower(doc: &Document, goal: &Obligation, limit: u32) -> Result<Query, String> {

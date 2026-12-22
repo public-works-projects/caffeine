@@ -15,9 +15,6 @@ impl Assumptions<'_> {
     fn attach(&self, value: &mut Value) {
         value["postulates"] = json!(self.postulates);
         value["todo"] = json!(self.todo);
-        if !self.todo.is_empty() {
-            value["checked"] = json!(false);
-        }
     }
 }
 
@@ -36,8 +33,8 @@ pub(crate) fn attach(doc: &Document, value: &mut Value) {
                 file.todo.insert(name);
                 deps.todo.insert(name);
             }
-            DeclKind::Theorem { proof, .. } => {
-                for item in elaborate::uses(proof) {
+            DeclKind::Theorem { .. } => {
+                for item in elaborate::globals(d) {
                     if let Some(used) = by_name.get(item.name.as_str()) {
                         let used: &Assumptions<'_> = used;
                         deps.todo.extend(&used.todo);
@@ -55,6 +52,9 @@ pub(crate) fn attach(doc: &Document, value: &mut Value) {
             for row in rows {
                 if let Some(deps) = row[key].as_str().and_then(|s| by_name.get(s)) {
                     deps.attach(row);
+                    if !deps.todo.is_empty() {
+                        row["checked"] = json!(false);
+                    }
                 }
             }
         }

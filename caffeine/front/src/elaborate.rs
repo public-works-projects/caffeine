@@ -56,11 +56,38 @@ fn uses_mut(proof: &mut Proof) -> Vec<&mut Use> {
     }
 }
 
-pub(crate) fn uses(proof: &Proof) -> Vec<&Use> {
-    match &proof.kind {
-        ProofKind::Induction { cases, .. } => cases.iter().flat_map(|c| uses(&c.proof)).collect(),
-        ProofKind::Close { uses, .. } => uses.iter().collect(),
-        ProofKind::Todo => vec![],
+pub(crate) fn globals<'a>(decl: &'a Decl) -> Vec<&'a Use> {
+    let DeclKind::Theorem {
+        proof, requires, ..
+    } = &decl.kind
+    else {
+        return vec![];
+    };
+    let mut result = Vec::new();
+    let mut collect = |p: &'a Proof, labels: &[String]| {
+        if let ProofKind::Close { uses, .. } = &p.kind {
+            result.extend(uses.iter().filter(|item| {
+                !labels.contains(&item.name)
+                    && !requires.iter().any(|(label, _)| label == &item.name)
+            }));
+        }
+    };
+    if let ProofKind::Induction { cases, .. } = &proof.kind {
+        for case in cases {
+            collect(&case.proof, &case.hypotheses);
+        }
+    } else {
+        collect(proof, &[]);
+    }
+    result
+}
+
+fn quantified(expr: &Expr) -> bool {
+    match expr {
+        Expr::Forall(..) => true,
+        Expr::App(_, args) => args.iter().any(quantified),
+        Expr::Imp(a, b) | Expr::Or(a, b) | Expr::Eq(a, b) => quantified(a) || quantified(b),
+        _ => false,
     }
 }
 
@@ -84,7 +111,7 @@ fn expand(
         if pats.len() != item.args.len() {
             continue;
         }
-        let mut suffix = "eq";
+        let mut suffix = None;
         let mut args = vec![];
         for (pat, arg) in pats.iter().zip(&item.args) {
             if let Some((c, fields)) = parts(pat)
@@ -96,19 +123,20 @@ fn expand(
                 if c != actual || fields.len() != xs.len() {
                     continue 'clause;
                 }
-                suffix = c;
+                suffix = Some(c);
                 args.extend_from_slice(xs);
             } else {
                 args.push(arg.clone());
             }
         }
-        if matches!(eq.rhs, Expr::Forall(..)) {
+        if quantified(&eq.rhs) {
+            let stem = suffix.map_or_else(|| item.name.clone(), |c| format!("{}_{c}", item.name));
             return Err(item.pos.error(format!(
                 "Select a direction with use {}_forward or use {}_backward",
-                item.name, item.name
+                stem, stem
             )));
         }
-        item.name = format!("{}_{suffix}", item.name);
+        item.name = format!("{}_{}", item.name, suffix.unwrap_or("eq"));
         item.args = args;
         return Ok(());
     }
@@ -130,8 +158,8 @@ fn order(proofs: Vec<Decl>) -> Result<Vec<Decl>, Error> {
     let mut callers = vec![vec![]; proofs.len()];
     let mut ready = BTreeSet::new();
     for (i, d) in proofs.iter().enumerate() {
-        if let DeclKind::Theorem { proof, .. } = &d.kind {
-            for item in uses(proof) {
+        {
+            for item in globals(d) {
                 if let Some(&j) = index.get(item.name.as_str()) {
                     counts[i] += 1;
                     callers[j].push(i);

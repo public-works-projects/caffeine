@@ -218,3 +218,42 @@ theorem t(a: A) {
         ["(assert (= (id a) a))", "(assert (not (= (id a) a)))"]
     );
 }
+
+#[test]
+fn generated_binders_ignore_unrelated_declarations() {
+    let src = "sort A
+def id(x: A) -> A { id(x) = x }
+theorem t(a: A) {
+    show id(a) = a
+    allow id
+    close
+}";
+    let shadow = src.replace("theorem t", "constant v0: A\ntheorem t");
+    assert_eq!(
+        lower_example(src, "t").script,
+        lower_example(&shadow, "t").script
+    );
+}
+
+#[test]
+fn global_triggers_cannot_capture_a_local() {
+    let src = "sort A
+predicate R(A,A)
+rule g(x: A) {
+    R(x,x)
+    trigger R(x,a)
+}
+theorem t(a: A) {
+    show R(a,a)
+    allow g
+    close
+}";
+    let doc = parser::parse(src).unwrap();
+    let goal = close_cases(&doc.decls, "t").unwrap().remove(0).goal;
+    assert!(
+        lower(&doc, &goal, 1000)
+            .err()
+            .unwrap()
+            .contains("Unknown trigger term 'a'")
+    );
+}
