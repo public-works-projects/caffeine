@@ -27,11 +27,18 @@ impl CheckFailure {
     }
 
     pub(crate) fn in_declaration(mut self, name: &str) -> Self {
-        let error = match &mut self {
-            Self::Rejected(error) => error,
-            Self::Open(goal) => &mut goal.error,
+        let qualify = |error: &mut Error| {
+            error.message = format!("in '{name}': {}", error.message);
         };
-        error.message = format!("in '{name}': {}", error.message);
+        match &mut self {
+            Self::Rejected(error) => qualify(error),
+            Self::Open(goal) => {
+                qualify(&mut goal.error);
+                for arm in &mut goal.other_arms {
+                    qualify(&mut arm.error);
+                }
+            }
+        }
         self
     }
 }
@@ -49,6 +56,16 @@ pub struct OpenGoal {
     pub theorem: String,
     pub case: Option<String>,
     /// Available when a Boolean assignment survives the ground check.
+    pub assignment: Option<Box<GroundAssignment>>,
+    /// Other open arms in source order.
+    pub other_arms: Vec<OpenArm>,
+}
+
+/// Another arm that remained open while checking the same proof.
+#[derive(Clone, Debug)]
+pub struct OpenArm {
+    pub error: Error,
+    pub case: Option<String>,
     pub assignment: Option<GroundAssignment>,
 }
 

@@ -89,7 +89,7 @@ fn check_prepared(d: &Decl, proof: &Proof, prepared: Prepared<'_>) -> CheckResul
         statement,
     } = prepared;
     let mut direct = Names::new();
-    let mut first_open = None;
+    let mut first_open: Option<OpenGoal> = None;
     cx.visit_cases(
         proof,
         &goal,
@@ -98,7 +98,7 @@ fn check_prepared(d: &Decl, proof: &Proof, prepared: Prepared<'_>) -> CheckResul
             match scope.close_outcome(proof, goal)? {
                 Outcome::Checked(used) => direct.extend(used),
                 Outcome::Open(open) => {
-                    first_open.get_or_insert_with(|| OpenGoal {
+                    let arm = crate::OpenArm {
                         error: open_error(
                             case,
                             open.checkpoint
@@ -107,10 +107,20 @@ fn check_prepared(d: &Decl, proof: &Proof, prepared: Prepared<'_>) -> CheckResul
                             open.message,
                             branch,
                         ),
-                        theorem: d.name.clone(),
                         case: case.map(str::to_owned),
                         assignment: open.assignment,
-                    });
+                    };
+                    if let Some(first) = &mut first_open {
+                        first.other_arms.push(arm);
+                    } else {
+                        first_open = Some(OpenGoal {
+                            error: arm.error,
+                            theorem: d.name.clone(),
+                            case: arm.case,
+                            assignment: arm.assignment.map(Box::new),
+                            other_arms: Vec::new(),
+                        });
+                    }
                 }
             }
             Ok(())
