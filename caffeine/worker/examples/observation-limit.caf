@@ -3,14 +3,17 @@ function g(A, A) -> A
 predicate P(A)
 predicate Q(A)
 
-rule pair(x: A, y: A) {
+spec pair(x: A, y: A) {
     P(x) and P(y) implies P(g(x, y))
     trigger P(x), P(y)
 }
+postulate pair
 
-theorem never(a: A) {
+spec never(a: A) {
     h: P(a)
     show Q(a)
+}
+proof never {
     allow pair
 
     close
