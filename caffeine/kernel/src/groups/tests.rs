@@ -293,6 +293,74 @@ fn implicit_hypotheses_in_a_recursive_component_also_need_descent() {
 }
 
 #[test]
+fn a_measure_applies_to_implicit_induction_without_explicit_recursive_calls() {
+    let mut successor = case("S", &["k"], vec![]);
+    successor.hypotheses.push("ih".into());
+    let induction = proof(ProofKind::Induction {
+        var: "value".into(),
+        cases: vec![case("Z", &[], vec![]), successor],
+    });
+    let statement = |body| {
+        theorem(
+            "both",
+            vec![param("value", "Nat"), param("other", "Nat")],
+            implies(Expr::False, Expr::False),
+            body,
+        )
+    };
+    let mut source = [peano(), statement(measured(1, 0, induction.clone()))];
+    let failure = check(&source, None).unwrap_err();
+    assert!(
+        failure.message.contains("induction hypothesis"),
+        "{failure:?}"
+    );
+    assert!(close_cases(&source, "both").is_err());
+    let rows = termination_rows(&source, "both").unwrap();
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0].implicit);
+    assert_eq!(rows[0].relations[0][0], Smaller);
+    for body in [measured(0, 0, induction.clone()), induction] {
+        source[1] = statement(body);
+        assert_eq!(check(&source, None).unwrap().len(), 1);
+    }
+}
+
+#[test]
+fn advisory_extraction_reports_budget_exhaustion_instead_of_returning_partial_rows() {
+    let mut call = use_("many", vec![n("k")]);
+    call.pos = Pos {
+        line: 12,
+        column: 4,
+    };
+    let body = proof(ProofKind::Cases {
+        var: "value".into(),
+        cases: vec![
+            case("Z", &[], vec![]),
+            case("S", &["k"], vec![call.clone(); 55_000]),
+        ],
+    });
+    let source = [
+        peano(),
+        theorem(
+            "many",
+            vec![param("value", "Nat")],
+            implies(Expr::False, Expr::False),
+            measured(0, 0, body),
+        ),
+    ];
+    let failure = termination_rows(&source, "many").unwrap_err();
+    assert_eq!(failure.pos, call.pos);
+    assert!(
+        failure
+            .message
+            .contains("termination row extraction exceeded"),
+        "{failure:?}"
+    );
+    let failure = check(&source, None).unwrap_err();
+    assert!(failure.message.contains("open goal"), "{failure:?}");
+}
+
+#[test]
 fn forward_acyclic_dependencies_preserve_selected_checking() {
     let truth = implies(Expr::False, Expr::False);
     let source = [

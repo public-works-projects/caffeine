@@ -81,6 +81,7 @@ impl Context<'_> {
         mut observe: impl FnMut(&Use, &Instance, &Locals),
     ) -> Result<Outcome> {
         let mut scope = self.clone();
+        let advisory = self.group.as_ref().is_some_and(|group| group.advisory());
         let mut facts: Vec<_> = self
             .proofs
             .values()
@@ -96,6 +97,11 @@ impl Context<'_> {
                     facts.extend(instance.facts);
                 }
                 Err(UseError::Malformed(err)) => return Err(err),
+                Err(UseError::Limit) if advisory => {
+                    return Err(item
+                        .pos
+                        .error("termination row extraction exceeded the use instantiation size or depth limit"));
+                }
                 Err(UseError::Limit) => {
                     return Ok(Outcome::Open(Open::message(
                         "use instantiation size or depth limit exceeded",
@@ -103,7 +109,7 @@ impl Context<'_> {
                 }
             }
         }
-        if scope.group.as_ref().is_some_and(|group| group.advisory()) {
+        if advisory {
             return Ok(Outcome::Open(Open::message("advisory call comparison")));
         }
         if let Some(reason) = notes::goal_blocker(goal, complete) {

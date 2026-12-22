@@ -53,12 +53,20 @@ fn call_edges(units: &[&[Decl]]) -> Vec<Vec<usize>> {
     }
     units
         .iter()
-        .map(|unit| {
+        .enumerate()
+        .map(|(index, unit)| {
             let mut edges = Vec::new();
             if let DeclKind::Theorem {
                 proof, requires, ..
             } = &unit[0].kind
             {
+                // An explicitly measured induction authorizes its implicit
+                // child applications with the same rule as explicit uses.
+                if matches!(proof.kind, ProofKind::Measured { .. })
+                    && matches!(proof.body().kind, ProofKind::Induction { .. })
+                {
+                    edges.push(index);
+                }
                 let mut add = |body: &Proof, local: &[String]| {
                     if let ProofKind::Close { uses, .. } = &body.kind {
                         edges.extend(
