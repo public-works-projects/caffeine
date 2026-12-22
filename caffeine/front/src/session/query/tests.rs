@@ -257,3 +257,24 @@ theorem t(a: A) {
             .contains("Unknown trigger term 'a'")
     );
 }
+
+#[test]
+fn defining_specs_keep_authored_patterns_for_both_kinds_of_offer() {
+    let src = "sort A
+function g(A) -> A
+function f(A) -> A
+spec f_eq(x: A) {
+    f(x) = g(x)
+    trigger g(x)
+}
+defined f by f_eq
+spec demo(a: A) { f(a) = g(a) }
+proof demo {
+    allow f_eq
+    close
+}";
+    for offer in ["allow f_eq", "allow f"] {
+        let script = lower_example(&src.replace("allow f_eq", offer), "demo").script;
+        assert!(script.contains(":pattern ((g x)) :qid f_eq"), "{script}");
+    }
+}

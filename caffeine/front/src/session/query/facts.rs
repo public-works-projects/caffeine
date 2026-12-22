@@ -57,6 +57,11 @@ impl Query {
             let expr = &goal.globals[id];
             let origin = format!("allow {name} at line {} · {id}", pos.line);
             if goal.definitions.values().flatten().any(|n| n == id) {
+                if doc.triggers.contains_key(id) {
+                    let groups = patterns(doc, id, expr, goal, None)?;
+                    self.assert(origin, id, groups.binders, &groups, expr);
+                    continue;
+                }
                 let (vars, mut groups) = equation(expr, id);
                 groups.binders = &vars;
                 self.assert(origin, id, &vars, &groups, expr);
