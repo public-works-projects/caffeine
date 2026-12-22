@@ -21,3 +21,5 @@ gpui-base = { path = "/root/gpui-kit/crates/base" }
 gpui-component = { path = "/root/gpui-kit/crates/component" }
 gpui-component-macros = { path = "/root/gpui-kit/crates/component-macros" }
 gpui-kit-assets = { path = "/root/gpui-kit/crates/assets" }
+# Temporary: until a release after 0.3.0 carries the upstream input-import fix.
+gpui_platform_web = { path = "/root/gpui-web-patch/gpui_platform_web" }
