@@ -41,9 +41,9 @@ use wasm_bindgen::prelude::*;
 
 const EXAMPLE_NAME: &str = "twice.caf";
 
-/// GPUI Web hard-wires its `.SystemUIFont` alias, the last-resort family, to
-/// IBM Plex Sans, so that face is always bundled; it is also the UI font.
-const UI_FONT: &str = "IBM Plex Sans";
+/// The face of labels, menus and headers. It has one upright weight here and
+/// lacks some signs, the arrows among them; those come from the fallback.
+const UI_FONT: &str = "Selawik";
 
 /// The monospace face of the source pane and of quoted statements.
 const SOURCE_FONT: &str = "Source Code Pro";
@@ -82,6 +82,10 @@ pub fn run(source: Option<String>) {
     Application::with_platform(platform).run(move |cx| {
         cx.text_system()
             .add_fonts(vec![
+                Cow::Borrowed(include_bytes!("../../fonts/Selawik-Regular.ttf")),
+                // GPUI Web hard-wires its last-resort family to IBM Plex Sans
+                // and panics when a family resolves to nothing, so that face
+                // stays bundled though no text is set in it by name.
                 Cow::Borrowed(include_bytes!("../../fonts/IBMPlexSans-Regular.ttf")),
                 Cow::Borrowed(include_bytes!("../../fonts/SourceCodePro-Regular.otf")),
                 Cow::Borrowed(include_bytes!("../../fonts/SourceCodePro-It.otf")),
