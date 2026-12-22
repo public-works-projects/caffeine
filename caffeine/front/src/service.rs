@@ -23,17 +23,14 @@ pub fn check_source(source: &str) -> String {
 }
 
 fn checked(reports: &[Report]) -> Value {
-    let theorems: Vec<_> = reports
+    let specs: Vec<_> = reports
         .iter()
         .map(|report| json!({"name": report.name, "statement": report.statement}))
         .collect();
-    let summary = match theorems.len() {
-        1 => "1 theorem checked".to_owned(),
-        count => format!("{count} theorems checked"),
-    };
+    let summary = crate::diagnostics::checked_summary(specs.len());
     json!({
         "checked": true, "status": "checked", "summary": summary,
-        "theorems": theorems, "error": null,
+        "theorems": specs, "error": null,
     })
 }
 

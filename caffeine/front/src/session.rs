@@ -204,7 +204,7 @@ impl Inspection<'_> {
                     }
                 } else {
                     if has_more {
-                        page["notes"] = json!(["Later queries pending until this theorem checks."]);
+                        page["notes"] = json!(["Later queries pending until this spec checks."]);
                     }
                     blocked = true;
                 }
@@ -228,7 +228,10 @@ fn evaluate(
     let doc = parse(source)?;
     let status = check_detailed(&doc.decls, selected);
     let summary = match &status {
-        Ok(reports) => format!("Checked independently · {} theorem(s)", reports.len()),
+        Ok(reports) => format!(
+            "{} independently",
+            crate::diagnostics::checked_summary(reports.len())
+        ),
         Err(e) => e.error().message.clone(),
     };
     let mut inspection = Inspection {
