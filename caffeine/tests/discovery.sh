@@ -157,6 +157,39 @@ for rule in first second last; do
 done
 replay ordered
 
+# A comparison supplies a positive fact per outcome, even in reverse order.
+cat >"$scratch/comparison.caf" <<'CASE'
+predicate R(Int)
+spec below(x: Int) { x < 0 implies R(x) }
+postulate below
+spec same(x: Int) { x = 0 implies R(x) }
+postulate same
+spec above(x: Int) { 0 < x implies R(x) }
+postulate above
+spec sign(x: Int) { R(x) }
+proof sign {
+    match compare(x, 0) {
+        Greater {
+            allow above
+        }
+        Equal {
+            allow same
+        }
+        Less {
+            allow below
+        }
+    }
+    close
+}
+CASE
+expect_rejection env -i PATH='' "$standalone" check --independent "$scratch/comparison.caf"
+expect_text "$scratch/stderr" 'case Greater: open goal'
+expect_success "$caffeine_bin" prove "$scratch/comparison.caf"
+expect_text "$scratch/stdout" 'use above(x)'
+expect_text "$scratch/stdout" 'use same('
+expect_text "$scratch/stdout" 'use below(x)'
+replay sign
+
 for variable in auto e; do
     expect_success "$caffeine_bin" prove "$examples/automatic.open.caf" --induct "$variable"
     replay evalAgree

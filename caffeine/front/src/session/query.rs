@@ -143,6 +143,9 @@ fn hypothesis_origin(name: &str, goal: &Obligation, scope: &CaseScope<'_>) -> St
         }
     }
     if let (Some(index), Some(arm)) = (guard_index(name), goal.case.as_deref()) {
+        if matches!(arm, "Less" | "Equal" | "Greater") {
+            return format!("Comparison · {arm}");
+        }
         return if matches!(arm, "if" | "else") {
             format!("Branch guard · {arm}")
         } else {

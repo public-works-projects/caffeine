@@ -3,7 +3,9 @@
 //! Neither a source position nor a caller-supplied assumption selects
 //! the proof obligation. Even an omitted else has a negative obligation.
 use super::{Context, Evidence, Instance, Leaf, Open, Replay, Result, Term};
-use crate::syntax::{ArithmeticStep, BranchTest, GuardArm, Proof, ProofKind, ProofLine, Use};
+use crate::syntax::{
+    ArithmeticStep, BranchTest, Comparison, Expr, GuardArm, Pos, Proof, ProofKind, ProofLine, Use,
+};
 
 pub(super) struct Start<'p> {
     replay: Replay<'p, 'p>,
@@ -91,9 +93,15 @@ pub(super) fn resolve<'p>(cx: &Context<'_>, proof: &'p Proof) -> Result<Vec<Arm<
     let ProofKind::Guarded { test, arms, .. } = &proof.kind else {
         return Err(proof.pos.error("expected a statement split"));
     };
+    // Allow one full-sized condition in both polarities, including
+    // the implication and false nodes introduced by negation.
+    let mut remaining = crate::core::EXPRESSION_NODES * 2 + 2;
     let tests = match test {
         BranchTest::If(expr) => std::slice::from_ref(expr),
         BranchTest::Cases(tests) => tests.as_slice(),
+        BranchTest::Compare { left, right, order } => {
+            return comparison(cx, proof.pos, left, right, order, arms, &mut remaining);
+        }
     };
     if tests.is_empty() || arms.len() != tests.len() + 1 {
         return Err(proof
@@ -108,9 +116,6 @@ pub(super) fn resolve<'p>(cx: &Context<'_>, proof: &'p Proof) -> Result<Vec<Arm<
             BranchTest::MAX_TESTS
         )));
     }
-    // Allow one full-sized condition in both polarities, including
-    // the implication and false nodes introduced by negation.
-    let mut remaining = crate::core::EXPRESSION_NODES * 2 + 2;
     let mut missed = Vec::new();
     let mut result = Vec::with_capacity(arms.len());
     // R-TERM-04, Ordered.lean Arms.compile. At iteration i, missed
@@ -123,18 +128,68 @@ pub(super) fn resolve<'p>(cx: &Context<'_>, proof: &'p Proof) -> Result<Vec<Arm<
             missed.push(Term::negate(condition.clone()));
             guards.push(condition);
         }
-        if !guards.iter().all(|t| t.fits(0, &mut remaining)) {
-            return Err(source
-                .pos
-                .error("combined branch guard size limit exceeded"));
-        }
-        result.push(Arm {
-            name: test.arm_name(i).expect("validated guard count"),
-            source,
-            guards,
-        });
+        let name = test.arm_name(i).expect("validated guard count");
+        result.push(arm(name, source, guards, &mut remaining)?);
     }
     Ok(result)
+}
+
+fn arm<'p>(
+    name: String,
+    source: &'p GuardArm,
+    guards: Vec<Term>,
+    remaining: &mut usize,
+) -> Result<Arm<'p>> {
+    if !guards.iter().all(|t| t.fits(0, remaining)) {
+        return Err(source
+            .pos
+            .error("combined branch guard size limit exceeded"));
+    }
+    Ok(Arm {
+        name,
+        source,
+        guards,
+    })
+}
+
+// R-TERM-04 TERM-COMPARE, Ordered.lean equal_case. Split on a < b,
+// then b < a. If neither holds, integer antisymmetry gives a = b.
+// Each branch sees only its own positive fact, regardless of position.
+fn comparison<'p>(
+    cx: &Context<'_>,
+    pos: Pos,
+    left: &Expr,
+    right: &Expr,
+    order: &[Comparison],
+    arms: &'p [GuardArm],
+    remaining: &mut usize,
+) -> Result<Vec<Arm<'p>>> {
+    use Comparison::*;
+    if arms.len() != 3
+        || order.len() != 3
+        || ![Less, Equal, Greater].iter().all(|t| order.contains(t))
+    {
+        return Err(pos.error("comparison requires Less, Equal and Greater exactly once each"));
+    }
+    let env = &cx.theory.env;
+    let a = env.lower(left, &cx.locals, pos)?;
+    let b = env.lower(right, &cx.locals, pos)?;
+    // The reserved rank checks both operand sorts before building equality.
+    let less = env.int_less(a.clone(), b.clone(), pos)?;
+    let greater = env.int_less(b.clone(), a.clone(), pos)?;
+    let equal = Term::eq(a, b);
+    order
+        .iter()
+        .zip(arms)
+        .map(|(tag, source)| {
+            let fact = match tag {
+                Less => &less,
+                Equal => &equal,
+                Greater => &greater,
+            };
+            arm(tag.name().into(), source, vec![fact.clone()], remaining)
+        })
+        .collect()
 }
 
 impl Context<'_> {
