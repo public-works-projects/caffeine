@@ -53,6 +53,11 @@ pub struct Case {
     pub untranslatable_events: Vec<EventNote>,
     #[serde(default)]
     pub unused_events: Vec<EventNote>,
+    /// The events that carry typed evidence, by index into the observations.
+    #[serde(default)]
+    pub typed_events: Vec<TypedEvent>,
+    /// Where a proposed arithmetic line came from, when there is one.
+    pub arithmetic_origin: Option<ArithmeticOrigin>,
     #[serde(default)]
     pub warnings: Vec<String>,
     /// Everything Z3 reported while it ran, in order, in words.
@@ -65,6 +70,22 @@ pub struct Case {
     /// The assertions as Z3 held them at each stage; empty when it was not asked.
     #[serde(default)]
     pub snapshots: Vec<Snapshot>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct TypedEvent {
+    /// Zero-based, into the case's observations.
+    pub index: usize,
+    pub kind: String,
+    #[serde(default)]
+    pub data: serde_json::Value,
+}
+
+/// `kind` is `solver`, with the zero-based index of the event, or `source`.
+#[derive(Clone, Debug, Deserialize)]
+pub struct ArithmeticOrigin {
+    pub kind: String,
+    pub event: Option<usize>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -96,6 +117,9 @@ pub struct Snapshot {
     #[serde(default)]
     pub ordered: String,
     pub ordered_error: Option<String>,
+    /// False for a typed observation: its text is for reading only and is
+    /// not source the language can take back.
+    pub copyable: Option<bool>,
     /// How the assertions differ from the stage before.
     #[serde(default)]
     pub changes: Vec<String>,

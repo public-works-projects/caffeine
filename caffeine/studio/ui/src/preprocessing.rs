@@ -125,13 +125,16 @@ impl PreprocessingEditor {
 
     /// Put the text of the shown stage into the readout.
     fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (text, headings, rows) = {
+        let (text, source, headings, rows) = {
             let observed = self.document.read(cx).observed();
             let case = observed.and_then(|observed| self.choice.pick(&observed.reply.cases));
             let stage = case.and_then(|case| Some((case, self.stage(case)?)));
             let text = stage.map(|(_, stage)| self.text(stage).0.to_owned());
+            // A typed observation is not source: it is shown as plain text.
+            let source = stage.is_none_or(|(_, stage)| stage.copyable != Some(false));
             let (headings, rows) = stage.map(|(case, stage)| lists::rows(case, stage)).unzip();
-            (text.unwrap_or_default(), headings, rows.unwrap_or_default())
+            let rows = rows.unwrap_or_default();
+            (text.unwrap_or_default(), source, headings, rows)
         };
         if rows != *self.rows {
             self.list = lists::state(rows.len());
@@ -139,7 +142,7 @@ impl PreprocessingEditor {
         }
         self.headings = headings.unwrap_or_default();
         self.readout
-            .update(cx, |readout, cx| readout.show(&text, true, window, cx));
+            .update(cx, |readout, cx| readout.show(&text, source, window, cx));
         cx.notify();
     }
 
@@ -154,6 +157,12 @@ impl PreprocessingEditor {
         notes.extend(cases::raw_answer(case));
         if case.snapshots.is_empty() {
             notes.extend(case.notes.iter().map(|note| (note.clone(), Tone::Muted)));
+        }
+        // A stage with no text at all says why in the text's place.
+        let typed = |stage: &Snapshot| stage.copyable == Some(false) && !self.text(stage).1;
+        if self.stage(case).is_some_and(typed) {
+            let typed = "Typed observation: for reading only, not source the language can take.";
+            notes.push((typed.to_owned(), Tone::Warning));
         }
     }
 }

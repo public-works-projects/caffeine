@@ -15,7 +15,7 @@ use crate::{
     cases::{self, Tone},
     document::Document,
     editor::{Editor, EditorCtx},
-    suggestion::{Case, Suggestion},
+    suggestion::{ArithmeticOrigin, Case, Suggestion},
 };
 
 pub struct SuggestionsEditor {
@@ -47,6 +47,22 @@ impl Focusable for SuggestionsEditor {
     }
 }
 
+/// Where the reply says the proposed arithmetic line came from. A kind this
+/// file does not know is named, not explained.
+fn came_from(origin: &ArithmeticOrigin) -> String {
+    match (origin.kind.as_str(), origin.event) {
+        ("solver", Some(event)) => format!(
+            "The arith line was made from solver event {}; Preprocessing marks that \
+             event in its list.",
+            event + 1
+        ),
+        ("source", _) => "The arith line was reconstructed from the source, not from a \
+                          solver event."
+            .to_owned(),
+        (kind, _) => format!("The arith line has an origin of kind {kind}."),
+    }
+}
+
 /// One case: its verdict and counts on a line, then its lines and notes.
 fn case_block(case: &Case, cx: &App) -> Div {
     let theme = cx.theme();
@@ -67,6 +83,11 @@ fn case_block(case: &Case, cx: &App) -> Div {
         )
     });
     let lines = case.lines.iter().map(|line| div().child(line.clone()));
+    let origin = (case.arithmetic_origin.as_ref()).map(|origin| {
+        div()
+            .text_color(theme.muted_foreground)
+            .child(came_from(origin))
+    });
     let notes = case.notes.iter().map(|note| div().child(note.clone()));
     div()
         .flex()
@@ -85,6 +106,7 @@ fn case_block(case: &Case, cx: &App) -> Div {
                 .font_family(theme.mono_font_family.clone())
                 .children(lines),
         )
+        .children(origin)
         .child(
             div()
                 .flex()

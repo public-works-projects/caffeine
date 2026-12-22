@@ -11,12 +11,16 @@ use gpui_kit::{
     *,
 };
 
-use crate::suggestion::{Case, Snapshot};
+use crate::suggestion::{Case, Snapshot, TypedEvent};
 
 /// The bridge's tags for what Z3 does before it searches.
 const PREPROCESSING: [&str; 2] = ["der", "skolem"];
 /// The bridge's tag for a trace that was cut short.
 const TRUNCATED: &str = "truncated";
+/// Said on the event the proposed arithmetic line was made from.
+const PROPOSED: &str = "The proposed arith line was made from this event.";
+/// Where an event's sentence starts: under it go the rows about it.
+const DETAIL: Pixels = px(132.);
 /// The height of the region.
 const HEIGHT: Pixels = px(240.);
 
@@ -24,49 +28,103 @@ const HEIGHT: Pixels = px(240.);
 pub enum Row {
     Heading(String),
     Change(String),
-    /// An observation, its place in its list, and the bridge's tag for it.
-    /// The tag is shown, so an unfamiliar or missing one is seen, not dropped.
+    /// An observation, its one-based place among all the run's events, and
+    /// the bridge's tag for it. The tag is shown, so an unfamiliar or
+    /// missing one is seen, not dropped.
     Event {
         place: usize,
         kind: String,
         text: String,
+        /// The proposed arithmetic line was made from this event.
+        proposed: bool,
     },
+    /// What an event's typed evidence adds to its sentence.
+    Detail(String),
+    /// Under the event the proposed arithmetic line was made from.
+    Proposed,
 }
 
 /// The line of headings and every row under them, in order.
 pub fn rows(case: &Case, stage: &Snapshot) -> (String, Vec<Row>) {
     let tagged = case.observations.iter().enumerate().map(|(index, text)| {
         let kind = match case.event_kinds.get(index) {
-            Some(Some(kind)) => kind,
+            Some(Some(kind)) => kind.as_str(),
             Some(None) => "unreadable",
             None => "untagged",
         };
-        (kind, text)
+        (index, kind, text)
     });
     let (before, during): (Vec<_>, Vec<_>) =
-        tagged.partition(|(kind, _)| PREPROCESSING.contains(kind));
+        tagged.partition(|(_, kind, _)| PREPROCESSING.contains(kind));
     let headings = [
         format!("Preprocessing events ({})", before.len()),
         format!("Changes at {} ({})", stage.name, stage.changes.len()),
         format!("Search events ({})", during.len()),
     ];
     let mut rows = vec![Row::Heading(headings[0].clone())];
-    rows.extend(events(&before));
+    rows.extend(events(case, &before));
     rows.push(Row::Heading(headings[1].clone()));
     rows.extend(stage.changes.iter().cloned().map(Row::Change));
     rows.push(Row::Heading(headings[2].clone()));
-    rows.extend(events(&during));
+    rows.extend(events(case, &during));
     (headings.join(" · "), rows)
 }
 
-fn events(list: &[(&str, &String)]) -> Vec<Row> {
-    let placed = list.iter().enumerate();
-    let event = |(index, (kind, text)): (usize, &(&str, &String))| Row::Event {
-        place: index + 1,
-        kind: (*kind).to_owned(),
-        text: (*text).clone(),
+fn events(case: &Case, list: &[(usize, &str, &String)]) -> Vec<Row> {
+    let proposed = case
+        .arithmetic_origin
+        .as_ref()
+        .and_then(|origin| origin.event);
+    let mut rows = Vec::new();
+    for (index, kind, text) in list {
+        rows.push(Row::Event {
+            place: index + 1,
+            kind: (*kind).to_owned(),
+            text: (*text).clone(),
+            proposed: proposed == Some(*index),
+        });
+        if proposed == Some(*index) {
+            rows.push(Row::Proposed);
+        }
+        let typed = case
+            .typed_events
+            .iter()
+            .filter(|event| event.index == *index);
+        rows.extend(
+            typed
+                .flat_map(|event| details(case, event))
+                .map(Row::Detail),
+        );
+    }
+    rows
+}
+
+/// For a linear conflict, each weighted row the reply ties to an assertion
+/// of the query, with that assertion's reason, then how many rows it ties
+/// to none. The terms of those are left to the event's own sentence: no
+/// origin is claimed for a row the reply gives none for.
+fn details(case: &Case, event: &TypedEvent) -> Vec<String> {
+    let conflict = event.kind == "arithmetic" && event.data["kind"] == "linear_conflict";
+    let Some(rows) = event.data["rows"].as_array().filter(|_| conflict) else {
+        return Vec::new();
     };
-    placed.map(event).collect()
+    let tied = rows.iter().filter_map(|row| {
+        let assertion = row["assertion"].as_u64()? as usize;
+        let reason = match case.origins.get(assertion) {
+            Some(reason) => reason.clone(),
+            None => format!("assertion {}", assertion + 1),
+        };
+        Some(format!("{} × {reason}", row["coefficient"].as_str()?))
+    });
+    let mut said: Vec<String> = tied.collect();
+    let loose = rows.len() - said.len();
+    if loose > 0 {
+        said.push(format!(
+            "{loose} of {} weighted rows: the reply ties them to no assertion of the query",
+            rows.len()
+        ));
+    }
+    said
 }
 
 /// A list state for `count` rows, scrolled to the top. Every row is
@@ -91,10 +149,19 @@ fn row(row: &Row, cx: &App) -> AnyElement {
             .text_color(theme.muted_foreground)
             .child(heading.clone()),
         Row::Change(change) => line.child(change.clone()),
-        Row::Event { place, kind, text } => line
+        Row::Detail(detail) => line.pl(DETAIL).child(detail.clone()),
+        Row::Proposed => line.pl(DETAIL).text_color(theme.success).child(PROPOSED),
+        Row::Event {
+            place,
+            kind,
+            text,
+            proposed,
+        } => line
+            .w_full()
             .flex()
             .gap_2()
             .when(kind == TRUNCATED, |line| line.text_color(theme.warning))
+            .when(*proposed, |line| line.bg(theme.selection))
             .child(dim(place.to_string()).w(px(36.)).text_right())
             .child(dim(kind.clone()).w(px(72.)))
             .child(div().flex_1().min_w_0().child(text.clone())),
