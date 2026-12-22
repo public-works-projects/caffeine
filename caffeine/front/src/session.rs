@@ -10,6 +10,7 @@ mod hints;
 mod observations;
 mod pattern;
 mod query;
+mod recursive;
 mod stages;
 #[cfg(test)]
 mod tests;
@@ -179,14 +180,18 @@ impl Inspection<'_> {
         has_more: bool,
         solver: &mut Solver<'_>,
     ) -> Result<bool, String> {
-        let current = parse(&self.working)?;
+        // Trial insertions and exported instance positions share this revision.
+        // Real edits below reparse the evolving source for each arm.
+        let baseline = self.working.clone();
+        let current = parse(&baseline)?;
         let cases = close_cases(&current.decls, name)
             .map_err(|e| super::diagnostic("input", &self.working, e))?;
         let mut edited = false;
         let mut blocked = false;
         for mut case in cases {
-            let q = forward::offers(&current, &mut case.goal)
-                .and_then(|()| query::lower(&current, &case.goal, self.limit))
+            let plan = recursive::plan(&baseline, &current, &case.goal, case.needs_search);
+            let q = forward::offers(&current, &mut case.goal, &plan.targets)
+                .and_then(|()| query::prepare(&current, &case.goal, self.limit, plan))
                 .unwrap_or_else(query::Query::unavailable);
             let mut page = initial(&case, &q, self.doc, &self.dependencies);
             if case.needs_search {

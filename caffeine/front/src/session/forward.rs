@@ -7,13 +7,18 @@ use caffeine_kernel::{
 };
 use std::collections::BTreeSet;
 
-pub(super) fn offers(doc: &Document, goal: &mut Obligation) -> Result<(), String> {
+pub(super) fn offers(
+    doc: &Document,
+    goal: &mut Obligation,
+    recursive: &BTreeSet<String>,
+) -> Result<(), String> {
     let names: BTreeSet<_> = doc
         .slots
         .iter()
         .filter(|s| s.theorem == goal.theorem && s.case == goal.case)
         .flat_map(|s| &s.allows)
         .map(|(_, n)| n.as_str())
+        .filter(|n| !recursive.contains(*n))
         .filter(|n| !goal.globals.contains_key(*n) && !goal.definitions.contains_key(*n))
         .collect();
     if names.is_empty() {

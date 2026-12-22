@@ -36,7 +36,7 @@ pub(super) fn suggest_case(
     {
         arithmetic::link_assertions(goal, parsed, q.origins.len(), events);
     }
-    let mut search = hints::propose(source, doc, slot, goal, &obs.events, &q.order, &q.allowed);
+    let mut search = hints::from_query(source, doc, slot, goal, &obs.events, q);
     arithmetic_working(source, slot, goal, q, &obs.events, page, &mut search);
     page["unused_allows"] = json!(search.unused_allows.map(|rows| {
         rows.into_iter()

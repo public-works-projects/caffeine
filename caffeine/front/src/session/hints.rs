@@ -112,7 +112,8 @@ fn reachable<'a>(
     reachable
 }
 
-pub fn propose(
+#[cfg(test)]
+pub(super) fn propose(
     source: &str,
     doc: &Document,
     slot: &Slot,
@@ -121,6 +122,22 @@ pub fn propose(
     order: &Order,
     allowed: &Allowed,
 ) -> Search {
+    let mut q = super::query::Query::default();
+    q.order.clone_from(order);
+    q.allowed.clone_from(allowed);
+    from_query(source, doc, slot, goal, events, &q)
+}
+
+pub(super) fn from_query(
+    source: &str,
+    doc: &Document,
+    slot: &Slot,
+    goal: &Obligation,
+    events: &[String],
+    q: &super::query::Query,
+) -> Search {
+    let order = &q.order;
+    let allowed = &q.allowed;
     let mut search = Search::default();
     let mut hints = Candidates::new(
         goal,
@@ -129,6 +146,13 @@ pub fn propose(
         allowed,
         existing(doc, goal).unwrap_or_default(),
     );
+    hints
+        .lines
+        .extend(q.plan.calls.iter().map(|call| Candidate {
+            fact: call.name.clone(),
+            line: call.line.clone(),
+            events: vec![],
+        }));
     let trace = reachable(events, &hints, &mut search);
     hints.skolems(
         ordered(&trace, Kind::Skolem, order, &mut search),
@@ -142,7 +166,7 @@ pub fn propose(
             .iter()
             .map(|item| item.fact.as_str())
             .collect::<BTreeSet<_>>();
-        search.unused_allows = Some(unused_allows(slot, allowed, &kept));
+        search.unused_allows = Some(unused_allows(slot, allowed, &kept, &q.plan.targets));
         let aliases = hints.aliases(&retained);
         let lines = retained.into_iter().map(|item| item.line).collect();
         search.proposal = Some(Proposal { lines, aliases });
@@ -154,10 +178,18 @@ pub fn propose(
     search
 }
 
-fn unused_allows(slot: &Slot, allowed: &Allowed, kept: &BTreeSet<&str>) -> Vec<(Pos, String)> {
+fn unused_allows(
+    slot: &Slot,
+    allowed: &Allowed,
+    kept: &BTreeSet<&str>,
+    recursive: &BTreeSet<String>,
+) -> Vec<(Pos, String)> {
     slot.allows
         .iter()
         .filter(|(_, name)| {
+            if recursive.contains(name) {
+                return !kept.contains(name.as_str());
+            }
             allowed
                 .get(name)
                 .is_none_or(|ids| !ids.iter().any(|id| kept.contains(id.as_str())))

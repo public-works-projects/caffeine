@@ -110,6 +110,13 @@ impl Query {
             .iter()
             .find(|s| s.theorem == goal.theorem && s.case == goal.case);
         for (pos, name) in slot.into_iter().flat_map(|s| &s.allows) {
+            if self.plan.targets.contains(name) {
+                self.warnings.push(format!(
+                    "Line {} offers a recursive spec. Only structurally decreasing instances of {name} are eligible.",
+                    pos.line
+                ));
+                continue;
+            }
             let ids = goal
                 .definitions
                 .get(name)
@@ -144,6 +151,11 @@ impl Query {
         }
         for (_, _, facts) in &goal.instances {
             for fact in facts {
+                symbols.collect(fact, &mut vec![]);
+            }
+        }
+        for call in &self.plan.calls {
+            for fact in &call.facts {
                 symbols.collect(fact, &mut vec![]);
             }
         }
