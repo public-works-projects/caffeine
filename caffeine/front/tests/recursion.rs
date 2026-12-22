@@ -1,0 +1,154 @@
+use caffeine_front::service::{check_source, termination_source};
+use serde_json::{Value, json};
+
+fn check(src: &str) -> Value {
+    serde_json::from_str(&check_source(src)).unwrap()
+}
+fn search(src: &str) -> Value {
+    serde_json::from_str(&termination_source(src)).unwrap()
+}
+
+const TREES: &str = include_str!("../../examples/mutual.caf");
+
+#[test]
+fn two_inductions_need_each_others_conclusions() {
+    let reply = check(TREES);
+    assert_eq!(reply["checked"], true, "{reply}");
+    let group = &reply["groups"][0];
+    assert_eq!(group["rows"].as_array().unwrap().len(), 3);
+    for row in group["rows"].as_array().unwrap() {
+        assert_eq!(row["relations"], json!([["smaller"]]));
+    }
+    for line in [
+        "use treeIdentity(t)",
+        "use forestIdentity(r)",
+        "use forestIdentity(f)",
+    ] {
+        let broken = check(&TREES.replace(line, ""));
+        assert_eq!(broken["status"], "open", "{broken}");
+    }
+    let no_measure = TREES
+        .replace("    decreases t\n", "")
+        .replace("    decreases f\n", "");
+    let failure = check(&no_measure);
+    assert_eq!(failure["checked"], false);
+    for phrase in [
+        "treeIdentity",
+        "forestIdentity",
+        "only on something smaller",
+    ] {
+        assert!(
+            failure["summary"].as_str().unwrap().contains(phrase),
+            "{failure}"
+        );
+    }
+    let reply = search(&no_measure);
+    assert_eq!(
+        reply["groups"][0]["proposal"],
+        json!({
+            "treeIdentity":"decreases t","forestIdentity":"decreases f"
+        }),
+        "{reply}"
+    );
+}
+
+const PAIR: &str = "data N = Z | S(N)
+spec fact(n: N) { n = n }
+todo fact
+spec lemma(n: N) { n = n }
+postulate lemma
+spec f(n: N) { n = n }
+proof f {
+    use g(n)
+    use lemma(n)
+    close
+}
+spec g(n: N) { n = n }
+proof g {
+    cases n {
+        Z { close }
+        S(k) {
+            use fact(k)
+            use f(k)
+            close
+        }
+    }
+}";
+
+#[test]
+fn insert_editable_rank_proposal_then_propagate_both_assumptions() {
+    let info = search(PAIR);
+    let proposal = &info["groups"][0]["proposal"];
+    assert_eq!(
+        *proposal,
+        json!({"f":"decreases n rank 1","g":"decreases n"}),
+        "{info}"
+    );
+    let mut annotated = PAIR.to_string();
+    for name in ["f", "g"] {
+        let start = format!("proof {name} {{");
+        annotated = annotated.replace(
+            &start,
+            &format!("{start}\n    {}", proposal[name].as_str().unwrap()),
+        );
+    }
+    let result = check(&annotated);
+    assert_eq!(result["checked"], true, "{result}");
+    for n in ["f", "g"] {
+        assert_eq!(
+            result["assumptions"][n],
+            json!({"postulates":["lemma"],"todo":["fact"]})
+        );
+    }
+    let bad = check(&annotated.replace("rank 1", "rank 0"));
+    assert_eq!(bad["checked"], false);
+    assert!(
+        bad["summary"]
+            .as_str()
+            .unwrap()
+            .contains("does not decrease"),
+        "{bad}"
+    );
+}
+
+#[test]
+fn swapped_arguments_need_a_collection() {
+    let src = "data N = Z | S(N)
+spec flip(n: N, m: N) { n = n }
+proof flip {
+    cases n {
+        Z { close }
+        S(k) {
+            use flip(m, k)
+            close
+        }
+    }
+}";
+    let proposal = search(src);
+    let line = proposal["groups"][0]["proposal"]["flip"].as_str().unwrap();
+    assert_eq!(line, "decreases multiset(n, m)");
+    let result = check(&src.replace("cases n", &format!("{line}\n    cases n")));
+    assert_eq!(result["checked"], true, "{result}");
+}
+
+#[test]
+fn partial_specs_report_missing_constructors_without_filling_them_in() {
+    let src = "data List = nil | cons(Int, List)
+function head(List) -> Int
+spec head_cons(x: Int, t: List) { head(cons(x, t)) = x }
+defined head by head_cons
+spec unsupported { head(nil) = 0 }
+proof unsupported { close }";
+    let reply = check(src);
+    assert_eq!(reply["status"], "open", "{reply}");
+    assert_eq!(
+        reply["partial_definitions"],
+        json!([{"name":"head","missing":["nil"]}])
+    );
+    assert!(
+        reply["warnings"][0]
+            .as_str()
+            .unwrap()
+            .contains("unspecified")
+    );
+}

@@ -1,0 +1,44 @@
+data Tree = Leaf | Node(Forest)
+data Forest = Empty | Cons(Tree, Forest)
+
+def copyTree(t: Tree) -> Tree {
+    copyTree(Leaf) = Leaf
+    copyTree(Node(f)) = Node(copyForest(f))
+}
+def copyForest(f: Forest) -> Forest {
+    copyForest(Empty) = Empty
+    copyForest(Cons(t, r)) = Cons(copyTree(t), copyForest(r))
+}
+
+spec treeIdentity(t: Tree) { copyTree(t) = t }
+proof treeIdentity {
+    decreases t
+    cases t {
+        Leaf {
+            use copyTree(Leaf)
+            close
+        }
+        Node(f) {
+            use copyTree(Node(f))
+            use forestIdentity(f)
+            close
+        }
+    }
+}
+
+spec forestIdentity(f: Forest) { copyForest(f) = f }
+proof forestIdentity {
+    decreases f
+    cases f {
+        Empty {
+            use copyForest(Empty)
+            close
+        }
+        Cons(t, r) {
+            use copyForest(Cons(t, r))
+            use treeIdentity(t)
+            use forestIdentity(r)
+            close
+        }
+    }
+}

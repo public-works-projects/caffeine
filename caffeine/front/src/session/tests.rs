@@ -55,13 +55,21 @@ theorem every(e: T, a: A) {
         Node(c) with ih { close }
     }
 }";
-    let report = run(src, false).unwrap();
-    for (i, term) in ["Leaf", "(Node c)"].iter().enumerate() {
-        let script = report["cases"][i]["smt"].as_str().unwrap();
-        assert!(
-            script.contains(&format!(":pattern ((P x {term})) :qid h")),
-            "{script}"
-        );
+    for src in [
+        src.to_owned(),
+        src.replace("induction e", "cases e")
+            .replace(" with ih", ""),
+        src.replace("induction e", "decreases e\n    cases e")
+            .replace(" with ih", ""),
+    ] {
+        let report = run(&src, false).unwrap();
+        for (i, term) in ["Leaf", "(Node c)"].iter().enumerate() {
+            let script = report["cases"][i]["smt"].as_str().unwrap();
+            assert!(
+                script.contains(&format!(":pattern ((P x {term})) :qid h")),
+                "{script}"
+            );
+        }
     }
 }
 
