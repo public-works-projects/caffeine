@@ -4,7 +4,7 @@ const SHARED: &str = "_main,_caffeine_alloc,_caffeine_release";
 const MODULES: &[(&str, &str)] = &[
     (
         "checker",
-        "_caffeine_check,_caffeine_tokens,_caffeine_termination",
+        "_caffeine_check,_caffeine_tokens,_caffeine_termination,_caffeine_outline",
     ),
     ("solver", "_caffeine_suggest,_caffeine_specialization"),
 ];
