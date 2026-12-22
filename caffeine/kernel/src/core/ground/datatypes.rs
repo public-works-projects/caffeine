@@ -33,7 +33,7 @@ impl<'a> Problem<'a> {
 
     // GR-COVER. Nonrecursive datatype domains over already finite fields
     // are the union of the constructors' Cartesian products. Bool seeds
-    // the enumeration. Opaque and directly recursive sorts are left open.
+    // the enumeration. Opaque sorts and recursive groups are left open.
     fn domain(
         &mut self,
         env: &'a Env,
@@ -42,22 +42,22 @@ impl<'a> Problem<'a> {
         depth: usize,
         budget: &mut Budget,
     ) -> Checked<()> {
-        if depth >= EXPRESSION_DEPTH {
-            return Err(LIMIT);
-        }
         if domains.contains_key(sort) {
             return Ok(());
         }
+        if depth >= EXPRESSION_DEPTH {
+            return Err(LIMIT);
+        }
+        // Reentering this sort through any constructor path exposes a
+        // recursive domain. Keep the provisional None along that path.
+        domains.insert(sort, None);
         let mut values = Vec::new();
         if let Some(constructors) = env.constructors(sort) {
             for ctor in constructors {
                 budget.spend(1 + ctor.fields.len())?;
                 for field in &ctor.fields {
-                    if field != sort {
-                        self.domain(env, field, domains, depth + 1, budget)?;
-                    }
+                    self.domain(env, field, domains, depth + 1, budget)?;
                     if domains.get(field.as_str()).is_none_or(Option::is_none) {
-                        domains.insert(sort, None);
                         return Ok(());
                     }
                 }

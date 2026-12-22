@@ -1,0 +1,112 @@
+use crate::core::Term;
+use crate::syntax::{Decl, DeclKind, ProofKind};
+use crate::{CheckResult, Fact, Names, Report, Result, Theory, close, replay};
+
+impl Theory {
+    fn check_declaration_names(&self, d: &Decl) -> Result<()> {
+        if self.known(&d.name) {
+            return Err(d.pos.error(format!("duplicate declaration '{}'", d.name)));
+        }
+        if let DeclKind::Data(constructors) = &d.kind
+            && let Some(c) = constructors
+                .iter()
+                .find(|c| self.facts.contains_key(&c.name))
+        {
+            return Err(d.pos.error(format!("duplicate declaration '{}'", c.name)));
+        }
+        Ok(())
+    }
+
+    fn declare(&mut self, d: &Decl) -> CheckResult<Option<Report>> {
+        self.check_declaration_names(d)?;
+        let fact = match &d.kind {
+            DeclKind::Axiom(params, formula) => {
+                let locals = self.context(params, d.pos)?;
+                let body = self.formula(formula, &locals, d.pos)?;
+                Fact {
+                    statement: close(params, body, d.pos)?,
+                    premises: None,
+                }
+            }
+            DeclKind::Theorem {
+                params,
+                requires,
+                goal,
+                proof,
+            } => {
+                // The owner treats a todo as a visible assumption, just like a postulate.
+                if matches!(proof.kind, ProofKind::Todo) {
+                    let statement = replay::assumption(self, d, params, requires, goal)?;
+                    self.facts.insert(
+                        d.name.clone(),
+                        Fact {
+                            statement,
+                            premises: None,
+                        },
+                    );
+                    return Ok(None);
+                }
+                // The current theorem is deliberately absent until its proof checks.
+                let checked = replay::check(self, d, params, requires, goal, proof)?;
+                return Ok(Some(self.remember_checked(d, checked)));
+            }
+            _ => {
+                let generated = self.env.declare(d, |name| self.facts.contains_key(name))?;
+                if !generated.is_empty() {
+                    self.remember_definition(d.name.clone(), generated);
+                }
+                return Ok(None);
+            }
+        };
+        self.facts.insert(d.name.clone(), fact);
+        Ok(None)
+    }
+
+    pub(crate) fn declare_group(&mut self, group: &[Decl]) -> CheckResult<Option<Report>> {
+        if let [decl] = group {
+            return self.declare(decl);
+        }
+        self.env
+            .declare_datatypes(group, |name| self.facts.contains_key(name))?;
+        Ok(None)
+    }
+
+    pub(crate) fn remember_checked(&mut self, decl: &Decl, checked: replay::Checked) -> Report {
+        let reserved = self.reporting_names(&decl.name);
+        let (axioms, dependencies) = self.dependencies(&checked.direct, &reserved);
+        let report = Report {
+            name: decl.name.clone(),
+            statement: checked.statement.display_in(&reserved).to_string(),
+            direct: checked.direct.iter().cloned().collect(),
+            axioms,
+            dependencies,
+            obligations: checked.obligations,
+        };
+        self.facts.insert(
+            decl.name.clone(),
+            Fact {
+                statement: checked.statement,
+                premises: Some(checked.direct),
+            },
+        );
+        report
+    }
+
+    fn remember_definition(&mut self, name: String, generated: Vec<(String, Term)>) {
+        self.definitions.insert(
+            name,
+            generated.iter().map(|(label, _)| label.clone()).collect(),
+        );
+        self.facts
+            .extend(generated.into_iter().map(|(label, statement)| {
+                // Admitted definition equations are verified facts with no axiom premises.
+                (
+                    label,
+                    Fact {
+                        statement,
+                        premises: Some(Names::new()),
+                    },
+                )
+            }));
+    }
+}

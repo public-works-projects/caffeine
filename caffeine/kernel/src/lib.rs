@@ -1,17 +1,22 @@
 //! Independent checking of a closed, ordered sequence of Caffeine declarations.
 #![forbid(unsafe_code)]
 
+mod admission;
+mod components;
 mod core;
+mod declaration_groups;
 mod diagnostics;
 mod obligation;
 mod replay;
 pub mod syntax;
 
+pub use components::components;
+pub(crate) use declaration_groups::declaration_groups;
 pub use diagnostics::{CheckFailure, GroundAssignment, GroundValue, OpenGoal};
 pub use obligation::{CloseCase, Obligation};
 
 use crate::core::{Env, Locals, Term};
-use crate::syntax::{Decl, DeclKind, Error, Expr, Param, Pos, ProofKind};
+use crate::syntax::{Decl, Error, Expr, Param, Pos};
 use std::collections::{BTreeMap, BTreeSet};
 
 type Result<T> = std::result::Result<T, Error>;
@@ -114,101 +119,6 @@ impl Theory {
         }
         Ok(t)
     }
-
-    fn check_declaration_names(&self, d: &Decl) -> Result<()> {
-        if self.known(&d.name) {
-            return Err(d.pos.error(format!("duplicate declaration '{}'", d.name)));
-        }
-        if let DeclKind::Data(constructors) = &d.kind
-            && let Some(c) = constructors
-                .iter()
-                .find(|c| self.facts.contains_key(&c.name))
-        {
-            return Err(d.pos.error(format!("duplicate declaration '{}'", c.name)));
-        }
-        Ok(())
-    }
-
-    fn declare(&mut self, d: &Decl) -> CheckResult<Option<Report>> {
-        self.check_declaration_names(d)?;
-        let fact = match &d.kind {
-            DeclKind::Axiom(params, formula) => {
-                let locals = self.context(params, d.pos)?;
-                let body = self.formula(formula, &locals, d.pos)?;
-                Fact {
-                    statement: close(params, body, d.pos)?,
-                    premises: None,
-                }
-            }
-            DeclKind::Theorem {
-                params,
-                requires,
-                goal,
-                proof,
-            } => {
-                // A todo has the same logical force as a postulate. Its name
-                // remains an assumption in the transitive report.
-                if matches!(proof.kind, ProofKind::Todo) {
-                    let statement = replay::assumption(self, d, params, requires, goal)?;
-                    self.facts.insert(
-                        d.name.clone(),
-                        Fact {
-                            statement,
-                            premises: None,
-                        },
-                    );
-                    return Ok(None);
-                }
-                // The current theorem is deliberately absent until its proof checks.
-                let checked = replay::check(self, d, params, requires, goal, proof)?;
-                let reserved = self.reporting_names(&d.name);
-                let (axioms, dependencies) = self.dependencies(&checked.direct, &reserved);
-                let report = Report {
-                    name: d.name.clone(),
-                    statement: checked.statement.display_in(&reserved).to_string(),
-                    direct: checked.direct.iter().cloned().collect(),
-                    axioms,
-                    dependencies,
-                    obligations: checked.obligations,
-                };
-                self.facts.insert(
-                    d.name.clone(),
-                    Fact {
-                        statement: checked.statement,
-                        premises: Some(checked.direct),
-                    },
-                );
-                return Ok(Some(report));
-            }
-            _ => {
-                let generated = self.env.declare(d, |name| self.facts.contains_key(name))?;
-                if !generated.is_empty() {
-                    self.remember_definition(d.name.clone(), generated);
-                }
-                return Ok(None);
-            }
-        };
-        self.facts.insert(d.name.clone(), fact);
-        Ok(None)
-    }
-
-    fn remember_definition(&mut self, name: String, generated: Vec<(String, Term)>) {
-        self.definitions.insert(
-            name,
-            generated.iter().map(|(label, _)| label.clone()).collect(),
-        );
-        self.facts
-            .extend(generated.into_iter().map(|(label, statement)| {
-                // Admitted definition equations are verified facts with no axiom premises.
-                (
-                    label,
-                    Fact {
-                        statement,
-                        premises: Some(Names::new()),
-                    },
-                )
-            }));
-    }
 }
 
 fn close(params: &[Param], body: Term, pos: Pos) -> Result<Term> {
@@ -226,11 +136,11 @@ pub fn check(declarations: &[Decl], selected: Option<&str>) -> Result<Vec<Report
 pub fn check_detailed(declarations: &[Decl], selected: Option<&str>) -> CheckResult<Vec<Report>> {
     let mut theory = Theory::default();
     let mut reports = vec![];
-    for d in declarations {
+    for group in declaration_groups(declarations) {
         let report = theory
-            .declare(d)
-            .map_err(|failure| failure.in_declaration(&d.name))?;
-        if selected == Some(&d.name) {
+            .declare_group(group)
+            .map_err(|failure| failure.in_declaration(&group[0].name))?;
+        if let Some(d) = group.iter().find(|decl| selected == Some(&decl.name)) {
             return match report {
                 Some(report) => Ok(vec![report]),
                 None => Err(d.pos.error(format!("'{}' is not a theorem", d.name)).into()),
@@ -263,23 +173,22 @@ fn with_target<T>(
     collect: impl FnOnce(&Theory, &Decl) -> Result<Vec<T>>,
 ) -> Result<Vec<T>> {
     let mut theory = Theory::default();
-    for decl in declarations {
-        let err_context = |mut err: Error| {
-            err.message = format!("in '{}': {}", decl.name, err.message);
-            err
-        };
-        if decl.name == selected {
+    for group in declaration_groups(declarations) {
+        if let Some(decl) = group.iter().find(|decl| decl.name == selected) {
             if theory.known(&decl.name) {
                 return Err(decl
                     .pos
                     .error(format!("duplicate declaration '{}'", decl.name)));
             }
-            return collect(&theory, decl).map_err(err_context);
+            return collect(&theory, decl).map_err(|error| {
+                CheckFailure::from(error)
+                    .in_declaration(&decl.name)
+                    .into_error()
+            });
         }
         theory
-            .declare(decl)
-            .map_err(CheckFailure::into_error)
-            .map_err(err_context)?;
+            .declare_group(group)
+            .map_err(|failure| failure.in_declaration(&group[0].name).into_error())?;
     }
     Err(Pos { line: 1, column: 1 }.error(format!("unknown theorem '{selected}'")))
 }

@@ -1,3 +1,4 @@
+mod datatypes;
 mod definitions;
 mod lowering;
 
@@ -82,68 +83,13 @@ impl Env {
                     },
                 );
             }
-            DeclKind::Data(constructors) => self.declare_data(name, constructors, *pos)?,
+            DeclKind::Data(_) => self.declare_datatypes(std::slice::from_ref(decl), fact_exists)?,
             DeclKind::Def(params, output, equations) => {
                 return self.declare_def(name, params, output, equations, *pos, fact_exists);
             }
             _ => return Err(pos.error("expected a sort, function, datatype, or definition")),
         }
         Ok(Vec::new())
-    }
-
-    fn declare_data(
-        &mut self,
-        name: &str,
-        constructors: &[Constructor],
-        pos: Pos,
-    ) -> Result<(), Error> {
-        self.validate_constructors(name, constructors, pos)?;
-        self.sorts.insert(name.into());
-        self.datatypes.insert(name.into(), constructors.to_vec());
-        for constructor in constructors {
-            self.signatures.insert(
-                constructor.name.clone(),
-                Signature {
-                    inputs: constructor.fields.clone(),
-                    output: name.into(),
-                },
-            );
-        }
-        Ok(())
-    }
-
-    fn validate_constructors(
-        &self,
-        name: &str,
-        constructors: &[Constructor],
-        pos: Pos,
-    ) -> Result<(), Error> {
-        let mut names = BTreeSet::new();
-        let mut has_base = false;
-        for constructor in constructors {
-            if reserved_rank_name(&constructor.name) {
-                return Err(pos.error("reserved builtin symbol cannot be a constructor"));
-            }
-            self.require_fresh(&constructor.name, pos)?;
-            if constructor.name == name || !names.insert(&constructor.name) {
-                return Err(pos.error(format!("duplicate constructor `{}`", constructor.name)));
-            }
-            let mut recursive = false;
-            for field in &constructor.fields {
-                if field == name {
-                    recursive = true;
-                } else {
-                    self.require_sort(field, pos)?;
-                }
-            }
-            has_base |= !recursive;
-        }
-        if !has_base {
-            return Err(pos.error(format!(
-                "datatype `{name}` needs a constructor with no recursive fields"
-            )));
-        }
-        Ok(())
     }
 }
 
