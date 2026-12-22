@@ -62,9 +62,13 @@ fn run(command: Command<'_>) -> Result<(), (ExitCode, String)> {
             print!("{text}");
         }
         Mode::Replay(output) => {
-            let reports = parser::parse(&source)
-                .and_then(|doc| caffeine_kernel::check(&doc.decls, selected))
+            let doc = parser::parse(&source)
                 .map_err(|err| (ExitCode::FAILURE, diagnostic(path, &source, err)))?;
+            let reports = caffeine_kernel::check(&doc.decls, selected)
+                .map_err(|err| (ExitCode::FAILURE, diagnostic(path, &source, err)))?;
+            for message in caffeine_front::warnings(&doc, selected) {
+                eprintln!("warning: {message}");
+            }
             for report in reports {
                 display(output, report);
             }

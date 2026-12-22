@@ -39,7 +39,6 @@ struct Fact {
 struct Theory {
     env: Env,
     facts: BTreeMap<String, Fact>,
-    pending: BTreeMap<String, Pos>,
     definitions: BTreeMap<String, Vec<String>>,
 }
 
@@ -75,23 +74,6 @@ impl Theory {
         }
         axioms.sort();
         (axioms, lines)
-    }
-
-    // CLOSE-ADMIT with open assumptions. A selected theorem needs exactly
-    // its reachable premises. A whole-file success also excludes unused debt.
-    fn ensure_complete(&self, selected: Option<&Decl>, report: Option<&Report>) -> CheckResult<()> {
-        if let Some((name, pos)) = self.pending.iter().find(|(name, _)| {
-            selected.is_none_or(|d| d.name == **name)
-                || report.is_some_and(|r| r.axioms.contains(name))
-        }) {
-            return Err(CheckFailure::Open(OpenGoal {
-                error: pos.error(format!("open goal: pending proof for '{name}'")),
-                theorem: name.clone(),
-                case: None,
-                assignment: None,
-            }));
-        }
-        Ok(())
     }
 
     fn known(&self, name: &str) -> bool {
@@ -164,11 +146,10 @@ impl Theory {
                 goal,
                 proof,
             } => {
-                // A pending statement is a marked assumption. Both the statement
-                // and its transitive users are excluded from unconditional replay.
+                // A todo has the same logical force as a postulate. Its name
+                // remains an assumption in the transitive report.
                 if matches!(proof.kind, ProofKind::Todo) {
                     let statement = replay::assumption(self, d, params, requires, goal)?;
-                    self.pending.insert(d.name.clone(), proof.pos);
                     self.facts.insert(
                         d.name.clone(),
                         Fact {
@@ -250,7 +231,6 @@ pub fn check_detailed(declarations: &[Decl], selected: Option<&str>) -> CheckRes
             .declare(d)
             .map_err(|failure| failure.in_declaration(&d.name))?;
         if selected == Some(&d.name) {
-            theory.ensure_complete(Some(d), report.as_ref())?;
             return match report {
                 Some(report) => Ok(vec![report]),
                 None => Err(d.pos.error(format!("'{}' is not a theorem", d.name)).into()),
@@ -264,8 +244,7 @@ pub fn check_detailed(declarations: &[Decl], selected: Option<&str>) -> CheckRes
     if let Some(name) = selected {
         return Err(start.error(format!("unknown theorem '{name}'")).into());
     }
-    theory.ensure_complete(None, None)?;
-    if reports.is_empty() {
+    if reports.is_empty() && !theory.facts.values().any(|fact| fact.premises.is_none()) {
         return Err(start.error("no theorems to check").into());
     }
     Ok(reports)

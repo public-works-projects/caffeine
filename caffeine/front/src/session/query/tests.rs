@@ -115,7 +115,7 @@ fn zero_arity_definition_use_is_disclosed() {
     let query = lower(&doc, &goal, 1500).unwrap();
     assert_eq!(
         query.warnings,
-        ["Unexpanded definition calls are uninterpreted in Z3."]
+        ["Only explicit equations constrain definition calls in this query."]
     );
     assert!(query.display.contains("(not fact)"));
 }

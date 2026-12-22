@@ -233,9 +233,9 @@ fn ordinary(doc: &Document, goal: &Obligation, mut q: Query) -> Result<Query, St
         &neg,
     );
     q.display.push_str("\n    show false\n}\n");
-    if q.uses_definition && q.allowed.is_empty() && goal.instances.is_empty() {
+    if q.uses_definition {
         q.warnings
-            .push("Unexpanded definition calls are uninterpreted in Z3.".into());
+            .push("Only explicit equations constrain definition calls in this query.".into());
     }
     Ok(q)
 }

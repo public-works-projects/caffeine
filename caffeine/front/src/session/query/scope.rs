@@ -98,23 +98,12 @@ impl Symbols {
 }
 
 impl Query {
-    pub(super) fn select<'a>(
+    fn offers<'a>(
         &mut self,
         doc: &'a Document,
         goal: &'a Obligation,
-    ) -> Result<Selection<'a>, String> {
-        let mut symbols = Symbols::default();
-        symbols.sorts.extend(goal.locals.values().cloned());
-        symbols.collect(&goal.goal, &mut vec![]);
-        for (name, formula) in &goal.hypotheses {
-            symbols.collect(formula, &mut vec![]);
-            symbols.triggers(doc, &format!("{}/{name}", goal.theorem));
-        }
-        for (_, _, facts) in &goal.instances {
-            for fact in facts {
-                symbols.collect(fact, &mut vec![]);
-            }
-        }
+        symbols: &mut Symbols,
+    ) -> Result<Vec<(Pos, &'a str, &'a str)>, String> {
         let mut offered = Vec::new();
         let slot = doc
             .slots
@@ -138,6 +127,27 @@ impl Query {
             }
             self.allowed.insert(name.clone(), ids.to_vec());
         }
+        Ok(offered)
+    }
+
+    pub(super) fn select<'a>(
+        &mut self,
+        doc: &'a Document,
+        goal: &'a Obligation,
+    ) -> Result<Selection<'a>, String> {
+        let mut symbols = Symbols::default();
+        symbols.sorts.extend(goal.locals.values().cloned());
+        symbols.collect(&goal.goal, &mut vec![]);
+        for (name, formula) in &goal.hypotheses {
+            symbols.collect(formula, &mut vec![]);
+            symbols.triggers(doc, &format!("{}/{name}", goal.theorem));
+        }
+        for (_, _, facts) in &goal.instances {
+            for fact in facts {
+                symbols.collect(fact, &mut vec![]);
+            }
+        }
+        let offered = self.offers(doc, goal, &mut symbols)?;
         symbols.close(&doc.decls, goal);
         let declarations: Vec<_> = doc
             .decls

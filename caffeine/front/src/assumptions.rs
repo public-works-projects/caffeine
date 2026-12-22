@@ -1,5 +1,5 @@
 //! Source dependencies for Studio. An open proof's list describes submitted
-//! uses only. The kernel independently checks transitive pending assumptions.
+//! uses only. Pending statements have the same logical force as postulates.
 use crate::{elaborate, parser::Document};
 use caffeine_kernel::syntax::{DeclKind, ProofKind};
 use serde_json::{Value, json};
@@ -47,14 +47,12 @@ pub(crate) fn attach(doc: &Document, value: &mut Value) {
         by_name.insert(name, deps);
     }
     file.attach(value);
+    value["warnings"] = json!(crate::warnings(doc, None));
     for (list, key) in [("theorems", "name"), ("cases", "theorem")] {
         if let Some(rows) = value[list].as_array_mut() {
             for row in rows {
                 if let Some(deps) = row[key].as_str().and_then(|s| by_name.get(s)) {
                     deps.attach(row);
-                    if !deps.todo.is_empty() {
-                        row["checked"] = json!(false);
-                    }
                 }
             }
         }
