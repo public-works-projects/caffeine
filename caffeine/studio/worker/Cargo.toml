@@ -4,12 +4,20 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
-# Emscripten emits checker.js and checker.wasm for a binary, not for a cdylib.
+# Emscripten emits a .js and a .wasm for a binary, not for a cdylib.
 [[bin]]
 name = "checker"
 path = "src/main.rs"
+
+# Kept apart from the checker so that only this module carries Z3.
+[[bin]]
+name = "solver"
+path = "src/solver.rs"
 
 [dependencies]
 caffeine-front = { path = "../../front" }
 caffeine-kernel = { path = "../../kernel" }
 serde_json = "1"
+
+[target.'cfg(target_os = "emscripten")'.dependencies]
+caffeine-worker = { path = "../../worker" }

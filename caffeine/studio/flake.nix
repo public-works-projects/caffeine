@@ -15,7 +15,8 @@
         targets = [ "wasm32-unknown-unknown" "wasm32-unknown-emscripten" ];
         extensions = [ "rustfmt" ];
       };
-      tools = [ rust pkgs.wasm-bindgen-cli_0_2_127 pkgs.emscripten ];
+      # CMake, Ninja and Python build the Z3 archive the worker links.
+      tools = [ rust pkgs.wasm-bindgen-cli_0_2_127 pkgs.emscripten pkgs.cmake pkgs.ninja pkgs.python3 ];
       # The worker depends on ../kernel and ../front, which a flake rooted here
       # cannot see, so the site is built from the working tree by build.sh.
       build = pkgs.writeShellApplication {
