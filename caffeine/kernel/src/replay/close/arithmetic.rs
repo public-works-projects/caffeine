@@ -20,15 +20,6 @@ pub(super) fn whole_fact(instance: &Instance) -> Option<Term> {
     }
 }
 
-pub(super) fn references_goal(step: &ArithmeticStep) -> bool {
-    match &step.rule {
-        A::Norm | A::Square(_) => false,
-        A::Lin(pairs) => pairs.iter().any(|(_, name)| name == "@goal"),
-        A::Round(name, _) | A::Scale(name, _) => name == "@goal",
-        A::Product(a, b) | A::Antisymm(a, b) => a == "@goal" || b == "@goal",
-    }
-}
-
 struct Rows<'a> {
     premises: &'a BTreeMap<String, Term>,
     applications: &'a [Option<Term>],

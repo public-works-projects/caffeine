@@ -100,9 +100,14 @@ impl Query {
     pub(super) fn instances(&mut self, goal: &Obligation) {
         let calls = std::mem::take(&mut self.plan.calls);
         for call in &calls {
+            let kind = if self.plan.numeric {
+                "Numeric"
+            } else {
+                "Structural"
+            };
             for fact in &call.facts {
                 self.assert(
-                    format!("Structural candidate · {}", call.line),
+                    format!("{kind} candidate · {}", call.line),
                     "",
                     &[],
                     &Prepared::default(),

@@ -44,6 +44,9 @@ pub(super) fn suggest_case(
     }
     let mut search = hints::from_query(source, doc, slot, goal, &obs.events, q);
     arithmetic_working(source, slot, goal, q, &obs.events, page, &mut search);
+    if search.proposal.is_none() {
+        search.proposal = super::recursive::with_arithmetic(source, slot, goal, &q.plan);
+    }
     page["unused_allows"] = json!(search.unused_allows.map(|rows| {
         rows.into_iter()
             .map(|(pos, name)| json!({"line":pos.line,"name":name}))
@@ -58,6 +61,11 @@ pub(super) fn suggest_case(
     let lines = search.proposal.ok_or(
         "The observed instances are insufficient for independent replay. The theorem remains open.",
     )?;
+    if lines.lines.iter().any(|line| line.starts_with("arith "))
+        && page["arithmetic_origin"].is_null()
+    {
+        page["arithmetic_origin"] = json!({"kind":"source"});
+    }
     page["aliases"] = json!(q.aliases.iter().chain(&lines.aliases).collect::<Vec<_>>());
     Ok(edit(source, slot, &lines.lines, page))
 }

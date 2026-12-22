@@ -1,12 +1,15 @@
 use super::Slot;
 
-/// Insert suggested `use` and `arith` lines at one parsed proof slot. The resulting
+/// Insert suggested `use`, `arith` and `close P` lines at one parsed proof slot. The resulting
 /// source still has to parse and check independently.
 pub fn insert(source: &str, slot: &Slot, lines: &[String]) -> String {
     if slot.insert > source.len()
         || !source.is_char_boundary(slot.insert)
         || !lines.iter().all(|line| {
-            !line.contains(['\r', '\n']) && (line.starts_with("use ") || line.starts_with("arith "))
+            !line.contains(['\r', '\n'])
+                && (line.starts_with("use ")
+                    || line.starts_with("arith ")
+                    || line.starts_with("close "))
         })
         || (slot.complete && lines.is_empty())
     {

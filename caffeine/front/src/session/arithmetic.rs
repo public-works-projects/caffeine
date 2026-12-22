@@ -3,11 +3,13 @@ use caffeine_kernel::Obligation;
 use num_bigint::BigInt;
 use std::collections::BTreeMap;
 
+mod decrease;
+pub(super) use decrease::decrease;
 mod observed;
 pub(super) use observed::link_assertions;
 mod polynomial;
 mod search;
-mod source;
+pub(in crate::session) mod source;
 
 type Proof = Vec<String>;
 type Weights = BTreeMap<String, BigInt>;

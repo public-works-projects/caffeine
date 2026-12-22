@@ -261,3 +261,16 @@ pub enum ArithmeticRule {
     Scale(String, Expr),
     Antisymm(String, String),
 }
+
+impl ArithmeticStep {
+    /// An inserted statement check would change the target of this reference.
+    pub fn references_goal(&self) -> bool {
+        use ArithmeticRule as A;
+        match &self.rule {
+            A::Norm | A::Square(_) => false,
+            A::Lin(pairs) => pairs.iter().any(|(_, name)| name == "@goal"),
+            A::Round(name, _) | A::Scale(name, _) => name == "@goal",
+            A::Product(a, b) | A::Antisymm(a, b) => a == "@goal" || b == "@goal",
+        }
+    }
+}

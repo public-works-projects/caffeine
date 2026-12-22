@@ -37,23 +37,16 @@ impl EditTarget {
                 return Ok(decrease::after(prior, cases, moved));
             }
         };
-        let progress = progress::after(
+        progress::after(
             doc,
             &prior.goal.theorem,
             cases,
             prior.goal.case.as_deref(),
             prior.goal.check,
+            updated,
+            at..insertion.forward(at),
         )
-        .ok_or("Missing proof arm")?;
-        if let Progress::SameArm(index) = progress
-            && prior.goal.check.is_some()
-            && let Some((pos, _)) = &cases[index].decrease
-            && crate::parser::token_range(updated, *pos)
-                .is_none_or(|token| token.start < insertion.forward(at))
-        {
-            return Ok(Progress::Pending);
-        }
-        Ok(progress)
+        .ok_or_else(|| "Missing proof arm".into())
     }
 }
 

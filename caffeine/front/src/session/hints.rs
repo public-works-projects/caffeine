@@ -108,7 +108,7 @@ fn uses_before(lines: &[ProofLine], check: Option<usize>) -> Option<Vec<&Use>> {
 fn replay(source: &str, slot: &Slot, candidates: &[Candidate]) -> Option<bool> {
     let lines = candidates
         .iter()
-        .map(|item| item.line.clone())
+        .flat_map(|item| item.prerequisites.iter().chain([&item.line]).cloned())
         .collect::<Vec<_>>();
     replay_lines(source, slot, &lines)
 }
@@ -123,6 +123,8 @@ pub(super) fn replay_lines(source: &str, slot: &Slot, lines: &[String]) -> Optio
         &cases,
         slot.case.as_deref(),
         slot.check,
+        &text,
+        slot.insert..slot.insert + text.len().checked_sub(source.len())?,
     )?;
     Some(!matches!(progress, super::progress::Progress::Pending))
 }
@@ -187,6 +189,7 @@ pub(super) fn from_query(
         .extend(q.plan.calls.iter().map(|call| Candidate {
             fact: call.name.clone(),
             line: call.line.clone(),
+            prerequisites: call.prerequisites.clone(),
             events: vec![],
         }));
     let trace = reachable(events, &hints, &mut search);
@@ -204,7 +207,10 @@ pub(super) fn from_query(
             .collect::<BTreeSet<_>>();
         search.unused_allows = Some(unused_allows(slot, allowed, &kept, &q.plan.targets));
         let aliases = hints.aliases(&retained);
-        let lines = retained.into_iter().map(|item| item.line).collect();
+        let lines = retained
+            .into_iter()
+            .flat_map(|item| item.prerequisites.into_iter().chain([item.line]))
+            .collect();
         search.proposal = Some(Proposal { lines, aliases });
     }
     search.unused_events.sort_by_key(|event| event.index);

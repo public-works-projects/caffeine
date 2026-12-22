@@ -1,14 +1,15 @@
 //! R-TERM-05. A finite source of recursive calls, separate from replay.
 //! [Leino2012Induction] Leino, Automating Induction with an SMT Solver,
 //! §5. Specialize the guarded hypothesis only after the kernel has settled
-//! structural descent. Export the full conditional claim, including premises.
-use crate::{
-    elaborate,
-    parser::{self, Document, Slot},
-};
+//! descent at the exact proposed use. Export the full conditional claim, including premises.
+mod finish;
+pub(super) use finish::with_arithmetic;
+mod numeric;
+mod trial;
+use crate::{elaborate, parser::Document};
 use caffeine_kernel::{
-    Obligation, close_cases,
-    syntax::{DeclKind, Expr, Param, ProofKind},
+    Obligation,
+    syntax::{DeclKind, Expr, Level, Param, ProofKind},
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -20,12 +21,14 @@ pub(super) struct Plan {
     pub targets: BTreeSet<String>,
     pub calls: Vec<Call>,
     pub limited: bool,
+    pub numeric: bool,
 }
 
 pub(super) struct Call {
     pub name: String,
     pub line: String,
     pub facts: Vec<Expr>,
+    pub prerequisites: Vec<String>,
 }
 
 // A missing edge may have split a mutual group. A peer qualifies if adding
@@ -55,9 +58,14 @@ pub(super) fn plan(source: &str, doc: &Document, goal: &Obligation, open: bool) 
     let DeclKind::Theorem { proof, params, .. } = &caller.kind else {
         return plan;
     };
-    if !matches!(proof.kind, ProofKind::Measured { .. }) {
+    let ProofKind::Measured { measure, .. } = &proof.kind else {
         return plan;
-    }
+    };
+    plan.numeric = measure
+        .levels
+        .iter()
+        .any(|l| matches!(l, Level::Integer(_)));
+    let mut reserved = BTreeSet::new();
     plan.targets = targets(doc, &goal.theorem);
     if !open {
         return plan;
@@ -81,17 +89,23 @@ pub(super) fn plan(source: &str, doc: &Document, goal: &Obligation, open: bool) 
             plan.limited = true;
             continue;
         }
-        let tuples = finite(goal, params, formal, &proof.body().kind, trials + 1);
+        let mut tuples = finite(goal, params, formal, &proof.body().kind, trials + 1);
+        if plan.numeric {
+            tuples = interleave(tuples, numeric::offsets(goal, params, formal, trials + 1));
+        }
         plan.limited |= tuples.len() > trials;
         for args in tuples.into_iter().take(trials) {
             trials -= 1;
             let line = format!("use {}({})", target.name, args.join(", "));
-            if let Some(facts) = validate(source, slot, goal, &target.name, &line) {
-                plan.calls.push(Call {
-                    name: target.name.clone(),
-                    line,
-                    facts,
-                });
+            let mut names = reserved.clone();
+            if let Some(call) = trial::validate(source, slot, goal, &target.name, line, &mut names)
+                && !plan
+                    .calls
+                    .iter()
+                    .any(|prev| prev.name == call.name && prev.facts == call.facts)
+            {
+                reserved = names;
+                plan.calls.push(call);
             }
         }
     }
@@ -111,13 +125,13 @@ fn measured_params(kind: &DeclKind) -> Option<&[Param]> {
 
 // Enumerate only parameter and constructor field names. Try unchanged
 // positions first. The bounded product also covers same-sort permutations.
-fn finite<'a>(
-    goal: &'a Obligation,
-    params: &'a [Param],
+fn finite(
+    goal: &Obligation,
+    params: &[Param],
     formal: &[Param],
-    body: &'a ProofKind,
+    body: &ProofKind,
     limit: usize,
-) -> Vec<Vec<&'a str>> {
+) -> Vec<Vec<String>> {
     if formal.is_empty() {
         return vec![];
     }
@@ -151,7 +165,7 @@ fn finite<'a>(
         'product: for prefix in &tuples {
             for choice in &choices {
                 let mut tuple = prefix.clone();
-                tuple.push(choice.as_str());
+                tuple.push((*choice).clone());
                 next.push(tuple);
                 if next.len() == limit {
                     break 'product;
@@ -163,42 +177,18 @@ fn finite<'a>(
     tuples
 }
 
-// Re-elaborate the tentative source so the kernel sees any new cycle.
-// Keep the submitted facts and the checked preview separate.
-fn validate(
-    source: &str,
-    slot: &Slot,
-    goal: &Obligation,
-    name: &str,
-    line: &str,
-) -> Option<Vec<Expr>> {
-    let trial = parser::insert(source, slot, &[line.to_owned()]);
-    if trial == source {
-        return None;
+// Preserve the existing first structural choice and share the remaining
+// bound fairly with integer terms, without charging duplicate tuples twice.
+fn interleave(structural: Vec<Vec<String>>, offsets: Vec<Vec<String>>) -> Vec<Vec<String>> {
+    let mut result = Vec::new();
+    let mut a = structural.into_iter();
+    let mut b = offsets.into_iter();
+    while a.len() + b.len() > 0 {
+        for tuple in [a.next(), b.next()].into_iter().flatten() {
+            if !result.contains(&tuple) {
+                result.push(tuple);
+            }
+        }
     }
-    let doc = parser::parse(&trial).ok()?;
-    let cases = close_cases(&doc.decls, &goal.theorem).ok()?;
-    let case = cases
-        .iter()
-        .find(|c| c.goal.case == goal.case)
-        .or_else(|| {
-            super::progress::opened_arms(
-                &doc,
-                &goal.theorem,
-                &cases,
-                goal.case.as_deref(),
-                goal.check,
-            )
-            .then(|| &cases[0])
-        })?;
-    let (prefix, rest) = case.goal.instances.split_at_checked(goal.instances.len())?;
-    let (_, actual, facts) = rest.first()?;
-    (actual == name
-        && prefix == goal.instances
-        && !facts.is_empty()
-        && !goal
-            .instances
-            .iter()
-            .any(|(_, n, fs)| n == name && fs == facts))
-    .then(|| facts.clone())
+    result
 }

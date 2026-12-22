@@ -266,10 +266,7 @@ impl<'a, 'p> Replay<'a, 'p> {
         step: &'p ArithmeticStep,
         observe: &mut impl FnMut(Evidence<'_>),
     ) -> std::result::Result<(), UseError> {
-        if self.frozen.is_none()
-            && self.next < self.claims.len()
-            && arithmetic::references_goal(step)
-        {
+        if self.frozen.is_none() && self.next < self.claims.len() && step.references_goal() {
             let claim = self.claim().map_err(|error| {
                 step.pos.error(format!(
                     "cannot use @goal here. Its target must already be in scope. {}",
