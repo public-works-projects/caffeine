@@ -3,12 +3,16 @@ mod aliases;
 mod capture;
 mod datatypes;
 mod declarations;
+mod parametric;
+pub use parametric::display as display_parametric;
 mod parse;
 mod print;
 mod smt;
 #[cfg(test)]
 mod tests;
+mod typed_smt;
 mod verify;
+pub use typed_smt::replay as replay_parametric;
 
 use serde_json::Value;
 

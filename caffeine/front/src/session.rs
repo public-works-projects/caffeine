@@ -63,12 +63,22 @@ fn observe(
     page["solver"] = json!(verdict);
     page["solver_result"] = json!({"answer": answer, "reason_unknown": reason});
     page["statistics"] = json!(obs.output);
+    describe(&obs, page, &q.origins)?;
+    Ok(obs)
+}
+
+pub(crate) fn describe(
+    obs: &Observation,
+    page: &mut Value,
+    origins: &[String],
+) -> Result<(), String> {
+    page["typed_events"] = Value::Array(observations::typed_events(&obs.events));
     let (kinds, descriptions) = observations::render(&obs.events);
     page["events"] = json!(obs.events);
     page["event_kinds"] = json!(kinds);
     page["observations"] = json!(descriptions);
-    page["snapshots"] = json!(captures::snapshots(&obs.assertions, &q.origins)?);
-    Ok(obs)
+    page["snapshots"] = json!(captures::snapshots(&obs.assertions, origins)?);
+    Ok(())
 }
 
 fn initial(case: &CloseCase, q: &query::Query, doc: &Document, dependencies: &[String]) -> Value {
@@ -87,7 +97,7 @@ fn initial(case: &CloseCase, q: &query::Query, doc: &Document, dependencies: &[S
         "declaration_origins":q.declaration_origins, "unused_allows":null,
         "untranslatable_events":[], "unused_events":[], "aliases":q.aliases,"query":q.display,"origins":q.origins,
         "input":g.original,"steps":case.steps,"solver":"", "solver_result":null,
-        "events":[], "event_kinds":[],
+        "events":[], "event_kinds":[], "typed_events":[],
         "snapshots":[],"smt":q.script,"lines":[], "warnings":q.warnings
     })
 }

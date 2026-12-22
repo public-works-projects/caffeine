@@ -24,6 +24,8 @@ fn snapshots_must_not_erase_distinct_sort_instances() {
             let application = format!(r#"{{"sort":"Box","args":["{argument}"]}}"#);
             assert!(snapshot.contains(&application), "{snapshot}");
         }
-        assert!(snapshot.contains(r#""schemes":[["p",[{"sort":"Box","args":[{"var":"A"}]}],"Bool"]"#));
+        assert!(
+            snapshot.contains(r#""schemes":[["p",[{"sort":"Box","args":[{"var":"A"}]}],"Bool"]"#)
+        );
     }
 }

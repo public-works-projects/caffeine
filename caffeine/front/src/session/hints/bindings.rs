@@ -32,6 +32,9 @@ pub(super) fn symbol<'a>(node: &SExpr<'a>) -> Option<&'a str> {
 
 pub(super) fn decode(index: usize, raw: &str) -> Result<Option<Evidence<'_>>, &'static str> {
     let (tag, data) = raw.split_once(' ').unwrap_or((raw, ""));
+    if data.starts_with('{') && matches!(tag, "requested" | "skolem" | "der" | "specialize") {
+        return Err("sort_application_not_yet_supported");
+    }
     let kind = match tag {
         "requested" => Kind::Requested,
         "der" => Kind::Der,
