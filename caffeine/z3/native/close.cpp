@@ -3,9 +3,29 @@
 #include "cmd_context/cmd_context.h"
 #include "api/api_solver.h"
 #include <stdexcept>
+#include <charconv>
 #include <string_view>
 
 namespace caffeine {
+unsigned close_rlimit(std::string_view query) {
+    constexpr std::string_view close_prefix = "; caffeine-close\n";
+    if (!query.starts_with(close_prefix))
+        throw std::runtime_error("missing close query header");
+    query.remove_prefix(close_prefix.size());
+    constexpr std::string_view prefix = "; rlimit ";
+    if (!query.starts_with(prefix))
+        return 1000000;
+    query.remove_prefix(prefix.size());
+    const auto eol = query.find('\n');
+    if (eol == std::string_view::npos)
+        throw std::runtime_error("missing newline after close rlimit");
+    const auto* end = query.data() + eol;
+    unsigned limit = 0;
+    const auto parsed = std::from_chars(query.data(), end, limit);
+    if (parsed.ec != std::errc{} || parsed.ptr != end || limit == 0)
+        throw std::runtime_error("close rlimit must be a nonzero unsigned integer");
+    return limit;
+}
 namespace {
 void require_ok(Z3_context context) {
     const auto code = Z3_get_error_code(context);

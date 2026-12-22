@@ -3,6 +3,7 @@
 #include "ast/caffeine_preprocess.h"
 
 class ast_manager;
+namespace polymorphism { class substitution; }
 namespace smt {
 class fingerprint;
 }
@@ -15,6 +16,10 @@ struct hooks {
     // qi.batch, qi_queue::instantiate with no arguments. The counts are
     // total, attempted, deferred, and remaining, in that order.
     void (*batch)(outcome, unsigned, unsigned, unsigned, unsigned) noexcept = nullptr;
+    // poly.specialize, theory_polymorphism::assert_instances. Borrowed only
+    // until the callback returns, including the original substitution map.
+    void (*specialize)(ast_manager&, expr const&, expr const&,
+                       polymorphism::substitution const&) noexcept = nullptr;
 };
 
 inline thread_local hooks observe;
