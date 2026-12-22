@@ -17,6 +17,10 @@ use crate::{
 
 const FORMS: [&str; 2] = ["Caffeine", "SMT-LIB"];
 
+/// Said in place of the Caffeine form of the inspection example's query.
+const INEXPRESSIBLE: &str = "Not expressible in Caffeine source yet. The SMT-LIB form shows \
+                             the query as the solver was given it.";
+
 pub struct QueryEditor {
     document: Entity<Document>,
     readout: Entity<Readout>,
@@ -186,18 +190,32 @@ impl Render for QueryEditor {
         if let Some(case) = case {
             self.facts(case, &mut notes);
         }
+        // The inspection example is a solver query with no Caffeine form.
+        let inspection = (observed.as_ref())
+            .is_some_and(|observed| observed.reply.status.as_deref() == Some("inspection"));
         let stale = observed.is_some_and(|observed| observed.stale);
         let body = div()
             .flex_1()
             .min_h_0()
             .when(stale, |body| body.opacity(0.5));
+        let body = match (case.is_some(), inspection && !self.smt) {
+            (false, _) => body,
+            (true, false) => body.child(self.readout.clone()),
+            (true, true) => {
+                let warning = cx.theme().warning;
+                body.p_2()
+                    .text_sm()
+                    .text_color(warning)
+                    .child(INEXPRESSIBLE)
+            }
+        };
         div()
             .track_focus(&self.focus)
             .size_full()
             .flex()
             .flex_col()
             .child(cases::block(notes, cx))
-            .child(body.when(case.is_some(), |body| body.child(self.readout.clone())))
+            .child(body)
             .children(case.map(|case| reasons(case, cx).when(stale, |list| list.opacity(0.5))))
     }
 }
