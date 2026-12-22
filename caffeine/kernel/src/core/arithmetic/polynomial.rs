@@ -1,4 +1,4 @@
-use super::budget::Budget;
+use super::budget::{Budget, words};
 use super::{Failure, Result, invalid};
 use num_bigint::{BigInt, Sign};
 use num_integer::Integer;
@@ -8,10 +8,19 @@ use std::collections::{BTreeMap, btree_map::Entry};
 const MAX_MONOMIALS: usize = 512;
 const MAX_DEGREE: usize = 32;
 
-#[derive(Default)]
+#[derive(Default, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct Polynomial(BTreeMap<Vec<usize>, BigInt>);
 
 impl Polynomial {
+    pub(super) fn key_units(&self, work: &mut Budget) -> Result<usize> {
+        work.spend(self.0.len())?;
+        Ok(self
+            .0
+            .iter()
+            .map(|(monomial, coefficient)| 1 + monomial.len() + words(coefficient))
+            .sum())
+    }
+
     pub(super) fn constant(number: BigInt) -> Self {
         if number.is_zero() {
             Self::default()

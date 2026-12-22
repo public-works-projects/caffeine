@@ -1,5 +1,6 @@
 //! Exact ground arithmetic replay for the integer fragment in R-ARITH-01.
 mod budget;
+mod lookup;
 mod normalize;
 mod polynomial;
 mod relation;
@@ -12,17 +13,11 @@ use normalize::Normalizer;
 use polynomial::Polynomial;
 use relation::{Goal, Row};
 
-#[derive(Clone)]
+pub(crate) use lookup::Lookup;
+
+#[derive(Clone, Default)]
 pub(crate) struct Checker {
     work: Budget,
-}
-
-impl Default for Checker {
-    fn default() -> Self {
-        Self {
-            work: Budget::new(),
-        }
-    }
 }
 
 pub(crate) enum Rule<'a> {
