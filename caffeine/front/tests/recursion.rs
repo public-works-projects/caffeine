@@ -113,22 +113,21 @@ fn insert_editable_rank_proposal_then_propagate_both_assumptions() {
 
 #[test]
 fn swapped_arguments_need_a_collection() {
-    let src = "data N = Z | S(N)
-spec flip(n: N, m: N) { n = n }
-proof flip {
-    cases n {
-        Z { close }
-        S(k) {
-            use flip(m, k)
-            close
-        }
-    }
-}";
-    let proposal = search(src);
-    let line = proposal["groups"][0]["proposal"]["flip"].as_str().unwrap();
-    assert_eq!(line, "decreases multiset(n, m)");
-    let result = check(&src.replace("cases n", &format!("{line}\n    cases n")));
+    let open = include_str!("../../examples/swap.open.caf");
+    let checked = include_str!("../../examples/swap.caf");
+    assert_eq!(check(open)["checked"], false);
+    let proposal = search(open);
+    assert_eq!(
+        proposal["groups"][0]["proposal"]["countdown"],
+        "decreases multiset(n, m)"
+    );
+    assert_eq!(proposal["edited"], checked);
+    assert_eq!(proposal["edited_checked"], true);
+    let result = check(checked);
     assert_eq!(result["checked"], true, "{result}");
+    assert_eq!(result["specs"][0]["postulates"], json!(["stop", "turn"]));
+    let missing = checked.replace("            use countdown(m, k)\n", "");
+    assert_eq!(check(&missing)["status"], "open");
 }
 
 #[test]
