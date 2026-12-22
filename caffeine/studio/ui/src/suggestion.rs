@@ -26,6 +26,9 @@ pub struct Suggestion {
 pub struct Case {
     pub theorem: String,
     pub name: String,
+    /// Which statement check of the arm the page is for, counted from
+    /// zero; none for the arm's result.
+    pub check_index: Option<usize>,
     #[serde(default)]
     pub checked: bool,
     /// What Z3 said, in words; empty when it was not asked.

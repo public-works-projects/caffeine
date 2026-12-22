@@ -23,6 +23,9 @@ pub struct Choice {
     theorem: String,
     /// Empty for a whole proof: any of its cases will do.
     name: String,
+    /// The statement check chosen, when the user chose a page; the focus
+    /// chooses an arm and takes its first page that is not checked.
+    check: Option<Option<usize>>,
     /// The focus this choice last gave way to.
     followed: Option<Focus>,
 }
@@ -32,6 +35,7 @@ impl Choice {
         Self {
             theorem: case.theorem.clone(),
             name: case.name.clone(),
+            check: Some(case.check_index),
             followed: None,
         }
     }
@@ -41,6 +45,7 @@ impl Choice {
         Self {
             theorem: text("theorem"),
             name: text("name"),
+            check: None,
             followed: None,
         }
     }
@@ -58,21 +63,25 @@ impl Choice {
         if moved {
             self.theorem = focus.spec.clone();
             self.name = focus.case().unwrap_or_default().to_owned();
+            self.check = None;
         }
         self.followed = Some(focus.clone());
     }
 
     /// Take the user's choice, which holds until the focus next moves.
     pub fn choose(&mut self, choice: Self) {
-        (self.theorem, self.name) = (choice.theorem, choice.name);
+        (self.theorem, self.name, self.check) = (choice.theorem, choice.name, choice.check);
     }
 
-    /// The chosen case if the reply still has it, or for a whole proof its
-    /// first case that is not checked; otherwise the first case that is not
-    /// checked, or failing that the first case.
+    /// The chosen page if the reply still has it; or of the chosen arm, or
+    /// for a whole proof of any of its arms, the first page that is not
+    /// checked; otherwise the first page that is not checked, or failing
+    /// that the first page.
     pub fn pick<'a>(&self, cases: &'a [Case]) -> Option<&'a Case> {
-        let chosen = |case: &&Case| case.theorem == self.theorem && case.name == self.name;
-        let within = |case: &&Case| case.theorem == self.theorem && self.name.is_empty();
+        let arm = |case: &&Case| case.theorem == self.theorem && case.name == self.name;
+        let chosen = |case: &&Case| arm(case) && self.check == Some(case.check_index);
+        let within =
+            |case: &&Case| case.theorem == self.theorem && (self.name.is_empty() || arm(case));
         (cases.iter().find(chosen))
             .or_else(|| cases.iter().find(|case| within(case) && !case.checked))
             .or_else(|| cases.iter().find(within))
@@ -98,8 +107,18 @@ pub fn marked(block: Div, focus: Option<bool>, cx: &App) -> Div {
         .when(focus == Some(false), |block| block.opacity(0.55))
 }
 
+/// The page's proof and arm, and for a statement check which one it is,
+/// counted from one as the lines of the text are.
 pub fn label(case: &Case) -> String {
-    format!("{} / {}", case.theorem, case.name)
+    let statement = case
+        .check_index
+        .map(|index| format!(" · statement {}", index + 1));
+    format!(
+        "{} / {}{}",
+        case.theorem,
+        case.name,
+        statement.unwrap_or_default()
+    )
 }
 
 #[derive(Clone, Copy)]
