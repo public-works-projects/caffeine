@@ -20,23 +20,30 @@ impl Parser<'_> {
         anchor: Token<'_>,
     ) -> Result<Proof, Error> {
         if !self.at(Kind::Word("decreases")) {
-            return self.proof_body(theorem,params,requires,anchor);
+            return self.proof_body(theorem, params, requires, anchor);
         }
-        let pos=self.pos();
-        let measure=self.measure(params)?;
-        let proof=Box::new(self.proof_body(theorem,params,requires,anchor)?);
-        Ok(Proof{pos,kind:ProofKind::Measured{measure,proof}})
+        let pos = self.pos();
+        let measure = self.measure(params)?;
+        let proof = Box::new(self.proof_body(theorem, params, requires, anchor)?);
+        Ok(Proof {
+            pos,
+            kind: ProofKind::Measured { measure, proof },
+        })
     }
 
     fn proof_body(
-        &mut self, theorem:&str, params:&[Param], requires:&[(String,Expr)], anchor:Token<'_>
-    )->Result<Proof,Error> {
+        &mut self,
+        theorem: &str,
+        params: &[Param],
+        requires: &[(String, Expr)],
+        anchor: Token<'_>,
+    ) -> Result<Proof, Error> {
         let body = self.current();
         let mut allows = Vec::new();
         while self.at(Kind::Word("allow")) {
             allows.push(self.allow_line()?);
         }
-        let split=self.at(Kind::Word("cases"));
+        let split = self.at(Kind::Word("cases"));
         if !split && !self.at(Kind::Word("induction")) {
             let (indent, own_line) = indent_before(self.source, anchor.start);
             let default_indent = if own_line {
@@ -56,7 +63,7 @@ impl Parser<'_> {
             .iter()
             .find(|param| param.name == var)
             .map(|param| param.sort.as_str());
-        let sort=if split {None} else {sort};
+        let sort = if split { None } else { sort };
         let visible = self.proof_names(theorem, params, requires);
         let mut cases = vec![self.arm(theorem, sort, &visible, &allows)?];
         while !self.eat(Kind::Symbol("}")) {
@@ -64,7 +71,11 @@ impl Parser<'_> {
         }
         Ok(Proof {
             pos: start.pos,
-            kind: if split {ProofKind::Cases{var,cases}} else {ProofKind::Induction { var, cases }},
+            kind: if split {
+                ProofKind::Cases { var, cases }
+            } else {
+                ProofKind::Induction { var, cases }
+            },
         })
     }
 

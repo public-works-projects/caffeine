@@ -58,15 +58,16 @@ fn existing<'a>(doc: &'a Document, goal: &Obligation) -> Option<&'a [Use]> {
     let DeclKind::Theorem { proof, .. } = &d.kind else {
         return None;
     };
-    let proof=proof.body();
-    let proof = if let ProofKind::Induction { cases, .. } | ProofKind::Cases{cases,..} = &proof.kind {
-        &cases
-            .iter()
-            .find(|c| Some(&c.constructor) == goal.case.as_ref())?
-            .proof
-    } else {
-        proof
-    };
+    let proof = proof.body();
+    let proof =
+        if let ProofKind::Induction { cases, .. } | ProofKind::Cases { cases, .. } = &proof.kind {
+            &cases
+                .iter()
+                .find(|c| Some(&c.constructor) == goal.case.as_ref())?
+                .proof
+        } else {
+            proof
+        };
     if let ProofKind::Close { uses, .. } = &proof.kind {
         Some(uses)
     } else {
