@@ -161,3 +161,30 @@ fn todo_alone_is_an_assumption_and_its_statement_must_typecheck() {
         "input-error"
     );
 }
+
+#[test]
+fn allow_warnings_respect_arm_scope_and_exact_equation_names() {
+    let source = "data N = Z | S(N)
+def f(n: N) -> N { f(n) = n }
+rule f_other() { true }
+theorem t(n: N) {
+    show n = n
+    allow f
+    induction n {
+        Z {
+            allow f_other
+            close
+        }
+        S(x) {
+            use f_other
+            close
+        }
+    }
+}";
+    let result = check(source);
+    assert_eq!(result["checked"], true);
+    let warnings = result["warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 2);
+    assert!(warnings[0].as_str().unwrap().contains("allow f is"));
+    assert!(warnings[1].as_str().unwrap().contains("allow f_other is"));
+}

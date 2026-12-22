@@ -161,7 +161,7 @@ pub(super) fn leading_sorts(mut formula: &Expr) -> Vec<&str> {
     sorts
 }
 
-pub(super) fn witness_sorts_after<'a>(mut formula: &'a Expr, args: usize) -> Option<Vec<&'a str>> {
+pub(super) fn witness_sorts_after(mut formula: &Expr, args: usize) -> Option<Vec<&str>> {
     for _ in 0..args {
         let Expr::Forall(_, body) = formula else {
             return None;

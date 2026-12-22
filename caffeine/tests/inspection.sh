@@ -5,7 +5,7 @@ scratch=$2
 example=examples
 "$cli" inspect "$example/automatic.open.caf" --stage search --rlimit 5000 >"$scratch/plain"
 grep -Fq 'Z3 could not decide' "$scratch/plain"
-grep -Fq 'AExp' "$scratch/plain"
+grep -Fq 'agree(e, s, t)' "$scratch/plain"
 grep -Fiq 'definition' "$scratch/plain"
 if grep -Fq 'CF-00' "$scratch/plain"; then exit 1; fi
 

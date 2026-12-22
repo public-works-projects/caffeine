@@ -1,7 +1,10 @@
 //! Non-blocking diagnostics for the submitted file, independent of Z3.
-use crate::{elaborate, parser::Document};
-use caffeine_kernel::syntax::{DeclKind, ProofKind};
-use std::collections::BTreeSet;
+use crate::parser::Document;
+use caffeine_kernel::{
+    close_cases,
+    syntax::{DeclKind, ProofKind},
+};
+use std::collections::BTreeMap;
 
 pub fn warnings(doc: &Document, selected: Option<&str>) -> Vec<String> {
     let mut result = vec![];
@@ -14,41 +17,52 @@ pub fn warnings(doc: &Document, selected: Option<&str>) -> Vec<String> {
                 "Line {}: todo {} is assumed. Its proof is unfinished.",
                 proof.pos.line, d.name
             ));
-            continue;
-        }
-        if selected.is_some_and(|n| n != d.name) {
-            continue;
-        }
-        let used: BTreeSet<_> = elaborate::globals(d)
-            .iter()
-            .map(|u| u.name.as_str())
-            .collect();
-        let mut seen = BTreeSet::new();
-        for (pos, name) in doc
-            .slots
-            .iter()
-            .filter(|s| s.theorem == d.name)
-            .flat_map(|s| &s.allows)
-        {
-            if !seen.insert(pos.line) || used.contains(name.as_str()) {
-                continue;
-            }
-            if doc
-                .decls
-                .iter()
-                .any(|item| item.name == *name && matches!(item.kind, DeclKind::Def(..)))
-                && used.iter().any(|id| {
-                    id.strip_prefix(name)
-                        .is_some_and(|part| part.starts_with('_'))
-                })
-            {
-                continue;
-            }
-            result.push(format!(
-                "Line {}: allow {name} is not needed by this proof of {}.",
-                pos.line, d.name
-            ));
+        } else if selected.is_none_or(|n| n == d.name) {
+            unused(doc, &d.name, &mut result);
         }
     }
     result
+}
+
+// Match exact clause families from the checked theory. A shared line
+// is unused only when no arm inheriting that line used its facts.
+fn unused(doc: &Document, theorem: &str, result: &mut Vec<String>) {
+    let slots: Vec<_> = doc
+        .slots
+        .iter()
+        .filter(|s| s.theorem == theorem && !s.allows.is_empty())
+        .collect();
+    if slots.is_empty() {
+        return;
+    }
+    let Ok(cases) = close_cases(&doc.decls, theorem) else {
+        return;
+    };
+    let mut used = BTreeMap::new();
+    for slot in slots {
+        let Some(case) = cases.iter().find(|c| c.goal.case == slot.case) else {
+            continue;
+        };
+        for (pos, name) in &slot.allows {
+            let matched = used.entry((pos.line, name)).or_insert(false);
+            let ids = case
+                .goal
+                .definitions
+                .get(name)
+                .map_or_else(|| std::slice::from_ref(name), Vec::as_slice);
+            *matched |= case.open.is_some()
+                || case
+                    .goal
+                    .instances
+                    .iter()
+                    .any(|(_, id, _)| ids.contains(id));
+        }
+    }
+    for ((line, name), matched) in used {
+        if !matched {
+            result.push(format!(
+                "Line {line}: allow {name} is not needed by this proof of {theorem}."
+            ));
+        }
+    }
 }
