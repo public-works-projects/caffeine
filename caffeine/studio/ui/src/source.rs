@@ -36,6 +36,7 @@ struct Marked {
     focus: Option<Focus>,
     line: Option<Span>,
     pointed: Option<Span>,
+    stopped: Option<Span>,
 }
 
 pub struct SourceEditor {
@@ -158,8 +159,8 @@ impl SourceEditor {
 
     /// Draw what the document's focus asks for, when that has changed: a
     /// bar beside the focused proof or arm, a stronger one beside the
-    /// statement the cursor is on, and a fill over what another view
-    /// points out. Places read for an older text are left as they are,
+    /// statement the cursor is on, a fill over what another view points
+    /// out, and a frame around where replay stopped. Places read for an older text are left as they are,
     /// where the kit has kept them on their lines.
     fn mark(&mut self, cx: &mut Context<Self>) {
         let document = self.document.read(cx);
@@ -168,16 +169,18 @@ impl SourceEditor {
                 focus: Some(scope.focus.clone()),
                 line: Some(scope.line).filter(|line| !line.range().is_empty()),
                 pointed: document.pointed(),
+                stopped: document.stopped(),
             },
             None => Marked {
                 pointed: None,
+                stopped: document.stopped(),
                 ..std::mem::take(&mut self.marked)
             },
         };
         if wanted == self.marked {
             return;
         }
-        let primary = cx.theme().primary;
+        let (primary, danger) = (cx.theme().primary, cx.theme().danger);
         let bar = |span: Span, opacity| {
             GutterDecoration::new(span.range()).with_color(primary.opacity(opacity))
         };
@@ -189,7 +192,14 @@ impl SourceEditor {
                 .with_style(RangeDecorationStyle::Fill)
                 .with_color(primary.opacity(0.3))
         });
-        self.pointer.set(fill.into_iter().collect(), cx);
+        // A frame in the danger colour around where replay stopped.
+        let frame = wanted.stopped.map(|span| {
+            RangeDecoration::new(span.range())
+                .with_style(RangeDecorationStyle::Frame)
+                .with_color(danger)
+        });
+        self.pointer
+            .set(fill.into_iter().chain(frame).collect(), cx);
         self.marked = wanted;
     }
 

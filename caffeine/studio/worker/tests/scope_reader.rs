@@ -6,16 +6,23 @@
 #[path = "../../ui/src/focus.rs"]
 mod focus;
 
-use caffeine_front::service::scope_source;
-use focus::{Point, Scope, read};
+#[path = "../src/scope.rs"]
+mod scope;
 
-const SEGMENTS: &str = include_str!("../../ui/examples/segments.caf");
+use focus::{Point, Scope};
+
+const SEGMENTS: &str = include_str!("../../../examples/segments.caf");
+const ARITHMETIC: &str = include_str!("../../../examples/arithmetic.caf");
 const SWAP: &str = include_str!("../../../examples/swap.caf");
+
+fn read(source: &str, offset: usize) -> focus::Answer {
+    focus::read(&scope::scope_json(source, offset))
+}
 
 /// The scope just after the first occurrence of `line` in `source`.
 fn after(source: &str, line: &str) -> Scope {
     let offset = source.find(line).unwrap() + line.len();
-    match read(&scope_source(source, offset)) {
+    match read(source, offset).point {
         Point::Scope(scope) => scope,
         Point::Outside => panic!("outside a proof after `{line}`"),
         Point::Unavailable(error) => panic!("unavailable after `{line}`: {error}"),
@@ -54,7 +61,7 @@ fn the_focus_is_the_innermost_arm_or_the_whole_proof() {
     let arm = after(SWAP, "use countdown(m, k)");
     assert_eq!(
         (arm.focus.spec.as_str(), arm.focus.label()),
-        ("countdown", "countdown · case S".to_owned())
+        ("countdown", "countdown · S".to_owned())
     );
     let text = &SWAP[arm.focus.span.range()];
     assert!(text.starts_with("S(k) {") && text.ends_with('}'));
@@ -66,10 +73,44 @@ fn the_focus_is_the_innermost_arm_or_the_whole_proof() {
 
 #[test]
 fn a_cursor_in_no_proof_and_a_text_that_does_not_parse_are_told_apart() {
-    assert!(matches!(read(&scope_source(SWAP, 0)), Point::Outside));
+    assert!(matches!(read(SWAP, 0).point, Point::Outside));
     let broken = SWAP.replace("match n {", "match n");
     let offset = broken.find("allow turn").unwrap();
-    assert!(
-        matches!(read(&scope_source(&broken, offset)), Point::Unavailable(error) if !error.is_empty())
-    );
+    assert!(matches!(read(&broken, offset).point, Point::Unavailable(error) if !error.is_empty()));
+}
+
+#[test]
+fn a_use_is_named_as_written_and_leads_to_its_spec() {
+    let scope = after(SEGMENTS, "use step(f(a))");
+    let origins: Vec<_> = scope.facts.iter().map(|fact| fact.origin()).collect();
+    let step = |argument: &str| Some(format!("step({argument})"));
+    assert_eq!(origins, [None, step("a"), None, step("f(a)")]);
+    let spec = scope.declared("step").unwrap();
+    let line = SEGMENTS.lines().nth(spec.line - 1).unwrap();
+    assert!(line.starts_with("spec step("), "{line}");
+    assert!(scope.declared("h").is_none());
+}
+
+#[test]
+fn a_rejected_step_is_a_place_in_the_text_wherever_the_cursor_is() {
+    assert_eq!(read(SEGMENTS, SEGMENTS.len() - 3).stopped, None);
+    let broken = SEGMENTS.replace("close P(f(a))", "close P(f(f(f(a))))");
+    let stopped = read(&broken, broken.rfind("close").unwrap()).stopped;
+    assert_eq!(&broken[stopped.unwrap().range()], "close P(f(f(f(a))))");
+}
+
+#[test]
+fn working_that_refutes_the_goal_is_private_to_it() {
+    let proof = ARITHMETIC.find("proof weighted").unwrap();
+    let close = proof + ARITHMETIC[proof..].find("\n    close\n").unwrap() + 5;
+    let Point::Scope(scope) = read(ARITHMETIC, close).point else {
+        panic!("no scope at the close of weighted");
+    };
+    let private: Vec<_> = scope
+        .facts
+        .iter()
+        .filter(|fact| fact.local_to_goal)
+        .collect();
+    assert_eq!(private.len(), 1);
+    assert_eq!(private[0].label.as_deref(), Some("working1"));
 }

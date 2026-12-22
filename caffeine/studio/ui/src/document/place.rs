@@ -10,7 +10,7 @@ use web_sys::console;
 
 use super::Document;
 use crate::{
-    focus::{self, Focus, Point, Scope, Span},
+    focus::{self, Answer, Focus, Point, Scope, Span},
     module::Ask,
 };
 
@@ -38,6 +38,8 @@ pub(super) struct Place {
     standing: Standing,
     /// The last scope the cursor was in, and the revision it was read for.
     scope: Option<(Scope, u64)>,
+    /// Where replay or reading last stopped, and the revision it was in.
+    stopped: Option<(Span, u64)>,
     /// A part of the text a view points at while the pointer is over it,
     /// and one it was asked to keep pointing at.
     hovered: Option<Span>,
@@ -64,6 +66,12 @@ impl Document {
     /// spans are places in this text.
     pub fn scope_current(&self) -> bool {
         (self.place.scope.as_ref()).is_some_and(|(_, revision)| *revision == self.revision)
+    }
+
+    /// The part of the text as it stands where replay or reading stopped.
+    pub fn stopped(&self) -> Option<Span> {
+        let current = |(_, revision): &(Span, u64)| *revision == self.revision;
+        self.place.stopped.filter(current).map(|(span, _)| span)
     }
 
     pub fn standing(&self) -> &Standing {
@@ -156,8 +164,9 @@ impl Document {
         }));
     }
 
-    fn place_at(&mut self, point: Point, revision: u64, cx: &mut Context<Self>) {
-        self.place.standing = match point {
+    fn place_at(&mut self, answer: Answer, revision: u64, cx: &mut Context<Self>) {
+        self.place.stopped = answer.stopped.map(|span| (span, revision));
+        self.place.standing = match answer.point {
             Point::Scope(scope) => {
                 let before = self.focus();
                 if !before.is_some_and(|before| before.same_place(&scope.focus)) {

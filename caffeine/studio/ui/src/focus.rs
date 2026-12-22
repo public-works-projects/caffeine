@@ -41,6 +41,8 @@ pub struct Scope {
     /// Why replay stopped before the cursor. What is listed is then the
     /// state the rejected step was given.
     pub error: Option<String>,
+    /// The specs the text declares, for a use to lead to its own.
+    pub declarations: Vec<Declaration>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -53,6 +55,11 @@ pub struct Fact {
     /// Private working towards the goal, not a fact later steps may use.
     #[serde(default)]
     pub local_to_goal: bool,
+    /// Of a use: what the text names, a spec or a hypothesis, and each
+    /// argument as written.
+    pub use_name: Option<String>,
+    #[serde(default)]
+    pub arguments: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -61,6 +68,15 @@ pub struct Goal {
     pub text: String,
     /// Zero-based among the arm's statement checks; none for the result.
     pub check_index: Option<usize>,
+}
+
+/// Where a spec is declared: a one-based line and column, as diagnostics
+/// give them.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Declaration {
+    pub name: String,
+    pub line: usize,
+    pub column: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -76,6 +92,13 @@ pub enum Point {
     Outside,
     /// There is no answer, and why, in the language's words.
     Unavailable(String),
+}
+
+/// The answer for one cursor, and the part of the text where replay or
+/// reading stopped, wherever the cursor is.
+pub struct Answer {
+    pub point: Point,
+    pub stopped: Option<Span>,
 }
 
 /// The reply as the language serialises it.
@@ -95,15 +118,24 @@ struct Raw {
     #[serde(default)]
     allows: Vec<Allow>,
     error: Option<String>,
+    error_span: Option<Span>,
+    #[serde(default)]
+    declarations: Vec<Declaration>,
 }
 
 /// Read the language's answer for a cursor: the one lookup of the focus.
-pub fn read(json: &str) -> Point {
+pub fn read(json: &str) -> Answer {
     let raw: Raw = match serde_json::from_str(json) {
         Ok(raw) => raw,
-        Err(err) => return Point::Unavailable(format!("unreadable reply: {err}")),
+        Err(err) => {
+            return Answer {
+                point: Point::Unavailable(format!("unreadable reply: {err}")),
+                stopped: None,
+            };
+        }
     };
-    match (raw.status.as_str(), raw.span, raw.scope_span) {
+    let stopped = raw.error_span;
+    let point = match (raw.status.as_str(), raw.span, raw.scope_span) {
         ("scope", Some(line), Some(span)) => Point::Scope(Scope {
             focus: Focus {
                 spec: raw.spec,
@@ -115,10 +147,30 @@ pub fn read(json: &str) -> Point {
             goals: raw.goals,
             allows: raw.allows,
             error: raw.error,
+            declarations: raw.declarations,
         }),
         ("outside", _, _) => Point::Outside,
         ("unavailable", _, _) => Point::Unavailable(raw.error.unwrap_or_default()),
         (status, _, _) => Point::Unavailable(format!("a reply of status `{status}`")),
+    };
+    Answer { point, stopped }
+}
+
+impl Fact {
+    /// A use as the text has it: the name, then the arguments if any.
+    pub fn origin(&self) -> Option<String> {
+        let name = self.use_name.as_ref()?;
+        Some(match self.arguments.is_empty() {
+            true => name.clone(),
+            false => format!("{name}({})", self.arguments.join(", ")),
+        })
+    }
+}
+
+impl Scope {
+    /// Where the spec a use names is declared, if it names a spec.
+    pub fn declared(&self, name: &str) -> Option<&Declaration> {
+        self.declarations.iter().find(|spec| spec.name == name)
     }
 }
 
@@ -148,7 +200,7 @@ impl Focus {
 
     /// As headers say it: the proof, then each arm.
     pub fn label(&self) -> String {
-        let arms = self.path.iter().map(|arm| format!(" · case {arm}"));
+        let arms = self.path.iter().map(|arm| format!(" · {arm}"));
         format!("{}{}", self.spec, arms.collect::<String>())
     }
 }
