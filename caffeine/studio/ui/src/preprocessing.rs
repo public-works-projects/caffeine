@@ -28,6 +28,11 @@ pub struct PreprocessingEditor {
     /// The stage's name in the reply; the first stage when it has no such stage.
     stage: String,
     compact: bool,
+    /// The rows under the text, rebuilt only when the reply or a choice
+    /// changes them, so scrolling survives everything else.
+    rows: Rc<Vec<lists::Row>>,
+    headings: String,
+    list: ListState,
     changed: Rc<dyn Fn(&mut App)>,
     _watch: Watch,
     _changes: Subscription,
@@ -45,6 +50,9 @@ impl Editor for PreprocessingEditor {
             choice: Choice::restore(&saved["case"]),
             stage: saved["stage"].as_str().unwrap_or_default().to_owned(),
             compact: saved["rendering"].as_str() == Some("compact"),
+            rows: Rc::default(),
+            headings: String::new(),
+            list: lists::state(0),
             changed: ctx.changed.clone(),
             _watch: ctx.document.update(cx, |document, cx| document.watch(cx)),
             _changes: cx.observe_in(&ctx.document, window, |this, _, window, cx| {
@@ -138,14 +146,19 @@ impl PreprocessingEditor {
 
     /// Put the text of the shown stage into the readout.
     fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let text = {
+        let (text, headings, rows) = {
             let observed = self.document.read(cx).observed();
             let case = observed.and_then(|observed| self.choice.pick(&observed.reply.cases));
-            let stage = case.and_then(|case| self.stage(case));
-            stage
-                .map(|stage| self.text(stage).0.to_owned())
-                .unwrap_or_default()
+            let stage = case.and_then(|case| Some((case, self.stage(case)?)));
+            let text = stage.map(|(_, stage)| self.text(stage).0.to_owned());
+            let (headings, rows) = stage.map(|(case, stage)| lists::rows(case, stage)).unzip();
+            (text.unwrap_or_default(), headings, rows.unwrap_or_default())
         };
+        if rows != *self.rows {
+            self.list = lists::state(rows.len());
+            self.rows = Rc::new(rows);
+        }
+        self.headings = headings.unwrap_or_default();
         self.readout
             .update(cx, |readout, cx| readout.show(&text, true, window, cx));
         cx.notify();
@@ -198,9 +211,7 @@ impl Render for PreprocessingEditor {
             Some((_, false)) => body.child(self.readout.clone()),
             None => body,
         };
-        let lists = case
-            .zip(stage)
-            .map(|(case, stage)| lists::lists(case, stage, cx));
+        let lists = stage.map(|_| lists::region(&self.headings, &self.list, &self.rows, cx));
         div()
             .size_full()
             .flex()
