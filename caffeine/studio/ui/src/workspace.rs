@@ -28,7 +28,7 @@ use crate::{
     suggestions::SuggestionsEditor,
 };
 
-/// A layout change is written to storage once it has been quiet this long.
+/// A change of layout or text is written to storage once it has been quiet this long.
 const SAVE_DELAY: Duration = Duration::from_millis(300);
 
 /// The least an area can be dragged to: narrow, and its header alone in height.
@@ -39,6 +39,10 @@ pub struct Workspace {
     pub(crate) env: AreaEnv,
     _layout: Subscription,
     _save: Option<Task<()>>,
+    /// The text as storage has it, or as the studio opened on it.
+    kept: SharedString,
+    _document: Subscription,
+    _keep: Option<Task<()>>,
 }
 
 /// Teach the dock engine to rebuild an area from a saved layout.
@@ -71,6 +75,7 @@ impl Workspace {
                 let _ = this.update(cx, |this, cx| this.save_soon(cx));
             });
         });
+        let _document = cx.observe(&document, |this, _, cx| this.keep_soon(cx));
         let ctx = EditorCtx {
             document,
             checker,
@@ -99,6 +104,9 @@ impl Workspace {
             env,
             _layout: layout,
             _save: None,
+            kept: SharedString::new(source),
+            _document,
+            _keep: None,
         };
         this.restore(window, cx);
         this
@@ -186,6 +194,30 @@ impl Workspace {
             })
             .collect();
         console::log_1(&format!("studio-ui: layout saved: {}", areas.join(" | ")).into());
+    }
+
+    /// Write the document's text to storage once it has stopped changing.
+    fn keep_soon(&mut self, cx: &mut Context<Self>) {
+        if *self.env.ctx.document.read(cx).source() == self.kept {
+            return;
+        }
+        self._keep = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SAVE_DELAY).await;
+            let _ = this.update(cx, |this, cx| this.keep(cx));
+        }));
+    }
+
+    fn keep(&mut self, cx: &mut Context<Self>) {
+        let text = self.env.ctx.document.read(cx).source().clone();
+        if text == self.kept {
+            return;
+        }
+        let message = match storage::save_text(&text) {
+            true => format!("studio-ui: document saved ({} bytes)", text.len()),
+            false => "studio-ui: document not saved: the browser refused it".to_owned(),
+        };
+        console::log_1(&message.into());
+        self.kept = text;
     }
 
     fn strip(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {

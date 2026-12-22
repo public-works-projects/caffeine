@@ -1,4 +1,4 @@
-//! The saved layout, in the browser's localStorage.
+//! The saved layout and the document's text, in the browser's localStorage.
 
 use gpui_kit::base::dock::DockAreaState;
 use serde_json::{Value, json};
@@ -8,6 +8,10 @@ const KEY: &str = "caffeine-studio.layout";
 /// Bump when the stored shape changes; a value written under another schema
 /// is discarded rather than read.
 const SCHEMA: u64 = 2;
+
+/// Where the document's text is kept, with its own schema number.
+const TEXT_KEY: &str = "caffeine-studio.document";
+const TEXT_SCHEMA: u64 = 1;
 
 fn storage() -> Option<web_sys::Storage> {
     web_sys::window()?.local_storage().ok()?
@@ -33,4 +37,20 @@ pub fn clear() {
     if let Some(storage) = storage() {
         let _ = storage.remove_item(KEY);
     }
+}
+
+/// The document's text as it was last kept, if any was.
+pub fn load_text() -> Option<String> {
+    let text = storage()?.get_item(TEXT_KEY).ok()??;
+    let stored: Value = serde_json::from_str(&text).ok()?;
+    if stored["schema"].as_u64() != Some(TEXT_SCHEMA) {
+        return None;
+    }
+    stored["text"].as_str().map(str::to_owned)
+}
+
+/// Keep the document's text. False when the browser refused it.
+pub fn save_text(text: &str) -> bool {
+    let stored = json!({ "schema": TEXT_SCHEMA, "text": text });
+    storage().is_some_and(|storage| storage.set_item(TEXT_KEY, &stored.to_string()).is_ok())
 }

@@ -37,7 +37,7 @@ use gpui_kit::{
 use wasm_bindgen::prelude::*;
 
 /// The reference example shown when the studio opens.
-const EXAMPLE: &str = include_str!("../../examples/twice.caf");
+pub(crate) const EXAMPLE: &str = include_str!("../../examples/twice.caf");
 
 const EXAMPLE_NAME: &str = "twice.caf";
 
@@ -54,10 +54,17 @@ pub fn example_source() -> String {
     EXAMPLE.to_owned()
 }
 
-/// Open the studio on `source`, or on the example when there is none.
+/// Open the studio on `source`; without one, on the text kept from the last
+/// visit; without that, on the example.
 #[wasm_bindgen]
 pub fn run(source: Option<String>) {
-    let source = source.unwrap_or_else(|| EXAMPLE.to_owned());
+    let kept = || {
+        let kept = storage::load_text()?;
+        let message = format!("studio-ui: document restored ({} bytes)", kept.len());
+        web_sys::console::log_1(&message.into());
+        Some(kept)
+    };
+    let source = source.or_else(kept).unwrap_or_else(|| EXAMPLE.to_owned());
     platform::web_init();
     let platform = Rc::new(WebPlatform::new_with_backend(
         false,

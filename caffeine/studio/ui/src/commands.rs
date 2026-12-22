@@ -15,7 +15,8 @@ actions!(
         FocusDown,
         NextEditorType,
         SwapWithNext,
-        ResetLayout
+        ResetLayout,
+        LoadExample
     ]
 );
 
@@ -34,6 +35,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("alt-t", NextEditorType, None),
         KeyBinding::new("alt-w", SwapWithNext, None),
         KeyBinding::new("alt-shift-r", ResetLayout, None),
+        KeyBinding::new("alt-shift-e", LoadExample, None),
     ]);
 }
 

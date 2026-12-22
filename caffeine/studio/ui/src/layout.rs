@@ -160,6 +160,16 @@ impl Workspace {
         log("layout reset".to_owned());
     }
 
+    /// Put the bundled example in place of the text. Every Source view takes
+    /// it as one edit, so undo there brings the replaced text back.
+    fn load_example(&mut self, cx: &mut Context<Self>) {
+        let document = self.env.ctx.document.clone();
+        document.update(cx, |document, cx| {
+            document.set_source(crate::EXAMPLE.into(), cx)
+        });
+        log("example loaded: twice".to_owned());
+    }
+
     /// Attach every area command to the window's root element.
     pub(crate) fn on_commands(&self, root: Div, cx: &mut Context<Self>) -> Div {
         use Direction::{Down, Left, Right, Up};
@@ -188,5 +198,6 @@ impl Workspace {
         )
         .on_action(cx.listener(|this, _: &command::SwapWithNext, w, cx| this.swap_with_next(w, cx)))
         .on_action(cx.listener(|this, _: &command::ResetLayout, w, cx| this.reset(w, cx)))
+        .on_action(cx.listener(|this, _: &command::LoadExample, _, cx| this.load_example(cx)))
     }
 }

@@ -16,7 +16,7 @@ use gpui_kit::{
 
 use super::{Area, HEADER_HEIGHT, controls};
 use crate::commands::{
-    CloseArea, ResetLayout, SplitDown, SplitRight, SwapWithNext, ToggleMaximise,
+    CloseArea, LoadExample, ResetLayout, SplitDown, SplitRight, SwapWithNext, ToggleMaximise,
 };
 use crate::editor::{Control, EditorTypes};
 
@@ -168,6 +168,7 @@ impl Area {
                 .menu("Close area", Box::new(CloseArea))
                 .separator()
                 .menu("Reset layout", Box::new(ResetLayout))
+                .menu("Load example: twice", Box::new(LoadExample))
             })
     }
 
