@@ -25,6 +25,28 @@ pub struct Diagnostic {
     pub line: usize,
     pub column: usize,
     pub message: String,
+    /// Set for an open goal only.
+    pub theorem: Option<String>,
+    pub case: Option<String>,
+    pub assignment: Option<Assignment>,
+}
+
+/// Ground constraints the kernel retained when it left a goal open. It is
+/// not a counterexample to the source.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Assignment {
+    #[serde(default)]
+    pub values: Vec<GroundValue>,
+    #[serde(default)]
+    pub partial_datatypes: bool,
+    #[serde(default)]
+    pub truncated: bool,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct GroundValue {
+    pub term: String,
+    pub value: bool,
 }
 
 impl Reply {

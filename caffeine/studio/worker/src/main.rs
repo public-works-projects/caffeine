@@ -5,7 +5,6 @@
 //! `caffeine_check` or `caffeine_tokens`, reads the returned C string and
 //! hands it back to `caffeine_release`.
 
-mod check;
 mod tokens;
 
 use std::ffi::{CString, c_char};
@@ -37,7 +36,7 @@ unsafe fn reply(ptr: *mut u8, len: usize, answer: fn(&str) -> String) -> *mut c_
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn caffeine_check(ptr: *mut u8, len: usize) -> *mut c_char {
     // SAFETY: the caller upholds the contract of `reply`.
-    unsafe { reply(ptr, len, check::check_source) }
+    unsafe { reply(ptr, len, caffeine_front::service::check_source) }
 }
 
 /// Highlighting tokens for the source in `ptr[..len]`, freeing that buffer.

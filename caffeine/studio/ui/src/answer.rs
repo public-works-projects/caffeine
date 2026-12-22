@@ -1,6 +1,8 @@
 //! The answer editor: what the checker said about the document, or that it
 //! has not said yet.
 
+mod open;
+
 use gpui_kit::{component::ActiveTheme, prelude::*, *};
 use serde_json::Value;
 
@@ -108,6 +110,7 @@ fn details(reply: &Reply, cx: &App) -> Vec<Div> {
             cx,
         ));
         rows.push(div().child(error.message.clone()));
+        rows.extend(open::open_goal(error, cx));
     }
     rows
 }
