@@ -98,6 +98,19 @@ impl Query {
     }
 
     pub(super) fn instances(&mut self, goal: &Obligation) {
+        let calls = std::mem::take(&mut self.plan.calls);
+        for call in &calls {
+            for fact in &call.facts {
+                self.assert(
+                    format!("Structural candidate · {}", call.line),
+                    "",
+                    &[],
+                    &Prepared::default(),
+                    fact,
+                );
+            }
+        }
+        self.plan.calls = calls;
         for (pos, name, facts) in &goal.instances {
             for fact in facts {
                 self.assert(

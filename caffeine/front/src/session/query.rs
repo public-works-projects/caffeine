@@ -17,6 +17,7 @@ use std::fmt::Write;
 
 #[derive(Default)]
 pub struct Query {
+    pub(super) plan: super::recursive::Plan,
     pub order: super::hints::Order,
     pub script: String,
     pub display: String,
@@ -167,11 +168,26 @@ fn patterns<'a>(
     pattern::prepare(groups, source, expr, goal, arm, key.contains('/'))
 }
 
+#[cfg(test)]
 pub fn lower(doc: &Document, goal: &Obligation, limit: u32) -> Result<Query, String> {
+    prepare(doc, goal, limit, Default::default())
+}
+
+pub(super) fn prepare(
+    doc: &Document,
+    goal: &Obligation,
+    limit: u32,
+    plan: super::recursive::Plan,
+) -> Result<Query, String> {
     let mut q = Query {
+        plan,
         script: format!("; caffeine-close\n; rlimit {limit}\n"),
         ..Query::default()
     };
+    if q.plan.limited {
+        let (trials, arity) = (super::recursive::TRIALS, super::recursive::ARITY);
+        q.warnings.push(format!("Structural search was limited to {trials} trials per case and at most {arity} arguments per call."));
+    }
     if let Some(text) = &doc.snapshot {
         let body = snapshot::reopen(text)?;
         q.copied_declarations(&doc.decls);
