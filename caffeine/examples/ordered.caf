@@ -1,0 +1,30 @@
+predicate Urgent(Int)
+predicate Waiting(Int)
+predicate Routed(Int)
+
+spec expedite(x: Int) { Urgent(x) implies Routed(x) }
+postulate expedite
+spec enqueue(x: Int) {
+    (not Urgent(x) and Waiting(x)) implies Routed(x)
+}
+postulate enqueue
+spec archive(x: Int) {
+    (not Urgent(x) and not Waiting(x)) implies Routed(x)
+}
+postulate archive
+
+spec route(x: Int) { Routed(x) }
+proof route {
+    cases {
+        Urgent(x) {
+            use expedite(x)
+        }
+        Waiting(x) {
+            use enqueue(x)
+        }
+        _ {
+            use archive(x)
+        }
+    }
+    close
+}

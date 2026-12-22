@@ -18,6 +18,7 @@ mod stages;
 mod tests;
 
 use crate::parser::{self, Document};
+use crate::trace::Trace;
 use caffeine_discovery::{Observation, solve_close};
 use caffeine_kernel::{CloseCase, check, check_detailed, close_cases};
 use serde_json::{Value, json};
@@ -45,14 +46,57 @@ pub fn run_with_solver(
     evaluate(source, None, suggest, 1_000_000, &mut solver)
 }
 
+pub(crate) fn profiled(
+    source: &str,
+    trace: &Trace,
+    solver: &mut Solver<'_>,
+) -> Result<Value, String> {
+    inspect(source, None, true, 1_000_000, solver, trace)
+}
+
 fn observe(
     q: &query::Query,
     page: &mut Value,
     solver: &mut Solver<'_>,
+    trace: &Trace,
 ) -> Result<Observation, String> {
-    let obs = solver(q.script.clone())?;
-    record_result(&obs, page, Subject::Goal)?;
-    describe(&obs, page, &q.origins)?;
+    let limit = q
+        .script
+        .lines()
+        .find_map(|s| s.strip_prefix("; rlimit ")?.parse::<u32>().ok());
+    let step = trace.start("solver", json!({"limit":limit}));
+    let obs = solver(q.script.clone());
+    let count = obs.as_ref().ok().and_then(|o| {
+        o.output.lines().find_map(|s| {
+            s.strip_prefix("(:rlimit-count ")?
+                .strip_suffix(')')?
+                .parse::<u64>()
+                .ok()
+        })
+    });
+    step.cost(json!({"rlimit":limit, "rlimit_count":count}));
+    let obs = match obs {
+        Ok(o) => o,
+        Err(error) => {
+            step.finish("failed", json!({"error":error}));
+            return Err(error);
+        }
+    };
+    if let Err(error) = record_result(&obs, page, Subject::Goal) {
+        step.finish("rejected", json!({"error":error}));
+        return Err(error);
+    }
+    step.finish("ok", page["solver_result"].clone());
+    let step = trace.start(
+        "observation",
+        json!({"events":obs.events.len(),"snapshots":obs.assertions.len()}),
+    );
+    let result = describe(&obs, page, &q.origins);
+    step.finish(
+        if result.is_ok() { "ok" } else { "rejected" },
+        json!({"error":result.as_ref().err()}),
+    );
+    result?;
     Ok(obs)
 }
 
@@ -110,7 +154,28 @@ fn evaluate(
     limit: u32,
     solver: &mut Solver<'_>,
 ) -> Result<Value, String> {
-    let doc = parse(source)?;
+    let trace = Trace::default();
+    let mut reply = inspect(source, selected, suggest, limit, solver, &trace)?;
+    trace.attach(&mut reply);
+    Ok(reply)
+}
+
+fn inspect(
+    source: &str,
+    selected: Option<&str>,
+    suggest: bool,
+    limit: u32,
+    solver: &mut Solver<'_>,
+    trace: &Trace,
+) -> Result<Value, String> {
+    let step = trace.start("parse", json!({"bytes":source.len()}));
+    let parsed = parse(source);
+    step.finish(
+        if parsed.is_ok() { "ok" } else { "rejected" },
+        json!({"error":parsed.as_ref().err()}),
+    );
+    let doc = parsed?;
+    let step = trace.start("submitted_replay", json!({"selected":selected}));
     let status = check_detailed(&doc.decls, selected);
     let summary = match &status {
         Ok(reports) => format!(
@@ -119,18 +184,23 @@ fn evaluate(
         ),
         Err(e) => e.error().message.clone(),
     };
-    let mut inspection = Inspection::new(&doc, source, limit, suggest);
-    inspection.visit(selected, &summary, solver)?;
-    let (pages, proposal) = inspection.finish(source, selected)?;
     let (state, diagnostic) = status
         .as_ref()
         .err()
         .map(crate::diagnostics::failure_fields)
         .unwrap_or(("checked", Value::Null));
+    step.finish(state, json!({"summary":summary}));
+    let mut inspection = Inspection::new(&doc, source, limit, suggest, trace);
+    if let Err(error) = inspection.visit(selected, &summary, solver) {
+        trace.interrupted(inspection.into_pages());
+        return Err(error);
+    }
+    let (pages, proposal) = inspection.finish(source, selected)?;
     let mut result = json!({
         "checked":status.is_ok(),"status":state,"diagnostic":diagnostic,
         "summary":summary,"cases":pages,"proposal":proposal,
     });
-    crate::assumptions::attach(&doc, &mut result);
+    trace.submitted();
+    crate::assumptions::attach(&doc, &mut result, trace);
     Ok(result)
 }

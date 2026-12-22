@@ -32,7 +32,7 @@ pub(super) fn requested(hints: &mut Candidates<'_>, trace: &[Evidence<'_>], sear
         let terms = item.terms.iter().collect::<Vec<_>>();
         if let Some(choices) = hints.choices(item.fact, &terms) {
             search.untranslatable([item.index], "unlinked_solver_term");
-            try_choices(hints, item.fact, choices, search);
+            try_choices(hints, item.fact, choices, &[item.index], search);
         } else {
             search.untranslatable([item.index], "untranslatable_arguments");
         }
@@ -54,7 +54,7 @@ fn pair(hints: &mut Candidates<'_>, fact: &str, items: &[&Evidence<'_>], search:
             }
             let terms = prefix.terms.iter().chain(&suffix.terms).collect::<Vec<_>>();
             if let Some(choices) = hints.choices(fact, &terms) {
-                try_choices(hints, fact, choices, search);
+                try_choices(hints, fact, choices, &[prefix.index, suffix.index], search);
                 tried += 1;
                 if tried == MAX_TUPLE_TRIALS {
                     return;
@@ -68,6 +68,7 @@ fn try_choices(
     hints: &mut Candidates<'_>,
     fact: &str,
     choices: Vec<Vec<String>>,
+    event_indices: &[usize],
     search: &mut Search,
 ) {
     let mut tuples = vec![Vec::new()];
@@ -85,6 +86,11 @@ fn try_choices(
             .collect();
     }
     for args in tuples {
+        let next = hints.lines.len();
         hints.specialize(fact, &args, vec![], search);
+        if let Some(line) = hints.lines.get_mut(next) {
+            line.inferred_events.extend_from_slice(event_indices);
+            line.source = "solver";
+        }
     }
 }

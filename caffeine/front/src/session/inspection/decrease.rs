@@ -68,7 +68,14 @@ impl Inspection<'_> {
             Err(error) => error,
         };
 
+        let step = self
+            .trace
+            .start("decrease_arithmetic", json!({"statement":statement}));
         let mut rows = arithmetic::decrease(&case.goal, &mut BTreeSet::new());
+        step.finish(
+            if rows.is_empty() { "open" } else { "ok" },
+            json!({"lines":rows}),
+        );
         if rows.is_empty() {
             return Err(error);
         }
@@ -86,7 +93,11 @@ impl Inspection<'_> {
         at: usize,
         lines: &[String],
     ) -> Result<(Progress, Vec<CloseCase>), String> {
-        let source = insert(&self.working, at, lines).ok_or("Decrease working is not editable")?;
+        let step = self.trace.start("decrease_working", json!({"offset":at}));
+        let source = insert(&self.working, at, lines)
+            .ok_or("Decrease working is not editable")
+            .inspect_err(|e| step.reject(e))?;
+        step.finish("ok", json!({"lines":lines}));
         self.advance(
             doc,
             case,

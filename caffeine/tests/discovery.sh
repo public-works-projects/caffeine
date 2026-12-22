@@ -216,6 +216,20 @@ expect_text "$scratch/stdout" 'use same('
 expect_text "$scratch/stdout" 'use below(x)'
 replay sign
 
+expect_success "$caffeine_bin" inspect "$examples/automatic.open.caf" --induct auto --stage json
+python3 -B - "$scratch/stdout" <<'CHECK_SCAFFOLD'
+import json, sys
+with open(sys.argv[1]) as stream:
+    report = json.load(stream)
+trace = report["trace"]
+assert trace["steps"][0]["kind"] == "scaffold" and trace["base"]["kind"] == "scaffold"
+source = trace["base"]["source"].encode()
+assert b"induction e" in source
+for edit in trace["edits"]:
+    at = edit["inserted"]["start"]
+    source = source[:at] + edit["text"].encode() + source[at:]
+assert source.decode() == report["proposal"]
+CHECK_SCAFFOLD
 for variable in auto e; do
     expect_success "$caffeine_bin" prove "$examples/automatic.open.caf" --induct "$variable"
     replay evalAgree
@@ -244,6 +258,14 @@ import sys
 with open(sys.argv[1]) as stream:
     reply = json.load(stream)
 case, = reply["cases"]
+steps = reply["trace"]["steps"]
+solver, = [s for s in steps if s["kind"] == "solver"]
+assert solver["output"] == case["solver_result"] and solver["case"] == 0
+count = solver["cost"]["work"]["rlimit_count"]
+assert count > 0 and f"(:rlimit-count {count})" in case["statistics"]
+assert any(s["kind"] == "proposal_replay" and s["outcome"] == "checked" for s in steps)
+choice = reply["trace"]["edits"][0]["lines"][0]["choice"]
+assert steps[choice]["kind"] == "arithmetic" and steps[choice]["outcome"] == "accepted"
 origin = case["arithmetic_origin"]
 assert not reply["checked"] and not case["checked"]
 assert origin["kind"] == "solver"

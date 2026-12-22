@@ -1,6 +1,7 @@
-use super::{automatic, evaluate};
+use super::{automatic, inspect};
+use crate::trace::Trace;
 use caffeine_discovery::solve_close;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Stage {
@@ -114,21 +115,32 @@ fn render(case: &Value, stage: Stage) -> String {
 
 pub fn search(source: &str, selected: Option<&str>, opts: Options<'_>) -> Result<String, String> {
     use Stage::*;
+    let trace = Trace::default();
     let expanded;
     let input = if let Some(var) = opts.induct {
+        let step = trace.start(
+            "scaffold",
+            json!({"variable":var, "selected":selected, "bytes":source.len()}),
+        );
         expanded = automatic::scaffold(source, selected, var)?;
+        step.finish("ok", json!({"bytes":expanded.len()}));
         &expanded
     } else {
         source
     };
-    let report = evaluate(
+    let mut report = inspect(
         input,
         selected,
         !matches!(opts.stage, Core | Query | Smt),
         opts.limit,
         &mut solve_close,
+        &trace,
     )?;
     if opts.stage == Json {
+        trace.attach(&mut report);
+        if opts.induct.is_some() {
+            report["trace"]["base"] = json!({"kind":"scaffold", "source":input});
+        }
         return Ok(report.to_string() + "\n");
     }
     if opts.stage == Proof {

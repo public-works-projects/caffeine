@@ -140,6 +140,7 @@ impl Parser<'_> {
             arms.push(arm);
         }
         let default = self.bump();
+        self.document.contextual.insert(default.start);
         if tests.is_empty() {
             return Err(default
                 .pos

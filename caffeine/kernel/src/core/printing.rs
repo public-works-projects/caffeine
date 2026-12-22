@@ -5,6 +5,25 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 impl Term {
+    // Cursor guards use source abbreviations. Keep the fully elaborated
+    // statement printer unchanged and never simplify a double negation.
+    pub(crate) fn guard_text(&self, reserved: &BTreeSet<String>) -> String {
+        let mut text = String::new();
+        let mut term = self;
+        while let Kind::Imp(left, right) = term.kind()
+            && matches!(right.kind(), Kind::False)
+        {
+            if matches!(left.kind(), Kind::False) {
+                text.push_str("true");
+                return text;
+            }
+            text.push_str("not ");
+            term = left;
+        }
+        text.push_str(&term.display_in(reserved).to_string());
+        text
+    }
+
     pub(crate) fn display_in<'a>(
         &'a self,
         reserved: &'a BTreeSet<String>,

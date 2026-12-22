@@ -1,5 +1,6 @@
 use super::{CloseCase, Document, Solver, arithmetic, hints, observe, query};
 use crate::parser::{self, Slot};
+use crate::trace::Trace;
 use serde_json::{Value, json};
 
 pub(super) struct Edit {
@@ -14,6 +15,7 @@ pub(super) fn suggest_case(
     q: &query::Query,
     page: &mut Value,
     solver: &mut Solver<'_>,
+    trace: &Trace,
 ) -> Result<Edit, String> {
     let goal = &case.goal;
     let slot = doc
@@ -25,39 +27,43 @@ pub(super) fn suggest_case(
         if q.script.is_empty() {
             return Err("Snapshot query unavailable".into());
         }
-        observe(q, page, solver)?;
+        observe(q, page, solver, trace)?;
         return Err(
             "This solver snapshot is for inspection. Edit the proof in the original source.".into(),
         );
     }
-    if !slot.complete && hints::complete_without_search(source, slot) {
-        return Ok(edit(source, slot, &[], page));
+    if !slot.complete {
+        let step = trace.start("bare_close", json!({}));
+        let done = hints::complete_without_search(source, slot);
+        step.finish(if done { "accepted" } else { "open" }, Value::Null);
+        if done {
+            return Ok(edit(source, slot, &[], page));
+        }
     }
     if q.script.is_empty() {
         return Err("Query unavailable".into());
     }
-    let obs = observe(q, page, solver)?;
+    let obs = observe(q, page, solver, trace)?;
     if let (Some(parsed), Some(events)) =
         (obs.assertions.first(), page["typed_events"].as_array_mut())
     {
         arithmetic::link_assertions(goal, parsed, q.origins.len(), events);
     }
-    let mut search = hints::from_query(source, doc, slot, goal, &obs.events, q);
-    arithmetic_working(source, slot, goal, q, &obs.events, page, &mut search);
+    let step = trace.start("reconstruction", json!({"events":obs.events.len()}));
+    let mut search = hints::from_query(source, doc, slot, goal, &obs.events, q, trace);
+    arithmetic_working(
+        goal,
+        &q.origins,
+        &obs.events,
+        page,
+        &mut search,
+        trace,
+        |lines| hints::replay_lines(source, slot, lines) == Some(true),
+    );
     if search.proposal.is_none() {
-        search.proposal = super::recursive::with_arithmetic(source, slot, goal, &q.plan);
+        search.proposal = super::recursive::with_arithmetic(source, slot, goal, &q.plan, trace);
     }
-    page["unused_allows"] = json!(search.unused_allows.map(|rows| {
-        rows.into_iter()
-            .map(|(pos, name)| json!({"line":pos.line,"name":name}))
-            .collect::<Vec<_>>()
-    }));
-    for (key, rows) in [
-        ("unused_events", search.unused_events),
-        ("untranslatable_events", search.untranslatable_events),
-    ] {
-        page[key] = json!(rows.into_iter().map(event_note).collect::<Vec<_>>());
-    }
+    dispositions(page, &mut search);
     if let Some(proposal) = search.proposal {
         page["aliases"] = json!(
             q.aliases
@@ -65,21 +71,42 @@ pub(super) fn suggest_case(
                 .chain(&proposal.aliases)
                 .collect::<Vec<_>>()
         );
-        return Ok(edit(source, slot, &proposal.lines, page));
+        let result = edit(source, slot, &proposal.lines, page);
+        step.finish("accepted", json!({"form":"linear"}));
+        return Ok(result);
     }
     if q.plan.numeric
-        && let Some((updated, lines)) = super::recursive::split(source, doc, slot, goal)
+        && let Some((updated, lines)) = super::recursive::split(source, doc, slot, goal, trace)
     {
         show_working(slot, &lines, page);
+        step.finish("accepted", json!({"form":"conditional"}));
         return Ok(Edit {
             source: updated,
             steps: 0,
         });
     }
+    step.finish("open", Value::Null);
     Err(
         "The observed instances are insufficient for independent replay. The theorem remains open."
             .into(),
     )
+}
+
+fn dispositions(page: &mut Value, search: &mut hints::Search) {
+    page["unused_allows"] = json!(search.unused_allows.take().map(|rows| {
+        rows.into_iter()
+            .map(|(pos, name)| json!({"line":pos.line,"name":name}))
+            .collect::<Vec<_>>()
+    }));
+    for (key, rows) in [
+        ("unused_events", std::mem::take(&mut search.unused_events)),
+        (
+            "untranslatable_events",
+            std::mem::take(&mut search.untranslatable_events),
+        ),
+    ] {
+        page[key] = json!(rows.into_iter().map(event_note).collect::<Vec<_>>());
+    }
 }
 
 fn edit(source: &str, slot: &Slot, lines: &[String], page: &mut Value) -> Edit {
@@ -106,21 +133,33 @@ fn show_working(slot: &Slot, lines: &[String], page: &mut Value) {
 }
 
 fn arithmetic_working(
-    source: &str,
-    slot: &Slot,
     goal: &caffeine_kernel::Obligation,
-    q: &query::Query,
+    origins: &[String],
     events: &[String],
     page: &mut Value,
     search: &mut hints::Search,
+    trace: &Trace,
+    mut accept: impl FnMut(&[String]) -> bool,
 ) {
     let mut used = None;
     let tried = search.proposal.is_none();
-    if tried
-        && let Some((lines, index)) = arithmetic::suggest(goal, events, &q.origins, |lines| {
-            hints::replay_lines(source, slot, lines) == Some(true)
+    let proposed = tried
+        .then(|| {
+            let step = trace.start("arithmetic", json!({"events":events.len()}));
+            let answer = arithmetic::suggest(goal, events, origins, |lines| {
+                let test = trace.start("arithmetic_replay", json!({"lines":lines}));
+                let ok = accept(lines);
+                test.finish(if ok { "accepted" } else { "rejected" }, Value::Null);
+                ok
+            });
+            step.finish(
+                if answer.is_some() { "accepted" } else { "open" },
+                json!({"event":answer.as_ref().and_then(|(_, i)| *i)}),
+            );
+            answer
         })
-    {
+        .flatten();
+    if let Some((lines, index)) = proposed {
         used = index;
         page["arithmetic_origin"] = match index {
             Some(event) => json!({"kind":"solver","event":event}),

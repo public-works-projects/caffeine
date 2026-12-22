@@ -4,6 +4,7 @@ mod assumptions;
 mod diagnostics;
 mod elaborate;
 mod termination;
+mod trace;
 mod warnings;
 pub use warnings::warnings;
 pub mod parser;

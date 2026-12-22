@@ -60,6 +60,7 @@ fn one_action_repairs_two_intermediate_checks_and_the_final_goal() {
     })
     .unwrap();
     assert_eq!(calls, 3);
+    verify_trace(&result);
     assert_eq!(result["checked"], false);
     let pages = result["cases"].as_array().unwrap();
     assert_eq!(pages.len(), 3);
@@ -273,4 +274,37 @@ proof example {
         assert!(failure.contains("pending statement"), "{failure}");
         assert!(failure.contains("budget"), "{failure}");
     }
+}
+
+fn verify_trace(result: &Value) {
+    let trace = &result["trace"];
+    let steps = trace["steps"].as_array().unwrap();
+    let solvers: Vec<_> = steps
+        .iter()
+        .filter(|step| step["kind"] == "solver")
+        .collect();
+    assert_eq!(solvers.len(), 3);
+    let mut source = CHAIN.to_owned();
+    for (i, step) in solvers.iter().enumerate() {
+        assert_eq!(step["case"], i);
+        assert_eq!(step["revision"], i);
+        let edit = &trace["edits"][i];
+        let at = edit["inserted"]["start"].as_u64().unwrap() as usize;
+        assert_eq!(edit["before"], i);
+        assert_eq!(edit["after"], i + 1);
+        source.insert_str(at, edit["text"].as_str().unwrap());
+        let line = &edit["lines"][0];
+        let producer = &steps[line["choice"].as_u64().unwrap() as usize];
+        let candidate =
+            &producer["input"]["candidates"][line["candidate"].as_u64().unwrap() as usize];
+        assert_eq!(candidate["event_indices"], json!([0]));
+        assert_eq!(candidate["lines"], result["cases"][i]["lines"]);
+    }
+    assert_eq!(result["proposal"], source);
+    let final_check = steps
+        .iter()
+        .find(|s| s["kind"] == "proposal_replay")
+        .unwrap();
+    assert_eq!(final_check["revision"], 3);
+    assert_eq!(final_check["outcome"], "checked");
 }
