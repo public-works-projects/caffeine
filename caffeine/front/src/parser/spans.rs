@@ -16,6 +16,8 @@ pub(crate) struct SourcePoint {
     /// Proof lines whose last token ends at or before the cursor.
     pub lines: usize,
     pub closed: bool,
+    /// The cursor is in the parent scope following its split's closing brace.
+    pub after_split: bool,
     /// The active token range, or the cursor's zero-width range between statements.
     pub span: Range<usize>,
     pub allows: Vec<(String, Range<usize>)>,
@@ -135,6 +137,7 @@ impl SourceIndex {
                     path,
                     lines,
                     closed: scope.closed_at(offset),
+                    after_split: scope.split_end.is_some_and(|end| end <= offset),
                     span: scope.active_span(offset, lines, completed),
                     allows,
                 });
@@ -157,7 +160,6 @@ impl ScopeSpans {
 
     fn closed_at(&self, offset: usize) -> bool {
         self.close.as_ref().is_some_and(|span| span.end <= offset)
-            || self.split_end.is_some_and(|end| end <= offset)
     }
 
     fn active_span(&self, offset: usize, lines: usize, search: usize) -> Range<usize> {
