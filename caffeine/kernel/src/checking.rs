@@ -35,6 +35,11 @@ pub fn check_detailed(declarations: &[Decl], selected: Option<&str>) -> CheckRes
     if let Some(name) = selected {
         return Err(unknown(name).into());
     }
+    if reports.is_empty() && !theory.facts.values().any(|fact| fact.premises.is_none()) {
+        return Err(Pos { line: 1, column: 1 }
+            .error("no theorems to check")
+            .into());
+    }
     Ok(reports)
 }
 
@@ -87,7 +92,13 @@ fn admit(theory: &mut Theory, unit: Unit<'_>) -> CheckResult<Vec<Report>> {
             .map(|report| report.into_iter().collect())
             .map_err(|e| e.in_declaration(&decls[0].name)),
         Unit::Recursive(members) => {
-            let checked = groups::check(theory, &members)?;
+            let checked = groups::check(theory, &members).map_err(|mut failure| {
+                if let CheckFailure::Rejected(error) = &mut failure {
+                    let names = members.iter().map(|d| d.name.as_str()).collect::<Vec<_>>().join(", ");
+                    error.message = format!("Proof cycle ({names}): recursive uses within this group are allowed only on something smaller. {}", error.message);
+                }
+                failure
+            })?;
             Ok(members
                 .into_iter()
                 .zip(checked)

@@ -21,7 +21,7 @@ pub use groups::CallRow;
 pub use obligation::{CloseCase, Obligation};
 
 use crate::core::{Env, Locals, Term};
-use crate::syntax::{Decl, Error, Expr, Param, Pos};
+use crate::syntax::{Error, Expr, Param, Pos};
 use std::collections::{BTreeMap, BTreeSet};
 
 type Result<T> = std::result::Result<T, Error>;

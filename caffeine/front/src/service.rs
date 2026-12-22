@@ -89,3 +89,17 @@ pub fn suggest_source(
     reply["solver_failed"] = json!(failed);
     reply.to_string()
 }
+
+/// Return typed call comparisons and editable decrease proposals. This
+/// operation never runs discovery or certifies a proposed proof.
+pub fn termination_source(source: &str) -> String {
+    match parser::parse(source) {
+        Err(e) => json!({"error":{"line":e.pos.line,"column":e.pos.column,"message":e.message}}),
+        Ok(doc) => {
+            let mut value = json!({"error":null});
+            crate::termination::attach(&doc, &mut value, true);
+            value
+        }
+    }
+    .to_string()
+}

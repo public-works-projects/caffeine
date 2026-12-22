@@ -2,6 +2,7 @@
 
 mod assumptions;
 mod elaborate;
+mod termination;
 mod warnings;
 pub use warnings::warnings;
 pub mod parser;

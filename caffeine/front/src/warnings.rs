@@ -8,6 +8,12 @@ use std::collections::BTreeMap;
 
 pub fn warnings(doc: &Document, selected: Option<&str>) -> Vec<String> {
     let mut result = vec![];
+    for (name, missing) in crate::termination::partial(doc) {
+        result.push(format!(
+            "Definition {name} has no equation for {}. Its value there is unspecified.",
+            missing.join(", ")
+        ));
+    }
     for d in &doc.decls {
         let DeclKind::Theorem { proof, .. } = &d.kind else {
             continue;

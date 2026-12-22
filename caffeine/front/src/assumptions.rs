@@ -33,20 +33,28 @@ pub(crate) fn attach(doc: &Document, value: &mut Value) {
                 file.todo.insert(name);
                 deps.todo.insert(name);
             }
-            DeclKind::Theorem { .. } => {
-                for item in elaborate::globals(d) {
-                    if let Some(used) = by_name.get(item.name.as_str()) {
-                        let used: &Assumptions<'_> = used;
-                        deps.todo.extend(&used.todo);
-                        deps.postulates.extend(&used.postulates);
-                    }
-                }
-            }
             _ => continue,
         }
         by_name.insert(name, deps);
     }
     file.attach(value);
+    // Every proof in a recursive component relies on the whole component.
+    let proofs = crate::termination::proofs(doc);
+    for group in elaborate::groups(&proofs) {
+        let mut deps = Assumptions::default();
+        for &i in &group {
+            for item in elaborate::globals(proofs[i]) {
+                if let Some(used) = by_name.get(item.name.as_str()) {
+                    deps.todo.extend(&used.todo);
+                    deps.postulates.extend(&used.postulates);
+                }
+            }
+        }
+        for i in group {
+            by_name.insert(proofs[i].name.as_str(), deps.clone());
+        }
+    }
+    crate::termination::attach(doc, value, false);
     value["warnings"] = json!(crate::warnings(doc, None));
     for (list, key) in [("theorems", "name"), ("cases", "theorem")] {
         if let Some(rows) = value[list].as_array_mut() {
