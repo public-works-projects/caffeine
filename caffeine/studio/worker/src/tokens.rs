@@ -174,6 +174,19 @@ mod tests {
         assert_eq!(keywords, expect);
     }
 
+    /// `arith` is reserved by the language, and its tokenizer gives a minus
+    /// sign a token of its own, so a negative literal's number is its digits.
+    #[test]
+    fn arith_is_a_keyword_and_a_minus_sign_is_no_part_of_a_number() {
+        let found = kinds("arith a: x - 1 < -2 by norm\n");
+        let brief: Vec<_> = found.iter().map(|t| (t.1, t.2, t.3.as_str())).collect();
+        assert!(brief.contains(&(0, 5, "keyword")), "{brief:?}");
+        assert!(brief.contains(&(13, 1, "number")), "{brief:?}");
+        assert!(brief.contains(&(18, 1, "number")), "{brief:?}");
+        assert!(brief.contains(&(20, 2, "keyword")), "{brief:?}");
+        assert!(!brief.iter().any(|t| t.0 == 11 || t.0 == 17), "{brief:?}");
+    }
+
     #[test]
     fn keywords_survive_text_that_does_not_parse() {
         let found = kinds("sort A\nspec r(x: A) {\n    P(x) implies 12\n");

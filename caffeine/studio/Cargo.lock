@@ -799,12 +799,18 @@ version = "0.1.0"
 dependencies = [
  "caffeine-discovery",
  "caffeine-kernel",
+ "num-bigint",
  "serde_json",
 ]
 
 [[package]]
 name = "caffeine-kernel"
 version = "0.1.0"
+dependencies = [
+ "num-bigint",
+ "num-integer",
+ "num-traits",
+]
 
 [[package]]
 name = "caffeine-studio-ui"
