@@ -114,7 +114,14 @@ fn details(case: &Case, event: &TypedEvent) -> Vec<String> {
             Some(reason) => reason.clone(),
             None => format!("assertion {}", assertion + 1),
         };
-        Some(format!("{} × {reason}", row["coefficient"].as_str()?))
+        // A normalized binding is a match the reply found afterwards, not a
+        // record of which assertion Z3 used.
+        let tie = match row["binding"].as_str() {
+            Some("normalized") => format!("matches {reason}"),
+            Some(other) => format!("{reason} ({other})"),
+            None => reason,
+        };
+        Some(format!("{} × {tie}", row["coefficient"].as_str()?))
     });
     let mut said: Vec<String> = tied.collect();
     let loose = rows.len() - said.len();
