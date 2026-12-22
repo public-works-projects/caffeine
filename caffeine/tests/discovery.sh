@@ -65,6 +65,15 @@ replay() {
 
 expect_rejection env -i PATH='' "$standalone" check --independent "$examples/twice.open.caf"
 expect_text "$scratch/stderr" 'open goal'
+# Solve an intermediate statement, reset permissions, then solve the
+# remaining goal with a fresh search. Recheck both without a worker.
+sed '/^    close$/i\    close P(f(a))\n    .\n    allow step' "$examples/twice.open.caf" >"$scratch/segments.caf"
+expect_success "$caffeine_bin" prove "$scratch/segments.caf"
+expect_text "$scratch/stdout" 'use step(a)'
+expect_text "$scratch/stdout" 'use step(f(a))'
+replay twice
+sed '/^    \.$/{n;d;}' "$scratch/segments.caf" >"$scratch/no-offer.caf"
+expect_rejection "$caffeine_bin" prove "$scratch/no-offer.caf"
 expect_success "$caffeine_bin" prove "$examples/adjunction.open.caf"
 replay alphaMonotone
 expect_text "$scratch/stdout" 'checked unit '

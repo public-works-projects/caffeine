@@ -59,7 +59,7 @@ pub fn scaffold(source: &str, selected: Option<&str>, variable: &str) -> Result<
     let slot = doc
         .slots
         .iter()
-        .find(|s| s.theorem == d.name)
+        .find(|s| s.theorem == d.name && s.check.is_none())
         .ok_or("Missing direct proof slot")?;
     let mut used = source
         .split(|c: char| !c.is_alphanumeric() && c != '_' && c != '!')

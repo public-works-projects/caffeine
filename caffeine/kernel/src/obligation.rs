@@ -6,6 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct Obligation {
     pub theorem: String,
     pub case: Option<String>,
+    /// Zero-based intermediate statement in this arm, or the final result.
+    pub check: Option<usize>,
     pub locals: BTreeMap<String, String>,
     pub globals: BTreeMap<String, Expr>,
     /// Generated clause names for each admitted definition, in equation order.
@@ -34,4 +36,37 @@ pub struct CloseCase {
     pub effects: Vec<String>,
     /// Local premises that the ground checker skips because they contain quantifiers.
     pub omitted: Vec<String>,
+}
+
+/// A structural address in a parsed proof. The frontend maps source offsets
+/// to these boundaries. Neither addressing nor inspection can certify a proof.
+#[derive(Clone, Copy, Debug)]
+pub struct ProgramPoint<'a> {
+    /// Zero-based arm indices, outermost first.
+    pub path: &'a [usize],
+    /// Number of complete proof lines before this point in its block.
+    pub lines: usize,
+    /// Whether the cursor has passed the block's final check.
+    pub closed: bool,
+}
+
+#[derive(Debug)]
+pub struct VisibleFact {
+    pub kind: &'static str,
+    pub label: Option<String>,
+    pub text: String,
+    pub local_to_goal: bool,
+    /// Index in the current block, absent for premises and arm assumptions.
+    pub line: Option<usize>,
+}
+
+#[derive(Debug)]
+pub struct ProofScope {
+    pub path: Vec<String>,
+    pub facts: Vec<VisibleFact>,
+    pub goals: Vec<String>,
+    /// When present, the first goal is this intermediate check.
+    pub check: Option<usize>,
+    /// A failed transition leaves the last successful prefix visible.
+    pub error: Option<String>,
 }

@@ -52,6 +52,21 @@ pub fn close_cases(declarations: &[Decl], selected: &str) -> Result<Vec<CloseCas
     })
 }
 
+/// Replay to one immutable program point. This returns observations only.
+pub fn proof_scope(
+    declarations: &[Decl],
+    selected: &str,
+    point: crate::ProgramPoint<'_>,
+) -> Result<crate::ProofScope> {
+    with_target(declarations, selected, |theory, target, unit| {
+        let group = match &unit {
+            Unit::Ordinary(_) => None,
+            Unit::Recursive(members) => Some(groups::Group::new(theory, members, false)?),
+        };
+        replay::scope_at(theory, target, group.as_ref(), point)
+    })
+}
+
 /// Inspect typed call comparisons for the target's recursive component.
 /// These observations may guide the choice of a certificate.
 pub fn termination_rows(declarations: &[Decl], selected: &str) -> Result<Vec<groups::CallRow>> {
@@ -64,8 +79,8 @@ pub fn termination_rows(declarations: &[Decl], selected: &str) -> Result<Vec<gro
 fn with_target<T>(
     declarations: &[Decl],
     selected: &str,
-    collect: impl FnOnce(&Theory, &Decl, Unit<'_>) -> Result<Vec<T>>,
-) -> Result<Vec<T>> {
+    collect: impl FnOnce(&Theory, &Decl, Unit<'_>) -> Result<T>,
+) -> Result<T> {
     let mut theory = Theory::default();
     for unit in schedule(declarations) {
         if let Some(target) = unit.find(selected) {

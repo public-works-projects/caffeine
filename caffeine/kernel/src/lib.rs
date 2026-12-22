@@ -13,12 +13,12 @@ mod replay;
 pub mod syntax;
 pub mod termination;
 
-pub use checking::{check, check_detailed, close_cases, termination_rows};
+pub use checking::{check, check_detailed, close_cases, proof_scope, termination_rows};
 pub use components::components;
 pub(crate) use declaration_groups::declaration_groups;
 pub use diagnostics::{CheckFailure, GroundAssignment, GroundValue, OpenGoal};
 pub use groups::CallRow;
-pub use obligation::{CloseCase, Obligation};
+pub use obligation::{CloseCase, Obligation, ProgramPoint, ProofScope, VisibleFact};
 
 use crate::core::{Env, Locals, Term};
 use crate::syntax::{Error, Expr, Param, Pos};

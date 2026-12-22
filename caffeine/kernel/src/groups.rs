@@ -76,7 +76,7 @@ pub(super) fn rows(theory: &Theory, members: &[&Decl]) -> Result<Vec<CallRow>> {
 }
 
 impl<'a> Group<'a> {
-    fn new(theory: &Theory, declarations: &[&'a Decl], advisory: bool) -> Result<Self> {
+    pub(super) fn new(theory: &Theory, declarations: &[&'a Decl], advisory: bool) -> Result<Self> {
         let mut members = BTreeMap::new();
         for d in declarations {
             if theory.known(&d.name) {

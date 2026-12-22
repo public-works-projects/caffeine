@@ -59,7 +59,7 @@ fn named_statements_keep_triggers_and_lower_to_their_justifications() {
         ["step", "step"]
     );
     assert_eq!(
-        document.slots[0].allows,
+        document.slots[0].allows.iter().cloned().collect::<Vec<_>>(),
         [
             (
                 Pos {
@@ -216,7 +216,7 @@ proof reflexive {
 fn allow_does_not_supply_a_checked_fact() {
     let source = "spec h { false }\npostulate h\nspec p { show false }\nproof p {\n    allow h\n    close\n}\n";
     let document = parse(source).unwrap();
-    assert_eq!(document.slots[0].allows[0].1, "h");
+    assert_eq!(document.slots[0].allows.iter().next().unwrap().1, "h");
     assert!(check(&document.decls, Some("p")).is_err());
 }
 

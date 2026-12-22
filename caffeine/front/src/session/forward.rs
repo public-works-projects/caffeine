@@ -15,7 +15,7 @@ pub(super) fn offers(
     let names: BTreeSet<_> = doc
         .slots
         .iter()
-        .filter(|s| s.theorem == goal.theorem && s.case == goal.case)
+        .filter(|slot| slot.matches(goal))
         .flat_map(|s| &s.allows)
         .map(|(_, n)| n.as_str())
         .filter(|n| !recursive.contains(*n))

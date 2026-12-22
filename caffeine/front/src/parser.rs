@@ -1,5 +1,6 @@
 //! Parser for the source and snapshot notation used by `close`.
 mod arithmetic;
+mod close;
 mod declarations;
 mod defined;
 mod edits;
@@ -7,19 +8,26 @@ mod expressions;
 mod facts;
 mod lexer;
 mod measure;
+mod offers;
 mod proofs;
 mod scalar;
 mod snapshots;
+mod spans;
 mod specs;
 #[cfg(test)]
 mod tests;
 
-use caffeine_kernel::syntax::{Decl, Error, Expr, Param, Pos};
-use std::collections::BTreeMap;
+use caffeine_kernel::{
+    Obligation,
+    syntax::{Decl, Error, Expr, Param, Pos},
+};
+use std::{collections::BTreeMap, ops::Range};
 
 pub use edits::insert;
 use lexer::{Kind, Token, lex};
 pub use lexer::{Lexeme, LexemeKind, tokenize};
+pub use offers::Offers;
+pub(crate) use spans::SourcePoint;
 
 #[derive(Debug, Default)]
 pub struct Document {
@@ -28,6 +36,7 @@ pub struct Document {
     pub spec_names: Vec<String>,
     pub slots: Vec<Slot>,
     pub(crate) measure_slots: BTreeMap<String, std::ops::Range<usize>>,
+    source_index: spans::SourceIndex,
     pub triggers: BTreeMap<String, Vec<Vec<Expr>>>,
     pub trigger_binders: BTreeMap<String, Vec<Param>>,
     pub annotations: Vec<QuantifierAnnotations>,
@@ -37,18 +46,61 @@ pub struct Document {
     pub synthetic_decls: usize,
 }
 
+impl Document {
+    pub(crate) fn point_at(&self, offset: usize) -> Option<SourcePoint> {
+        self.source_index.point(offset)
+    }
+
+    pub(crate) fn premise_span(&self, theorem: &str, label: &str) -> Option<Range<usize>> {
+        self.source_index.premise(theorem, label)
+    }
+
+    pub(crate) fn step_span(
+        &self,
+        theorem: &str,
+        path: &[usize],
+        index: usize,
+    ) -> Option<Range<usize>> {
+        self.source_index
+            .scope(theorem, path)?
+            .lines
+            .get(index)
+            .cloned()
+    }
+
+    pub(crate) fn arm_span(&self, theorem: &str, path: &[usize]) -> Option<Range<usize>> {
+        self.source_index.scope(theorem, path)?.header.clone()
+    }
+
+    pub(crate) fn search_events(
+        &self,
+        theorem: &str,
+        case: Option<&str>,
+    ) -> Vec<(Pos, Option<String>)> {
+        self.source_index.search_events(theorem, case)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Slot {
     pub theorem: String,
     pub case: Option<String>,
+    /// The intermediate check ordinal within this arm, or the final goal.
+    pub check: Option<usize>,
     pub insert: usize,
     pub indent: String,
     pub complete: bool,
-    /// Starts at the first proof token or at the enclosing `}` for a missing proof.
+    /// Starts at an intermediate check or at the start of the final proof body.
     pub body_start: usize,
-    /// Ends immediately after `close`, or before the enclosing `}` if it is absent.
+    /// Ends after the check or bare close, or before `}` if the proof is open.
     pub body_end: usize,
-    pub allows: Vec<(Pos, String)>,
+    pub allows: Offers,
+}
+
+impl Slot {
+    pub fn matches(&self, goal: &Obligation) -> bool {
+        self.theorem == goal.theorem && self.case == goal.case && self.check == goal.check
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -86,6 +138,7 @@ pub fn parse(source: &str) -> Result<Document, Error> {
     }
     parser.document.synthetic_decls = parser.scalars.declare(&mut parser.document.decls);
     crate::elaborate::prepare(&mut parser.document)?;
+    parser.document.source_index.finish(source);
     Ok(parser.document)
 }
 

@@ -1,6 +1,11 @@
 //! Independent ground refutation of typed source obligations.
 mod arithmetic;
 mod inspect;
+mod point;
+mod state;
+
+pub(crate) use point::scope_at;
+use state::Replay;
 mod notes;
 #[cfg(test)]
 mod tests;
@@ -22,6 +27,9 @@ pub(super) enum Outcome {
 
 pub(super) struct Open {
     pub message: String,
+    // The statement address survives a blocked prefix even when no
+    // well-typed statement can be exported from that prefix.
+    pub checkpoint: Option<(usize, crate::syntax::Pos, Option<Term>)>,
     pub assignment: Option<GroundAssignment>,
 }
 
@@ -30,6 +38,7 @@ impl Open {
         Self {
             message: message.into(),
             assignment: None,
+            checkpoint: None,
         }
     }
 
@@ -48,13 +57,15 @@ impl Open {
         Self {
             message,
             assignment,
+            checkpoint: None,
         }
     }
 }
 
 enum Evidence<'a> {
     Application(&'a Use, &'a Instance, &'a Locals),
-    Arithmetic(&'a ArithmeticStep, &'a Term),
+    Arithmetic(&'a ArithmeticStep, &'a Term, bool),
+    Statement(usize, &'a Term),
 }
 
 struct Instance {
@@ -76,60 +87,22 @@ impl Context<'_> {
         let ProofKind::Close { lines, complete } = &proof.kind else {
             return Err(proof.pos.error("expected a close proof"));
         };
-        match self.try_close(goal, lines, *complete, observe)? {
-            Outcome::Open(mut open) => {
-                open.message = self.explain_open(open.message);
-                Ok(Outcome::Open(open))
+        let mut replay = Replay::new(self, goal, lines);
+        let mut observe = observe;
+        for line in lines {
+            if let Some(open) = replay.advance(line, &mut observe)? {
+                return Ok(self.explained(open));
             }
-            checked => Ok(checked),
         }
+        Ok(match replay.finish(goal, *complete) {
+            Outcome::Open(open) => self.explained(open),
+            checked => checked,
+        })
     }
 
-    fn try_close(
-        &self,
-        goal: &Term,
-        lines: &[ProofLine],
-        complete: bool,
-        mut observe: impl FnMut(Evidence<'_>),
-    ) -> Result<Outcome> {
-        let advisory = self.group.as_ref().is_some_and(|group| group.advisory());
-        let mut replay = Replay::new(self, goal);
-        for line in lines {
-            let result = match line {
-                ProofLine::Use(item) => replay.apply(item, &mut observe),
-                // Termination search only collects calls. It must reach later
-                // calls even if an arithmetic certificate is still incomplete.
-                ProofLine::Arithmetic(_) if advisory => continue,
-                ProofLine::Arithmetic(step) => replay.derive(step, &mut observe),
-            };
-            match result {
-                Ok(()) => (),
-                Err(UseError::Malformed(e)) => return Err(e),
-                Err(UseError::Limit) => {
-                    let message = match line {
-                        ProofLine::Use(item) if advisory => return Err(item.pos.error(
-                            "termination row extraction exceeded the use instantiation size or depth limit",
-                        )),
-                        ProofLine::Use(_) => "use instantiation size or depth limit exceeded",
-                        ProofLine::Arithmetic(_) => "arithmetic certificate exceeds the checking budget",
-                    };
-                    return Ok(Outcome::Open(Open::message(message)));
-                }
-            }
-        }
-        if advisory {
-            return Ok(Outcome::Open(Open::message("advisory call comparison")));
-        }
-        if let Some(reason) = notes::goal_blocker(goal, complete) {
-            return Ok(Outcome::Open(Open::message(reason)));
-        }
-        // CLOSE-OPAQUE. Retain ranked applications and add only explicit instances.
-        Ok(
-            match ground::refute(&self.theory.env, &replay.facts, goal) {
-                Ok(()) => Outcome::Checked(replay.used),
-                Err(failure) => Outcome::Open(Open::ground(failure, replay.last)),
-            },
-        )
+    fn explained(&self, mut open: Open) -> Outcome {
+        open.message = self.explain_open(open.message);
+        Outcome::Open(open)
     }
 
     fn use_fact(
@@ -207,73 +180,6 @@ impl Context<'_> {
                 .into());
         }
         Ok((formula, arguments))
-    }
-}
-
-// R-TERM-04 TERM-PREFIX. Facts, witnesses, and application indices
-// advance together. Each budget belongs to the entire proof path.
-struct Replay<'a, 'p> {
-    scope: Context<'a>,
-    facts: Vec<Term>,
-    used: Names,
-    budget: usize,
-    applications: Vec<Option<Term>>,
-    arithmetic: arithmetic::Arithmetic,
-    last: Option<&'p ArithmeticStep>,
-}
-
-impl<'a, 'p> Replay<'a, 'p> {
-    fn new(cx: &Context<'a>, goal: &Term) -> Self {
-        Self {
-            scope: cx.clone(),
-            facts: cx
-                .proofs
-                .values()
-                .filter(|f| !f.has_quantifier())
-                .cloned()
-                .collect(),
-            used: Names::new(),
-            budget: USE_NODES,
-            applications: Vec::new(),
-            arithmetic: arithmetic::Arithmetic::new(goal),
-            last: None,
-        }
-    }
-
-    fn apply(
-        &mut self,
-        item: &Use,
-        observe: &mut impl FnMut(Evidence<'_>),
-    ) -> std::result::Result<(), UseError> {
-        for name in &item.witnesses {
-            if self.arithmetic.has_label(name) {
-                return Err(item
-                    .pos
-                    .error(format!("'{name}' is already in scope, choose a fresh name"))
-                    .into());
-            }
-        }
-        let instance = self
-            .scope
-            .use_fact(item, &mut self.used, &mut self.budget)?;
-        observe(Evidence::Application(item, &instance, &self.scope.locals));
-        self.applications.push(arithmetic::whole_fact(&instance));
-        self.facts.extend(instance.facts);
-        Ok(())
-    }
-
-    fn derive(
-        &mut self,
-        step: &'p ArithmeticStep,
-        observe: &mut impl FnMut(Evidence<'_>),
-    ) -> std::result::Result<(), UseError> {
-        let value = self
-            .arithmetic
-            .check(&self.scope, &self.applications, step)?;
-        observe(Evidence::Arithmetic(step, &value));
-        self.facts.push(value);
-        self.last = Some(step);
-        Ok(())
     }
 }
 

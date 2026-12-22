@@ -48,7 +48,9 @@ pub(super) fn read(parser: &mut Parser<'_>) -> Result<Decl, Error> {
         return Err(parser.expected("`}` after the snapshot goal"));
     }
     let (indent, _) = indent_before(parser.source, start.start);
-    let proof = parser.close_proof(&name, None, brace, format!("{indent}    "), Vec::new())?;
+    let proof = parser
+        .close_proof(&name, None, brace, format!("{indent}    "), None)?
+        .proof;
     parser.bump();
     if !parser.at(Kind::End) {
         return Err(parser.expected("end of snapshot"));

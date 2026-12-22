@@ -122,7 +122,11 @@ impl Parser<'_> {
                 push_fact(facts, label, formula.expr);
             }
         }
-        self.statement_break(start.indent)
+        self.statement_break(start.indent)?;
+        let label = &facts.last().expect("a parsed fact").0;
+        let span = start.start..self.last_end();
+        self.document.source_index.add_premise(theorem, label, span);
+        Ok(())
     }
 
     fn fact_label(&mut self) -> Result<Option<String>, Error> {

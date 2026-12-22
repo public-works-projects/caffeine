@@ -121,6 +121,11 @@ impl Notes {
         });
     }
 
+    pub(super) fn statement(&mut self, value: &Term, reserved: &Names) {
+        self.effects
+            .push(|| format!("close {} · established here", value.display_in(reserved)));
+    }
+
     pub(super) fn finish(self) -> Vec<String> {
         self.effects.entries
     }

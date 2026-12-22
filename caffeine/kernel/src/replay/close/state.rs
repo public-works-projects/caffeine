@@ -1,0 +1,213 @@
+use super::{
+    ArithmeticStep, Context, Evidence, Names, Open, Outcome, ProofLine, Result, Term, USE_NODES,
+    Use, UseError, arithmetic, ground, notes,
+};
+
+use crate::syntax::{Expr, Pos};
+
+// R-TERM-04 TERM-PREFIX. Facts, witnesses, and application indices
+// advance together. Each budget belongs to the entire proof path.
+pub(super) struct Replay<'a, 'p> {
+    scope: Context<'a>,
+    facts: Vec<Term>,
+    private: Vec<Term>,
+    result: Term,
+    claims: Vec<(Pos, &'p Expr)>,
+    next: usize,
+    frozen: Option<Term>,
+    used: Names,
+    budget: usize,
+    applications: Vec<Option<Term>>,
+    arithmetic: arithmetic::Arithmetic,
+    last: Option<&'p ArithmeticStep>,
+}
+
+impl<'a, 'p> Replay<'a, 'p> {
+    pub(super) fn new(cx: &Context<'a>, goal: &Term, lines: &'p [ProofLine]) -> Self {
+        Self {
+            scope: cx.clone(),
+            facts: cx
+                .proofs
+                .values()
+                .filter(|f| !f.has_quantifier())
+                .cloned()
+                .collect(),
+            private: Vec::new(),
+            result: goal.clone(),
+            claims: lines
+                .iter()
+                .filter_map(|line| match line {
+                    ProofLine::Check { pos, statement } => Some((*pos, statement)),
+                    _ => None,
+                })
+                .collect(),
+            next: 0,
+            frozen: None,
+            used: Names::new(),
+            budget: USE_NODES,
+            applications: Vec::new(),
+            arithmetic: arithmetic::Arithmetic::new(goal),
+            last: None,
+        }
+    }
+
+    /// Both the checker and cursor inspection stop at the first failure.
+    /// Only successful transitions publish evidence. Discard the working
+    /// state on failure, including any partially introduced witnesses.
+    pub(super) fn advance(
+        &mut self,
+        line: &'p ProofLine,
+        observe: &mut impl FnMut(Evidence<'_>),
+    ) -> Result<Option<Open>> {
+        let advisory = self.scope.group.as_ref().is_some_and(|g| g.advisory());
+        let result = match line {
+            ProofLine::Use(item) => self.apply(item, observe),
+            // Call collection must reach later uses in incomplete proofs.
+            ProofLine::Arithmetic(_) | ProofLine::Check { .. } if advisory => return Ok(None),
+            ProofLine::Arithmetic(step) => self.derive(step, observe),
+            ProofLine::Check { .. } => return self.check_statement(observe),
+        };
+        match result {
+            Ok(()) => Ok(None),
+            Err(UseError::Malformed(e)) => Err(e),
+            Err(UseError::Limit) => {
+                let message = match line {
+                    ProofLine::Use(item) if advisory => return Err(item.pos.error(
+                        "termination row extraction exceeded the use instantiation size or depth limit",
+                    )),
+                    ProofLine::Use(_) => "use instantiation size or depth limit exceeded",
+                    ProofLine::Arithmetic(_) | ProofLine::Check { .. } => "arithmetic certificate exceeds the checking budget",
+                };
+                let mut open = Open::message(message);
+                // A use can exhaust the budget after introducing only
+                // part of its working. Never lower a target in that state.
+                open.checkpoint = self.pending().map(|(i, pos)| (i, pos, None));
+                Ok(Some(open))
+            }
+        }
+    }
+
+    pub(super) fn finish(mut self, goal: &Term, complete: bool) -> Outcome {
+        if self.scope.group.as_ref().is_some_and(|g| g.advisory()) {
+            return Outcome::Open(Open::message("advisory call comparison"));
+        }
+        if let Some(reason) = notes::goal_blocker(goal, complete) {
+            return Outcome::Open(Open::message(reason));
+        }
+        match self.refute(goal) {
+            None => Outcome::Checked(self.used),
+            Some(open) => Outcome::Open(open),
+        }
+    }
+
+    fn refute(&mut self, target: &Term) -> Option<Open> {
+        let saved = self.facts.len();
+        self.facts.append(&mut self.private);
+        let result = ground::refute(&self.scope.theory.env, &self.facts, target);
+        self.facts.truncate(saved);
+        result.err().map(|failure| Open::ground(failure, self.last))
+    }
+
+    // R-POINT-02. Read only the next target, never its later evidence.
+    // Fix its interpretation before an @goal row can use it.
+    fn claim(&self) -> Result<Term> {
+        if let Some(term) = &self.frozen {
+            return Ok(term.clone());
+        }
+        let (pos, statement) = self.claims[self.next];
+        self.scope
+            .theory
+            .formula(statement, &self.scope.locals, pos)
+    }
+
+    pub(super) fn pending(&self) -> Option<(usize, Pos)> {
+        self.claims.get(self.next).map(|(pos, _)| (self.next, *pos))
+    }
+
+    pub(super) fn next_statement(&self) -> Option<(usize, Option<Term>)> {
+        self.pending().map(|(i, _)| (i, self.claim().ok()))
+    }
+
+    // [Gentzen1935I] G. Gentzen, Untersuchungen über das logische
+    // Schließen I (1935), §§II.2.21 and II.3, pp. 185–187.
+    // Compare discharge of a scoped assumption.
+    // Local rule R-POINT-02 discharges ¬P and every dependent row before
+    // publishing P. No private proof step can become a later premise.
+    fn check_statement(&mut self, observe: &mut impl FnMut(Evidence<'_>)) -> Result<Option<Open>> {
+        let claim = self.claim()?;
+        let pos = self.claims[self.next].0;
+        let failure = if super::account(&claim, &mut self.budget).is_err() {
+            Some(Open::message("statement checks exceed the replay budget"))
+        } else if let Some(reason) = notes::goal_blocker(&claim, true) {
+            Some(Open::message(reason))
+        } else {
+            self.refute(&claim)
+        };
+        if let Some(mut open) = failure {
+            open.message = format!("could not establish `close {claim}`. {}", open.message);
+            open.checkpoint = Some((self.next, pos, Some(claim)));
+            return Ok(Some(open));
+        }
+        self.arithmetic.reset_goal(&self.result);
+        self.last = None;
+        self.frozen = None;
+        observe(Evidence::Statement(self.next, &claim));
+        self.facts.push(claim);
+        self.next += 1;
+        Ok(None)
+    }
+
+    fn apply(
+        &mut self,
+        item: &Use,
+        observe: &mut impl FnMut(Evidence<'_>),
+    ) -> std::result::Result<(), UseError> {
+        for name in &item.witnesses {
+            if self.arithmetic.has_label(name) {
+                return Err(item
+                    .pos
+                    .error(format!("'{name}' is already in scope, choose a fresh name"))
+                    .into());
+            }
+        }
+        let instance = self
+            .scope
+            .use_fact(item, &mut self.used, &mut self.budget)?;
+        observe(Evidence::Application(item, &instance, &self.scope.locals));
+        self.applications.push(arithmetic::whole_fact(&instance));
+        self.facts.extend(instance.facts);
+        Ok(())
+    }
+
+    fn derive(
+        &mut self,
+        step: &'p ArithmeticStep,
+        observe: &mut impl FnMut(Evidence<'_>),
+    ) -> std::result::Result<(), UseError> {
+        if self.frozen.is_none()
+            && self.next < self.claims.len()
+            && arithmetic::references_goal(step)
+        {
+            let claim = self.claim().map_err(|error| {
+                step.pos.error(format!(
+                    "cannot use @goal here. Its target must already be in scope. {}",
+                    error.message
+                ))
+            })?;
+            self.arithmetic.reset_goal(&claim);
+            self.frozen = Some(claim);
+        }
+        let value = self
+            .arithmetic
+            .check(&self.scope, &self.applications, step)?;
+        let private = self.arithmetic.depends_on_goal(&step.name);
+        observe(Evidence::Arithmetic(step, &value, private));
+        if private {
+            self.private.push(value);
+        } else {
+            self.facts.push(value);
+        }
+        self.last = Some(step);
+        Ok(())
+    }
+}

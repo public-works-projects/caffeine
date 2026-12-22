@@ -53,8 +53,16 @@ impl Context<'_> {
         let mut locals = self.locals.clone();
         let mut instances = Vec::new();
         let mut labels = Vec::new();
+        let mut established = Vec::new();
         let outcome = self.evaluate_close(proof, goal, |evidence| match evidence {
-            Evidence::Arithmetic(step, term) => {
+            Evidence::Statement(index, term) => {
+                established.push((format!("$check.{index}"), term.to_expr(&reserved)));
+                notes.statement(term, &reserved);
+            }
+            Evidence::Arithmetic(step, term, private) => {
+                if !private {
+                    established.push((step.name.clone(), term.to_expr(&reserved)));
+                }
                 labels.push(step.name.clone());
                 notes.arithmetic(step, term, &reserved);
             }
@@ -71,7 +79,22 @@ impl Context<'_> {
                 notes.observe(item, instance, scope, &reserved);
             }
         })?;
-        let mut exported = self.export(theorem, case, goal, locals, instances);
+        let (check, target) = match &outcome {
+            Outcome::Open(super::Open {
+                checkpoint: Some((index, pos, term)),
+                message,
+                ..
+            }) => {
+                let target = term.as_ref().ok_or_else(|| {
+                    pos.error(format!("Cannot inspect the pending statement. {message}"))
+                })?;
+                (Some(*index), target)
+            }
+            _ => (None, goal),
+        };
+        let mut exported = self.export(theorem, case, target, locals, instances);
+        exported.check = check;
+        exported.hypotheses.extend(established);
         exported.reserved.extend(labels);
         let open = match outcome {
             Outcome::Checked(_) => None,

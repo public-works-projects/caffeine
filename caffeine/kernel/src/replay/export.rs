@@ -26,6 +26,7 @@ impl Context<'_> {
         Obligation {
             theorem: theorem.into(),
             case: case.map(String::from),
+            check: None,
             locals,
             globals: self
                 .theory

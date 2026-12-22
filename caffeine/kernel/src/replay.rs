@@ -3,7 +3,7 @@ mod close;
 mod export;
 mod induction;
 
-pub(super) use close::{collect_cases, collect_group_cases};
+pub(super) use close::{collect_cases, collect_group_cases, scope_at};
 
 use crate::core::{Locals, Term};
 use crate::groups::{Group, Scope};
@@ -99,7 +99,14 @@ fn check_prepared(d: &Decl, proof: &Proof, prepared: Prepared<'_>) -> CheckResul
                 Outcome::Checked(used) => direct.extend(used),
                 Outcome::Open(open) => {
                     first_open.get_or_insert_with(|| OpenGoal {
-                        error: open_error(case, proof.pos, open.message, branch),
+                        error: open_error(
+                            case,
+                            open.checkpoint
+                                .as_ref()
+                                .map_or(proof.pos, |(_, pos, _)| *pos),
+                            open.message,
+                            branch,
+                        ),
                         theorem: d.name.clone(),
                         case: case.map(str::to_owned),
                         assignment: open.assignment,

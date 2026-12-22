@@ -1,6 +1,12 @@
 use super::{CloseCase, Document, Solver, arithmetic, hints, observe, query};
 use crate::parser::{self, Slot};
 use serde_json::{Value, json};
+
+pub(super) struct Edit {
+    pub(super) source: String,
+    pub(super) steps: usize,
+}
+
 pub(super) fn suggest_case(
     source: &str,
     doc: &Document,
@@ -8,12 +14,12 @@ pub(super) fn suggest_case(
     q: &query::Query,
     page: &mut Value,
     solver: &mut Solver<'_>,
-) -> Result<String, String> {
+) -> Result<Edit, String> {
     let goal = &case.goal;
     let slot = doc
         .slots
         .iter()
-        .find(|s| s.theorem == goal.theorem && s.case == goal.case)
+        .find(|slot| slot.matches(goal))
         .ok_or("Missing source span for this case")?;
     if doc.snapshot.is_some() {
         if q.script.is_empty() {
@@ -56,13 +62,16 @@ pub(super) fn suggest_case(
     Ok(edit(source, slot, &lines.lines, page))
 }
 
-fn edit(source: &str, slot: &Slot, lines: &[String], page: &mut Value) -> String {
+fn edit(source: &str, slot: &Slot, lines: &[String], page: &mut Value) -> Edit {
     let mut shown = lines.to_vec();
     if !slot.complete {
         shown.push("close".into());
     }
     page["lines"] = json!(shown);
-    parser::insert(source, slot, lines)
+    Edit {
+        source: parser::insert(source, slot, lines),
+        steps: lines.len(),
+    }
 }
 
 fn arithmetic_working(
