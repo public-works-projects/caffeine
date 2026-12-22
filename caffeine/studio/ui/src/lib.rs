@@ -14,6 +14,7 @@ mod editor;
 mod examples;
 mod facts;
 mod focus;
+mod icons;
 mod layout;
 mod module;
 mod preprocessing;
