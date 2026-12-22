@@ -56,16 +56,22 @@ impl Workspace {
             .with::<SourceEditor>()
             .with::<AnswerEditor>();
         let this = cx.weak_entity();
+        // Deferred: an area may change while the workspace is being updated.
+        let changed: Rc<dyn Fn(&mut App)> = Rc::new(move |cx| {
+            let this = this.clone();
+            cx.defer(move |cx| {
+                let _ = this.update(cx, |this, cx| this.save_soon(cx));
+            });
+        });
+        let ctx = EditorCtx {
+            document,
+            checker,
+            changed: changed.clone(),
+        };
         let env = AreaEnv {
-            ctx: EditorCtx { document, checker },
+            ctx,
             types: Rc::new(types),
-            // Deferred: an area may change while the workspace is being updated.
-            changed: Rc::new(move |cx| {
-                let this = this.clone();
-                cx.defer(move |cx| {
-                    let _ = this.update(cx, |this, cx| this.save_soon(cx));
-                });
-            }),
+            changed,
         };
         register_areas(env.clone(), cx);
         let dock = cx.new(|cx| {

@@ -51,8 +51,8 @@ fn case_block(case: &Case, cx: &App) -> Div {
     let mono = cx.theme().mono_font_family.clone();
     let counts = format!(
         "observations {} · snapshots {}",
-        case.observations(),
-        case.snapshots()
+        case.observations.len(),
+        case.snapshots.len()
     );
     let lines = case.lines.iter().map(|line| div().child(line.clone()));
     let notes = case.notes.iter().map(|note| div().child(note.clone()));

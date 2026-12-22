@@ -47,15 +47,17 @@ pub fn example_source() -> String {
     EXAMPLE.to_owned()
 }
 
+/// Open the studio on `source`, or on the example when there is none.
 #[wasm_bindgen]
-pub fn run() {
+pub fn run(source: Option<String>) {
+    let source = source.unwrap_or_else(|| EXAMPLE.to_owned());
     platform::web_init();
     let platform = Rc::new(WebPlatform::new_with_backend(
         false,
         WebBackendPreference::WebGpu,
     ));
 
-    Application::with_platform(platform).run(|cx| {
+    Application::with_platform(platform).run(move |cx| {
         cx.text_system()
             .add_fonts(vec![
                 Cow::Borrowed(include_bytes!("../../fonts/IBMPlexSans-Regular.ttf")),
@@ -68,8 +70,8 @@ pub fn run() {
         commands::bind_keys(cx);
         theme::apply(UI_FONT, SOURCE_FONT, cx);
 
-        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
-            cx.new(|cx| workspace::Workspace::new(EXAMPLE_NAME, EXAMPLE, window, cx))
+        gpui_kit::open_window(WindowOptions::default(), cx, move |window, cx| {
+            cx.new(|cx| workspace::Workspace::new(EXAMPLE_NAME, &source, window, cx))
         })
         .detach_and_log_err(cx);
     });

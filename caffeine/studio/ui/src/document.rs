@@ -4,7 +4,7 @@
 //! It is owned by the workspace, outside every area. Editors are views onto
 //! it and never own it.
 
-use std::{rc::Rc, time::Duration};
+use std::{cell::Cell, mem, rc::Rc, time::Duration};
 
 use futures::future::{Either, select};
 use gpui_kit::{Context, SharedString, Task};
@@ -39,6 +39,22 @@ pub enum Discovery {
     Failed(String),
 }
 
+/// The solver's latest reply and whether the text has changed since.
+pub struct Observed<'a> {
+    pub reply: &'a Suggestion,
+    pub stale: bool,
+}
+
+/// Held by a view that shows the solver's cases whether or not a goal is
+/// open. While one is held, every change of the text is put to the solver.
+pub struct Watch(Rc<Cell<usize>>);
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        self.0.set(self.0.get() - 1);
+    }
+}
+
 pub struct Document {
     name: SharedString,
     source: SharedString,
@@ -50,6 +66,9 @@ pub struct Document {
     /// stale reply never becomes the answer.
     _check: Option<Task<()>>,
     discovery: Discovery,
+    /// The reply for an older text, kept until a newer one arrives.
+    outdated: Option<Suggestion>,
+    watchers: Rc<Cell<usize>>,
     solver: Solver,
     /// The suggestion in flight, for the text the last check found open.
     _discover: Option<Task<()>>,
@@ -74,6 +93,8 @@ impl Document {
             checker,
             _check: None,
             discovery: Discovery::Idle,
+            outdated: None,
+            watchers: Rc::default(),
             solver: Solver::default(),
             _discover: None,
         };
@@ -99,6 +120,29 @@ impl Document {
 
     pub fn discovery(&self) -> &Discovery {
         &self.discovery
+    }
+
+    pub fn observed(&self) -> Option<Observed<'_>> {
+        match &self.discovery {
+            Discovery::Answered(reply) => Some(Observed {
+                reply,
+                stale: false,
+            }),
+            _ => (self.outdated.as_ref()).map(|reply| Observed { reply, stale: true }),
+        }
+    }
+
+    /// Register a view of the solver's cases. If the current text has been
+    /// checked and the solver was not asked about it, it is asked now.
+    pub fn watch(&mut self, cx: &mut Context<Self>) -> Watch {
+        self.watchers.set(self.watchers.get() + 1);
+        let checked = matches!(self.state, CheckState::Answered(_));
+        if checked && matches!(self.discovery, Discovery::Idle) {
+            let (source, revision) = self.text();
+            self.discover(source, revision, cx);
+            cx.notify();
+        }
+        Watch(self.watchers.clone())
     }
 
     /// Replace the text. Setting the text it already has changes nothing and
@@ -134,7 +178,8 @@ impl Document {
                     Ok(reply) => CheckState::Answered(reply),
                     Err(message) => CheckState::Failed(message),
                 };
-                if matches!(&this.state, CheckState::Answered(reply) if reply.is_open()) {
+                let open = matches!(&this.state, CheckState::Answered(reply) if reply.is_open());
+                if open || this.watchers.get() > 0 {
                     this.discover(source, revision, cx);
                 }
                 cx.notify();
@@ -153,11 +198,13 @@ impl Document {
         if matches!(self.discovery, Discovery::Pending) {
             self.solver.discard();
         }
-        self.discovery = Discovery::Idle;
+        if let Discovery::Answered(reply) = mem::replace(&mut self.discovery, Discovery::Idle) {
+            self.outdated = Some(reply);
+        }
         self._discover = None;
     }
 
-    /// Ask Z3 about `source`, which the checker has just found open. The
+    /// Ask Z3 about `source`, which the checker has just answered for. The
     /// check was debounced, so this follows the same pause in typing.
     fn discover(&mut self, source: SharedString, revision: u64, cx: &mut Context<Self>) {
         self.discovery = Discovery::Pending;
@@ -188,7 +235,10 @@ impl Document {
             self.solver.discard();
         }
         self.discovery = match answer {
-            Ok(reply) => Discovery::Answered(reply),
+            Ok(reply) => {
+                self.outdated = None;
+                Discovery::Answered(reply)
+            }
             Err(message) => Discovery::Failed(message),
         };
         cx.notify();

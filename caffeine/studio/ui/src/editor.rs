@@ -17,6 +17,8 @@ use crate::{document::Document, module::Module};
 pub struct EditorCtx {
     pub document: Entity<Document>,
     pub checker: Option<Rc<Module>>,
+    /// A view calls this when what its `save` returns has changed.
+    pub changed: Rc<dyn Fn(&mut App)>,
 }
 
 /// One editor type. Every type is equal: any of them can fill any area, any

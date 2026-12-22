@@ -1,6 +1,6 @@
 //! The solver's reply, as the worker serialises it. No language logic here.
 
-use serde::{Deserialize, de::IgnoredAny};
+use serde::Deserialize;
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct Suggestion {
@@ -15,7 +15,7 @@ pub struct Suggestion {
     pub solver_failed: bool,
 }
 
-/// One case of one theorem. Only the parts the answer shows are kept.
+/// One case of one theorem. Only the parts some view shows are kept.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Case {
     pub theorem: String,
@@ -31,24 +31,43 @@ pub struct Case {
     pub notes: Vec<String>,
     #[serde(default)]
     pub dependencies: Vec<String>,
+    /// The case's query as Caffeine text.
     #[serde(default)]
-    observations: Vec<IgnoredAny>,
+    pub query: String,
+    /// The same query as the SMT-LIB script the solver is given.
     #[serde(default)]
-    snapshots: Vec<IgnoredAny>,
+    pub smt: String,
+    /// Where each assertion of the query comes from, in order.
+    #[serde(default)]
+    pub origins: Vec<String>,
+    #[serde(default)]
+    pub warnings: Vec<String>,
+    /// Everything Z3 reported while it ran, in order, in words.
+    #[serde(default)]
+    pub observations: Vec<String>,
+    /// The assertions as Z3 held them at each stage; empty when it was not asked.
+    #[serde(default)]
+    pub snapshots: Vec<Snapshot>,
+}
+
+/// The assertions inside Z3 at one stage, in two renderings.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Snapshot {
+    pub name: String,
+    /// The text, or the reason there is none when `ordered_error` is set.
+    #[serde(default)]
+    pub ordered: String,
+    pub ordered_error: Option<String>,
+    #[serde(default)]
+    pub compact: String,
+    pub compact_error: Option<String>,
+    /// How the assertions differ from the stage before.
+    #[serde(default)]
+    pub changes: Vec<String>,
 }
 
 impl Suggestion {
     pub fn parse(json: &str) -> Result<Self, String> {
         serde_json::from_str(json).map_err(|err| format!("unreadable reply: {err}"))
-    }
-}
-
-impl Case {
-    pub fn observations(&self) -> usize {
-        self.observations.len()
-    }
-
-    pub fn snapshots(&self) -> usize {
-        self.snapshots.len()
     }
 }
