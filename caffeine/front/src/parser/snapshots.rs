@@ -25,7 +25,7 @@ pub(super) fn candidate(tokens: &[Token<'_>]) -> bool {
         && !tokens[..theorem].iter().any(|t| {
             matches!(
                 t.kind,
-                Kind::Word("def" | "rule" | "spec" | "proof" | "postulate" | "todo")
+                Kind::Word("def" | "rule" | "spec" | "proof" | "postulate" | "todo" | "defined")
             )
         })
 }

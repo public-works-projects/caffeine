@@ -1,13 +1,15 @@
 use caffeine_kernel::syntax::{Decl, DeclKind, Error, Expr, Pos, Proof, ProofKind};
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{Kind, Parser};
+use super::{Kind, Parser, defined::DefinitionGroup};
 
 #[derive(Default)]
 struct Specs {
-    names: BTreeSet<String>,
+    names: BTreeMap<String, usize>,
     positions: Vec<usize>,
     justifications: BTreeMap<String, Justification>,
+    functions: BTreeSet<usize>,
+    definitions: Vec<DefinitionGroup>,
 }
 
 struct Justification {
@@ -19,6 +21,7 @@ enum JustificationKind {
     Proof { open: usize, end: usize },
     Postulate,
     Todo,
+    Defined,
 }
 
 pub(super) fn read_file(parser: &mut Parser<'_>) -> Result<(), Error> {
@@ -27,7 +30,11 @@ pub(super) fn read_file(parser: &mut Parser<'_>) -> Result<(), Error> {
         match parser.current().kind {
             Kind::Word("spec") => specs.statement(parser)?,
             Kind::Word("proof" | "postulate" | "todo") => specs.justification(parser)?,
+            Kind::Word("defined") => specs.definition(parser)?,
             _ => {
+                if parser.at(Kind::Word("function")) {
+                    specs.functions.insert(parser.document.decls.len());
+                }
                 let decl = parser.declaration()?;
                 parser.document.decls.push(decl);
             }
@@ -41,10 +48,11 @@ pub(super) fn read_file(parser: &mut Parser<'_>) -> Result<(), Error> {
 impl Specs {
     fn statement(&mut self, parser: &mut Parser<'_>) -> Result<(), Error> {
         let decl = parser.specification()?;
-        if !self.names.insert(decl.name.clone()) {
+        let index = parser.document.decls.len();
+        if self.names.insert(decl.name.clone(), index).is_some() {
             return Err(decl.pos.error(format!("duplicate spec `{}`", decl.name)));
         }
-        self.positions.push(parser.document.decls.len());
+        self.positions.push(index);
         parser.document.decls.push(decl);
         Ok(())
     }
@@ -63,39 +71,68 @@ impl Specs {
             _ => unreachable!("justification keyword checked"),
         };
         parser.statement_break(start.indent)?;
-        let justification = Justification {
-            pos: start.pos,
-            kind,
-        };
+        self.add_justification(name, start.pos, kind)
+    }
+
+    fn definition(&mut self, parser: &mut Parser<'_>) -> Result<(), Error> {
+        let group = DefinitionGroup::read(parser)?;
+        for name in &group.clauses {
+            self.add_justification(name.clone(), group.pos, JustificationKind::Defined)?;
+        }
+        self.definitions.push(group);
+        Ok(())
+    }
+
+    fn add_justification(
+        &mut self,
+        name: String,
+        pos: Pos,
+        kind: JustificationKind,
+    ) -> Result<(), Error> {
+        let justification = Justification { pos, kind };
         if self
             .justifications
             .insert(name.clone(), justification)
             .is_some()
         {
-            return Err(start
-                .pos
-                .error(format!("spec `{name}` already has a justification")));
+            return Err(pos.error(format!("spec `{name}` already has a justification")));
         }
         Ok(())
     }
 
     fn finish(mut self, parser: &mut Parser<'_>) -> Result<(), Error> {
         for (name, justification) in &self.justifications {
-            if !self.names.contains(name) {
+            if !self.names.contains_key(name) {
                 return Err(justification.pos.error(format!("no spec named `{name}`")));
             }
         }
+        for group in self.definitions {
+            let (index, kind) =
+                group.lower(&parser.document.decls, &self.functions, &self.names)?;
+            parser.document.decls[index].kind = kind;
+        }
         let end = parser.index;
+        let mut consumed = BTreeSet::new();
         for index in self.positions {
             let decl = &parser.document.decls[index];
             let justification = self.justifications.remove(&decl.name).ok_or_else(|| {
                 decl.pos.error(format!(
-                    "spec `{}` needs a proof, postulate or todo",
+                    "spec `{}` needs a proof, postulate or todo, or membership in a definition group",
                     decl.name
                 ))
             })?;
-            parser.justify(index, justification)?;
+            if matches!(justification.kind, JustificationKind::Defined) {
+                consumed.insert(index);
+            } else {
+                parser.justify(index, justification)?;
+            }
         }
+        let mut index = 0;
+        parser.document.decls.retain(|_| {
+            let keep = !consumed.contains(&index);
+            index += 1;
+            keep
+        });
         parser.index = end;
         Ok(())
     }
@@ -198,6 +235,7 @@ impl Parser<'_> {
                 pos: item.pos,
                 kind: ProofKind::Todo,
             },
+            JustificationKind::Defined => unreachable!("definition members are lowered as a group"),
             JustificationKind::Proof { open, end } => {
                 self.index = open;
                 let anchor = self.bump();

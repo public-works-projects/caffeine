@@ -1,5 +1,6 @@
 //! Parser for the source and snapshot notation used by `close`.
 mod declarations;
+mod defined;
 mod edits;
 mod expressions;
 mod facts;
@@ -269,6 +270,8 @@ pub fn reserved(word: &str) -> bool {
             | "proof"
             | "postulate"
             | "todo"
+            | "defined"
+            | "by"
             | "allow"
             | "show"
             | "trigger"
