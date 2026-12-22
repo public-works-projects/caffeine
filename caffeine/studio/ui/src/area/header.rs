@@ -21,6 +21,10 @@ use crate::commands::{
 use crate::document::Document;
 use crate::editor::{Control, EditorTypes};
 use crate::examples;
+use crate::icons::{self, Kind};
+
+/// Where the built site keeps the credits of the bundled icons.
+const CREDITS: &str = "./icon-credits.txt";
 
 /// How much of the window's height the area menu may take.
 const MENU_SHARE: f32 = 0.85;
@@ -75,12 +79,19 @@ fn returning(mut control: Control, editor: &FocusHandle) -> Control {
     control
 }
 
+/// An example's menu entry: the icon of a text, then what loading it says.
+fn example_label(name: &str, window: &Window) -> Div {
+    (div().flex().items_center().gap_x_2())
+        .child(icons::icon("kind", Kind::Example, window).mt_0())
+        .child(format!("Load example: {name}"))
+}
+
 /// Every example after the first, which has a command and a key of its own.
 fn example_items(menu: PopupMenu, document: &Entity<Document>) -> PopupMenu {
     let rest = examples::ALL.iter().enumerate().skip(examples::FIRST + 1);
     let menu = rest.fold(menu, |menu, (index, (name, _, _))| {
         let document = document.clone();
-        let item = PopupMenuItem::new(format!("Load example: {name}"));
+        let item = PopupMenuItem::element(move |window, _| example_label(name, window));
         menu.item(item.on_click(move |_, _, cx| examples::load(&document, index, cx)))
     });
     // Not a text: the solver's views show it and the text stays as it is.
@@ -199,8 +210,13 @@ impl Area {
                 .menu("Reset layout", Box::new(ResetLayout))
                 .separator()
                 .label("Examples")
-                .menu("Load example: twice", Box::new(LoadExample));
+                .menu_element(Box::new(LoadExample), |window, _| {
+                    example_label("twice", window)
+                });
+                // The icons' authors and licences, as the site serves them.
                 example_items(menu, &document)
+                    .separator()
+                    .link("Icon credits", CREDITS)
             })
     }
 

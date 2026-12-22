@@ -6,6 +6,7 @@ use gpui_kit::{component::ActiveTheme, prelude::*, *};
 use crate::{
     cases,
     focus::Focus,
+    icons::{self, Kind},
     recursion::{Group, Row},
 };
 
@@ -14,7 +15,7 @@ const CHECKED: &str = "Checked as it stands: no edit is offered.";
 
 /// With a focus, its calls are marked and the groups it is no member of
 /// are dimmed.
-pub fn group(group: &Group, focus: Option<&Focus>, cx: &App) -> Div {
+pub fn group(group: &Group, focus: Option<&Focus>, window: &Window, cx: &App) -> Div {
     let member = focus.map(|focus| group.members.contains(&focus.spec));
     let held = |row: &Row| {
         let held = focus.map(|focus| focus.holds(&row.caller, row.case.as_deref()));
@@ -31,7 +32,7 @@ pub fn group(group: &Group, focus: Option<&Focus>, cx: &App) -> Div {
     let rows = match &group.rows {
         Some(rows) if rows.is_empty() => vec![dim("No call within the group.", cx)],
         Some(rows) => (rows.iter())
-            .map(|row| cases::marked(call(group, row, cx), held(row), cx))
+            .map(|row| cases::marked(call(group, row, window, cx), held(row), cx))
             .collect(),
         None => vec![dim("The call table is unavailable.", cx)],
     };
@@ -72,7 +73,7 @@ fn dim(text: &'static str, cx: &App) -> Div {
 
 /// A call: who calls whom and where, then for each argument of the callee
 /// how it compares with each parameter of the caller.
-fn call(group: &Group, row: &Row, cx: &App) -> Div {
+fn call(group: &Group, row: &Row, window: &Window, cx: &App) -> Div {
     let theme = cx.theme();
     let mut place = match &row.case {
         Some(case) => format!("case {case} · line {}", row.line),
@@ -106,6 +107,7 @@ fn call(group: &Group, row: &Row, cx: &App) -> Div {
         .flex_col()
         .child(
             (div().flex().flex_wrap().gap_x_2())
+                .child(icons::icon("kind", Kind::Decrease, window))
                 .child(format!("{} → {}", row.caller, row.callee))
                 .child(div().text_color(theme.muted_foreground).child(place)),
         )

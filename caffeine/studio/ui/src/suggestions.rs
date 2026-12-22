@@ -15,6 +15,7 @@ use crate::{
     cases::{self, Tone},
     document::Document,
     editor::{Editor, EditorCtx},
+    icons::{self, Kind},
     suggestion::{ArithmeticOrigin, Case, Suggestion},
 };
 
@@ -68,7 +69,12 @@ fn came_from(origin: &ArithmeticOrigin) -> String {
 }
 
 /// One case: its verdict and counts on a line, then its lines and notes.
-fn case_block(case: &Case, cx: &App) -> Div {
+fn case_block(case: &Case, window: &Window, cx: &App) -> Div {
+    // What the page is after: a statement on the way, or the arm's result.
+    let after_what = match case.check_index {
+        Some(_) => Kind::StatementGoal,
+        None => Kind::Goal,
+    };
     let theme = cx.theme();
     let verdict = match case.solver.is_empty() {
         true => "Z3 was not asked",
@@ -98,6 +104,7 @@ fn case_block(case: &Case, cx: &App) -> Div {
         .flex_col()
         .child(
             (div().flex().flex_wrap().gap_x_2())
+                .child(icons::icon("kind", after_what, window))
                 .child(heading)
                 .children(cases::raw_answer(case).map(|(raw, _)| cases::raw(raw, cx))),
         )
@@ -206,7 +213,7 @@ impl SuggestionsEditor {
 }
 
 impl Render for SuggestionsEditor {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let document = self.document.clone();
         let document = document.read(cx);
         let mut notes = cases::standing(document);
@@ -226,7 +233,7 @@ impl Render for SuggestionsEditor {
         let blocks: Vec<Div> = (open.iter())
             .map(|case| {
                 let held = focus.map(|focus| focus.holds(&case.theorem, Some(&case.name)));
-                cases::marked(case_block(case, cx), held, cx)
+                cases::marked(case_block(case, window, cx), held, cx)
             })
             .collect();
         let stale = observed.as_ref().is_some_and(|observed| observed.stale);

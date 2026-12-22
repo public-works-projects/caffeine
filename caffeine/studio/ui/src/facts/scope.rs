@@ -7,7 +7,10 @@
 use gpui_kit::{component::ActiveTheme, prelude::*, *};
 
 use super::FactsEditor;
-use crate::focus::{Scope, Span};
+use crate::{
+    focus::{Scope, Span},
+    icons::{self, Kind},
+};
 
 /// Said beside a fact that is working towards the goal only.
 const PRIVATE: &str = "private working";
@@ -56,7 +59,7 @@ impl FactsEditor {
     }
 
     /// The three lists of one scope.
-    pub(super) fn lists(&self, scope: &Scope, cx: &mut Context<Self>) -> Vec<Div> {
+    pub(super) fn lists(&self, scope: &Scope, window: &Window, cx: &mut Context<Self>) -> Vec<Div> {
         let (mono, dim, warning) = {
             let theme = cx.theme();
             (
@@ -65,19 +68,17 @@ impl FactsEditor {
                 theme.warning,
             )
         };
-        let kind = |kind: &str| {
-            div()
-                .w(px(72.))
-                .flex_none()
-                .text_color(dim)
-                .child(kind.to_owned())
+        // A kind without a drawing of its own is named as the language names it.
+        let kind = |kind: Kind, word: &str| match kind {
+            Kind::Unknown => icons::named("kind", kind, word.to_owned(), window),
+            kind => icons::icon("kind", kind, window),
         };
         let facts = scope.facts.iter().enumerate().map(|(at, fact)| {
             let label = fact.label.clone().map(|label| div().child(label));
             let text = div().font_family(mono.clone()).child(fact.text.clone());
             (self
                 .row(("fact", at), fact.span, cx)
-                .child(kind(&fact.kind)))
+                .child(kind(Kind::of_fact(&fact.kind), &fact.kind)))
             .children(label)
             // Dimmed and tagged: later steps may not use it.
             .child(text.when(fact.local_to_goal, |text| text.text_color(dim)))
@@ -89,14 +90,18 @@ impl FactsEditor {
         let facts: Vec<_> = facts.collect();
         let goals = scope.goals.iter().enumerate().map(|(at, goal)| {
             let which = goal.check_index.map(|index| format!("check {}", index + 1));
-            (self.row(("goal", at), None, cx).child(kind(&goal.kind)))
-                .children(which.map(|which| div().child(which)))
-                .child(div().font_family(mono.clone()).child(goal.text.clone()))
+            (self
+                .row(("goal", at), None, cx)
+                .child(kind(Kind::of_goal(&goal.kind), &goal.kind)))
+            .children(which.map(|which| div().child(which)))
+            .child(div().font_family(mono.clone()).child(goal.text.clone()))
         });
         let goals: Vec<_> = goals.collect();
         let allows = scope.allows.iter().enumerate().map(|(at, allow)| {
             let name = div().font_family(mono.clone()).child(allow.name.clone());
-            self.row(("allow", at), Some(allow.span), cx).child(name)
+            (self.row(("allow", at), Some(allow.span), cx))
+                .child(icons::icon("kind", Kind::Allowed, window))
+                .child(name)
         });
         let allows: Vec<_> = allows.collect();
         vec![

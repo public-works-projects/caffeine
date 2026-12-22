@@ -12,6 +12,7 @@ use crate::{
     cases::{self, Notes, Tone},
     document::{CheckState, Document},
     editor::{Editor, EditorCtx},
+    icons::{self, Kind},
     reply::{Diagnostic, Reply, Spec},
 };
 
@@ -55,12 +56,13 @@ fn waiting(state: &CheckState) -> Option<(String, Tone)> {
     }
 }
 
-/// The verdict with its summary, or with the diagnostic and where it points.
-fn verdict(reply: &Reply, notes: &mut Notes) {
-    let tone = if reply.checked {
-        Tone::Good
-    } else {
-        Tone::Danger
+/// The verdict as a headline with its kind, and the diagnostic's message
+/// when there is one.
+fn verdict(reply: &Reply) -> (Kind, String, Option<String>) {
+    let kind = match (reply.checked, reply.is_open()) {
+        (true, _) => Kind::Checked,
+        (false, true) => Kind::Open,
+        (false, false) => Kind::Rejected,
     };
     match &reply.error {
         None => {
@@ -70,12 +72,12 @@ fn verdict(reply: &Reply, notes: &mut Notes) {
                 1 => line.push_str(" · 1 warning"),
                 count => line.push_str(&format!(" · {count} warnings")),
             }
-            notes.push((line, tone));
+            (kind, line, None)
         }
         Some(error) => {
             let at = format!("line {}, column {}", error.line, error.column);
-            notes.push((format!("{} · {at}", reply.headline()), tone));
-            notes.push((error.message.clone(), Tone::Plain));
+            let line = format!("{} · {at}", reply.headline());
+            (kind, line, Some(error.message.clone()))
         }
     }
 }
@@ -92,31 +94,39 @@ fn warnings(reply: &Reply, notes: &mut Notes) {
 
 /// What the whole text assumes and what it leaves unfinished, set after
 /// the specs, each of which says the same of itself.
-fn totals(reply: &Reply) -> Notes {
-    let mut notes = Notes::new();
+fn totals(reply: &Reply) -> Vec<(Kind, String)> {
     let lists = [
-        ("Assumptions (postulates", &reply.postulates),
-        ("Unfinished (todo", &reply.todo),
+        (
+            Kind::Postulate,
+            "Assumptions (postulates",
+            &reply.postulates,
+        ),
+        (Kind::Todo, "Unfinished (todo", &reply.todo),
     ];
-    for (heading, names) in lists {
-        if !names.is_empty() {
-            let line = format!("{heading}, {}): {}", names.len(), names.join(", "));
-            notes.push((line, Tone::Plain));
-        }
-    }
-    notes
+    let lists = lists.into_iter().filter(|(_, _, names)| !names.is_empty());
+    let line = |(kind, heading, names): (Kind, &str, &Vec<String>)| {
+        let line = format!("{heading}, {}): {}", names.len(), names.join(", "));
+        (kind, line)
+    };
+    lists.map(line).collect()
 }
 
 /// What one spec rests on, to set after its statement.
-fn rests_on(spec: &Spec) -> Option<String> {
-    let mut parts = Vec::new();
-    if !spec.postulates.is_empty() {
-        parts.push(format!("assumes {}", spec.postulates.join(", ")));
-    }
-    if !spec.todo.is_empty() {
-        parts.push(format!("unfinished {}", spec.todo.join(", ")));
-    }
-    (!parts.is_empty()).then(|| parts.join(" · "))
+fn rests_on(spec: &Spec) -> Vec<(Kind, String)> {
+    let lists = [
+        (Kind::Postulate, "assumes", &spec.postulates),
+        (Kind::Todo, "unfinished", &spec.todo),
+    ];
+    let lists = lists.into_iter().filter(|(_, _, names)| !names.is_empty());
+    let part = |(kind, word, names): (Kind, &str, &Vec<String>)| {
+        (kind, format!("{word} {}", names.join(", ")))
+    };
+    lists.map(part).collect()
+}
+
+/// A row that starts with its kind's icon.
+fn row(at: usize, kind: Kind, window: &Window) -> Stateful<Div> {
+    (div().id(("row", at)).flex().flex_wrap().gap_x_2()).child(icons::icon("kind", kind, window))
 }
 
 impl AnswerEditor {
@@ -161,44 +171,62 @@ impl AnswerEditor {
 }
 
 impl Render for AnswerEditor {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let error =
             (self.document.read(cx).answered()).and_then(|answered| answered.reply.error.clone());
         let arms = error.and_then(|error| self.arms(&error, cx));
         let document = self.document.read(cx);
         let answered = document.answered();
         let mut notes: Notes = waiting(document.state()).into_iter().collect();
+        let mut headline = None;
+        // After the headline and the open arms: the area is short and the
+        // message is long.
+        let mut after = Notes::new();
         if let Some(answered) = &answered {
             if answered.stale {
                 notes.push(("stale: from an older text".to_owned(), Tone::Warning));
             }
-            verdict(answered.reply, &mut notes);
-            warnings(answered.reply, &mut notes);
+            let (kind, line, message) = verdict(answered.reply);
+            let color = match kind {
+                Kind::Checked => cx.theme().success,
+                _ => cx.theme().danger,
+            };
+            headline = Some(
+                row(0, kind, window)
+                    .px_2()
+                    .pt_1()
+                    .text_color(color)
+                    .child(line),
+            );
+            after.extend(message.map(|message| (message, Tone::Plain)));
+            warnings(answered.reply, &mut after);
         }
-        // The open arms come straight after the headline: the area is short
-        // and the message is long.
-        let headline = (notes.iter()).position(|(_, tone)| matches!(tone, Tone::Danger));
-        let after = match (&arms, headline) {
-            (Some(_), Some(headline)) => notes.split_off(headline + 1),
-            _ => Notes::new(),
-        };
-        let totals: Notes = (answered.iter())
-            .flat_map(|answered| totals(answered.reply))
-            .collect();
         let (mono, dim) = (
             cx.theme().mono_font_family.clone(),
             cx.theme().muted_foreground,
         );
+        let totals = answered.iter().flat_map(|answered| totals(answered.reply));
+        let totals = totals
+            .enumerate()
+            .map(|(at, (kind, line))| row(at, kind, window).child(line));
+        let totals: Vec<_> = totals.collect();
         let specs = answered.iter().flat_map(|answered| &answered.reply.specs);
-        let specs = specs.map(|spec| {
+        let specs = specs.enumerate().map(|(at, spec)| {
             let statement = div()
                 .font_family(mono.clone())
                 .child(spec.statement.clone());
-            (div().flex().flex_wrap().gap_x_2())
+            let rests = rests_on(spec)
+                .into_iter()
+                .enumerate()
+                .map(|(at, (kind, rests))| {
+                    row(at, kind, window).gap_x_1().text_color(dim).child(rests)
+                });
+            row(at, Kind::Spec, window)
                 .child(format!("spec {}", spec.name))
                 .child(statement)
-                .children(rests_on(spec).map(|rests| div().text_color(dim).child(rests)))
+                .children(rests)
         });
+        let specs: Vec<_> = specs.collect();
         let stale = answered.as_ref().is_some_and(|answered| answered.stale);
         div()
             .id("answer")
@@ -206,13 +234,16 @@ impl Render for AnswerEditor {
             .size_full()
             .text_xs()
             .when(stale, |pane| pane.opacity(0.5))
-            .child(cases::block(notes, cx).border_b_0())
+            .when(!notes.is_empty(), |pane| {
+                pane.child(cases::block(notes, cx).border_b_0())
+            })
+            .children(headline)
             .children(arms)
             .when(!after.is_empty(), |pane| {
                 pane.child(cases::block(after, cx).border_b_0())
             })
             .child(div().flex().flex_col().px_2().children(specs))
-            .child(cases::block(totals, cx).border_b_0())
+            .child(div().flex().flex_col().px_2().py_1().children(totals))
             // The area is often short: the bar shows there is more below.
             .overflow_y_scrollbar()
     }

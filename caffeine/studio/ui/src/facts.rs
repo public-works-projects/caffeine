@@ -177,7 +177,7 @@ fn standing(document: &Document, notes: &mut Notes) {
 }
 
 impl Render for FactsEditor {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (scope, old) = {
             let document = self.document.read(cx);
             let scope = document.scope().cloned();
@@ -187,7 +187,7 @@ impl Render for FactsEditor {
             )
         };
         let lists = scope
-            .map(|scope| self.lists(&scope, cx))
+            .map(|scope| self.lists(&scope, window, cx))
             .unwrap_or_default();
         let document = self.document.read(cx);
         let mut notes = Notes::new();
