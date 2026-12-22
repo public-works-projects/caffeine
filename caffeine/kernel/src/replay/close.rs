@@ -1,4 +1,5 @@
 //! Independent ground refutation of typed source obligations.
+mod arithmetic;
 mod inspect;
 mod notes;
 #[cfg(test)]
@@ -9,7 +10,7 @@ pub(crate) use inspect::{collect_cases, collect_group_cases};
 
 use super::Context;
 use crate::core::{Locals, Term, ground};
-use crate::syntax::{Error, Proof, ProofKind, Use};
+use crate::syntax::{ArithmeticStep, Error, Proof, ProofKind, Use};
 use crate::{GroundAssignment, Names, Result};
 
 const USE_NODES: usize = 500_000;
@@ -45,6 +46,11 @@ impl Open {
     }
 }
 
+enum Evidence<'a> {
+    Application(&'a Use, &'a Instance, &'a Locals),
+    Arithmetic(&'a ArithmeticStep, &'a Term),
+}
+
 struct Instance {
     arguments: Vec<Term>,
     facts: Vec<Term>,
@@ -52,19 +58,24 @@ struct Instance {
 
 impl Context<'_> {
     pub(super) fn close_outcome(&self, proof: &Proof, goal: &Term) -> Result<Outcome> {
-        self.evaluate_close(proof, goal, |_, _, _| {})
+        self.evaluate_close(proof, goal, |_| {})
     }
 
     fn evaluate_close(
         &self,
         proof: &Proof,
         goal: &Term,
-        observe: impl FnMut(&Use, &Instance, &Locals),
+        observe: impl FnMut(Evidence<'_>),
     ) -> Result<Outcome> {
-        let ProofKind::Close { uses, complete } = &proof.kind else {
+        let ProofKind::Close {
+            uses,
+            complete,
+            arithmetic,
+        } = &proof.kind
+        else {
             return Err(proof.pos.error("expected a close proof"));
         };
-        match self.try_close(goal, uses, *complete, observe)? {
+        match self.try_close(goal, uses, arithmetic, *complete, observe)? {
             Outcome::Open(mut open) => {
                 open.message = self.explain_open(open.message);
                 Ok(Outcome::Open(open))
@@ -77,8 +88,9 @@ impl Context<'_> {
         &self,
         goal: &Term,
         uses: &[Use],
+        steps: &[ArithmeticStep],
         complete: bool,
-        mut observe: impl FnMut(&Use, &Instance, &Locals),
+        mut observe: impl FnMut(Evidence<'_>),
     ) -> Result<Outcome> {
         let mut scope = self.clone();
         let advisory = self.group.as_ref().is_some_and(|group| group.advisory());
@@ -90,10 +102,14 @@ impl Context<'_> {
             .collect();
         let mut used = Names::new();
         let mut budget = USE_NODES;
+        let mut references = Vec::new();
         for item in uses {
             match scope.use_fact(item, &mut used, &mut budget) {
                 Ok(instance) => {
-                    observe(item, &instance, &scope.locals);
+                    observe(Evidence::Application(item, &instance, &scope.locals));
+                    if !steps.is_empty() {
+                        references.push(arithmetic::whole_fact(&instance));
+                    }
                     facts.extend(instance.facts);
                 }
                 Err(UseError::Malformed(err)) => return Err(err),
@@ -111,6 +127,17 @@ impl Context<'_> {
         }
         if advisory {
             return Ok(Outcome::Open(Open::message("advisory call comparison")));
+        }
+        if !steps.is_empty() {
+            match arithmetic::check(&scope, goal, steps, &references, &mut facts, &mut observe) {
+                Ok(()) => (),
+                Err(UseError::Malformed(e)) => return Err(e),
+                Err(UseError::Limit) => {
+                    return Ok(Outcome::Open(Open::message(
+                        "arithmetic certificate exceeds the checking budget",
+                    )));
+                }
+            }
         }
         if let Some(reason) = notes::goal_blocker(goal, complete) {
             return Ok(Outcome::Open(Open::message(reason)));

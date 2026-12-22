@@ -2,6 +2,7 @@
 
 #include "close.h"
 #include "snapshot.h"
+#include "typed_events.h"
 #include "api/api_context.h"
 #include "api/z3.h"
 #include "ast/ast_smt2_pp.h"
@@ -11,11 +12,11 @@
 #include "solver/solver.h"
 
 #include <atomic>
-#include <charconv>
 #include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace {
 using caffeine::outcome;
@@ -24,24 +25,6 @@ std::atomic<bool> started = false;
 
 constexpr size_t max_items = 8192;
 constexpr size_t max_bytes = 4 * 1024 * 1024;
-constexpr std::string_view close_prefix = "; caffeine-close\n";
-
-unsigned close_rlimit(std::string_view query) {
-    query.remove_prefix(close_prefix.size());
-    constexpr std::string_view prefix = "; rlimit ";
-    if (!query.starts_with(prefix))
-        return 1000000;
-    query.remove_prefix(prefix.size());
-    const auto eol = query.find('\n');
-    if (eol == std::string_view::npos)
-        throw std::runtime_error("missing newline after close rlimit");
-    const auto* end = query.data() + eol;
-    unsigned limit = 0;
-    const auto parsed = std::from_chars(query.data(), end, limit);
-    if (parsed.ec != std::errc{} || parsed.ptr != end || limit == 0)
-        throw std::runtime_error("close rlimit must be a nonzero unsigned integer");
-    return limit;
-}
 
 const char* name(outcome reason) {
     switch (reason) {
@@ -69,6 +52,12 @@ struct capture {
     size_t event_bytes = 0;
     bool recording = false;
     bool truncated = false;
+    bool polymorphic = false;
+    std::vector<caffeine::snapshot_writer::range> parsed_ranges{};
+
+    caffeine::typed_events typed() const {
+        return {context, max_bytes - snapshot_bytes - event_bytes};
+    }
     const char* error = nullptr;
 
     void event(const std::string& value) {
@@ -127,21 +116,28 @@ void record(ast_manager* expected, Read&& read) noexcept {
 template <typename Read>
 void record_event(ast_manager* expected, Read&& read) noexcept {
     if (active && !active->truncated)
-        record(expected, read);
+        record(expected, [&](capture& state) {
+            try { read(state); }
+            catch (std::length_error const&) { state.truncated = true; }
+        });
 }
 
 template <typename Item>
-void record_snapshot(ast_manager& owner, unsigned count, Item&& item) noexcept {
+void record_snapshot(ast_manager& owner, unsigned count, Item&& item, bool parsed = false) noexcept {
     record(&owner, [&](capture& state) {
         caffeine::snapshot_writer writer(state.context, max_bytes - state.snapshot_bytes);
-        for (unsigned i = 0; i < count; ++i)
-            writer.append(*item(i));
+        for (unsigned i = 0; i < count; ++i) {
+            auto range = writer.append(*item(i));
+            if (parsed && i < max_items)
+                state.parsed_ranges.push_back(range);
+        }
         state.snapshot(writer.finish());
+        state.polymorphic |= writer.polymorphic();
     });
 }
 
 void on_parsed(ast_manager& owner, unsigned count, expr* const* formulas) noexcept {
-    record_snapshot(owner, count, [&](unsigned i) { return formulas[i]; });
+    record_snapshot(owner, count, [&](unsigned i) { return formulas[i]; }, true);
 }
 
 void on_solver_snapshot(solver const& solver) noexcept {
@@ -153,17 +149,46 @@ void on_substitution(char const* action, ast_manager& owner, quantifier const& q
                      unsigned binder, expr const& term) noexcept {
     record_event(&owner, [&](capture& state) {
         const auto qid = quant.get_qid();
-        if (qid.is_null() || qid.is_numerical())
-            return;
         if (binder >= quant.get_num_decls()) {
             on_fault("invalid observed quantifier binder");
             return;
         }
+        if (state.polymorphic) {
+            state.event(state.typed().replace(action, quant, binder, term));
+            return;
+        }
+        if (qid.is_null() || qid.is_numerical())
+            return;
         std::ostringstream display;
         display << action << " (" << ensure_quote(qid) << ' '
                 << ensure_quote(quant.get_decl_name(binder)) << ' '
                 << mk_ismt2_pp(const_cast<expr*>(&term), owner) << ')';
         state.event(display.str());
+    });
+}
+
+void on_specialize(ast_manager& owner, expr const& original, expr const& instance,
+                   polymorphism::substitution const& substitution) noexcept {
+    record_event(&owner, [&](capture& state) {
+        state.polymorphic = true;
+        state.event(state.typed().specialize(original, instance, substitution));
+    });
+}
+
+void on_arithmetic_conflict(ast_manager& owner, std::span<caffeine::arithmetic_row const> rows) noexcept {
+    record_event(&owner, [&](capture& state) {
+        if (rows.empty() || state.assertions.empty()) {
+            state.truncated = true;
+            return;
+        }
+        const auto& parsed = state.assertions[0];
+        const std::string_view source(parsed.data(), parsed.size());
+        try {
+            state.event(state.typed().linear_conflict(rows, source, state.parsed_ranges));
+        }
+        catch (caffeine::unsupported_snapshot_sort const&) {
+            state.truncated = true;
+        }
     });
 }
 
@@ -176,7 +201,7 @@ void on_skolem(ast_manager& owner, quantifier const& quant, unsigned binder,
                app const& term) noexcept {
     // Witness suggestions require a constant. A generated function can
     // depend on enclosing binders and has no such interpretation here.
-    if (term.get_num_args() == 0)
+    if (term.get_num_args() == 0 || (active && active->polymorphic))
         on_substitution("skolem", owner, quant, binder, term);
 }
 
@@ -191,6 +216,10 @@ void on_instance(ast_manager& owner, smt::fingerprint const* fingerprint,
         const auto count = fingerprint->get_num_args();
         if (count != quant->get_num_decls()) {
             on_fault("quantifier argument count mismatch");
+            return;
+        }
+        if (state.polymorphic) {
+            state.event(state.typed().instance(name(reason), *quant, *fingerprint));
             return;
         }
         std::ostringstream display;
@@ -229,7 +258,7 @@ struct observing {
     explicit observing(capture& state) {
         active = &state;
         caffeine::audit = &report;
-        caffeine::observe = {on_instance, on_batch};
+        caffeine::observe = {on_instance, on_batch, on_specialize, on_arithmetic_conflict};
         caffeine::preprocess = {on_parsed, on_der, on_skolem};
     }
 
@@ -246,9 +275,7 @@ rust::String solve_once(rust::Str input, rust::Vec<rust::String>& assertions,
     const std::string query(input);
     if (query.find('\0') != std::string::npos)
         throw std::runtime_error("query contains a NUL byte");
-    if (!query.starts_with(close_prefix))
-        throw std::runtime_error("missing close query header");
-    const auto rlimit = close_rlimit(query);
+    const auto rlimit = caffeine::close_rlimit(query);
 
     context_handle context{Z3_mk_context(nullptr)};
     if (!context.value)

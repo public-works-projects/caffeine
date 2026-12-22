@@ -1,0 +1,7 @@
+(declare-datatypes ((Lst 1)) ((par (T) ((nil) (cons (head T) (tail (Lst T)))))))
+(declare-type-var A)
+(declare-fun len ((Lst A)) Int)
+(assert (forall ((x A) (t (Lst A))) (! (= (len (cons x t)) (+ 1 (len t))) :qid lenStep :pattern ((len (cons x t))))))
+(assert (= (len (as nil (Lst A))) 0))
+(declare-const b Bool)
+(assert (not (= (len (cons 5 (as nil (Lst Int)))) 1)))

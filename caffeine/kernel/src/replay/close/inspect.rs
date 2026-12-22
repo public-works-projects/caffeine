@@ -1,5 +1,5 @@
 use super::notes::Notes;
-use super::{Context, Outcome};
+use super::{Context, Evidence, Outcome};
 use crate::core::Term;
 use crate::groups::Group;
 use crate::replay::{Prepared, prepare, prepare_group};
@@ -52,19 +52,27 @@ impl Context<'_> {
         let reserved = self.reserved_names(theorem);
         let mut locals = self.locals.clone();
         let mut instances = Vec::new();
-        let outcome = self.evaluate_close(proof, goal, |item, instance, scope| {
-            for witness in &item.witnesses {
-                locals.insert(witness.clone(), scope[witness].clone());
+        let mut labels = Vec::new();
+        let outcome = self.evaluate_close(proof, goal, |evidence| match evidence {
+            Evidence::Arithmetic(step, term) => {
+                labels.push(step.name.clone());
+                notes.arithmetic(step, term, &reserved);
             }
-            let facts = instance
-                .facts
-                .iter()
-                .map(|fact| fact.to_expr(&reserved))
-                .collect();
-            instances.push((item.pos, item.name.clone(), facts));
-            notes.observe(item, instance, scope, &reserved);
+            Evidence::Application(item, instance, scope) => {
+                for witness in &item.witnesses {
+                    locals.insert(witness.clone(), scope[witness].clone());
+                }
+                let facts = instance
+                    .facts
+                    .iter()
+                    .map(|fact| fact.to_expr(&reserved))
+                    .collect();
+                instances.push((item.pos, item.name.clone(), facts));
+                notes.observe(item, instance, scope, &reserved);
+            }
         })?;
-        let exported = self.export(theorem, case, goal, locals, instances);
+        let mut exported = self.export(theorem, case, goal, locals, instances);
+        exported.reserved.extend(labels);
         let open = match outcome {
             Outcome::Checked(_) => None,
             Outcome::Open(open) => Some(open.message),

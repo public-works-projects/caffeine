@@ -103,3 +103,11 @@ pub fn termination_source(source: &str) -> String {
     }
     .to_string()
 }
+
+/// Describe an existing worker trace for inspection without running a
+/// solver or assigning any proof status.
+pub fn describe_observation(obs: &Observation) -> Result<Value, String> {
+    let mut reply = json!({});
+    session::describe(obs, &mut reply, &[])?;
+    Ok(reply)
+}

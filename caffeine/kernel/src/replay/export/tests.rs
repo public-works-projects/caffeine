@@ -40,6 +40,7 @@ fn proof(kind: ProofKind) -> Proof {
 
 fn close(complete: bool) -> Proof {
     proof(ProofKind::Close {
+        arithmetic: vec![],
         uses: vec![],
         complete,
     })

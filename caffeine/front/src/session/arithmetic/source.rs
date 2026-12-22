@@ -1,0 +1,236 @@
+use super::polynomial::{Polynomial, number};
+use caffeine_kernel::{Obligation, syntax::Expr};
+use num_bigint::Sign;
+
+const DEPTH: usize = 24;
+const TEXT: usize = 2048;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Row {
+    pub(super) poly: Polynomial,
+    pub(super) equality: bool,
+}
+
+impl Row {
+    pub(super) fn negated(self) -> Option<Self> {
+        if self.equality {
+            return None;
+        }
+        let mut poly = self.poly.scale(&(-1).into())?;
+        poly.add_term(Vec::new(), (-1).into())?;
+        Some(Self {
+            poly,
+            equality: false,
+        })
+    }
+
+    pub(super) fn contradiction(&self) -> bool {
+        if !self.poly.is_constant() {
+            return false;
+        }
+        let sign = self.poly.offset().sign();
+        if self.equality {
+            sign != Sign::NoSign
+        } else {
+            sign == Sign::Minus
+        }
+    }
+}
+
+pub(super) struct SourceRow {
+    pub(super) name: String,
+    pub(super) origin: String,
+    pub(super) row: Row,
+}
+
+pub(super) fn source_rows(goal: &Obligation) -> Vec<SourceRow> {
+    let premises = goal
+        .hypotheses
+        .iter()
+        .filter(|(name, _)| identifier(name))
+        .map(|(name, fact)| (name.clone(), format!("Premise {name}"), fact));
+    let uses = goal
+        .instances
+        .iter()
+        .enumerate()
+        .filter_map(|(index, (pos, name, facts))| {
+            let [fact] = facts.as_slice() else {
+                return None;
+            };
+            Some((
+                format!("@{}", index + 1),
+                format!("use {name} at line {}", pos.line),
+                fact,
+            ))
+        });
+    let mut rows: Vec<_> = premises
+        .chain(uses)
+        .filter_map(|(name, origin, fact)| {
+            Some(SourceRow {
+                name,
+                origin,
+                row: as_row(goal, fact)?,
+            })
+        })
+        .take(32)
+        .collect();
+    if let Some(row) = as_row(goal, &goal.goal).and_then(Row::negated) {
+        rows.push(SourceRow {
+            name: "@goal".into(),
+            origin: "Negated goal".into(),
+            row,
+        });
+    }
+    rows
+}
+
+pub(super) fn as_row(goal: &Obligation, fact: &Expr) -> Option<Row> {
+    let (op, lhs, rhs) = match fact {
+        Expr::Eq(lhs, rhs) => ("=", lhs.as_ref(), rhs.as_ref()),
+        Expr::App(name, args) => {
+            let [lhs, rhs] = args.as_slice() else {
+                return None;
+            };
+            (operator(name)?, lhs, rhs)
+        }
+        Expr::Imp(body, end) if **end == Expr::False => return as_row(goal, body)?.negated(),
+        _ => return None,
+    };
+    let (lhs, rhs) = if matches!(op, "<" | "<=") {
+        (rhs, lhs)
+    } else {
+        (lhs, rhs)
+    };
+    if !matches!(op, "=" | "<" | "<=" | ">" | ">=") {
+        return None;
+    }
+    let mut poly = polynomial(goal, lhs)?;
+    poly.add_scaled(&polynomial(goal, rhs)?, &(-1).into())?;
+    if matches!(op, "<" | ">") {
+        poly.add_term(Vec::new(), (-1).into())?;
+    }
+    Some(Row {
+        poly,
+        equality: op == "=",
+    })
+}
+
+pub(super) fn operator(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "$int.add" => "+",
+        "$int.mul" => "*",
+        "$int.le" => "<=",
+        "$int.lt" => "<",
+        "$int.ge" => ">=",
+        "$int.gt" => ">",
+        _ => return None,
+    })
+}
+
+pub(super) fn identifier(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(|c| c.is_alphabetic() || c == '_')
+        && chars.all(|c| c.is_alphanumeric() || matches!(c, '_' | '!'))
+}
+
+pub(super) fn polynomial(goal: &Obligation, expr: &Expr) -> Option<Polynomial> {
+    normalize(goal, expr, DEPTH)
+}
+
+fn normalize(goal: &Obligation, expr: &Expr, depth: usize) -> Option<Polynomial> {
+    let depth = depth.checked_sub(1)?;
+    match expr {
+        Expr::Name(n) if n.starts_with("$int.") => Polynomial::constant(number(&n[5..])?),
+        Expr::App(n, args) if matches!(n.as_str(), "$int.add" | "$int.mul") => {
+            let [left, right] = args.as_slice() else {
+                return None;
+            };
+            let mut left = normalize(goal, left, depth)?;
+            let right = normalize(goal, right, depth)?;
+            if n == "$int.mul" {
+                return left.multiply(&right);
+            }
+            left.add_scaled(&right, &1.into())?;
+            Some(left)
+        }
+        _ => {
+            let (text, sort) = describe(goal, expr, depth)?;
+            (sort == "Int").then(|| Polynomial::atom(text))
+        }
+    }
+}
+
+pub(super) fn rendered(goal: &Obligation, expr: &Expr) -> Option<String> {
+    Some(describe(goal, expr, DEPTH)?.0)
+}
+
+pub(super) fn sort(goal: &Obligation, expr: &Expr) -> Option<String> {
+    Some(describe(goal, expr, DEPTH)?.1)
+}
+
+fn describe(goal: &Obligation, expr: &Expr, depth: usize) -> Option<(String, String)> {
+    let depth = depth.checked_sub(1)?;
+    let (text, sort) = match expr {
+        Expr::Name(n) if n.starts_with("$int.") => (number(&n[5..])?.to_string(), "Int".into()),
+        Expr::Name(n) => application(goal, n, &[], depth)?,
+        Expr::App(n, args) => application(goal, n, args, depth)?,
+        Expr::Eq(lhs, rhs) => {
+            let (a, sa) = describe(goal, lhs, depth)?;
+            let (b, sb) = describe(goal, rhs, depth)?;
+            if sa != sb {
+                return None;
+            }
+            (format!("({a} = {b})"), "Bool".into())
+        }
+        Expr::False => ("false".into(), "Bool".into()),
+        _ => return None,
+    };
+    (text.len() <= TEXT).then_some((text, sort))
+}
+
+fn application(
+    goal: &Obligation,
+    name: &str,
+    args: &[Expr],
+    depth: usize,
+) -> Option<(String, String)> {
+    if args.len() > 8 {
+        return None;
+    }
+    let (texts, sorts): (Vec<_>, Vec<_>) = args
+        .iter()
+        .map(|e| describe(goal, e, depth))
+        .collect::<Option<Vec<_>>>()?
+        .into_iter()
+        .unzip();
+    if let Some(op) = operator(name) {
+        let (a, b) = match (texts.as_slice(), sorts.as_slice()) {
+            ([a, b], [x, y]) if x == "Int" && y == "Int" => (a, b),
+            _ => return None,
+        };
+        let sort = if matches!(op, "+" | "*") {
+            "Int"
+        } else {
+            "Bool"
+        };
+        return Some((format!("({a} {op} {b})"), sort.into()));
+    }
+    if !identifier(name) {
+        return None;
+    }
+    if args.is_empty()
+        && let Some(sort) = goal.locals.get(name)
+    {
+        return Some((name.into(), sort.clone()));
+    }
+    let (inputs, output) = goal.signatures.get(name)?;
+    if *inputs != sorts {
+        return None;
+    }
+    let text = if texts.is_empty() {
+        name.into()
+    } else {
+        format!("{name}({})", texts.join(", "))
+    };
+    Some((text, output.clone()))
+}

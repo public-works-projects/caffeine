@@ -64,6 +64,7 @@ fn a_definition_group_publishes_clauses_with_their_respective_owners() {
     let proof = Proof {
         pos: POS,
         kind: ProofKind::Close {
+            arithmetic: vec![],
             uses: ["f_eq", "g_eq"]
                 .into_iter()
                 .map(|name| Use {

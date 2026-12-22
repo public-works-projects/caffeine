@@ -16,6 +16,7 @@
       };
     in {
       devShells.${system} = {
+        proofs = pkgs.mkShell { packages = [ pkgs.lean4 ]; };
         default = pkgs.mkShell {
           packages = with pkgs; [ cargo rustc rustfmt clippy ninja cmake python3 ];
         };
@@ -29,7 +30,26 @@
         };
       };
       packages.${system}.default = checker;
-      checks.${system}.default = checker;
+      checks.${system} = {
+        default = checker;
+        arithmetic = pkgs.runCommand "caffeine-arithmetic-rules" {
+          nativeBuildInputs = [ pkgs.lean4 ];
+        } ''
+          cd ${./verification}
+          mkdir -p "$out/Arithmetic"
+          export LEAN_PATH="$out"
+          for unit in Sparse Rules Replay; do
+            lean -DwarningAsError=true -o "$out/Arithmetic/$unit.olean" "Arithmetic/$unit.lean"
+          done
+          lean -DwarningAsError=true -o "$out/Arithmetic.olean" Arithmetic.lean > "$out/audit"
+          cat "$out/audit"
+          test "$(grep -c "^#print axioms " Arithmetic.lean)" -ge 20
+          test "$(wc -l < "$out/audit")" -eq "$(grep -c "^#print axioms " Arithmetic.lean)"
+          if grep -Ev "(does not depend on any axioms|depends on axioms: \[propext\])$" "$out/audit"; then
+            exit 1
+          fi
+        '';
+      };
       apps.${system}.default = {
         type = "app";
         meta.description = "Check Caffeine proofs independently";

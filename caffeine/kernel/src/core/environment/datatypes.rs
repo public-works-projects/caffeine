@@ -58,6 +58,11 @@ impl Env {
                 return Err(pos.error(format!("duplicate declaration '{name}'")));
             }
             self.require_fresh(name, *pos)?;
+            if *name == "Int" {
+                return Err(
+                    pos.error("Int denotes the mathematical integers and cannot be a datatype")
+                );
+            }
             if reserved_rank_name(name) {
                 return Err(pos.error("reserved builtin symbol requires a function rank"));
             }

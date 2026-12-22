@@ -1,4 +1,5 @@
 //! Typed first-order terms and definitions checked independently of proof replay.
+pub(crate) mod arithmetic;
 mod binding;
 mod environment;
 pub(crate) mod ground;

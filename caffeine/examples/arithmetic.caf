@@ -1,0 +1,61 @@
+spec weighted(x: Int, y: Int, z: Int) {
+    hx: x >= 2*y + 2
+    hy: y >= 3*z + 2
+    show x >= 6*z + 6
+}
+proof weighted {
+    arith working1: false by lin 1 @goal, 1 hx, 2 hy
+    close
+}
+
+spec parity(n: Int) {
+    odd: 2*n = 1
+    show false
+}
+proof parity {
+    arith lower: n >= 1 by round odd 2
+    arith upper: -n >= 0 by round odd 2
+    arith impossible: false by lin 1 lower, 1 upper
+    close
+}
+
+spec rectangle(x: Int, y: Int) {
+    hx: x >= 2
+    hy: y >= 3
+    show x*y >= 6
+}
+proof rectangle {
+    arith area: (x-2)*(y-3) >= 0 by product hx hy
+    arith total: x*y >= 6 by lin 1 area, 3 hx, 2 hy
+    close
+}
+
+spec expand(n: Int) {
+    show (n+1)*(n+1) = n*n + 2*n + 1
+}
+proof expand {
+    arith expanded: (n+1)*(n+1) = n*n + 2*n + 1 by norm
+    close
+}
+
+spec decrease(n: Int) {
+    positive: n >= 1
+    show (n-1)*(n-1) < n*n
+}
+proof decrease {
+    arith smaller: (n-1)*(n-1) < n*n by lin 2 positive
+    close
+}
+
+function double(Int) -> Int
+spec double_eq(x: Int) { double(x) = x + x }
+defined double by double_eq
+
+spec cancel(x: Int) {
+    show double(x) - x = x
+}
+proof cancel {
+    use double_eq(x)
+    arith same: double(x) - x = x by lin 1 @1
+    close
+}

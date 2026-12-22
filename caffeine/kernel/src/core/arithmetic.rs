@@ -1,0 +1,133 @@
+//! Exact ground arithmetic replay for the integer fragment in R-ARITH-01.
+mod budget;
+mod normalize;
+mod polynomial;
+mod relation;
+#[cfg(test)]
+mod tests;
+
+use super::Term;
+use budget::Budget;
+use normalize::Normalizer;
+use polynomial::Polynomial;
+use relation::{Goal, Row};
+
+pub(crate) struct Checker {
+    work: Budget,
+}
+
+impl Default for Checker {
+    fn default() -> Self {
+        Self {
+            work: Budget::new(),
+        }
+    }
+}
+
+pub(crate) enum Rule<'a> {
+    Norm,
+    Lin(Vec<(&'a str, &'a Term)>),
+    Round(&'a Term, &'a str),
+    Product(&'a Term, &'a Term),
+    Square(&'a Term),
+    Scale(&'a Term, &'a Term),
+    Antisymm(&'a Term, &'a Term),
+}
+
+#[derive(Debug)]
+pub(crate) enum Failure {
+    Invalid(String),
+    Limit,
+}
+
+type Result<T> = std::result::Result<T, Failure>;
+
+fn invalid(message: &str) -> Failure {
+    Failure::Invalid(message.into())
+}
+
+impl Checker {
+    pub(crate) fn check(&mut self, conclusion: &Term, rule: Rule<'_>) -> Result<()> {
+        // The replay caller supplies only facts already checked in this scope.
+        let mut normal = Normalizer::new(&mut self.work);
+        let goal = normal.goal(conclusion)?;
+        match rule {
+            Rule::Norm => goal.check(&Row::zero(), normal.work),
+            Rule::Lin(rows) => linear(&mut normal, &goal, rows),
+            Rule::Round(fact, divisor) => round(&mut normal, &goal, fact, divisor),
+            Rule::Product(a, b) => {
+                let a = normal.row(a)?.nonnegative()?;
+                let b = normal.row(b)?.nonnegative()?;
+                goal.check(&Row::lower(a.product(&b, normal.work)?), normal.work)
+            }
+            Rule::Square(factor) => {
+                let factor = normal.integer(factor, 0)?;
+                goal.check(
+                    &Row::lower(factor.product(&factor, normal.work)?),
+                    normal.work,
+                )
+            }
+            Rule::Scale(fact, multiplier) => {
+                let a = normal.row(fact)?.equality()?;
+                let b = normal.integer(multiplier, 0)?;
+                goal.check(&Row::equal(a.product(&b, normal.work)?), normal.work)
+            }
+            Rule::Antisymm(a, b) => {
+                let a = normal.row(a)?.nonnegative()?;
+                let b = normal.row(b)?.nonnegative()?;
+                if !a.agrees(&b, true, false, normal.work)? {
+                    return Err(invalid("antisymmetry requires opposite bounds"));
+                }
+                goal.check(&Row::equal(a), normal.work)
+            }
+        }
+    }
+}
+
+// R-ARITH-01 / AR-LIN adapts the certifying Farkas direction from
+// [BrockschmidtEtAl2017], Brockschmidt et al., CADE 2017, §5.1 to
+// polynomial rows with signed equality weights and weakening. The sum of
+// nonnegative weighted bounds is nonnegative, and weighted equalities add zero.
+fn linear(normal: &mut Normalizer<'_>, goal: &Goal, rows: Vec<(&str, &Term)>) -> Result<()> {
+    normal.work.spend(rows.len())?;
+    let mut sum = Polynomial::default();
+    let mut equal = true;
+    for (weight, fact) in rows {
+        let weight = normal.work.number(weight)?;
+        let row = normal.row(fact)?;
+        if !row.equal {
+            if weight.sign() == num_bigint::Sign::Minus {
+                return Err(invalid("inequality weight must be nonnegative"));
+            }
+            equal &= weight.sign() == num_bigint::Sign::NoSign;
+        }
+        sum.add_scaled(row.polynomial, &weight, normal.work)?;
+    }
+    goal.check(
+        &Row {
+            polynomial: sum,
+            equal,
+        },
+        normal.work,
+    )
+}
+
+// R-ARITH-01 / AR-ROUND. An integer at least c/d is at least ceil(c/d)
+// for d > 0. The row's stored constant has the opposite sign to c.
+fn round(normal: &mut Normalizer<'_>, goal: &Goal, fact: &Term, divisor: &str) -> Result<()> {
+    let divisor = normal.work.number(divisor)?;
+    if divisor.sign() != num_bigint::Sign::Plus {
+        return Err(invalid("rounding divisor must be positive"));
+    }
+    let row = normal.row(fact)?;
+    let first = Row::lower(row.polynomial.rounded(&divisor, normal.work)?);
+    match goal.check(&first, normal.work) {
+        Err(Failure::Invalid(_)) if row.equal => {
+            let mut opposite = row.polynomial;
+            opposite.negate(normal.work)?;
+            let second = Row::lower(opposite.rounded(&divisor, normal.work)?);
+            goal.check(&second, normal.work)
+        }
+        result => result,
+    }
+}

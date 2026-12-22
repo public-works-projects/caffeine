@@ -19,6 +19,7 @@ Author:
 #pragma once
 
 #include "ast/polymorphism_inst.h"
+#include "smt/caffeine_hooks.h"
 #include "smt/smt_theory.h"
 
 namespace smt {
@@ -53,15 +54,22 @@ namespace smt {
         // Collect and assert any pending polymorphic instances. Returns true if
         // any new instances were produced.
         bool assert_instances() {
+            caffeine::exit_guard report(caffeine::site::poly_assert);
             vector<polymorphism::instantiation> instances;
             m_inst.instantiate(instances);
-            if (instances.empty())
+            if (instances.empty()) {
+                report.finish(caffeine::outcome::no_candidates);
                 return false;
+            }
             for (auto const& [orig, inst, sub] : instances) {
+                // CAFFEINE-HOOK: poly.specialize
+                if (caffeine::observe.specialize)
+                    caffeine::observe.specialize(m, *orig, *inst, *sub);
                 TRACE(context, tout << "instantiate: " << mk_pp(inst, m) << "\n");
                 ctx.add_asserted(inst);
             }
             ctx.internalize_assertions();
+            report.finish(caffeine::outcome::complete);
             return true;
         }
 

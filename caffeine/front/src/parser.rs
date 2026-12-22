@@ -1,4 +1,5 @@
 //! Parser for the source and snapshot notation used by `close`.
+mod arithmetic;
 mod declarations;
 mod defined;
 mod edits;
@@ -283,6 +284,7 @@ pub fn reserved(word: &str) -> bool {
             | "rank"
             | "with"
             | "use"
+            | "arith"
             | "close"
             | "forall"
             | "exists"

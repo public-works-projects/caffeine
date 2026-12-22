@@ -47,7 +47,7 @@ fn named_statements_keep_triggers_and_lower_to_their_justifications() {
     let DeclKind::Theorem { proof, .. } = kind("twice") else {
         unreachable!()
     };
-    let ProofKind::Close { uses, complete } = &proof.kind else {
+    let ProofKind::Close { uses, complete, .. } = &proof.kind else {
         unreachable!()
     };
     assert!(*complete);

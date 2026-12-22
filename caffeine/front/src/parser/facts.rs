@@ -217,6 +217,17 @@ impl Parser<'_> {
                 p.bump();
                 Ok(atom.into())
             }
+            Kind::Symbol("-") => {
+                let minus = p.bump();
+                let number = p.current();
+                match number.kind {
+                    Kind::Number(digits) if minus.end == number.start => {
+                        p.bump();
+                        Ok(format!("-{digits}"))
+                    }
+                    _ => Err(p.expected("digits after `-` in a quantifier annotation value")),
+                }
+            }
             _ => Err(p.expected("a quantifier annotation value")),
         })
     }

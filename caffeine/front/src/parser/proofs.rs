@@ -1,4 +1,6 @@
-use caffeine_kernel::syntax::{Case, DeclKind, Error, Expr, Param, Pos, Proof, ProofKind, Use};
+use caffeine_kernel::syntax::{
+    ArithmeticStep, Case, DeclKind, Error, Expr, Param, Pos, Proof, ProofKind, Use,
+};
 use std::collections::BTreeSet;
 
 use super::{
@@ -8,6 +10,7 @@ use super::{
 
 struct ProofLines {
     uses: Vec<Use>,
+    arithmetic: Vec<ArithmeticStep>,
     allows: Vec<(Pos, String)>,
 }
 
@@ -165,14 +168,18 @@ impl Parser<'_> {
         let count = fields.map_or(0, |fields| {
             fields.iter().filter(|field| *field == sort).count()
         });
-        let ProofKind::Close { uses, .. } = &proof.kind else {
+        let ProofKind::Close {
+            uses, arithmetic, ..
+        } = &proof.kind
+        else {
             unreachable!("an arm has a close proof")
         };
-        let witnesses: BTreeSet<_> = uses.iter().flat_map(|item| &item.witnesses).collect();
+        let mut names: BTreeSet<_> = uses.iter().flat_map(|item| &item.witnesses).collect();
+        names.extend(arithmetic.iter().map(|step| &step.name));
         (1..)
             .map(|index| format!("ih{index}"))
             .filter(|name| {
-                !visible.contains(name) && !local_fields.contains(name) && !witnesses.contains(name)
+                !visible.contains(name) && !local_fields.contains(name) && !names.contains(name)
             })
             .take(count)
             .collect()
@@ -186,14 +193,18 @@ impl Parser<'_> {
         fallback_indent: String,
         allows: Vec<(Pos, String)>,
     ) -> Result<Proof, Error> {
-        let ProofLines { uses, allows } = self.close_lines(allows)?;
+        let ProofLines {
+            uses,
+            arithmetic,
+            allows,
+        } = self.close_lines(allows)?;
         let stop = self.current();
         let complete = self.eat(Kind::Word("close"));
         if !self.at(Kind::Symbol("}")) {
             return Err(self.expected(if complete {
                 "`}` after `close`"
             } else {
-                "`use`, `allow`, `close`, or `}`"
+                "`use`, `allow`, `arith`, `close`, or `}`"
             }));
         }
         let (stop_indent, own_line) = indent_before(self.source, stop.start);
@@ -222,21 +233,36 @@ impl Parser<'_> {
         });
         Ok(Proof {
             pos: stop.pos,
-            kind: ProofKind::Close { uses, complete },
+            kind: ProofKind::Close {
+                uses,
+                arithmetic,
+                complete,
+            },
         })
     }
 
     fn close_lines(&mut self, mut allows: Vec<(Pos, String)>) -> Result<ProofLines, Error> {
         let mut uses = Vec::new();
+        let mut arithmetic = Vec::new();
         loop {
             match self.current().kind {
                 Kind::Word("allow") => allows.push(self.allow_line()?),
+                Kind::Word("arith") => arithmetic.push(self.arithmetic_line()?),
                 Kind::Word("use") => {
+                    if !arithmetic.is_empty() {
+                        return Err(self.pos().error("`use` must precede arithmetic lines"));
+                    }
                     let indent = self.current().indent;
                     uses.push(self.use_line()?);
                     self.statement_break(indent)?;
                 }
-                _ => return Ok(ProofLines { uses, allows }),
+                _ => {
+                    return Ok(ProofLines {
+                        uses,
+                        arithmetic,
+                        allows,
+                    });
+                }
             }
         }
     }

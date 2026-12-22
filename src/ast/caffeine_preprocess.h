@@ -18,6 +18,8 @@ enum class site {
     qi_insert,
     qi_batch,
     qi_instance,
+    poly_assert,
+    arith_linear_conflict,
     count,
 };
 

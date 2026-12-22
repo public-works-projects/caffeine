@@ -2,6 +2,7 @@
 
 #include "api/z3.h"
 #include <cstddef>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -9,6 +10,7 @@
 
 class app;
 class expr;
+class func_decl;
 class quantifier;
 class sort;
 class symbol;
@@ -20,7 +22,11 @@ class snapshot_writer {
     std::size_t m_limit;
     std::string m_text;
     bool m_empty = true;
-    std::unordered_set<sort*> m_seen_datatypes;
+    bool m_polymorphic = false;
+    std::span<sort* const> m_formal_sorts;
+    std::unordered_set<std::string> m_seen_datatypes;
+    std::unordered_set<func_decl*> m_seen_schemes;
+    std::vector<func_decl*> m_schemes;
     std::vector<sort*> m_datatypes;
 
     void text(std::string_view fragment);
@@ -32,13 +38,23 @@ class snapshot_writer {
     void application(app const& term, unsigned depth);
     void quantified(quantifier const& term, unsigned depth);
     void patterns(quantifier const& term, unsigned depth);
-    void sort_name(sort* type);
+    bool sort_variable(sort* type);
+    void sort_name(sort* type, unsigned depth = 0);
+    void schemes();
     void datatype_metadata();
     void datatype(sort* type);
 
 public:
+    struct range { std::size_t start, size; };
+
     snapshot_writer(Z3_context context, std::size_t limit);
-    void append(expr const& term);
+    range append(expr const& term);
+    std::string_view view(range bytes) const {
+        return std::string_view(m_text).substr(bytes.start, bytes.size);
+    }
+    void append_pair(sort* from, sort* to);
+    std::string finish_pairs();
+    bool polymorphic() const { return m_polymorphic; }
     std::string finish();
 };
 }

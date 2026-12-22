@@ -1,5 +1,8 @@
-//! Reports explain recorded events. Only hints.rs may propose edits.
+//! Reports explain recorded events. They confer no proof authority.
 use caffeine_discovery::SExpr;
+use serde_json::{Value, json};
+
+mod typed;
 
 fn atom<'a>(node: &SExpr<'a>) -> Option<&'a str> {
     let raw = node.atom()?;
@@ -35,14 +38,52 @@ fn term(node: &SExpr<'_>) -> Option<String> {
     }
 }
 
-fn decode(raw: &str) -> Option<(&str, SExpr<'_>)> {
+fn envelope(raw: &str) -> Option<(&str, &str)> {
     let (kind, data) = raw.split_once(' ')?;
     if kind.is_empty() || !kind.bytes().all(|c| c.is_ascii_lowercase() || c == b'_') {
         return None;
     }
+    Some((kind, data))
+}
+
+fn decode(raw: &str) -> Option<(&str, SExpr<'_>)> {
+    let (kind, data) = envelope(raw)?;
     let event = SExpr::parse(data).ok()?;
     event.list()?;
     Some((kind, event))
+}
+
+fn typed_event(raw: &str) -> Option<(&str, Value)> {
+    let (kind, data) = envelope(raw)?;
+    if !data.trim_start().starts_with('{') {
+        return None;
+    }
+    Some((kind, serde_json::from_str(data).ok()?))
+}
+
+// Keep raw event indices even for unknown typed kinds or unsupported tree shapes.
+pub(super) fn typed_events(events: &[String]) -> Vec<Value> {
+    events
+        .iter()
+        .enumerate()
+        .filter_map(|(index, raw)| {
+            let (kind, data) = typed_event(raw)?;
+            Some(json!({"index": index, "kind": kind, "data": data}))
+        })
+        .collect()
+}
+
+fn queue_label(kind: &str) -> Option<&'static str> {
+    Some(match kind {
+        "queued" => "Queued",
+        "requested" => "Requested",
+        "satisfied" => "Already satisfied",
+        "simplified_true" => "Simplified to true",
+        "deferred" => "Deferred",
+        "vetoed" => "Vetoed",
+        "inconsistent" => "Skipped · inconsistent context",
+        _ => return None,
+    })
 }
 
 fn describe(kind: &str, event: &SExpr<'_>) -> Option<String> {
@@ -69,19 +110,8 @@ fn describe(kind: &str, event: &SExpr<'_>) -> Option<String> {
                 term(value)?
             ))
         }
-        (_, [_, ..]) => {
-            let label = match kind {
-                "queued" => "Queued",
-                "requested" => "Requested",
-                "satisfied" => "Already satisfied",
-                "simplified_true" => "Simplified to true",
-                "deferred" => "Deferred",
-                "vetoed" => "Vetoed",
-                "inconsistent" => return Some("Skipped · inconsistent context".into()),
-                _ => return None,
-            };
-            Some(format!("{label} · {}", term(event)?))
-        }
+        ("inconsistent", [_, ..]) => Some(queue_label(kind)?.into()),
+        (_, [_, ..]) => Some(format!("{} · {}", queue_label(kind)?, term(event)?)),
         _ => None,
     }
 }
@@ -91,13 +121,16 @@ pub(super) fn render(events: &[String]) -> (Vec<Option<&str>>, Vec<String>) {
     events
         .iter()
         .map(|raw| {
-            let event = decode(raw);
-            let kind = event.as_ref().map(|(kind, _)| *kind);
-            let text = event
-                .and_then(|(kind, data)| describe(kind, &data))
-                .unwrap_or_else(|| {
-                    "Event unavailable in Caffeine notation. See the raw JSON trace.".into()
-                });
+            let (kind, text) = if let Some((kind, data)) = typed_event(raw) {
+                (Some(kind), typed::describe(kind, &data))
+            } else if let Some((kind, data)) = decode(raw) {
+                (Some(kind), describe(kind, &data))
+            } else {
+                (None, None)
+            };
+            let text = text.unwrap_or_else(|| {
+                "Event unavailable in Caffeine notation. See the raw JSON trace.".into()
+            });
             (kind, text)
         })
         .unzip()

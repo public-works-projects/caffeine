@@ -9,6 +9,7 @@ const NOT: u8 = 4;
 const COMPARE: u8 = 5;
 const ADD: u8 = 6;
 const MUL: u8 = 7;
+const SIGN: u8 = 8;
 
 pub(super) struct ParsedExpr {
     pub(super) expr: Expr,
@@ -132,9 +133,21 @@ impl Parser<'_> {
                 self.bump();
                 Ok(ParsedExpr::leaf(self.scalars.number(number)))
             }
+            Kind::Symbol("-") => self.arithmetic_negation(indent),
             Kind::Symbol("(") => self.parenthesized(|p| p.parsed_expr(indent)),
             _ => self.parsed_application(indent),
         }
+    }
+
+    fn arithmetic_negation(&mut self, indent: usize) -> Result<ParsedExpr, Error> {
+        let pos = self.bump().pos;
+        self.require_continuation(indent)?;
+        if let Kind::Number(digits) = self.current().kind {
+            self.bump();
+            return Ok(ParsedExpr::leaf(self.scalars.number(&format!("-{digits}"))));
+        }
+        let operand = self.expression_at(indent, SIGN, true)?;
+        ParsedExpr::new(self.scalars.negative(operand.expr), operand.height + 1, pos)
     }
 
     fn quantifier(&mut self, indent: usize) -> Result<ParsedExpr, Error> {
@@ -196,6 +209,11 @@ impl Parser<'_> {
         right: ParsedExpr,
         pos: Pos,
     ) -> Result<ParsedExpr, Error> {
+        let right = if op.spelling == "-" {
+            ParsedExpr::new(self.scalars.negative(right.expr), right.height + 1, pos)?
+        } else {
+            right
+        };
         let height = left.height.max(right.height);
         let (left, right) = (left.expr, right.expr);
         let (expr, added) = match op.spelling {
@@ -204,6 +222,7 @@ impl Parser<'_> {
             "and" => (conjunction(left, right), 3),
             "=" => (Expr::Eq(Box::new(left), Box::new(right)), 1),
             "!=" => (negated(Expr::Eq(Box::new(left), Box::new(right))), 2),
+            "-" => (self.scalars.operator("+", left, right), 1),
             symbol => (self.scalars.operator(symbol, left, right), 1),
         };
         ParsedExpr::new(expr, height + added, pos)
@@ -229,7 +248,7 @@ impl Operator {
             Kind::Word("or") => ("or", OR),
             Kind::Word("and") => ("and", AND),
             Kind::Symbol(op @ ("=" | "!=" | "<" | "<=" | ">" | ">=")) => (op, COMPARE),
-            Kind::Symbol("+") => ("+", ADD),
+            Kind::Symbol(op @ ("+" | "-")) => (op, ADD),
             Kind::Symbol("*") => ("*", MUL),
             _ => return None,
         };

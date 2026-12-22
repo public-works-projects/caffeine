@@ -6,6 +6,13 @@ use caffeine_kernel::close_cases;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, VecDeque};
 
+fn presentation(raw: &str) -> Result<(String, bool), String> {
+    if let Some(text) = snapshot::display_parametric(raw)? {
+        return Ok((text, false));
+    }
+    Ok((view(raw)?, true))
+}
+
 fn view(raw: &str) -> Result<String, String> {
     snapshot::verify(raw)?;
     let text = snapshot::render(raw)?;
@@ -159,15 +166,24 @@ pub(super) fn snapshots(assertions: &[String], origins: &[String]) -> Result<Vec
     let mut out = vec![];
     for (i, raw) in assertions.iter().enumerate() {
         let mut entry = json!({"raw":raw,"name":stages[i]});
-        let (current, aliases) = match view(raw) {
-            Ok(text) => {
-                let aliases = snapshot::aliases(&text).unwrap_or_default();
+        let (current, aliases) = match presentation(raw) {
+            Ok((text, copyable)) => {
+                entry["copyable"] = json!(copyable);
+                let aliases = if copyable {
+                    snapshot::aliases(&text).unwrap_or_default()
+                } else {
+                    vec![
+                        "Typed observation. The editable language cannot yet read sort parameters."
+                            .into(),
+                    ]
+                };
                 entry["ordered"] = json!(text);
                 (Facts::read(raw), aliases)
             }
             Err(error) => {
                 entry["error"] = json!(error);
                 entry["ordered_error"] = json!(error);
+                entry["copyable"] = json!(false);
                 entry["ordered"] = json!(format!("Snapshot unavailable: {error}"));
                 (None, Vec::new())
             }

@@ -183,6 +183,7 @@ impl Parser<'_> {
                 proof: Proof {
                     pos: self.pos(),
                     kind: ProofKind::Close {
+                        arithmetic: vec![],
                         uses: Vec::new(),
                         complete: false,
                     },

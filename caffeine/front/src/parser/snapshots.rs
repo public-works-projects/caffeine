@@ -22,6 +22,9 @@ pub(super) fn candidate(tokens: &[Token<'_>]) -> bool {
         return false;
     };
     tokens[theorem + 1].kind == Kind::Symbol("{")
+        && !tokens[theorem + 2..]
+            .iter()
+            .any(|t| t.kind == Kind::Word("arith"))
         && !tokens[..theorem].iter().any(|t| {
             matches!(
                 t.kind,
@@ -46,7 +49,8 @@ pub(super) fn attach(document: &mut Document, source: &str) {
     if !theorem.name.starts_with("$theorem.")
         || !params.is_empty()
         || !matches!(goal, Expr::False)
-        || !matches!(&proof.kind, ProofKind::Close { uses, complete: false } if uses.is_empty())
+        || !matches!(&proof.kind, ProofKind::Close { uses, arithmetic, complete: false }
+            if uses.is_empty() && arithmetic.is_empty())
         || !prefix.iter().all(|decl| {
             matches!(
                 decl.kind,

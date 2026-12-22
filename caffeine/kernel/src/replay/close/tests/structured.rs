@@ -103,6 +103,7 @@ fn arm(constructor: &str, fields: &[&str], hypotheses: &[&str], uses: Vec<Use>) 
         proof: Proof {
             pos: POS,
             kind: ProofKind::Close {
+                arithmetic: vec![],
                 uses,
                 complete: true,
             },

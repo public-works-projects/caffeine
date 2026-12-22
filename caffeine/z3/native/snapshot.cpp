@@ -79,6 +79,12 @@ void snapshot_writer::expression(expr const& term, unsigned depth) {
 
 void snapshot_writer::application(app const& term, unsigned depth) {
     const auto kind = Z3_get_decl_kind(m_context, of_func_decl(term.get_decl()));
+    if (kind == Z3_OP_UNINTERPRETED && term.get_decl()->is_polymorphic()) {
+        auto* root = mk_c(m_context)->m().poly_root(term.get_decl());
+        if (m_seen_schemes.insert(root).second)
+            m_schemes.push_back(root);
+        m_polymorphic = true;
+    }
     text("[\"app\",");
     if (kind == Z3_OP_ANUM) {
         const auto* value = Z3_get_numeral_string(m_context, of_ast(const_cast<app*>(&term)));
@@ -146,10 +152,48 @@ void snapshot_writer::patterns(quantifier const& term, unsigned depth) {
     text("]");
 }
 
-void snapshot_writer::append(expr const& term) {
+void snapshot_writer::schemes() {
+    if (m_schemes.empty())
+        return;
+    text(",\"schemes\":[");
+    unsigned index = 0;
+    for (auto* decl : m_schemes) {
+        separator(index++);
+        text("[");
+        name(decl->get_name());
+        text(",[");
+        for (unsigned i = 0; i < decl->get_arity(); ++i) {
+            separator(i);
+            sort_name(decl->get_domain(i));
+        }
+        text("],");
+        sort_name(decl->get_range());
+        text("]");
+    }
+    text("]");
+}
+
+void snapshot_writer::append_pair(sort* from, sort* to) {
     separator(!m_empty);
     m_empty = false;
+    text("[");
+    sort_name(from);
+    text(",");
+    sort_name(to);
+    text("]");
+}
+
+snapshot_writer::range snapshot_writer::append(expr const& term) {
+    separator(!m_empty);
+    m_empty = false;
+    const auto start = m_text.size();
     expression(term, 0);
+    return {start, m_text.size() - start};
+}
+
+std::string snapshot_writer::finish_pairs() {
+    text("]");
+    return std::move(m_text);
 }
 
 std::string snapshot_writer::finish() {

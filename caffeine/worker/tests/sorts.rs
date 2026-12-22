@@ -1,0 +1,164 @@
+#![forbid(unsafe_code)]
+
+// Run with bash build-discovery.sh --test so parent and worker use the
+// same source-derived build ID. Each query has a fresh worker and socket.
+use caffeine_discovery::{Observation, snapshot::replay_parametric};
+use caffeine_evidence::{Frame, Message, build_id};
+use caffeine_front::service::describe_observation;
+use serde_json::{Value, json};
+use std::os::{fd::OwnedFd, unix::net::UnixStream};
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+fn observe(script: &str) -> Observation {
+    let id = build_id().unwrap();
+    let (mut socket, peer) = UnixStream::pair().unwrap();
+    socket
+        .set_read_timeout(Some(Duration::from_secs(15)))
+        .unwrap();
+    let mut worker = Command::new(env!("CARGO_BIN_EXE_caffeine-worker"))
+        .stdin(Stdio::from(OwnedFd::from(peer)))
+        .spawn()
+        .unwrap();
+    let query = Message::Query(format!("; caffeine-close\n{script}"));
+    Frame::new(1, 0, query).unwrap().send(&mut socket).unwrap();
+    let mut obs = Observation::default();
+    for seq in 1..=1024 {
+        let frame = Frame::read(&mut socket, id, Some(1), seq).unwrap();
+        match frame.payload {
+            Message::Assertions(rows) if seq == 1 => obs.assertions = rows,
+            Message::Events(events) => obs.events.extend(events),
+            Message::Result(output) => {
+                obs.output = output;
+                break;
+            }
+            other => panic!("unexpected worker reply {other:?} for {script}"),
+        }
+    }
+    assert!(worker.wait().unwrap().success());
+    assert_eq!(obs.assertions.len(), 3);
+    obs
+}
+
+// SMT re-entry changes numeric quantifier IDs to their textual #N spelling.
+// No other metadata, binding, rank or formula is allowed to change.
+fn textual_ids(value: &mut Value) {
+    match value {
+        Value::Array(items) => items.iter_mut().for_each(textual_ids),
+        Value::Object(fields) => {
+            for (key, v) in fields {
+                if matches!(key.as_str(), "qid" | "skid")
+                    && let Some(n) = v.get("int").and_then(Value::as_u64)
+                {
+                    *v = json!(format!("#{n}"));
+                } else {
+                    textual_ids(v);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn round_trip(src: &str, verdict: &str) -> Value {
+    let obs = observe(src);
+    assert_eq!(obs.output.lines().next(), Some(verdict));
+    let result = describe_observation(&obs).unwrap();
+    assert!(result.get("checked").is_none());
+    for (i, raw) in obs.assertions.iter().enumerate() {
+        let page = &result["snapshots"][i];
+        assert_eq!(page["copyable"], false, "{page}");
+        assert!(page.get("error").is_none(), "{page}");
+        let script = replay_parametric(raw).unwrap();
+        let reopened = observe(&script);
+        assert_eq!(reopened.output.lines().next(), Some(verdict), "{script}");
+        let mut expected: Value = serde_json::from_str(raw).unwrap();
+        textual_ids(&mut expected);
+        let actual: Value = serde_json::from_str(&reopened.assertions[0]).unwrap();
+        assert_eq!(actual, expected, "{script}");
+    }
+    for event in result["typed_events"].as_array().unwrap() {
+        let i = event["index"].as_u64().unwrap() as usize;
+        assert_eq!(result["event_kinds"][i], event["kind"]);
+        assert!(
+            !result["observations"][i]
+                .as_str()
+                .unwrap()
+                .contains("unavailable")
+        );
+    }
+    result
+}
+
+fn events<'a>(report: &'a Value, kind: &str) -> Vec<&'a Value> {
+    report["typed_events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["kind"] == kind)
+        .map(|e| &e["data"])
+        .collect()
+}
+
+#[test]
+#[ignore = "requires a matched discovery build"]
+fn instantiation_ranks_do_not_collapse() {
+    let report = round_trip(include_str!("sorts/rank-only.smt2"), "unsat");
+    let specs = events(&report, "specialize");
+    let calls = events(&report, "requested");
+    assert_eq!(calls.len(), 2);
+    assert_eq!(calls[0]["arguments"], calls[1]["arguments"]);
+    for sort in ["U", "V"] {
+        assert!(
+            specs
+                .iter()
+                .any(|s| s["substitution"] == json!([[{"var":"A"},sort]]))
+        );
+        assert!(calls.iter().any(|e| e["quantifier"][0][2][4][1][3] == sort));
+    }
+    let qi = round_trip(include_str!("sorts/qi.smt2"), "unsat");
+    let requests = events(&qi, "requested");
+    assert_eq!(requests.len(), 2);
+    assert_ne!(
+        requests[0]["arguments"][0][3],
+        requests[1]["arguments"][0][3]
+    );
+}
+
+#[test]
+#[ignore = "requires a matched discovery build"]
+fn ground_specialization_is_visible_after_preprocessing() {
+    for (kind, src) in [
+        ("der", include_str!("sorts/der.smt2")),
+        ("skolem", include_str!("sorts/skolem.smt2")),
+        ("skolem", include_str!("sorts/skolem-fun.smt2")),
+    ] {
+        let report = round_trip(src, "unsat");
+        let early = events(&report, kind);
+        assert_eq!(early.len(), 1);
+        assert_eq!(early[0]["term"][0][3], json!({"var":"A"}));
+        assert!(!events(&report, "specialize").is_empty());
+        if kind == "der" {
+            assert_eq!(events(&report, "specialize").len(), 2);
+            assert!(events(&report, "requested").is_empty());
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a matched discovery build"]
+fn distinct_sort_arguments_survive_copying() {
+    let report = round_trip(include_str!("sorts/snapshot-divergence.smt2"), "sat");
+    for page in report["snapshots"].as_array().unwrap() {
+        let text = page["ordered"].as_str().unwrap();
+        assert!(text.contains("Box[U]") && text.contains("Box[V]"), "{text}");
+    }
+    for src in [
+        include_str!("sorts/length-int.smt2"),
+        include_str!("sorts/length-bool.smt2"),
+        include_str!("sorts/list.smt2"),
+        include_str!("sorts/identity.smt2"),
+    ] {
+        round_trip(src, "unsat");
+    }
+}

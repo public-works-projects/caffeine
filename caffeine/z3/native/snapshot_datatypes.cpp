@@ -6,25 +6,78 @@
 #include <stdexcept>
 
 namespace caffeine {
-void snapshot_writer::sort_name(sort* type) {
+namespace {
+// The SMT parser retains positions but discards the names in `par`.
+std::string formal_name(std::size_t index) {
+    return "T" + std::to_string(index);
+}
+}
+
+bool snapshot_writer::sort_variable(sort* type) {
+    for (std::size_t i = 0; i < m_formal_sorts.size(); ++i) {
+        if (type == m_formal_sorts[i]) {
+            m_polymorphic = true;
+            text("{\"var\":");
+            string(formal_name(i));
+            text("}");
+            return true;
+        }
+    }
+    if (!type->is_type_var())
+        return false;
+    // A free schematic sort in a datatype template could alias a formal.
+    if (!m_formal_sorts.empty())
+        throw unsupported_snapshot_sort{};
+    m_polymorphic = true;
+    text("{\"var\":");
+    name(type->get_name());
+    text("}");
+    return true;
+}
+
+void snapshot_writer::sort_name(sort* type, unsigned depth) {
     if (!type)
         throw std::runtime_error("unresolved datatype field sort");
-    if (mk_c(m_context)->dtutil().is_datatype(type)) {
-        if (m_seen_datatypes.insert(type).second)
+    if (depth >= 128)
+        throw std::length_error("solver snapshot sort exceeds nesting limit");
+    if (sort_variable(type))
+        return;
+
+    const auto& sort = type->get_name();
+    const unsigned count = type->get_num_parameters();
+    const bool datatype = mk_c(m_context)->dtutil().is_datatype(type);
+    const unsigned start = datatype ? 1 : 0;
+    if (datatype) {
+        // Native datatype slot zero holds the symbol, followed by sort arguments.
+        if (count == 0 || !type->get_parameter(0).is_symbol() ||
+            type->get_parameter(0).get_symbol() != sort)
+            throw unsupported_snapshot_sort{};
+        if (m_seen_datatypes.insert((sort.is_numerical() ? "#" : "$") + sort.str()).second)
             m_datatypes.push_back(type);
         text("{\"datatype\":");
-        name(type->get_name());
-        text("}");
-        return;
     }
-    // A bare name would collapse distinct instances during copy and replay.
-    if (type->is_type_var() || type->get_num_parameters() != 0)
-        throw unsupported_snapshot_sort{};
-    name(type->get_name());
+    else if (count != 0) {
+        text("{\"sort\":");
+    }
+    name(sort);
+    if (count != start) {
+        m_polymorphic = true;
+        text(",\"args\":[");
+        for (unsigned i = start; i < count; ++i) {
+            const auto& argument = type->get_parameter(i);
+            if (!argument.is_ast() || !is_sort(argument.get_ast()))
+                throw unsupported_snapshot_sort{};
+            separator(i != start);
+            sort_name(to_sort(argument.get_ast()), depth + 1);
+        }
+        text("]");
+    }
+    if (datatype || count != 0)
+        text("}");
 }
 
 void snapshot_writer::datatype_metadata() {
-    if (m_datatypes.empty())
+    if (m_datatypes.empty() && m_schemes.empty())
         return;
     separator(!m_empty);
     text("{\"datatypes\":[");
@@ -34,7 +87,12 @@ void snapshot_writer::datatype_metadata() {
         separator(i != 0);
         datatype(m_datatypes[i]);
     }
-    text("]}");
+    text("]");
+    const auto datatype_count = m_datatypes.size();
+    schemes();
+    if (m_datatypes.size() != datatype_count)
+        throw std::logic_error("datatype referenced after snapshot metadata was written");
+    text("}");
 }
 
 void snapshot_writer::datatype(sort* type) {
@@ -44,8 +102,10 @@ void snapshot_writer::datatype(sort* type) {
     if (!plugin.is_declared(type))
         throw std::runtime_error("observed datatype has no definition");
     auto const& def = plugin.get_def(type);
-    if (!def.params().empty())
+    auto const& formals = def.params();
+    if (type->get_num_parameters() != formals.size() + 1)
         throw unsupported_snapshot_sort{};
+    m_formal_sorts = {formals.data(), formals.size()};
     text("[");
     name(type->get_name());
     text(",[");
@@ -66,6 +126,16 @@ void snapshot_writer::datatype(sort* type) {
         }
         text("]]");
     }
-    text("]]");
+    text("]");
+    if (!m_formal_sorts.empty()) {
+        text(",[");
+        for (std::size_t i = 0; i < m_formal_sorts.size(); ++i) {
+            separator(i != 0);
+            string(formal_name(i));
+        }
+        text("]");
+    }
+    text("]");
+    m_formal_sorts = {};
 }
 }

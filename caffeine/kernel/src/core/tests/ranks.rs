@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn integer_multiplication_prints_as_an_opaque_int_operator() {
+fn integer_multiplication_requires_explicit_arithmetic_evidence() {
     let mut env = Env::default();
     add(&mut env, "Int", DeclKind::Sort);
     let inputs = vec!["Int".into(), "Int".into()];
@@ -45,4 +45,19 @@ fn a_late_generated_name_conflict_leaves_the_definition_rank_unregistered() {
     );
     assert!(!env.known("evaluate"));
     assert!(env.declare(&declaration, |_| false).is_ok());
+}
+
+#[test]
+fn a_constructor_family_cannot_replace_the_integers() {
+    let int = declaration(
+        "Int",
+        DeclKind::Data(vec![Constructor {
+            name: "Zero".into(),
+            fields: vec![],
+        }]),
+    );
+    let mut env = Env::default();
+    assert!(env.declare(&int, |_| false).is_err());
+    assert!(env.declare_datatypes(&[int], |_| false).is_err());
+    assert!(!env.is_sort("Int"));
 }
