@@ -132,10 +132,10 @@ fn row(at: usize, kind: Kind, window: &Window) -> Stateful<Div> {
 impl AnswerEditor {
     /// Every open arm the diagnostic names, the one it is about first. A
     /// click puts the source cursor in the arm, where the facts editor has
-    /// what the checker says of it. Nothing unless the reply lists further
-    /// arms.
+    /// what the checker says of it. Nothing when the diagnostic names no
+    /// arm at all.
     fn arms(&self, error: &Diagnostic, cx: &mut Context<Self>) -> Option<Div> {
-        if error.other_arms.is_empty() {
+        if error.other_arms.is_empty() && error.case.is_none() {
             return None;
         }
         let first = (error.case.as_deref(), error.line, error.column);

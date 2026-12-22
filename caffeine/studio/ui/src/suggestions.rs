@@ -71,21 +71,43 @@ fn came_from(origin: &ArithmeticOrigin) -> String {
 /// One case: its verdict and counts on a line, then its lines and notes.
 fn case_block(case: &Case, window: &Window, cx: &App) -> Div {
     // What the page is after: a statement on the way, or the arm's result.
-    let after_what = match case.check_index {
-        Some(_) => Kind::StatementGoal,
-        None => Kind::Goal,
+    let after_what = match (&case.decrease, case.check_index) {
+        (Some(_), _) => Kind::Decrease,
+        (None, Some(_)) => Kind::StatementGoal,
+        (None, None) => Kind::Goal,
     };
     let theme = cx.theme();
-    let verdict = match case.solver.is_empty() {
-        true => "Z3 was not asked",
-        false => case.solver.as_str(),
+    // How the page was come by. Lines without a solver's answer are the
+    // language's own; no lines and no answer is a page nothing was tried for.
+    let (by, verdict) = match (case.solver.is_empty(), case.lines.is_empty()) {
+        (false, _) => (Some(Kind::BySolver), case.solver.as_str()),
+        (true, false) => (Some(Kind::ByCaffeine), "found by Caffeine, no Z3 call"),
+        (true, true) => (None, "Z3 was not asked"),
     };
     let heading = format!(
-        "{} · {verdict} · observations {} · snapshots {}",
+        "{} · observations {} · snapshots {}",
         cases::label(case),
         case.observations.len(),
         case.snapshots.len()
     );
+    let by = by.map(|by| icons::icon("by", by, window));
+    let verdict = (div().flex().gap_x_1())
+        .children(by)
+        .child(verdict.to_owned());
+    // What a use waits for, in the language's words, and where the use is.
+    let decrease = case.decrease.as_ref().map(|decrease| {
+        let place = match (decrease.line, decrease.column) {
+            (Some(line), Some(column)) => format!(" at line {line}, column {column}"),
+            _ => String::new(),
+        };
+        (div().flex().flex_wrap().gap_x_2())
+            .child(format!("The use{place} needs this checked before it:"))
+            .child(
+                div()
+                    .font_family(theme.mono_font_family.clone())
+                    .child(decrease.statement.clone()),
+            )
+    });
     let after = (!case.dependencies.is_empty()).then(|| {
         format!(
             "After the lines suggested for {}",
@@ -109,9 +131,11 @@ fn case_block(case: &Case, window: &Window, cx: &App) -> Div {
                 .child(
                     (div().flex().flex_wrap().gap_x_2().min_w_0().flex_1())
                         .child(heading)
+                        .child(verdict)
                         .children(cases::raw_answer(case).map(|(raw, _)| cases::raw(raw, cx))),
                 ),
         )
+        .children(decrease)
         .children(after.map(|after| div().text_color(theme.muted_foreground).child(after)))
         .child(
             div()

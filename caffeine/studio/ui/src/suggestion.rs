@@ -31,6 +31,8 @@ pub struct Case {
     pub check_index: Option<usize>,
     #[serde(default)]
     pub checked: bool,
+    /// Set when the page is for a decrease a recursive use needs.
+    pub decrease: Option<Decrease>,
     /// What Z3 said, in words; empty when it was not asked.
     #[serde(default)]
     pub solver: String,
@@ -79,6 +81,15 @@ pub struct Case {
     /// The assertions as Z3 held them at each stage; empty when it was not asked.
     #[serde(default)]
     pub snapshots: Vec<Snapshot>,
+}
+
+/// The statement a recursive use needs checked before it, and where that
+/// use is in the submitted text, one-based, when it is there.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Decrease {
+    pub line: Option<usize>,
+    pub column: Option<usize>,
+    pub statement: String,
 }
 
 #[derive(Clone, Debug, Deserialize)]

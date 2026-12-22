@@ -41,6 +41,10 @@ pub enum Kind {
     /// Also what stands for a kind this file has no drawing for.
     Unknown,
     Example,
+    /// How a page of suggestions was come by: by the language's own
+    /// replay, or by asking the solver.
+    ByCaffeine,
+    BySolver,
 }
 
 macro_rules! file {
@@ -70,6 +74,8 @@ impl Kind {
             Self::Rejected => file!("fugue", "cross"),
             Self::Unknown => file!("fugue", "question"),
             Self::Example => file!("fugue", "document"),
+            Self::ByCaffeine => file!("fugue", "wrench"),
+            Self::BySolver => file!("fugue", "gear"),
         }
     }
 
@@ -84,7 +90,7 @@ impl Kind {
             Self::Guard => "guard of this arm",
             Self::Goal => "goal",
             Self::StatementGoal => "statement to check",
-            Self::Decrease => "call that must decrease",
+            Self::Decrease => "decrease a recursive use needs",
             Self::Allowed => "allowed spec",
             Self::Spec => "spec",
             Self::Postulate => "postulate",
@@ -94,6 +100,8 @@ impl Kind {
             Self::Rejected => "rejected",
             Self::Unknown => "unknown",
             Self::Example => "example",
+            Self::ByCaffeine => "found by Caffeine, no Z3 call",
+            Self::BySolver => "Z3 was asked",
         }
     }
 
@@ -115,6 +123,7 @@ impl Kind {
         match kind {
             "goal" => Self::Goal,
             "statement" => Self::StatementGoal,
+            "decrease" => Self::Decrease,
             _ => Self::Unknown,
         }
     }

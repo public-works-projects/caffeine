@@ -12,6 +12,9 @@ use crate::{
     icons::{self, Kind},
 };
 
+/// Said beside a goal a use has to wait for. The row points the use out.
+const NEEDED: &str = "needed before this use";
+
 /// Said beside a fact that is working towards the goal only.
 const PRIVATE: &str = "private working";
 
@@ -122,10 +125,15 @@ impl FactsEditor {
         let facts: Vec<_> = facts.collect();
         let goals = scope.goals.iter().enumerate().map(|(at, goal)| {
             let which = goal.check_index.map(|index| format!("check {}", index + 1));
+            let arm = goal.arm.as_ref().map(|arm| format!("arm {arm}"));
+            // A goal with a place of its own is what the use there waits for.
+            let needed = goal.span.map(|_| div().text_color(warning).child(NEEDED));
             (self
-                .row(("goal", at), None, cx)
+                .row(("goal", at), goal.span, cx)
                 .child(kind(Kind::of_goal(&goal.kind), &goal.kind)))
+            .children(needed)
             .children(which.map(|which| div().child(which)))
+            .children(arm.map(|arm| div().child(arm)))
             .child(div().font_family(mono.clone()).child(goal.text.clone()))
         });
         let goals: Vec<_> = goals.collect();

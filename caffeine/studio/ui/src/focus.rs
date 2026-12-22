@@ -68,6 +68,10 @@ pub struct Goal {
     pub text: String,
     /// Zero-based among the arm's statement checks; none for the result.
     pub check_index: Option<usize>,
+    /// Of a decrease: the use that has to wait for it, and the arm that
+    /// use is in when the cursor is past where the arms join.
+    pub span: Option<Span>,
+    pub arm: Option<String>,
 }
 
 /// Where a spec is declared: a one-based line and column, as diagnostics
