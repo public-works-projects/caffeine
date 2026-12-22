@@ -12,7 +12,7 @@ use crate::{
     cases::{self, Notes, Tone},
     document::{CheckState, Document},
     editor::{Editor, EditorCtx},
-    reply::{Reply, Spec},
+    reply::{Diagnostic, Reply, Spec},
 };
 
 pub struct AnswerEditor {
@@ -119,8 +119,52 @@ fn rests_on(spec: &Spec) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
+impl AnswerEditor {
+    /// Every open arm the diagnostic names, the one it is about first. A
+    /// click puts the source cursor in the arm, where the facts editor has
+    /// what the checker says of it. Nothing unless the reply lists further
+    /// arms.
+    fn arms(&self, error: &Diagnostic, cx: &mut Context<Self>) -> Option<Div> {
+        if error.other_arms.is_empty() {
+            return None;
+        }
+        let first = (error.case.as_deref(), error.line, error.column);
+        let others = error.other_arms.iter();
+        let others = others.map(|arm| (arm.case.as_deref(), arm.line, arm.column));
+        let arms: Vec<_> = std::iter::once(first).chain(others).collect();
+        let (dim, hovered) = (cx.theme().muted_foreground, cx.theme().secondary);
+        let heading = format!("Open arms ({})", arms.len());
+        let rows = arms
+            .into_iter()
+            .enumerate()
+            .map(|(at, (case, line, column))| {
+                let go = cx.listener(move |this, _, _, cx| {
+                    this.document
+                        .update(cx, |document, cx| document.go_to(line, column, cx));
+                });
+                let place = match case {
+                    Some(case) => format!("case {case} · line {line}, column {column}"),
+                    None => format!("line {line}, column {column}"),
+                };
+                (div().id(("arm", at)).pl_2())
+                    .cursor_pointer()
+                    .hover(move |row| row.bg(hovered))
+                    .on_click(go)
+                    .child(place)
+            });
+        Some(
+            (div().flex().flex_col().px_2())
+                .child(div().text_color(dim).child(heading))
+                .children(rows),
+        )
+    }
+}
+
 impl Render for AnswerEditor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let error =
+            (self.document.read(cx).answered()).and_then(|answered| answered.reply.error.clone());
+        let arms = error.and_then(|error| self.arms(&error, cx));
         let document = self.document.read(cx);
         let answered = document.answered();
         let mut notes: Notes = waiting(document.state()).into_iter().collect();
@@ -131,6 +175,13 @@ impl Render for AnswerEditor {
             verdict(answered.reply, &mut notes);
             warnings(answered.reply, &mut notes);
         }
+        // The open arms come straight after the headline: the area is short
+        // and the message is long.
+        let headline = (notes.iter()).position(|(_, tone)| matches!(tone, Tone::Danger));
+        let after = match (&arms, headline) {
+            (Some(_), Some(headline)) => notes.split_off(headline + 1),
+            _ => Notes::new(),
+        };
         let totals: Notes = (answered.iter())
             .flat_map(|answered| totals(answered.reply))
             .collect();
@@ -156,6 +207,10 @@ impl Render for AnswerEditor {
             .text_xs()
             .when(stale, |pane| pane.opacity(0.5))
             .child(cases::block(notes, cx).border_b_0())
+            .children(arms)
+            .when(!after.is_empty(), |pane| {
+                pane.child(cases::block(after, cx).border_b_0())
+            })
             .child(div().flex().flex_col().px_2().children(specs))
             .child(cases::block(totals, cx).border_b_0())
             // The area is often short: the bar shows there is more below.

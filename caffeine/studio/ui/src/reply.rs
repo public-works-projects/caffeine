@@ -45,6 +45,19 @@ pub struct Diagnostic {
     pub theorem: Option<String>,
     pub case: Option<String>,
     pub assignment: Option<Assignment>,
+    /// The arms left open besides this one, in the order of the text.
+    #[serde(default)]
+    pub other_arms: Vec<Arm>,
+}
+
+/// One further open arm of the proof the diagnostic is about.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Arm {
+    pub case: Option<String>,
+    pub line: usize,
+    pub column: usize,
+    pub message: String,
+    pub assignment: Option<Assignment>,
 }
 
 /// Ground constraints the kernel retained when it left a goal open. It is
