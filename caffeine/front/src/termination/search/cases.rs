@@ -61,7 +61,7 @@ fn competing_targets_at_the_end_of_a_large_domain() {
     rows[63][62] = Smaller;
     let calls = [(0, 0, rows)];
     let result = checked(&[(0..64).collect()], &calls);
-    assert!(!result[0].indices().contains(&61));
+    assert_eq!(result[0].levels, [Level::Multiset(vec![62, 63])]);
 }
 
 #[test]
@@ -111,4 +111,39 @@ fn a_strict_witness_needs_support_across_parallel_calls() {
     ];
     let result = checked(&[vec![0, 1], vec![0, 1]], &calls);
     assert!(result.iter().all(|m| m.levels == [Level::Param(1)]));
+}
+
+#[test]
+fn exact_spend_is_distinct_from_a_denied_request() {
+    let mut budget = Budget(Some(5));
+    assert_eq!(budget.spend(5), Some(()));
+    assert_eq!(budget.0, Some(0));
+    assert_eq!(budget.spend(1), None);
+    assert_eq!(budget.0, None);
+}
+
+#[test]
+fn a_retained_phase_member_still_needs_a_compatible_collection() {
+    // g -> f is already strict, but f -> g needs a weak comparison
+    // on the swap. Trim the independent identity component on both ends.
+    let mut forward = vec![vec![Unknown; 4]; 4];
+    let mut back = forward.clone();
+    for i in 0..4 {
+        forward[i][i] = Same;
+        back[i][i] = Same;
+    }
+    back[2][2] = Unknown;
+    back[3][3] = Unknown;
+    back[2][3] = Same;
+    back[3][2] = Smaller;
+    let result = checked(
+        &[vec![0, 1, 2, 3], vec![0, 1, 2, 3]],
+        &[(0, 1, forward), (1, 0, back)],
+    );
+    assert!(
+        result
+            .iter()
+            .all(|m| m.levels == [Level::Multiset(vec![2, 3])])
+    );
+    assert!(result[0].rank > result[1].rank);
 }

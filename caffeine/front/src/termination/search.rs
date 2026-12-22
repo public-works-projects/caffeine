@@ -33,16 +33,12 @@ struct Problem<'a> {
 
 // Each family gets its own allowance across all layers. Exhausting one
 // must not prevent a different kind of certificate from being tried.
-struct Budget(usize);
+struct Budget(Option<usize>);
 
 impl Budget {
     fn spend(&mut self, units: usize) -> Option<()> {
-        if units > self.0 {
-            self.0 = 0;
-            return None;
-        }
-        self.0 -= units;
-        Some(())
+        self.0 = self.0?.checked_sub(units);
+        self.0.map(|_| ())
     }
 }
 
@@ -71,7 +67,7 @@ pub(super) fn propose(members: &[Vec<usize>], calls: &[Call]) -> Option<Vec<Meas
 #[derive(Debug, PartialEq, Eq)]
 enum Miss {
     Exhausted,
-    NoLayer,
+    Incompatible,
     InvalidProposal,
 }
 
@@ -84,7 +80,7 @@ impl Problem<'_> {
             .filter(|&i| !self.tables[i].has_smaller())
             .collect();
         if !weak.is_empty() && phase_ranks(self.calls, &weak, count).is_none() {
-            return Err(Miss::NoLayer);
+            return Err(Miss::Incompatible);
         }
         let mut result = vec![
             Measure {
@@ -94,7 +90,8 @@ impl Problem<'_> {
             count
         ];
         let mut residual: Vec<_> = (0..self.calls.len()).collect();
-        let mut budgets = std::array::from_fn(|_| Budget(allowance));
+        let mut budgets = std::array::from_fn(|_| Budget(Some(allowance)));
+        let mut presentation = Budget(Some(allowance));
         // Prepending a productive layer to any solution preserves it.
         // Each iteration removes at least one occurrence, so we need
         // neither a depth cutoff nor backtracking over earlier layers.
@@ -105,7 +102,7 @@ impl Problem<'_> {
                 }
                 return Ok(result);
             }
-            let (levels, later) = self.layer(&residual, &mut budgets)?;
+            let (levels, later) = self.layer(&residual, &mut budgets, &mut presentation)?;
             for (m, level) in result.iter_mut().zip(levels) {
                 m.levels.push(level);
             }
@@ -117,13 +114,14 @@ impl Problem<'_> {
         &self,
         residual: &[usize],
         budgets: &mut [Budget; 4],
+        presentation: &mut Budget,
     ) -> Result<(Vec<Level>, Vec<usize>), Miss> {
         if self.positions.iter().any(Vec::is_empty) {
-            return Err(Miss::NoLayer);
+            return Err(Miss::Incompatible);
         }
         let kinds = [Kind::Param, Kind::Max, Kind::Min, Kind::Multiset];
         for (kind, budget) in kinds.into_iter().zip(&mut *budgets) {
-            if budget.0 == 0 {
+            if budget.0.is_none() {
                 continue;
             }
             let candidate = match kind {
@@ -135,13 +133,19 @@ impl Problem<'_> {
                 let later = self
                     .remaining(residual, &levels)
                     .ok_or(Miss::InvalidProposal)?;
+                if let Some(focus) = self.focused(residual, &masks, presentation) {
+                    let shorter = self.levels(kind, &focus);
+                    if self.remaining(residual, &shorter).as_ref() == Some(&later) {
+                        return Ok((shorter, later));
+                    }
+                }
                 return Ok((levels, later));
             }
         }
-        if budgets.iter().any(|b| b.0 == 0) {
+        if budgets.iter().any(|b| b.0.is_none()) {
             Err(Miss::Exhausted)
         } else {
-            Err(Miss::NoLayer)
+            Err(Miss::Incompatible)
         }
     }
 

@@ -96,6 +96,43 @@ impl Table {
 }
 
 impl Problem<'_> {
+    // A collection may include dozens of unchanged arguments. Try keeping
+    // just the components connected to strict cells in this layer. This
+    // is a presentation heuristic: the caller checks the residual again.
+    pub(super) fn focused(
+        &self,
+        residual: &[usize],
+        masks: &[u64],
+        budget: &mut Budget,
+    ) -> Option<Vec<u64>> {
+        if masks.iter().all(|m| m.count_ones() <= 2) {
+            return None;
+        }
+        let mut keep = vec![0; masks.len()];
+        loop {
+            let mut changed = false;
+            for &i in residual {
+                let edge = &self.tables[i];
+                let (a, b) = (edge.caller, edge.callee);
+                budget.spend(1 + masks[b].count_ones() as usize)?;
+                for j in bits(masks[b]) {
+                    let row = 1 << j;
+                    let sources = edge.weak[j] & masks[a];
+                    if edge.strict[j] & sources == 0 && keep[b] & row == 0 && keep[a] & sources == 0
+                    {
+                        continue;
+                    }
+                    changed |= keep[b] & row == 0 || sources & !keep[a] != 0;
+                    keep[b] |= row;
+                    keep[a] |= sources;
+                }
+            }
+            if !changed {
+                return (!keep.contains(&0) && keep != masks).then_some(keep);
+            }
+        }
+    }
+
     pub(super) fn full(&self) -> Vec<u64> {
         self.positions
             .iter()
