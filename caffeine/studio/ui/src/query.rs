@@ -57,7 +57,7 @@ impl Editor for QueryEditor {
     }
 
     fn title(&self, cx: &App) -> SharedString {
-        self.document.read(cx).name().clone()
+        self.document.read(cx).title()
     }
 
     fn controls(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Vec<Control> {

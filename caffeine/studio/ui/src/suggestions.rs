@@ -37,7 +37,7 @@ impl Editor for SuggestionsEditor {
     }
 
     fn title(&self, cx: &App) -> SharedString {
-        self.document.read(cx).name().clone()
+        self.document.read(cx).title()
     }
 }
 

@@ -70,7 +70,7 @@ impl Editor for SourceEditor {
     }
 
     fn title(&self, cx: &App) -> SharedString {
-        self.document.read(cx).name().clone()
+        self.document.read(cx).title()
     }
 
     fn save(&self, cx: &App) -> Value {

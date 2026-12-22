@@ -11,11 +11,15 @@ use std::{cell::Cell, mem, rc::Rc, time::Duration};
 use gpui_kit::{Context, SharedString, Task};
 
 use crate::{
+    examples,
     module::{Ask, Module},
     reply::Reply,
     solver::Solver,
     suggestion::Suggestion,
 };
+
+/// Set after the name of an example whose text has been changed.
+const MODIFIED: &str = "•";
 
 /// Typing pauses this long before the source is sent to the checker.
 const DEBOUNCE: Duration = Duration::from_millis(250);
@@ -63,6 +67,9 @@ impl Drop for Watch {
 
 pub struct Document {
     name: SharedString,
+    /// The text as the example of that name has it, when the name is an
+    /// example's: the document is marked once its text differs.
+    pristine: Option<&'static str>,
     source: SharedString,
     /// Counts changes of `source`, so a view can tell whether it is behind.
     revision: u64,
@@ -98,6 +105,7 @@ impl Document {
         };
         let mut this = Self {
             name: SharedString::new(name),
+            pristine: examples::text(name),
             source: SharedString::new(source),
             revision: 0,
             state,
@@ -117,6 +125,17 @@ impl Document {
 
     pub fn name(&self) -> &SharedString {
         &self.name
+    }
+
+    /// The name as headers show it: marked when the text is no longer the
+    /// example it is named after.
+    pub fn title(&self) -> SharedString {
+        match self.pristine {
+            Some(pristine) if pristine != self.source.as_ref() => {
+                format!("{} {MODIFIED}", self.name).into()
+            }
+            _ => self.name.clone(),
+        }
     }
 
     pub fn source(&self) -> &SharedString {
@@ -148,6 +167,7 @@ impl Document {
             self.name = SharedString::new(name);
             cx.notify();
         }
+        self.pristine = examples::text(name);
         self.set_source(source, cx);
     }
 

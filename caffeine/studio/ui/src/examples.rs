@@ -31,6 +31,12 @@ pub const ALL: [(&str, &str, &str); 8] = [
     example!("swap (open)", "swap.open.caf"),
 ];
 
+/// The text of the example kept in `file`, as it is bundled.
+pub fn text(file: &str) -> Option<&'static str> {
+    let found = ALL.iter().find(|(_, name, _)| *name == file);
+    found.map(|(_, _, text)| *text)
+}
+
 /// Put an example in place of the text, under its file's name. Every Source
 /// view takes it as one edit, so undo there brings the replaced text back.
 pub fn load(document: &Entity<Document>, example: usize, cx: &mut App) {
