@@ -1,4 +1,5 @@
 #include "close.h"
+#include "typed_events.h"
 
 #include "api/api_context.h"
 #include "ast/ast.h"
@@ -25,6 +26,8 @@ struct run {
     unsigned substitutions = 0;
     unsigned constants = 0;
     unsigned functions = 0;
+    Z3_context context = nullptr;
+    std::vector<std::string> specializations;
     std::size_t deferred_in_batches = 0;
 
     std::size_t count(site s, outcome o) const {
@@ -47,6 +50,17 @@ void on_skolem(ast_manager&, quantifier const&, unsigned, app const& term) noexc
 
 void on_instance(ast_manager&, smt::fingerprint const*, outcome reason) noexcept {
     ++current->instances[static_cast<std::size_t>(reason)];
+}
+
+void on_specialize(ast_manager&, expr const& original, expr const& instance,
+                   polymorphism::substitution const& sub) noexcept {
+    try {
+        caffeine::typed_events writer(current->context, 65536);
+        current->specializations.push_back(writer.specialize(original, instance, sub));
+    }
+    catch (...) {
+        ++current->audit.failures;
+    }
 }
 
 void on_batch(outcome reason, unsigned, unsigned, unsigned deferred, unsigned) noexcept {
@@ -72,7 +86,7 @@ struct scope {
             caffeine::audit = &r.audit;
             caffeine::preprocess.der = on_der;
             caffeine::preprocess.skolem = on_skolem;
-            caffeine::observe = {on_instance, on_batch};
+            caffeine::observe = {on_instance, on_batch, on_specialize};
         }
     }
     ~scope() {
@@ -92,6 +106,7 @@ run solve(char const* script, bool observing) {
     context z3;
     Z3_set_error_handler(z3.value, nullptr);
     run r;
+    r.context = z3.value;
     scope observe(r, observing);
     r.result = caffeine::solve_close(z3.value, script, 1000000, snapshot);
     return r;
@@ -126,6 +141,23 @@ run compare(char const* script, std::string_view verdict) {
     check_queue_callbacks(active);
     check_queue_callbacks(disabled);
     return active;
+}
+
+void specialization_paths() {
+    const auto r = compare(R"(
+(declare-sort U 0)
+(declare-sort V 0)
+(declare-type-var A)
+(declare-const seed A)
+(declare-fun p (A) Bool)
+(assert (forall ((x A)) (! (or (not (= x seed)) (p x)) :qid rule)))
+(assert (or (not (p (as seed U))) (not (p (as seed V)))))
+)", "unsat\n");
+    require(r.specializations.size() == 2, "expected two distinct ground instances after DER");
+    require(r.count(site::poly_assert, outcome::complete) > 0, "missing polymorphism exit");
+    for (auto const& e : r.specializations)
+        require(e.starts_with("specialize {\"substitution\":[[{\"var\":\"A\"},"), "missing sort binding");
+    require(r.specializations[0] != r.specializations[1], "distinct substitutions collapsed");
 }
 
 void der_paths() {
@@ -250,6 +282,7 @@ int main() {
         skolem_paths();
         queue_paths();
         queue_veto();
+        specialization_paths();
     }
     catch (std::exception const& e) {
         std::cerr << e.what() << '\n';
