@@ -3,8 +3,9 @@ use super::{
     CloseCase, Document, Edit, EditTarget, Inspection, Progress, Value, json, query, source,
 };
 use crate::parser;
+use crate::session::arithmetic;
 use caffeine_kernel::syntax::Pos;
-use std::ops::Range;
+use std::{collections::BTreeSet, ops::Range};
 
 const EDIT_LIMIT: usize = 32;
 
@@ -33,10 +34,8 @@ impl Inspection<'_> {
             "line": pos.map(|pos| pos.line), "column": pos.map(|pos| pos.column),
             "statement": statement,
         });
-        let result = self.suggest_decrease(doc, case, span, authored.is_some(), statement);
-        if result.is_ok() {
-            page["lines"] = json!([format!("close {statement}")]);
-        }
+        let at = span.filter(|_| authored.is_some()).map(|span| span.start);
+        let result = self.suggest_decrease(doc, case, at, statement, &mut page);
         (page, result)
     }
 
@@ -44,9 +43,9 @@ impl Inspection<'_> {
         &mut self,
         doc: &mut Document,
         case: &CloseCase,
-        span: Option<Range<usize>>,
-        authored: bool,
+        at: Option<usize>,
         statement: &str,
+        page: &mut Value,
     ) -> Result<(Progress, Vec<CloseCase>), String> {
         if !self.suggest {
             return Err("This use needs an earlier decrease check.".into());
@@ -54,16 +53,43 @@ impl Inspection<'_> {
         if self.decrease_edits >= EDIT_LIMIT {
             return Err("The session reached its limit on proposed decrease checks.".into());
         }
-        let at = span
-            .filter(|_| authored)
-            .ok_or("Missing authored recursive use")?
-            .start;
-        let source =
-            insert(&self.working, at, statement).ok_or("Decrease statement is not editable")?;
+        let at = at.ok_or("Missing authored recursive use")?;
+        let close = format!("close {statement}");
+        let first = self.try_decrease(doc, case, at, std::slice::from_ref(&close));
+        let error = match first {
+            Ok(progress) => {
+                page["lines"] = json!([close]);
+                return Ok(progress);
+            }
+            Err(error) => error,
+        };
+
+        let mut rows = arithmetic::decrease(&case.goal, &mut BTreeSet::new());
+        if rows.is_empty() {
+            return Err(error);
+        }
+        rows.push(close);
+        let progress = self.try_decrease(doc, case, at, &rows)?;
+        page["lines"] = json!(rows);
+        page["arithmetic_origin"] = json!({"kind":"source"});
+        Ok(progress)
+    }
+
+    fn try_decrease(
+        &mut self,
+        doc: &mut Document,
+        case: &CloseCase,
+        at: usize,
+        lines: &[String],
+    ) -> Result<(Progress, Vec<CloseCase>), String> {
+        let source = insert(&self.working, at, lines).ok_or("Decrease working is not editable")?;
         self.advance(
             doc,
             case,
-            Edit { source, steps: 1 },
+            Edit {
+                source,
+                steps: lines.len(),
+            },
             EditTarget::Decrease(at),
         )
     }
@@ -90,8 +116,12 @@ pub(super) fn position(source: &str, start: usize) -> Option<Pos> {
     })
 }
 
-pub(super) fn insert(source: &str, at: usize, statement: &str) -> Option<String> {
-    if statement.is_empty() || statement.contains(['\r', '\n']) {
+fn insert(source: &str, at: usize, lines: &[String]) -> Option<String> {
+    if lines.is_empty()
+        || lines
+            .iter()
+            .any(|line| line.is_empty() || line.contains(['\r', '\n']))
+    {
         return None;
     }
     let before = source.get(..at)?;
@@ -105,15 +135,18 @@ pub(super) fn insert(source: &str, at: usize, statement: &str) -> Option<String>
         "\n"
     };
     let mut updated = before.to_owned();
-    if prefix != indent {
-        // An inline use moves to its own line. Preserve its original
-        // lexical indentation for any following continuations.
-        updated.push_str(newline);
-        updated.push_str(indent);
-        updated.push_str("    ");
+    let inline = prefix != indent;
+    for (i, line) in lines.iter().enumerate() {
+        if inline || i != 0 {
+            updated.push_str(newline);
+            updated.push_str(indent);
+            if inline {
+                updated.push_str("    ");
+            }
+        }
+        updated.push_str(line);
     }
-    updated.push_str("close ");
-    updated.push_str(statement);
+    // Preserve the use's original lexical indentation for its continuations.
     updated.push_str(newline);
     updated.push_str(indent);
     updated.push_str(source.get(at..)?);
