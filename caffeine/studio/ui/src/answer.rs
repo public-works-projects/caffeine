@@ -1,13 +1,11 @@
-//! The answer editor: what the checker said about the document and, for an
-//! open goal, what Z3 suggested. It renders replies and decides nothing.
-
-mod discovery;
-mod open;
+//! The answer editor: the checker's verdict on the document and nothing
+//! else. It is compact, for it usually lives in a short area.
 
 use gpui_kit::{component::ActiveTheme, prelude::*, *};
 use serde_json::Value;
 
 use crate::{
+    cases::{self, Notes, Tone},
     document::{CheckState, Document},
     editor::{Editor, EditorCtx},
     reply::Reply,
@@ -42,79 +40,66 @@ impl Focusable for AnswerEditor {
     }
 }
 
-impl Render for AnswerEditor {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let document = self.document.read(cx);
-        let state = document.state();
-        let (headline, color) = match state {
-            CheckState::Pending => ("Checking…", theme.warning),
-            CheckState::Answered(reply) if reply.checked => (reply.headline(), theme.success),
-            CheckState::Answered(reply) => (reply.headline(), theme.danger),
-            CheckState::Failed(_) => ("Checker unavailable", theme.danger),
-        };
-        let pane = div()
-            .id("answer")
-            .track_focus(&self.focus)
-            .size_full()
-            .overflow_y_scroll()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .p_2()
-            .text_sm()
-            .child(
-                div()
-                    .text_base()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(color)
-                    .child(headline),
-            );
-        match state {
-            CheckState::Pending => pane.child(muted("Waiting for the Caffeine worker.", cx)),
-            CheckState::Failed(message) => pane.child(message.clone()),
-            CheckState::Answered(reply) => pane
-                .children(details(reply, cx))
-                .children(discovery::discovery(document.discovery(), cx)),
+/// What the checker is doing now, when it has no verdict on this text.
+fn waiting(state: &CheckState) -> Option<(String, Tone)> {
+    match state {
+        CheckState::Pending => Some(("Checking…".to_owned(), Tone::Muted)),
+        CheckState::Failed(message) => {
+            Some((format!("Checker unavailable: {message}"), Tone::Danger))
+        }
+        CheckState::Answered(_) => None,
+    }
+}
+
+/// The verdict with its summary, or with the diagnostic and where it points.
+fn verdict(reply: &Reply, notes: &mut Notes) {
+    let tone = if reply.checked {
+        Tone::Good
+    } else {
+        Tone::Danger
+    };
+    match &reply.error {
+        None => notes.push((format!("{} · {}", reply.headline(), reply.summary), tone)),
+        Some(error) => {
+            let at = format!("line {}, column {}", error.line, error.column);
+            notes.push((format!("{} · {at}", reply.headline()), tone));
+            notes.push((error.message.clone(), Tone::Plain));
         }
     }
 }
 
-fn muted(text: impl Into<SharedString>, cx: &App) -> Div {
-    div()
-        .text_color(cx.theme().muted_foreground)
-        .child(text.into())
-}
-
-fn details(reply: &Reply, cx: &App) -> Vec<Div> {
-    let mono = cx.theme().mono_font_family.clone();
-    // For a rejected text the summary repeats the diagnostic shown below.
-    let mut rows = Vec::new();
-    if reply.error.is_none() {
-        rows.push(muted(reply.summary.clone(), cx));
-    }
-    for theorem in &reply.theorems {
-        rows.push(
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
+impl Render for AnswerEditor {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let document = self.document.read(cx);
+        let answered = document.answered();
+        let mut notes: Notes = waiting(document.state()).into_iter().collect();
+        if let Some(answered) = &answered {
+            if answered.stale {
+                notes.push(("stale: from an older text".to_owned(), Tone::Warning));
+            }
+            verdict(answered.reply, &mut notes);
+        }
+        let mono = cx.theme().mono_font_family.clone();
+        let theorems = answered
+            .iter()
+            .flat_map(|answered| &answered.reply.theorems);
+        let theorems = theorems.map(|theorem| {
+            let statement = div()
+                .font_family(mono.clone())
+                .child(theorem.statement.clone());
+            (div().flex().flex_wrap().gap_x_2())
                 .child(format!("theorem {}", theorem.name))
-                .child(
-                    div()
-                        .font_family(mono.clone())
-                        .text_xs()
-                        .child(theorem.statement.clone()),
-                ),
-        );
+                .child(statement)
+        });
+        let stale = answered.as_ref().is_some_and(|answered| answered.stale);
+        div()
+            .id("answer")
+            .track_focus(&self.focus)
+            .size_full()
+            .overflow_y_scroll()
+            .text_xs()
+            .when(stale, |pane| pane.opacity(0.5))
+            .child(cases::block(notes, cx).border_b_0())
+            .child(div().flex().flex_col().px_2().children(theorems))
     }
-    if let Some(error) = &reply.error {
-        rows.push(muted(
-            format!("line {}, column {}", error.line, error.column),
-            cx,
-        ));
-        rows.push(div().child(error.message.clone()));
-        rows.extend(open::open_goal(error, cx));
-    }
-    rows
 }

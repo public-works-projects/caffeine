@@ -7,7 +7,7 @@ const KEY: &str = "caffeine-studio.layout";
 
 /// Bump when the stored shape changes; a value written under another schema
 /// is discarded rather than read.
-const SCHEMA: u64 = 1;
+const SCHEMA: u64 = 2;
 
 fn storage() -> Option<web_sys::Storage> {
     web_sys::window()?.local_storage().ok()?

@@ -18,12 +18,14 @@ use crate::{
     area::{Area, AreaEnv, HEADER_HEIGHT},
     document::Document,
     editor::{Editor as _, EditorCtx, EditorTypes},
+    facts::FactsEditor,
     module::{CHECKER, Module},
     preprocessing::PreprocessingEditor,
     query::QueryEditor,
     skin::Skin,
     source::SourceEditor,
     storage,
+    suggestions::SuggestionsEditor,
 };
 
 /// A layout change is written to storage once it has been quiet this long.
@@ -57,6 +59,8 @@ impl Workspace {
         let types = EditorTypes::default()
             .with::<SourceEditor>()
             .with::<AnswerEditor>()
+            .with::<FactsEditor>()
+            .with::<SuggestionsEditor>()
             .with::<QueryEditor>()
             .with::<PreprocessingEditor>();
         let this = cx.weak_entity();
@@ -135,19 +139,33 @@ impl Workspace {
         }
     }
 
-    /// Source on the left, answer on the right.
+    /// Source on the left; on the right a short answer over the open goal's
+    /// facts over the suggestions.
     pub(crate) fn default_layout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut area = |kind| {
             let env = self.env.clone();
             cx.new(|cx| Area::new(env, kind, &Value::Null, window, cx))
         };
-        let (source, answer) = (area(SourceEditor::KIND), area(AnswerEditor::KIND));
+        let source = DockLayout::tabs().panel(area(SourceEditor::KIND));
+        let right = DockLayout::v_split()
+            .child(
+                DockLayout::tabs().panel(area(AnswerEditor::KIND)),
+                Some(px(110.)),
+            )
+            .child(
+                DockLayout::tabs().panel(area(FactsEditor::KIND)),
+                Some(px(220.)),
+            )
+            .child(
+                DockLayout::tabs().panel(area(SuggestionsEditor::KIND)),
+                Some(px(368.)),
+            );
         let layout = DockLayout::h_split()
-            .child(DockLayout::tabs().panel(source), Some(px(800.)))
-            .child(DockLayout::tabs().panel(answer), Some(px(480.)));
+            .child(source, Some(px(800.)))
+            .child(right, Some(px(480.)));
         self.dock
             .update(cx, |dock, cx| dock.set_center(layout, window, cx));
-        console::log_1(&"studio-ui: default layout: source, answer".into());
+        console::log_1(&"studio-ui: default layout: source, answer, facts, suggestions".into());
     }
 
     pub(crate) fn save_soon(&mut self, cx: &mut Context<Self>) {

@@ -1,0 +1,157 @@
+//! The suggestions editor: what Z3 found for each case that is not checked,
+//! and one button that inserts the lines when replay accepted them.
+
+use gpui_kit::{
+    component::{
+        ActiveTheme, Sizable,
+        button::{Button, ButtonVariants},
+    },
+    prelude::*,
+    *,
+};
+use serde_json::Value;
+
+use crate::{
+    cases::{self, Tone},
+    document::Document,
+    editor::{Editor, EditorCtx},
+    suggestion::{Case, Suggestion},
+};
+
+pub struct SuggestionsEditor {
+    document: Entity<Document>,
+    focus: FocusHandle,
+    _changes: Subscription,
+}
+
+impl Editor for SuggestionsEditor {
+    const KIND: &'static str = "suggestions";
+    const LABEL: &'static str = "Suggestions";
+
+    fn build(ctx: &EditorCtx, _: &Value, _: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self {
+            document: ctx.document.clone(),
+            focus: cx.focus_handle(),
+            _changes: cx.observe(&ctx.document, |_, _, cx| cx.notify()),
+        }
+    }
+
+    fn title(&self, cx: &App) -> SharedString {
+        self.document.read(cx).name().clone()
+    }
+}
+
+impl Focusable for SuggestionsEditor {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+/// One case: its verdict and counts on a line, then its lines and notes.
+fn case_block(case: &Case, cx: &App) -> Div {
+    let theme = cx.theme();
+    let verdict = match case.solver.is_empty() {
+        true => "Z3 was not asked",
+        false => case.solver.as_str(),
+    };
+    let heading = format!(
+        "{} · {verdict} · observations {} · snapshots {}",
+        cases::label(case),
+        case.observations.len(),
+        case.snapshots.len()
+    );
+    let after = (!case.dependencies.is_empty()).then(|| {
+        format!(
+            "After the lines suggested for {}",
+            case.dependencies.join(", ")
+        )
+    });
+    let lines = case.lines.iter().map(|line| div().child(line.clone()));
+    let notes = case.notes.iter().map(|note| div().child(note.clone()));
+    div()
+        .flex()
+        .flex_col()
+        .child(heading)
+        .children(after.map(|after| div().text_color(theme.muted_foreground).child(after)))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .pl_2()
+                .font_family(theme.mono_font_family.clone())
+                .children(lines),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .text_color(theme.muted_foreground)
+                .children(notes),
+        )
+}
+
+impl SuggestionsEditor {
+    /// Whether replay accepted the lines, and when it did and the reply is
+    /// for the text as it stands, the one button that inserts them all.
+    fn outcome(&self, reply: &Suggestion, stale: bool, cx: &mut Context<Self>) -> Div {
+        let theme = cx.theme();
+        let row = div().flex().items_center().gap_2();
+        if reply.proposal.is_none() {
+            let none = "No proposal: replay accepted no complete source.";
+            return row.text_color(theme.muted_foreground).child(none);
+        }
+        let row = row.child(
+            div()
+                .text_color(theme.success)
+                .child("Replay accepts these lines."),
+        );
+        if stale {
+            return row;
+        }
+        let insert = cx.listener(|this, _, _, cx| {
+            this.document
+                .update(cx, |document, cx| document.accept_proposal(cx));
+        });
+        row.child(
+            Button::new("insert")
+                .xsmall()
+                .primary()
+                .label("Insert these lines")
+                .on_click(insert),
+        )
+    }
+}
+
+impl Render for SuggestionsEditor {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let document = self.document.clone();
+        let document = document.read(cx);
+        let mut notes = cases::standing(document);
+        let observed = document.observed();
+        let open: Vec<&Case> = (observed.iter())
+            .flat_map(|observed| &observed.reply.cases)
+            .filter(|case| !case.checked)
+            .collect();
+        if observed.is_some() && open.is_empty() {
+            notes.push(("No case is open.".to_owned(), Tone::Muted));
+        }
+        let blocks: Vec<Div> = open.iter().map(|case| case_block(case, cx)).collect();
+        let stale = observed.as_ref().is_some_and(|observed| observed.stale);
+        let reply = observed
+            .map(|observed| observed.reply.clone())
+            .filter(|_| !blocks.is_empty());
+        let outcome = reply.map(|reply| self.outcome(&reply, stale, cx));
+        let body = (div().flex().flex_col().gap_1().px_2().py_1())
+            .when(stale, |body| body.opacity(0.5))
+            .children(blocks)
+            .children(outcome);
+        div()
+            .id("suggestions")
+            .track_focus(&self.focus)
+            .size_full()
+            .overflow_y_scroll()
+            .text_xs()
+            .child(cases::block(notes, cx))
+            .child(body)
+    }
+}
