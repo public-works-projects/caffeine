@@ -22,6 +22,9 @@ use crate::document::Document;
 use crate::editor::{Control, EditorTypes};
 use crate::examples;
 
+/// How much of the window's height the area menu may take.
+const MENU_SHARE: f32 = 0.85;
+
 /// What follows the pointer while an area is dragged.
 struct Ghost(SharedString);
 
@@ -170,7 +173,10 @@ impl Area {
             .ghost()
             .compact()
             .label("Area")
-            .dropdown_menu(move |menu, _, _| {
+            .dropdown_menu(move |menu, window, _| {
+                // Tall enough for every entry in a window of ordinary height;
+                // in a shorter one the menu scrolls.
+                let menu = menu.max_h(window.viewport_size().height * MENU_SHARE);
                 let menu = match types {
                     true => type_items(menu.label("Editor type"), &kinds, shown, &area).separator(),
                     false => menu,

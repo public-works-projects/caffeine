@@ -52,11 +52,10 @@ fn strip(goal: &Diagnostic, notes: &mut Notes) {
         line.push_str(&format!(", case {case}"));
     }
     let Some(assignment) = &goal.assignment else {
-        // Constraints may be retained with no assignment to show for them;
-        // the diagnostic then says what the goal still needs.
+        // Constraints may be retained with no assignment to show for them.
+        // What the goal still needs is the answer editor's to say.
         notes.push((line, Tone::Plain));
         notes.push(("No assignment to display.".to_owned(), Tone::Muted));
-        notes.push((goal.message.clone(), Tone::Plain));
         return;
     };
     line.push_str(&format!(" · rows {}", assignment.values.len()));

@@ -117,17 +117,16 @@ fn failure(reply: &Suggestion, error: &str) -> Notes {
 }
 
 /// What the checker makes of the text the reply is about, when that text
-/// is not checked. It is about the text as submitted, not about a proposal.
+/// is not checked: its status and place, on one line. The message is the
+/// answer editor's to give. It is about the text as submitted, not about a
+/// proposal.
 pub fn submitted(reply: &Suggestion) -> Notes {
     let Some(diagnostic) = &reply.diagnostic else {
         return Notes::new();
     };
     let headline = headline(reply.status.as_deref().unwrap_or_default());
     let at = format!("line {}, column {}", diagnostic.line, diagnostic.column);
-    vec![
-        (format!("Submitted text · {headline} · {at}"), Tone::Danger),
-        (diagnostic.message.clone(), Tone::Plain),
-    ]
+    vec![(format!("Submitted text · {headline} · {at}"), Tone::Danger)]
 }
 
 /// Z3's own answer for the case, with its reason when it could not decide,
