@@ -56,8 +56,8 @@ pub(crate) fn attach(doc: &Document, value: &mut Value) {
     }
     crate::termination::attach(doc, value);
     value["warnings"] = json!(crate::warnings(doc, None));
-    for (list, key) in [("theorems", "name"), ("cases", "theorem")] {
-        if let Some(rows) = value[list].as_array_mut() {
+    for (list, key) in [("specs", "name"), ("cases", "theorem")] {
+        if let Some(rows) = value.get_mut(list).and_then(Value::as_array_mut) {
             for row in rows {
                 if let Some(deps) = row[key].as_str().and_then(|s| by_name.get(s)) {
                     deps.attach(row);
