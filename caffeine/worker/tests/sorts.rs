@@ -174,6 +174,11 @@ fn specialization_example_is_live_and_inspection_only() {
     let case = &reply["cases"][0];
     assert_eq!(case["checked"], false);
     assert_eq!(case["solver"], "Z3 reports unsatisfiable assertions");
+    assert!(case.get("query").is_none());
+    assert_eq!(
+        case["smt"],
+        include_str!("../../examples/specialization.smt2")
+    );
     assert_eq!(case["solver_result"]["answer"], "unsat");
     assert!(case["solver_result"]["reason_unknown"].is_null());
     assert_eq!(case["snapshots"].as_array().unwrap().len(), 3);

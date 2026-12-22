@@ -251,3 +251,32 @@ fn event_explanations_keep_their_codes_and_trace_positions() {
         assert!(row["message"].as_str().unwrap().ends_with('.'));
     }
 }
+
+#[test]
+fn check_lists_only_proved_specs_and_keeps_their_dependencies() {
+    let one = check(TWICE);
+    assert_eq!(one["summary"], "1 spec checked");
+    assert_eq!(one["theorems"][0]["postulates"], json!(["step"]));
+    assert!(one["theorems"][0]["statement"].is_string());
+    let none = check("spec gap { false }\ntodo gap");
+    assert_eq!(none["summary"], "0 specs checked");
+    let two = check("spec x { true }\nproof x { close }\nspec y { true }\nproof y { close }");
+    assert_eq!(two["summary"], "2 specs checked");
+    assert_eq!(two["theorems"].as_array().unwrap().len(), 2);
+    for reply in [one, none, two, check(OPEN), check("?")] {
+        assert!(reply["theorems"].is_array());
+        if reply["checked"] == false {
+            assert_eq!(reply["theorems"], json!([]));
+        }
+    }
+}
+
+#[test]
+fn checked_suggestion_keeps_case_identity_and_uses_spec_wording() {
+    let reply = suggest_source(TWICE, |_| panic!("checked proof reached the solver"));
+    let session: Value = serde_json::from_str(&reply).unwrap();
+    assert_eq!(session["summary"], "1 spec checked independently");
+    assert_eq!(session["cases"][0]["theorem"], "twice");
+    assert_eq!(session["cases"][0]["postulates"], json!(["step"]));
+    assert!(session.get("specs").is_none());
+}

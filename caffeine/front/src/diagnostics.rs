@@ -30,3 +30,10 @@ pub(crate) fn failure_fields(failure: &CheckFailure) -> (&'static str, Value) {
     };
     (status, diagnostic)
 }
+
+pub(crate) fn checked_summary(count: usize) -> String {
+    match count {
+        1 => "1 spec checked".to_owned(),
+        _ => format!("{count} specs checked"),
+    }
+}
