@@ -140,6 +140,37 @@ mod tests {
         assert_eq!(found, expect);
     }
 
+    /// The words of the redesigned forms are keywords because the language
+    /// reserves them; this file names none of them.
+    #[test]
+    fn the_words_of_the_new_forms_are_keywords() {
+        let source = "spec s() { true }\nproof s { decreases rank 0\n allow s\n cases x { } }\n\
+                      postulate p\ntodo t\ndefined f by g\n";
+        let reply: Value = serde_json::from_str(&tokens_json(source)).unwrap();
+        let lines: Vec<&str> = source.lines().collect();
+        let keywords: Vec<String> = (reply["tokens"].as_array().unwrap().iter())
+            .filter(|token| token["kind"] == "keyword")
+            .map(|token| {
+                let at = |key: &str| token[key].as_u64().unwrap() as usize;
+                let line = lines[at("line")];
+                line.chars().skip(at("start")).take(at("length")).collect()
+            })
+            .collect();
+        let expect = [
+            "spec",
+            "proof",
+            "decreases",
+            "rank",
+            "allow",
+            "cases",
+            "postulate",
+            "todo",
+            "defined",
+            "by",
+        ];
+        assert_eq!(keywords, expect);
+    }
+
     #[test]
     fn keywords_survive_text_that_does_not_parse() {
         let found = kinds("sort A\nrule r(x: A) {\n    P(x) implies 12\n");
