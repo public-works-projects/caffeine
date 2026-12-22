@@ -1,3 +1,5 @@
+mod origins;
+
 use super::*;
 use crate::parser;
 use caffeine_kernel::close_cases;
@@ -20,13 +22,16 @@ fn display_tracks_renames_and_assertion_order() {
     let query = lower_example(
         "sort A
 predicate P(A)
-rule global(x: A) {
+spec global(x: A) {
     P(x)
     trigger P(x)
 }
-theorem demo(x: A) {
+postulate global
+spec demo(x: A) {
     h: P(x)
     show P(x)
+}
+proof demo {
     allow global
     close
 }",
@@ -35,14 +40,14 @@ theorem demo(x: A) {
     assert_eq!(
         query.origins,
         [
-            "allow global at line 10 · global",
+            "allow global at line 13 · global",
             "Premise h",
             "Negated goal"
         ]
     );
     assert_eq!(
         query.aliases,
-        ["allow global at line 10 · global · binder x → x_"]
+        ["allow global at line 13 · global · binder x → x_"]
     );
     assert!(
         query
@@ -61,17 +66,18 @@ theorem demo(x: A) {
 }
 
 #[test]
-fn rule_triggers_keep_their_declared_scope() {
+fn spec_triggers_keep_their_declared_scope() {
     let query = lower_example(
         "sort A
 predicate P(A)
 predicate Q(A)
-rule r(x: A) {
+spec r(x: A) {
     forall y: A. P(x) implies Q(y)
     trigger P(x)
 }
-theorem demo() {
-    show false
+postulate r
+spec demo() { false }
+proof demo {
     allow r
     close
 }",
@@ -86,7 +92,7 @@ theorem demo() {
 fn reopened_snapshot_does_not_add_an_assertion_for_its_goal() {
     let source = "sort A
 predicate P(A)
-theorem {
+spec {
     (forall x: A @qid(q) @trigger(P(x)). P(x))
     show false
 }
@@ -108,7 +114,11 @@ theorem {
 
 #[test]
 fn zero_arity_definition_use_is_disclosed() {
-    let src = "def fact() -> Bool { fact() = false }\ntheorem t() { show fact\n close }";
+    let src = "function fact() -> Bool
+spec fact_eq() { fact() = false }
+defined fact by fact_eq
+spec t() { fact }
+proof t { close }";
     let doc = parser::parse(src).unwrap();
     let mut goal = close_cases(&doc.decls, "t").unwrap().remove(0).goal;
     goal.goal = Expr::Name("fact".into());
@@ -123,7 +133,7 @@ fn zero_arity_definition_use_is_disclosed() {
 #[test]
 fn negative_literals_reach_the_worker_as_numeric_atoms() {
     let query = lower_example(
-        "theorem negative(n: Int) { show n < -1\n close }",
+        "spec negative(n: Int) { n < -1 }\nproof negative { close }",
         "negative",
     );
     assert_eq!(assertions(&query.script), ["(assert (not (< n -1)))"]);
@@ -134,7 +144,7 @@ fn negative_literals_reach_the_worker_as_numeric_atoms() {
 fn explicit_numeric_metadata_discloses_the_solver_translation() {
     let source = "sort A
 predicate P(A)
-theorem {
+spec {
     forall x: A @qid(#17). P(x)
     show false
 }";
@@ -169,7 +179,7 @@ proof t {
     assert!(caffeine_kernel::check(&parser::parse(src).unwrap().decls, None).is_err());
     let more = src.replace(
         "spec t",
-        "sort Real\nconstant extra: A\nrule unrelated() { false }\nspec t",
+        "sort Real\nconstant extra: A\nspec unrelated() { false }\npostulate unrelated\nspec t",
     );
     assert_eq!(q.script, lower_example(&more, "t").script);
 }
@@ -178,14 +188,15 @@ proof t {
 fn allowing_a_proof_never_imports_its_justification() {
     let src = "sort A
 predicate P(A)
-rule base(x: A) { P(x) }
-theorem via(x: A) {
-    show P(x)
+spec base(x: A) { P(x) }
+postulate base
+spec via(x: A) { P(x) }
+proof via {
     use base(x)
     close
 }
-theorem t(y: A) {
-    show P(y)
+spec t(y: A) { P(y) }
+proof t {
     allow via
     close
 }";
@@ -193,16 +204,18 @@ theorem t(y: A) {
     assert!(q.script.contains(":qid via"));
     assert!(!q.script.contains("base"));
     assert!(caffeine_kernel::check(&parser::parse(src).unwrap().decls, None).is_err());
-    let shadow = src.replace("theorem t", "constant x_: A\ntheorem t");
+    let shadow = src.replace("spec t", "constant x_: A\nspec t");
     assert_eq!(q.script, lower_example(&shadow, "t").script);
 }
 
 #[test]
 fn definitions_require_one_explicit_instance_per_computation() {
     let src = "sort A
-def id(x: A) -> A { id(x) = x }
-theorem t(a: A) {
-    show id(a) = a
+function id(A) -> A
+spec id_eq(x: A) { id(x) = x }
+defined id by id_eq
+spec t(a: A) { id(a) = a }
+proof t {
     allow id
     close
 }";
@@ -222,13 +235,15 @@ theorem t(a: A) {
 #[test]
 fn generated_binders_ignore_unrelated_declarations() {
     let src = "sort A
-def id(x: A) -> A { id(x) = x }
-theorem t(a: A) {
-    show id(a) = a
+function id(A) -> A
+spec id_eq(x: A) { id(x) = x }
+defined id by id_eq
+spec t(a: A) { id(a) = a }
+proof t {
     allow id
     close
 }";
-    let shadow = src.replace("theorem t", "constant v0: A\ntheorem t");
+    let shadow = src.replace("spec t", "constant v0: A\nspec t");
     assert_eq!(
         lower_example(src, "t").script,
         lower_example(&shadow, "t").script
@@ -239,12 +254,13 @@ theorem t(a: A) {
 fn global_triggers_cannot_capture_a_local() {
     let src = "sort A
 predicate R(A,A)
-rule g(x: A) {
+spec g(x: A) {
     R(x,x)
     trigger R(x,a)
 }
-theorem t(a: A) {
-    show R(a,a)
+postulate g
+spec t(a: A) { R(a,a) }
+proof t {
     allow g
     close
 }";

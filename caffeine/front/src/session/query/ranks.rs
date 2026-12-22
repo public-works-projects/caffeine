@@ -1,6 +1,22 @@
 use super::{BTreeSet, Decl, DeclKind, Obligation, Query, Write, symbol};
 
 impl Query {
+    pub(super) fn copied_declarations(&mut self, declarations: &[Decl]) {
+        // The captured text keeps the parser's source declaration order.
+        // SMT re-entry may emit those declarations in a different order.
+        self.declaration_origins.extend(
+            declarations
+                .iter()
+                .filter_map(declaration_origin)
+                .map(|origin| format!("Copied declaration · {origin}")),
+        );
+    }
+
+    fn display_declaration(&mut self, line: String, origin: String) {
+        writeln!(self.display, "{line}").unwrap();
+        self.declaration_origins.push(origin);
+    }
+
     pub(super) fn declarations(
         &mut self,
         prefix: &[Decl],
@@ -25,18 +41,20 @@ impl Query {
                     decl.name
                 ));
             }
-            if decl.name != "Int" && matches!(decl.kind, DeclKind::Sort) {
+            if matches!(decl.kind, DeclKind::Sort)
+                && let Some(origin) = declaration_origin(decl)
+            {
                 writeln!(self.script, "(declare-sort {} 0)", symbol(&decl.name)).unwrap();
-                writeln!(self.display, "sort {}", decl.name).unwrap();
+                self.display_declaration(format!("sort {}", decl.name), origin);
             }
         }
         self.datatypes(prefix)?;
         for decl in prefix {
-            if !decl.name.starts_with('$')
-                && matches!(decl.kind, DeclKind::Function(..) | DeclKind::Def(..))
+            if matches!(decl.kind, DeclKind::Function(..) | DeclKind::Def(..))
+                && let Some(origin) = declaration_origin(decl)
             {
                 let (args, out) = &goal.signatures[&decl.name];
-                self.signature(&decl.name, args, out);
+                self.signature(&decl.name, args, out, origin);
                 if matches!(decl.kind, DeclKind::Def(..)) {
                     self.definitions.insert(decl.name.clone());
                 }
@@ -55,7 +73,9 @@ impl Query {
         let mut heads = Vec::new();
         let mut bodies = Vec::new();
         for decl in prefix {
-            if let DeclKind::Data(constructors) = &decl.kind {
+            if let DeclKind::Data(constructors) = &decl.kind
+                && let Some(origin) = declaration_origin(decl)
+            {
                 let name = &decl.name;
                 for field in constructors.iter().flat_map(|c| &c.fields) {
                     if !sorts.contains(field.as_str()) {
@@ -71,7 +91,7 @@ impl Query {
                     .iter()
                     .map(constructor_source)
                     .collect::<Vec<_>>();
-                writeln!(self.display, "data {name} = {}", display.join(" | ")).unwrap();
+                self.display_declaration(format!("data {name} = {}", display.join(" | ")), origin);
             }
         }
         if !heads.is_empty() {
@@ -86,7 +106,7 @@ impl Query {
         Ok(())
     }
 
-    fn signature(&mut self, f: &str, args: &[String], out: &str) {
+    fn signature(&mut self, f: &str, args: &[String], out: &str, origin: String) {
         let domain = args.iter().map(|a| symbol(a)).collect::<Vec<_>>().join(" ");
         let rank = if args.is_empty() {
             format!("constant {f}: {out}")
@@ -95,7 +115,7 @@ impl Query {
         } else {
             format!("function {f}({}) -> {out}", args.join(", "))
         };
-        writeln!(self.display, "{rank}").unwrap();
+        self.display_declaration(rank, origin);
         writeln!(
             self.script,
             "(declare-fun {} ({domain}) {})",
@@ -122,9 +142,24 @@ impl Query {
                     symbol(sort)
                 )
                 .unwrap();
-                writeln!(self.display, "constant {n}: {sort}").unwrap();
+                self.display_declaration(
+                    format!("constant {n}: {sort}"),
+                    format!("Local {n} of sort {sort}"),
+                );
             }
         }
+    }
+}
+
+fn declaration_origin(decl: &Decl) -> Option<String> {
+    let name = &decl.name;
+    match decl.kind {
+        DeclKind::Sort if !matches!(name.as_str(), "Bool" | "Int") => Some(format!("Sort {name}")),
+        DeclKind::Data(_) => Some(format!("Datatype of sort {name}")),
+        DeclKind::Function(..) | DeclKind::Def(..) if !name.starts_with('$') => {
+            Some(format!("Signature of {name}"))
+        }
+        _ => None,
     }
 }
 
