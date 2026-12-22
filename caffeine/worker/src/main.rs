@@ -17,7 +17,7 @@ fn main() -> io::Result<()> {
         seq += 1;
         Frame::new(request.run, seq, payload)?.send(&mut channel)
     };
-    match caffeine_z3::solve(&script) {
+    match caffeine_worker::solve(script) {
         Ok(obs) => {
             reply(Message::Assertions(obs.assertions))?;
             for batch in obs.events.chunks(128) {
