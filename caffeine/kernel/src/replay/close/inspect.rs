@@ -1,5 +1,5 @@
 use super::notes::Notes;
-use super::{Context, Outcome};
+use super::{Context, Evidence, Outcome};
 use crate::core::Term;
 use crate::groups::Group;
 use crate::replay::{Prepared, prepare, prepare_group};
@@ -52,7 +52,9 @@ impl Context<'_> {
         let reserved = self.reserved_names(theorem);
         let mut locals = self.locals.clone();
         let mut instances = Vec::new();
-        let outcome = self.evaluate_close(proof, goal, |item, instance, scope| {
+        let outcome = self.evaluate_close(proof, goal, |evidence| match evidence {
+            Evidence::Arithmetic(step,term) => notes.arithmetic(step,term,&reserved),
+            Evidence::Application(item,instance,scope) => {
             for witness in &item.witnesses {
                 locals.insert(witness.clone(), scope[witness].clone());
             }
@@ -63,6 +65,7 @@ impl Context<'_> {
                 .collect();
             instances.push((item.pos, item.name.clone(), facts));
             notes.observe(item, instance, scope, &reserved);
+            }
         })?;
         let exported = self.export(theorem, case, goal, locals, instances);
         let open = match outcome {

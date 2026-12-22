@@ -1,4 +1,5 @@
 //! Typed first-order terms and definitions checked independently of proof replay.
+pub(crate) mod arithmetic;
 mod binding;
 mod environment;
 pub(crate) mod ground;
@@ -19,16 +20,16 @@ const EXPRESSION_NODES: usize = 500_000;
 pub type Locals = BTreeMap<String, String>;
 
 /// Its fields are private so source expressions enter Core only through lowering.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Term(Arc<Node>);
 
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, PartialEq, Eq)]
 struct Node {
     sort: Arc<str>,
     kind: Kind,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Kind {
     Local(String),
     Bound(usize),
