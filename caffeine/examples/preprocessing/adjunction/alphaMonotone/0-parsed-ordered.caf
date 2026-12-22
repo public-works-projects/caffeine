@@ -7,14 +7,14 @@ predicate leM(M, M)
 constant x: L
 constant y: L
 
-theorem {
-    rule unit(x_: L) {
+spec {
+    spec unit(x_: L) {
         leL(x_, gamma(alpha(x_)))
     }
-    rule transL(x_: L, y_: L, z: L) {
+    spec transL(x_: L, y_: L, z: L) {
         leL(x_, y_) implies (leL(y_, z) implies leL(x_, z))
     }
-    rule toLeft(x_: L, z: M) {
+    spec toLeft(x_: L, z: M) {
         leL(x_, gamma(z)) implies leM(alpha(x_), z)
     }
     leL(x, y)

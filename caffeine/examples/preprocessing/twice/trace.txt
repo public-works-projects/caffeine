@@ -9,8 +9,8 @@ predicate P(A)
 constant a: A
 function f(A) -> A
 
-theorem {
-    rule step(x: A) {
+spec {
+    spec step(x: A) {
         P(x) implies P(f(x))
         trigger P(x)
     }
@@ -30,8 +30,8 @@ predicate P(A)
 constant a: A
 function f(A) -> A
 
-theorem {
-    rule step(x: A) {
+spec {
+    spec step(x: A) {
         P(f(x)) or not P(x)
         trigger P(x)
     }
@@ -50,8 +50,8 @@ predicate P(A)
 constant a: A
 function f(A) -> A
 
-theorem {
-    rule step(x: A) {
+spec {
+    spec step(x: A) {
         P(f(x)) or not P(x)
         trigger P(x)
     }

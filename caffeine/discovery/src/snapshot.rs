@@ -103,7 +103,7 @@ pub fn verify(json: &str) -> Result<(), String> {
 }
 
 /// Reopen a printed snapshot as declarations followed by assertions in SMT-LIB.
-/// The anonymous theorem and its `show false` line are source framing.
+/// The anonymous spec and its `show false` line frame the assertions.
 pub fn reopen(text: &str) -> Result<String, String> {
     smt::script(parse::read(text)?)
 }
@@ -165,6 +165,7 @@ fn name(text: &str) -> bool {
                 | "exists"
                 | "true"
                 | "false"
+                | "axiom"
                 | "theorem"
                 | "show"
                 | "rule"

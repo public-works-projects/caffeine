@@ -22,36 +22,36 @@ constant s: State
 constant t: State
 constant v: Var
 
-theorem {
-    rule eval_VarRef(v0: Var, v1: State) {
+spec {
+    spec eval_VarRef(v0: Var, v1: State) {
         eval(VarRef(v0), v1) = read(v1, v0)
         trigger eval(VarRef(v0), v1)
     }
-    rule eval_Numeral(v0: Num, v1: State) {
+    spec eval_Numeral(v0: Num, v1: State) {
         eval(Numeral(v0), v1) = number(v0)
         trigger eval(Numeral(v0), v1)
     }
-    rule eval_Binary(v0: Op, v1: AExp, v2: AExp, v3: State) {
+    spec eval_Binary(v0: Op, v1: AExp, v2: AExp, v3: State) {
         eval(Binary(v0, v1, v2), v3) = applyOp(v0, eval(v1, v3), eval(v2, v3))
         trigger eval(Binary(v0, v1, v2), v3)
     }
-    rule agree_forward(v0: AExp, v1: State, v2: State) {
+    spec agree_forward(v0: AExp, v1: State, v2: State) {
         forall v3: Var @qid(agree_forward). agree(v0, v1, v2) implies (free(v3, v0) implies read(v1, v3) = read(v2, v3))
         trigger agree(v0, v1, v2)
     }
-    rule agree_backward(v0: AExp, v1: State, v2: State) {
+    spec agree_backward(v0: AExp, v1: State, v2: State) {
         (forall v3: Var @qid(agree_backward). free(v3, v0) implies read(v1, v3) = read(v2, v3)) implies agree(v0, v1, v2)
         trigger agree(v0, v1, v2)
     }
-    rule free_VarRef(v0: Var, v1: Var) {
+    spec free_VarRef(v0: Var, v1: Var) {
         free(v0, VarRef(v1)) = (v0 = v1)
         trigger free(v0, VarRef(v1))
     }
-    rule free_Numeral(v0: Var, v1: Num) {
+    spec free_Numeral(v0: Var, v1: Num) {
         free(v0, Numeral(v1)) = false
         trigger free(v0, Numeral(v1))
     }
-    rule free_Binary(v0: Var, v1: Op, v2: AExp, v3: AExp) {
+    spec free_Binary(v0: Var, v1: Op, v2: AExp, v3: AExp) {
         free(v0, Binary(v1, v2, v3)) = (free(v0, v2) or free(v0, v3))
         trigger free(v0, Binary(v1, v2, v3))
     }

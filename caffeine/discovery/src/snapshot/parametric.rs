@@ -42,7 +42,7 @@ pub fn display(raw: &str) -> Result<Option<String>, String> {
         append(&mut body, &format!("    {line}\n"))?;
     }
     let mut output = reader.preamble()?;
-    append(&mut output, "\ntheorem {\n")?;
+    append(&mut output, "\nspec {\n")?;
     append(&mut output, &body)?;
     append(&mut output, "\n    show false\n}\n")?;
     Ok(Some(output))

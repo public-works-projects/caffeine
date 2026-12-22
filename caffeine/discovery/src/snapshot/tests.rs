@@ -58,7 +58,7 @@ fn run(raw: Value) -> String {
 #[test]
 fn empty_snapshot_is_copyable() {
     let source = run(json!([]));
-    assert_eq!(source, "theorem {\n\n    show false\n}\n");
+    assert_eq!(source, "spec {\n\n    show false\n}\n");
 }
 
 #[test]
@@ -109,7 +109,7 @@ fn quantifier_names_scopes_and_trigger_groups_survive() {
          "no_patterns":[pred("P", x)]}
     ]]);
     let source = run(raw.clone());
-    assert!(source.contains("rule h(x: A) @skid(#7) @weight(2) {"));
+    assert!(source.contains("spec h(x: A) @skid(#7) @weight(2) {"));
     assert!(source.contains("exists y: A @qid(#22) @skid(worker) @weight(3). x = y"));
     assert!(source.contains("trigger P(x), Q(x)\n        trigger ()\n        trigger Q(x)"));
     assert!(source.contains("no_pattern P(x)"));
