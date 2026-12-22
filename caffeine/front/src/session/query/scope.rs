@@ -105,10 +105,7 @@ impl Query {
         symbols: &mut Symbols,
     ) -> Result<Vec<(Pos, &'a str, &'a str)>, String> {
         let mut offered = Vec::new();
-        let slot = doc
-            .slots
-            .iter()
-            .find(|s| s.theorem == goal.theorem && s.case == goal.case);
+        let slot = doc.slots.iter().find(|slot| slot.matches(goal));
         for (pos, name) in slot.into_iter().flat_map(|s| &s.allows) {
             if self.plan.targets.contains(name) {
                 self.warnings.push(format!(

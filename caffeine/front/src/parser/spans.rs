@@ -6,7 +6,7 @@
 use caffeine_kernel::syntax::Pos;
 use std::{collections::BTreeMap, ops::Range};
 
-use super::Parser;
+use super::{Parser, offers::SearchHistory};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct SourcePoint {
@@ -33,18 +33,12 @@ pub(super) struct SourceIndex {
 pub(super) struct ScopeSpans {
     pub range: Range<usize>,
     pub header: Option<Range<usize>>,
-    pub allows: Vec<AllowSpan>,
+    pub case: Option<String>,
+    pub search: SearchHistory,
     pub lines: Vec<Range<usize>>,
     pub close: Option<Range<usize>>,
     pub arms: Vec<ScopeSpans>,
     pub split_end: Option<usize>,
-}
-
-#[derive(Debug)]
-pub(super) struct AllowSpan {
-    pub pos: Pos,
-    pub name: String,
-    pub range: Range<usize>,
 }
 
 impl Parser<'_> {
@@ -102,6 +96,21 @@ impl SourceIndex {
         Some(scope)
     }
 
+    pub fn search_events(&self, theorem: &str, case: Option<&str>) -> Vec<(Pos, Option<String>)> {
+        let Some(root) = self.scope(theorem, &[]) else {
+            return Vec::new();
+        };
+        let arm = case.and_then(|name| {
+            root.arms
+                .iter()
+                .find(|arm| arm.case.as_deref() == Some(name))
+        });
+        root.search
+            .written()
+            .chain(arm.into_iter().flat_map(|arm| arm.search.written()))
+            .collect()
+    }
+
     pub fn point(&self, offset: usize) -> Option<SourcePoint> {
         if self.continuation_bytes.binary_search(&offset).is_ok() {
             return None;
@@ -117,14 +126,8 @@ impl SourceIndex {
         let mut path = Vec::new();
         let mut allows = Vec::new();
         loop {
-            let completed = scope
-                .allows
-                .partition_point(|allow| allow.range.end <= offset);
-            allows.extend(
-                scope.allows[..completed]
-                    .iter()
-                    .map(|allow| (allow.name.clone(), allow.range.clone())),
-            );
+            let completed = scope.search.complete_at(offset);
+            scope.search.resolve(completed, &mut allows);
             let Some((index, arm)) = scope.arm_at(offset) else {
                 let lines = scope.lines.partition_point(|span| span.end <= offset);
                 return Some(SourcePoint {
@@ -157,11 +160,11 @@ impl ScopeSpans {
             || self.split_end.is_some_and(|end| end <= offset)
     }
 
-    fn active_span(&self, offset: usize, lines: usize, allows: usize) -> Range<usize> {
+    fn active_span(&self, offset: usize, lines: usize, search: usize) -> Range<usize> {
         self.lines
             .get(lines)
             .into_iter()
-            .chain(self.allows.get(allows).map(|allow| &allow.range))
+            .chain(self.search.span(search))
             .chain(self.close.as_ref())
             .chain(self.header.as_ref())
             .find(|span| span.contains(&offset))

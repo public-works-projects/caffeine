@@ -1,6 +1,6 @@
-//! R-ARITH-01, AR-CLOSE. The certificate is checked under the same
-//! premises and negated goal as the final ground refutation. A row can
-//! never be published as a theorem or exported as an unconditional fact.
+//! R-ARITH-01, AR-CLOSE and R-POINT-02. Arithmetic rows derived from
+//! ordinary facts remain in scope. Any dependence on the negated target
+//! confines the row to the current refutation.
 use super::{Context, Instance, Term, UseError};
 use crate::core::arithmetic::{Checker, Failure, Rule};
 use crate::syntax::{ArithmeticRule as A, ArithmeticStep, Expr, Pos};
@@ -20,6 +20,15 @@ pub(super) fn whole_fact(instance: &Instance) -> Option<Term> {
     }
 }
 
+pub(super) fn references_goal(step: &ArithmeticStep) -> bool {
+    match &step.rule {
+        A::Norm | A::Square(_) => false,
+        A::Lin(pairs) => pairs.iter().any(|(_, name)| name == "@goal"),
+        A::Round(name, _) | A::Scale(name, _) => name == "@goal",
+        A::Product(a, b) | A::Antisymm(a, b) => a == "@goal" || b == "@goal",
+    }
+}
+
 struct Rows<'a> {
     premises: &'a BTreeMap<String, Term>,
     applications: &'a [Option<Term>],
@@ -30,6 +39,7 @@ struct Rows<'a> {
 enum CheckedRow {
     Ordinary(Term),
     Private(Term),
+    Retired,
 }
 
 impl Rows<'_> {
@@ -48,6 +58,7 @@ impl Rows<'_> {
             match self.derived.get(reference) {
                 Some(CheckedRow::Ordinary(term)) => Some((term, false)),
                 Some(CheckedRow::Private(term)) => Some((term, true)),
+                Some(CheckedRow::Retired) => None,
                 None => self.premises.get(reference).map(|term| (term, false)),
             }
         };
@@ -64,6 +75,7 @@ impl Rows<'_> {
 pub(super) struct Arithmetic {
     negated_goal: Term,
     derived: BTreeMap<String, CheckedRow>,
+    private_labels: Vec<String>,
     checker: Checker,
     nodes: usize,
     references: usize,
@@ -73,11 +85,9 @@ pub(super) struct Arithmetic {
 impl Arithmetic {
     pub(super) fn new(goal: &Term) -> Self {
         Self {
-            negated_goal: goal
-                .as_negation()
-                .cloned()
-                .unwrap_or_else(|| Term::negate(goal.clone())),
+            negated_goal: refutation_assumption(goal),
             derived: BTreeMap::new(),
+            private_labels: Vec::new(),
             checker: Checker::default(),
             nodes: super::USE_NODES,
             references: MAX_REFERENCES,
@@ -91,6 +101,18 @@ impl Arithmetic {
 
     pub(super) fn depends_on_goal(&self, name: &str) -> bool {
         matches!(self.derived.get(name), Some(CheckedRow::Private(_)))
+    }
+
+    pub(super) fn reset_goal(&mut self, goal: &Term) {
+        self.negated_goal = refutation_assumption(goal);
+        // Keep the labels reserved. Only visit rows checked in this refutation.
+        for name in self.private_labels.drain(..) {
+            let row = self
+                .derived
+                .get_mut(&name)
+                .expect("a private label has a checked row");
+            *row = CheckedRow::Retired;
+        }
     }
 
     pub(super) fn check(
@@ -138,6 +160,7 @@ impl Arithmetic {
             UseError::Limit => UseError::Limit,
         })?;
         let row = if depends_on_goal {
+            self.private_labels.push(step.name.clone());
             CheckedRow::Private(value.clone())
         } else {
             CheckedRow::Ordinary(value.clone())
@@ -159,6 +182,12 @@ impl Arithmetic {
         }
         Ok(())
     }
+}
+
+fn refutation_assumption(goal: &Term) -> Term {
+    goal.as_negation()
+        .cloned()
+        .unwrap_or_else(|| Term::negate(goal.clone()))
 }
 
 fn verify(

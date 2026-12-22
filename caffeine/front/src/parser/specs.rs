@@ -59,7 +59,7 @@ pub(super) fn read_file(parser: &mut Parser<'_>) -> Result<(), Error> {
         }
     }
     specs.finish(parser)?;
-    parser.document.slots.sort_by_key(|slot| slot.body_start);
+    parser.document.slots.sort_by_key(|slot| slot.insert);
     Ok(())
 }
 

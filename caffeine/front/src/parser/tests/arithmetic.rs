@@ -49,7 +49,7 @@ proof t {
         std::iter::once(diff.rule.clone())
             .chain(rest.iter().map(|line| match line {
                 ProofLine::Arithmetic(step) => step.rule.clone(),
-                ProofLine::Use(_) => panic!("expected an arithmetic line"),
+                _ => panic!("expected an arithmetic line"),
             }))
             .collect::<Vec<_>>(),
         [
@@ -194,7 +194,10 @@ proof t {
     let [slot] = document.slots.as_slice() else {
         panic!("expected one proof slot");
     };
-    assert_eq!(slot.allows, [(Pos { line: 5, column: 5 }, "extra".into())]);
+    assert_eq!(
+        slot.allows.iter().cloned().collect::<Vec<_>>(),
+        [(Pos { line: 5, column: 5 }, "extra".into())]
+    );
     assert_eq!(&source[slot.insert..slot.body_end], "    close");
     assert!(source[slot.body_start..slot.body_end].starts_with("use initial\n"));
     assert!(parse(&source.replace("    close\n", "    close\n    use bound\n")).is_err());

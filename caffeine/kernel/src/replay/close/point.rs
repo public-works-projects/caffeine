@@ -59,15 +59,28 @@ fn inspect_block(
             {
                 return Err(block.pos.error("invalid proof boundary"));
             }
-            let mut replay = Replay::new(cx, target);
+            let mut replay = Replay::new(cx, target, lines);
             for (i, line) in lines[..point.lines].iter().enumerate() {
                 let mut record = |event: Evidence<'_>| append(&mut scope, reserved, i, event);
                 scope.error = match replay.advance(line, &mut record) {
                     Ok(None) => continue,
-                    Ok(Some(open)) => Some(open.message),
-                    Err(e) => Some(e.message),
+                    Ok(Some(open)) => {
+                        if let Some((index, _, claim)) = open.checkpoint {
+                            show_statement(&mut scope, index, claim, reserved);
+                        }
+                        Some(open.message)
+                    }
+                    Err(e) => {
+                        if let Some((index, _)) = replay.pending() {
+                            show_statement(&mut scope, index, None, reserved);
+                        }
+                        Some(e.message)
+                    }
                 };
                 return Ok(scope);
+            }
+            if let Some((index, claim)) = replay.next_statement() {
+                show_statement(&mut scope, index, claim, reserved);
             }
             if point.closed {
                 match replay.finish(target, true) {
@@ -84,6 +97,15 @@ fn inspect_block(
         _ => return Err(block.pos.error("invalid proof boundary")),
     }
     Ok(scope)
+}
+
+fn show_statement(scope: &mut ProofScope, index: usize, claim: Option<Term>, reserved: &Names) {
+    scope.check = Some(index);
+    let text = claim.map_or_else(
+        || "Pending statement (target unavailable at this point)".into(),
+        |claim| claim.display_in(reserved).to_string(),
+    );
+    scope.goals.insert(0, text);
 }
 
 fn initial(cx: &Context<'_>, goal: &Term, path: Vec<String>, reserved: &Names) -> ProofScope {
@@ -111,6 +133,7 @@ fn initial(cx: &Context<'_>, goal: &Term, path: Vec<String>, reserved: &Names) -
     }
     ProofScope {
         path,
+        check: None,
         facts,
         goals: vec![goal.display_in(reserved).to_string()],
         error: None,
@@ -128,6 +151,16 @@ fn append(scope: &mut ProofScope, reserved: &Names, index: usize, event: Evidenc
         });
     };
     match event {
+        Evidence::Statement(_, claim) => {
+            scope.facts.retain(|fact| !fact.local_to_goal);
+            scope.facts.push(VisibleFact {
+                kind: "statement",
+                label: None,
+                text: claim.display_in(reserved).to_string(),
+                local_to_goal: false,
+                line: Some(index),
+            });
+        }
         Evidence::Arithmetic(step, term, private) => {
             push("arithmetic", Some(step.name.clone()), term, private);
         }

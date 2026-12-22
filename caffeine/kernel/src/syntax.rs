@@ -171,6 +171,7 @@ impl Proof {
 pub enum ProofLine {
     Use(Use),
     Arithmetic(ArithmeticStep),
+    Check { pos: Pos, statement: Expr },
 }
 
 impl ProofLine {

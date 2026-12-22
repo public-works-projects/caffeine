@@ -27,6 +27,9 @@ pub(super) enum Outcome {
 
 pub(super) struct Open {
     pub message: String,
+    // The statement address survives a blocked prefix even when no
+    // well-typed statement can be exported from that prefix.
+    pub checkpoint: Option<(usize, crate::syntax::Pos, Option<Term>)>,
     pub assignment: Option<GroundAssignment>,
 }
 
@@ -35,6 +38,7 @@ impl Open {
         Self {
             message: message.into(),
             assignment: None,
+            checkpoint: None,
         }
     }
 
@@ -53,6 +57,7 @@ impl Open {
         Self {
             message,
             assignment,
+            checkpoint: None,
         }
     }
 }
@@ -60,6 +65,7 @@ impl Open {
 enum Evidence<'a> {
     Application(&'a Use, &'a Instance, &'a Locals),
     Arithmetic(&'a ArithmeticStep, &'a Term, bool),
+    Statement(usize, &'a Term),
 }
 
 struct Instance {
@@ -81,7 +87,7 @@ impl Context<'_> {
         let ProofKind::Close { lines, complete } = &proof.kind else {
             return Err(proof.pos.error("expected a close proof"));
         };
-        let mut replay = Replay::new(self, goal);
+        let mut replay = Replay::new(self, goal, lines);
         let mut observe = observe;
         for line in lines {
             if let Some(open) = replay.advance(line, &mut observe)? {

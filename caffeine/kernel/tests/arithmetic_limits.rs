@@ -94,3 +94,33 @@ fn oversized_shared_guard_exhausts_the_atom_limit() {
     // per reference before normalization rejects the oversized atom.
     assert_budget_exhausted(&linear_proof(14, 32_767));
 }
+
+#[test]
+fn an_exhausted_prefix_cannot_skip_a_pending_statement() {
+    let mut source = linear_proof(5, 4095);
+    let DeclKind::Theorem { proof, .. } = &mut source[2].kind else {
+        unreachable!()
+    };
+    let ProofKind::Close { lines, .. } = &mut proof.kind else {
+        unreachable!()
+    };
+    let pos = Pos { line: 7, column: 5 };
+    lines.push(ProofLine::Check {
+        pos,
+        statement: Expr::Name("not_in_scope_yet".into()),
+    });
+    let error = check_detailed(&source, Some("result")).unwrap_err();
+    assert!(matches!(error, CheckFailure::Open(_)));
+    assert_eq!(error.error().pos, pos);
+    let unavailable = close_cases(&source, "result").unwrap_err();
+    assert!(unavailable.message.contains("pending statement"));
+    let point = caffeine_kernel::ProgramPoint {
+        path: &[],
+        lines: 1,
+        closed: false,
+    };
+    let scope = caffeine_kernel::proof_scope(&source, "result", point).unwrap();
+    assert_eq!(scope.check, Some(0));
+    assert!(scope.goals[0].contains("unavailable"));
+    assert!(scope.error.unwrap().contains("budget"));
+}

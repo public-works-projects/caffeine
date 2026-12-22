@@ -49,7 +49,7 @@ pub(super) fn read(parser: &mut Parser<'_>) -> Result<Decl, Error> {
     }
     let (indent, _) = indent_before(parser.source, start.start);
     let proof = parser
-        .close_proof(&name, None, brace, format!("{indent}    "), &[])?
+        .close_proof(&name, None, brace, format!("{indent}    "), None)?
         .proof;
     parser.bump();
     if !parser.at(Kind::End) {

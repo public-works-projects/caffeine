@@ -62,11 +62,7 @@ pub(super) fn plan(source: &str, doc: &Document, goal: &Obligation, open: bool) 
     if !open {
         return plan;
     }
-    let Some(slot) = doc
-        .slots
-        .iter()
-        .find(|s| s.theorem == goal.theorem && s.case == goal.case)
-    else {
+    let Some(slot) = doc.slots.iter().find(|slot| slot.matches(goal)) else {
         return plan;
     };
     let peers = doc
@@ -177,19 +173,22 @@ fn validate(
     line: &str,
 ) -> Option<Vec<Expr>> {
     let trial = parser::insert(source, slot, &[line.to_owned()]);
+    if trial == source {
+        return None;
+    }
     let doc = parser::parse(&trial).ok()?;
     let case = close_cases(&doc.decls, &goal.theorem)
         .ok()?
         .into_iter()
         .find(|c| c.goal.case == goal.case)?;
-    let mut instances = case.goal.instances;
-    let (_, actual, facts) = instances.pop()?;
+    let (prefix, rest) = case.goal.instances.split_at_checked(goal.instances.len())?;
+    let (_, actual, facts) = rest.first()?;
     (actual == name
-        && instances == goal.instances
+        && prefix == goal.instances
         && !facts.is_empty()
         && !goal
             .instances
             .iter()
-            .any(|(_, n, fs)| n == name && fs == &facts))
-    .then_some(facts)
+            .any(|(_, n, fs)| n == name && fs == facts))
+    .then(|| facts.clone())
 }

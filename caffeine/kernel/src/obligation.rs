@@ -6,6 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct Obligation {
     pub theorem: String,
     pub case: Option<String>,
+    /// Zero-based intermediate statement in this arm, or the final result.
+    pub check: Option<usize>,
     pub locals: BTreeMap<String, String>,
     pub globals: BTreeMap<String, Expr>,
     /// Generated clause names for each admitted definition, in equation order.
@@ -63,6 +65,8 @@ pub struct ProofScope {
     pub path: Vec<String>,
     pub facts: Vec<VisibleFact>,
     pub goals: Vec<String>,
+    /// When present, the first goal is this intermediate check.
+    pub check: Option<usize>,
     /// A failed transition leaves the last successful prefix visible.
     pub error: Option<String>,
 }

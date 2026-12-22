@@ -33,35 +33,47 @@ pub fn warnings(doc: &Document, selected: Option<&str>) -> Vec<String> {
 // Match exact clause families from the checked theory. A shared line
 // is unused only when no arm inheriting that line used its facts.
 fn unused(doc: &Document, theorem: &str, result: &mut Vec<String>) {
-    let slots: Vec<_> = doc
+    let slots = doc
         .slots
         .iter()
-        .filter(|s| s.theorem == theorem && !s.allows.is_empty())
+        .filter(|s| s.theorem == theorem && s.check.is_none());
+    let arms: Vec<_> = slots
+        .filter_map(|slot| {
+            let events = doc.search_events(theorem, slot.case.as_deref());
+            (!events.is_empty()).then_some((&slot.case, events))
+        })
         .collect();
-    if slots.is_empty() {
+    if arms.is_empty() {
         return;
     }
     let Ok(cases) = close_cases(&doc.decls, theorem) else {
         return;
     };
     let mut used = BTreeMap::new();
-    for slot in slots {
-        let Some(case) = cases.iter().find(|c| c.goal.case == slot.case) else {
+    for (name, events) in arms {
+        let Some(case) = cases.iter().find(|c| &c.goal.case == name) else {
             continue;
         };
-        for (pos, name) in &slot.allows {
-            let matched = used.entry((pos.line, name)).or_insert(false);
+        // Only a use after the offer and before its next reset can use
+        // that offer. An occurrence inherited by several arms counts once.
+        let mut end = usize::MAX;
+        for (pos, name) in events.into_iter().rev() {
+            let Some(name) = name else {
+                end = pos.line;
+                continue;
+            };
             let ids = case
                 .goal
                 .definitions
-                .get(name)
-                .map_or_else(|| std::slice::from_ref(name), Vec::as_slice);
-            *matched |= case.open.is_some()
+                .get(&name)
+                .map_or_else(|| std::slice::from_ref(&name), Vec::as_slice);
+            let matched = case.open.is_some()
                 || case
                     .goal
                     .instances
                     .iter()
-                    .any(|(_, id, _)| ids.contains(id));
+                    .any(|(at, id, _)| pos.line < at.line && at.line < end && ids.contains(id));
+            *used.entry((pos.line, name)).or_insert(false) |= matched;
         }
     }
     for ((line, name), matched) in used {

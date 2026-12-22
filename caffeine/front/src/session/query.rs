@@ -112,7 +112,13 @@ impl Query {
                 let source = hypothesis_binders(requires, n, expr);
                 let key = format!("{}/{n}", goal.theorem);
                 let label = if n.starts_with('$') { "" } else { n };
-                let origin = if label.is_empty() {
+                let origin = if let Some(index) = n
+                    .strip_prefix("$check.")
+                    .and_then(|s| s.parse::<usize>().ok())
+                    .and_then(|index| index.checked_add(1))
+                {
+                    format!("Checked statement {index}")
+                } else if label.is_empty() {
                     "Unlabelled premise".into()
                 } else if scope.arm.is_some_and(|(_, arm)| arm.hypotheses.contains(n)) {
                     format!("Induction hypothesis {n}")
@@ -241,7 +247,11 @@ fn ordinary(doc: &Document, goal: &Obligation, mut q: Query) -> Result<Query, St
     q.offered(doc, goal, &selection.offered)?;
     q.instances(goal);
     q.hypotheses(doc, goal, requires, scope)?;
-    let source = align_binders(binders(source_goal), &goal.goal);
+    let source = if goal.check.is_some() {
+        vec![]
+    } else {
+        align_binders(binders(source_goal), &goal.goal)
+    };
     let neg = Expr::Imp(Box::new(goal.goal.clone()), Box::new(Expr::False));
     q.assert(
         "Negated goal".into(),

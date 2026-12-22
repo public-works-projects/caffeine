@@ -55,7 +55,11 @@ fn inspect(source: &str, offset: usize) -> Result<Option<Value>, String> {
     let goals = scope
         .goals
         .into_iter()
-        .map(|text| json!({"kind": "goal", "text": text}))
+        .enumerate()
+        .map(|(i, text)| match (i, scope.check) {
+            (0, Some(index)) => json!({"kind":"statement","text":text,"check_index":index}),
+            _ => json!({"kind":"goal","text":text}),
+        })
         .collect::<Vec<_>>();
     let allows = point
         .allows

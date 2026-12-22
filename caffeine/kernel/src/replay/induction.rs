@@ -1,6 +1,9 @@
 //! Structural induction is a top-level rule over a checked finite datatype.
 //! Fields are fresh for each case. The only available recursive proofs are
 //! specializations of the property at immediate fields of the same datatype.
+//! [Stratulat2012] S. Stratulat, A Unified View of Induction Reasoning
+//! for First-Order Logic, §2.3, p. 332. R-04a specializes the constructor
+//! schema to finite trees and keeps the other parameters fixed.
 use super::Context;
 use crate::core::Term;
 use crate::syntax::{Case, Constructor, Expr, Pos, Proof, ProofKind};
@@ -153,8 +156,10 @@ impl Context<'_> {
     }
 
     fn induction_property(&self, var: &str, goal: &Term) -> Term {
-        // R-04a IND-CTX with fixed non-scrutinee parameters. Discharge every
-        // premise mentioning the scrutinee before substituting a child.
+        // [NipkowPaulsonWenzelTutorial] Isabelle/HOL: A Proof Assistant
+        // for Higher-Order Logic, §9.2.1, pp. 178–179. R-04a IND-CTX
+        // turns each dependent premise into an implication before
+        // substituting a child. Independent premises stay in context.
         self.premise_order
             .iter()
             .rev()
