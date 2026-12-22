@@ -8,17 +8,11 @@ mod witness;
 pub(crate) use inspect::collect_cases;
 
 use super::Context;
-use crate::core::{Locals, Term, Unfolder, ground};
+use crate::core::{Locals, Term, ground};
 use crate::syntax::{Error, Proof, ProofKind, Use};
 use crate::{GroundAssignment, Names, Result};
-use std::collections::BTreeMap;
 
-type Limited<T> = std::result::Result<T, &'static str>;
-
-struct Base {
-    hypotheses: BTreeMap<String, Term>,
-    goal: Term,
-}
+const USE_NODES: usize = 500_000;
 
 pub(super) enum Outcome {
     Checked(Names),
@@ -51,11 +45,6 @@ impl Open {
     }
 }
 
-enum Detail<'a> {
-    Unfold(&'a str, &'a Term),
-    Use(&'a Use, &'a Instance, &'a Locals),
-}
-
 struct Instance {
     arguments: Vec<Term>,
     facts: Vec<Term>,
@@ -63,83 +52,62 @@ struct Instance {
 
 impl Context<'_> {
     pub(super) fn close_outcome(&self, proof: &Proof, goal: &Term) -> Result<Outcome> {
-        self.evaluate_close(proof, goal, |_| {})
-            .map(|(_, status)| status)
+        self.evaluate_close(proof, goal, |_, _, _| {})
     }
 
     fn evaluate_close(
         &self,
         proof: &Proof,
         goal: &Term,
-        mut observe: impl FnMut(Detail<'_>),
-    ) -> Result<(Option<Base>, Outcome)> {
+        observe: impl FnMut(&Use, &Instance, &Locals),
+    ) -> Result<Outcome> {
         let ProofKind::Close { uses, complete } = &proof.kind else {
             return Err(proof.pos.error("expected a close proof"));
         };
-        let mut unfold = self.theory.env.unfolder();
-        let base = match self.prepare_close(goal, &mut unfold, &mut observe) {
-            Ok(base) => base,
-            Err(reason) => return Ok((None, Outcome::Open(Open::message(reason)))),
-        };
-        let outcome = match self.try_close(&base, &mut unfold, uses, *complete, observe)? {
+        match self.try_close(goal, uses, *complete, observe)? {
             Outcome::Open(mut open) => {
-                open.message = base.explain_open(open.message);
-                Outcome::Open(open)
+                open.message = self.explain_open(open.message);
+                Ok(Outcome::Open(open))
             }
-            checked => checked,
-        };
-        Ok((Some(base), outcome))
-    }
-
-    fn prepare_close(
-        &self,
-        goal: &Term,
-        unfold: &mut Unfolder<'_>,
-        mut observe: impl FnMut(Detail<'_>),
-    ) -> Limited<Base> {
-        let goal = unfold.reduce(goal, |term| observe(Detail::Unfold("goal", term)))?;
-        let mut hypotheses = BTreeMap::new();
-        for (label, value) in &self.proofs {
-            let reduced = unfold.reduce(value, |term| observe(Detail::Unfold(label, term)))?;
-            hypotheses.insert(label.clone(), reduced);
+            checked => Ok(checked),
         }
-        Ok(Base { hypotheses, goal })
     }
 
     fn try_close(
         &self,
-        base: &Base,
-        unfold: &mut Unfolder<'_>,
+        goal: &Term,
         uses: &[Use],
         complete: bool,
-        mut observe: impl FnMut(Detail<'_>),
+        mut observe: impl FnMut(&Use, &Instance, &Locals),
     ) -> Result<Outcome> {
         let mut scope = self.clone();
-        let mut facts: Vec<_> = base
-            .hypotheses
+        let mut facts: Vec<_> = self
+            .proofs
             .values()
             .filter(|formula| !formula.has_quantifier())
             .cloned()
             .collect();
         let mut used = Names::new();
+        let mut budget = USE_NODES;
         for item in uses {
-            match scope.use_fact(item, base, unfold, &mut used, |term| {
-                observe(Detail::Unfold(&item.name, term))
-            }) {
+            match scope.use_fact(item, &mut used, &mut budget) {
                 Ok(instance) => {
-                    observe(Detail::Use(item, &instance, &scope.locals));
+                    observe(item, &instance, &scope.locals);
                     facts.extend(instance.facts);
                 }
                 Err(UseError::Malformed(err)) => return Err(err),
-                Err(UseError::Limited(reason)) => return Ok(Outcome::Open(Open::message(reason))),
+                Err(UseError::Limit) => {
+                    return Ok(Outcome::Open(Open::message(
+                        "use instantiation size or depth limit exceeded",
+                    )));
+                }
             }
         }
-        if let Some(reason) = notes::goal_blocker(&base.goal, complete) {
+        if let Some(reason) = notes::goal_blocker(goal, complete) {
             return Ok(Outcome::Open(Open::message(reason)));
         }
-        // CLOSE-REFUTE. The only premises are ground context facts and checked
-        // source instances. Neither pending universals nor solver records enter here.
-        match ground::refute(&self.theory.env, &facts, &base.goal) {
+        // CLOSE-OPAQUE. Retain ranked applications and add only explicit instances.
+        match ground::refute(&self.theory.env, &facts, goal) {
             Ok(()) => Ok(Outcome::Checked(used)),
             Err(failure) => Ok(Outcome::Open(Open::ground(failure))),
         }
@@ -148,26 +116,26 @@ impl Context<'_> {
     fn use_fact(
         &mut self,
         item: &Use,
-        base: &Base,
-        unfold: &mut Unfolder<'_>,
         used: &mut Names,
-        mut step: impl FnMut(&Term),
+        budget: &mut usize,
     ) -> std::result::Result<Instance, UseError> {
-        let formula = if let Some(formula) = base.hypotheses.get(&item.name) {
+        let formula = if let Some(formula) = self.proofs.get(&item.name) {
             formula.clone()
         } else if let Some(fact) = self.theory.facts.get(&item.name) {
             used.insert(item.name.clone());
-            unfold
-                .reduce(&fact.statement, &mut step)
-                .map_err(UseError::Limited)?
+            fact.statement.clone()
         } else {
             return Err(item
                 .pos
                 .error(format!("unknown fact '{}'", item.name))
                 .into());
         };
-        let (formula, arguments) = self.specialize_use(item, formula, unfold, step)?;
+        account(&formula, budget)?;
+        let (formula, arguments) = self.specialize_use(item, formula, budget)?;
         let facts = witness::introduce(self, item, formula)?;
+        for fact in &facts {
+            account(fact, budget)?;
+        }
         Ok(Instance { arguments, facts })
     }
 
@@ -176,8 +144,7 @@ impl Context<'_> {
         &self,
         item: &Use,
         mut formula: Term,
-        unfold: &mut Unfolder<'_>,
-        mut step: impl FnMut(&Term),
+        budget: &mut usize,
     ) -> std::result::Result<(Term, Vec<Term>), UseError> {
         let mut arguments = Vec::new();
         for arg in &item.args {
@@ -199,16 +166,10 @@ impl Context<'_> {
             if actual.has_quantifier() {
                 return Err(item.pos.error("use arguments must be ground terms").into());
             }
-            arguments.push(actual.clone());
-            let actual = unfold
-                .reduce(&actual, &mut step)
-                .map_err(UseError::Limited)?;
-            if actual.has_quantifier() {
-                return Err(item.pos.error("use arguments must be ground terms").into());
-            }
-            formula = unfold
-                .reduce(&formula.instantiate(&actual), &mut step)
-                .map_err(UseError::Limited)?;
+            account(&actual, budget)?;
+            formula = formula.instantiate(&actual);
+            account(&formula, budget)?;
+            arguments.push(actual);
         }
         if formula.as_forall().is_some() {
             return Err(item
@@ -220,9 +181,17 @@ impl Context<'_> {
     }
 }
 
+fn account(term: &Term, remaining: &mut usize) -> std::result::Result<(), UseError> {
+    if term.fits(0, remaining) {
+        Ok(())
+    } else {
+        Err(UseError::Limit)
+    }
+}
+
 enum UseError {
     Malformed(Error),
-    Limited(&'static str),
+    Limit,
 }
 
 impl From<Error> for UseError {

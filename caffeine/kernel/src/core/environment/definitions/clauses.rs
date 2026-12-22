@@ -1,7 +1,6 @@
-use super::{CheckedEquation, Clause, Env, Signature};
-use crate::core::environment::Pattern;
+use super::{CheckedEquation, Env, Signature};
 use crate::core::{Kind, Locals, Term, expect_sort};
-use crate::syntax::{Constructor, Equation, Error, Expr, Pos};
+use crate::syntax::{Constructor, Equation, Error, Expr, Param, Pos};
 use std::collections::BTreeSet;
 
 struct MatchedConstructor<'a> {
@@ -11,7 +10,7 @@ struct MatchedConstructor<'a> {
 }
 
 struct EquationPattern<'a> {
-    arguments: Vec<Pattern>,
+    parameters: Vec<Param>,
     locals: Locals,
     matched: Option<MatchedConstructor<'a>>,
 }
@@ -26,20 +25,23 @@ impl Env {
         let pos = equation.pos;
         let actual = equation_arguments(name, signature, equation)?;
         let EquationPattern {
-            arguments,
+            parameters,
             locals,
             matched,
         } = self.equation_pattern(actual, &signature.inputs, pos)?;
         let rhs = self.lower(&equation.rhs, &locals, pos)?;
         expect_sort(&rhs, &signature.output, pos)?;
         rhs.check_recursion(name, matched.as_ref(), pos)?;
+        let lhs = self.lower(&equation.lhs, &locals, pos)?;
         let index = matched.as_ref().map(|ctor| ctor.index);
         let constructor = matched.map(|ctor| ctor.name);
         Ok(CheckedEquation {
             pos,
             index,
             constructor,
-            clause: Clause { arguments, rhs },
+            parameters,
+            lhs,
+            rhs,
         })
     }
 
@@ -50,7 +52,7 @@ impl Env {
         pos: Pos,
     ) -> Result<EquationPattern<'a>, Error> {
         let mut locals = Locals::new();
-        let mut arguments = Vec::new();
+        let mut parameters = Vec::new();
         let mut matched = None;
         for (index, (expr, sort)) in actual.iter().zip(sorts).enumerate() {
             if let Some((ctor, fields)) = self.constructor_pattern(expr, sort, pos)? {
@@ -64,20 +66,20 @@ impl Env {
                     name: ctor.name.clone(),
                     children,
                 });
-                arguments.push(Pattern::Constructor {
-                    name: ctor.name.clone(),
-                    fields,
-                });
+                parameters.extend(fields);
             } else {
                 let Expr::Name(local) = expr else {
                     unreachable!("an applied left-hand argument was checked as a constructor");
                 };
                 self.bind(&mut locals, local, sort, pos)?;
-                arguments.push(Pattern::Variable(local.clone()));
+                parameters.push(Param {
+                    name: local.clone(),
+                    sort: sort.clone(),
+                });
             }
         }
         Ok(EquationPattern {
-            arguments,
+            parameters,
             locals,
             matched,
         })
@@ -110,7 +112,7 @@ impl Env {
         sort: &str,
         locals: &mut Locals,
         pos: Pos,
-    ) -> Result<(Vec<String>, BTreeSet<&'a str>), Error> {
+    ) -> Result<(Vec<Param>, BTreeSet<&'a str>), Error> {
         if fields.len() != ctor.fields.len() {
             return Err(pos.error(format!(
                 "constructor `{}` expects {} fields, got {}",
@@ -119,7 +121,7 @@ impl Env {
                 fields.len()
             )));
         }
-        let mut names = Vec::new();
+        let mut parameters = Vec::new();
         let mut children = BTreeSet::new();
         for (field, field_sort) in fields.iter().zip(&ctor.fields) {
             let Expr::Name(field) = field else {
@@ -129,9 +131,12 @@ impl Env {
             if field_sort == sort {
                 children.insert(field.as_str());
             }
-            names.push(field.clone());
+            parameters.push(Param {
+                name: field.clone(),
+                sort: field_sort.clone(),
+            });
         }
-        Ok((names, children))
+        Ok((parameters, children))
     }
 }
 

@@ -1,8 +1,5 @@
 mod definitions;
 mod lowering;
-mod unfolding;
-
-pub(crate) use unfolding::Unfolder;
 
 use super::printing::{int_literal, int_operator};
 use super::{BOOL, Term};
@@ -15,33 +12,11 @@ struct Signature {
     output: String,
 }
 
-#[derive(Clone)]
-enum Definition {
-    Plain(Clause),
-    Structural {
-        argument: usize,
-        clauses: BTreeMap<String, Clause>,
-    },
-}
-
-#[derive(Clone)]
-struct Clause {
-    arguments: Vec<Pattern>,
-    rhs: Term,
-}
-
-#[derive(Clone)]
-enum Pattern {
-    Variable(String),
-    Constructor { name: String, fields: Vec<String> },
-}
-
 #[derive(Clone, Default)]
 pub struct Env {
     sorts: BTreeSet<String>,
     signatures: BTreeMap<String, Signature>,
     datatypes: BTreeMap<String, Vec<Constructor>>,
-    definitions: BTreeMap<String, Definition>,
 }
 
 impl Env {
@@ -83,7 +58,11 @@ impl Env {
         Ok(())
     }
 
-    pub fn declare(&mut self, decl: &Decl) -> Result<(), Error> {
+    pub fn declare(
+        &mut self,
+        decl: &Decl,
+        fact_exists: impl Fn(&str) -> bool,
+    ) -> Result<Vec<(String, Term)>, Error> {
         let Decl { name, kind, pos } = decl;
         self.require_fresh(name, *pos)?;
         validate_reserved_rank(name, kind, *pos)?;
@@ -105,11 +84,11 @@ impl Env {
             }
             DeclKind::Data(constructors) => self.declare_data(name, constructors, *pos)?,
             DeclKind::Def(params, output, equations) => {
-                self.declare_def(name, params, output, equations, *pos)?;
+                return self.declare_def(name, params, output, equations, *pos, fact_exists);
             }
             _ => return Err(pos.error("expected a sort, function, datatype, or definition")),
         }
-        Ok(())
+        Ok(Vec::new())
     }
 
     fn declare_data(

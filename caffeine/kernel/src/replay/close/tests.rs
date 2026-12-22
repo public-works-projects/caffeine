@@ -120,7 +120,7 @@ fn replay_and_inspection_agree_across_repetition_and_failed_attempts() {
     assert_eq!(baseline.locals, edited.locals);
     assert_eq!(baseline.hypotheses, edited.hypotheses);
     assert_eq!(baseline.goal, edited.goal);
-    assert!(!baseline.locals.contains_key("w"));
+    assert_eq!(baseline.locals["w"], "A");
 }
 
 #[test]
@@ -196,48 +196,10 @@ fn positive_existential_can_supply_a_source_instance_witness() {
     assert_eq!(check(&source, Some("target")).unwrap()[0].direct, ["none"]);
 }
 
-#[test]
-fn the_trace_reduces_outer_calls_first_and_includes_use_arguments() {
-    let alias = decl(
-        "pick",
-        DeclKind::Def(
-            vec![param("x"), param("y")],
-            "A".into(),
-            vec![Equation {
-                pos: POS,
-                lhs: app("pick", vec![name("x"), name("y")]),
-                rhs: name("x"),
-            }],
-        ),
-    );
-    let base = app("pick", vec![name("a"), name("a")]);
-    let nested = app("pick", vec![name("a"), base.clone()]);
-    let source = [
-        decl("A", DeclKind::Sort),
-        predicate("P"),
-        alias,
-        decl(
-            "allP",
-            DeclKind::Axiom(vec![param("x")], predicate_on("P", "x")),
-        ),
-        theorem(
-            vec![],
-            app("P", vec![nested]),
-            vec![Use {
-                args: vec![base],
-                ..use_with("allP", &[], &[])
-            }],
-            true,
-        ),
-    ];
-    let case = &close_cases(&source, "target").unwrap()[0];
-    assert_eq!(case.steps, ["goal: P(a)", "allP: a"]);
-    assert!(case.open.is_none());
-    assert!(check(&source, Some("target")).is_ok());
-}
-
 mod limits;
 
 mod diagnostics;
 
 mod structured;
+
+mod equations;

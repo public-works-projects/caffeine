@@ -1,9 +1,10 @@
 mod clauses;
+mod facts;
 
-use super::{Clause, Definition, Env, Signature};
-use crate::core::Locals;
+use super::{Env, Signature};
+use crate::core::{Locals, Term};
 use crate::syntax::{Constructor, Equation, Error, Param, Pos};
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
 impl Env {
     pub(super) fn declare_def(
@@ -13,25 +14,35 @@ impl Env {
         output: &str,
         equations: &[Equation],
         pos: Pos,
-    ) -> Result<(), Error> {
+        fact_exists: impl Fn(&str) -> bool,
+    ) -> Result<Vec<(String, Term)>, Error> {
         self.require_sort(output, pos)?;
         if equations.is_empty() {
             return Err(pos.error(format!("definition `{name}` has no equations")));
         }
         let signature = self.definition_signature(name, params, output, pos)?;
 
-        // During elaboration the definition is visible by type, but only a
-        // successfully verified definition can later participate in normalization.
+        // Equations can see the new rank while checking recursive calls.
         let mut checking = self.clone();
         checking.signatures.insert(name.into(), signature.clone());
         let checked = equations
             .iter()
             .map(|eq| checking.validate_equation(name, &signature, eq))
             .collect::<Result<Vec<_>, _>>()?;
-        let body = self.definition_body(name, &signature, checked, pos)?;
+        self.validate_definition_shape(name, &signature, &checked, pos)?;
+        let mut derived = Vec::new();
+        let mut names = BTreeSet::new();
+        for equation in checked {
+            let pos = equation.pos;
+            for (label, statement) in equation.facts(name)? {
+                if self.known(&label) || fact_exists(&label) || !names.insert(label.clone()) {
+                    return Err(pos.error(format!("derived spec '{label}' is already declared")));
+                }
+                derived.push((label, statement));
+            }
+        }
         self.signatures.insert(name.into(), signature);
-        self.definitions.insert(name.into(), body);
-        Ok(())
+        Ok(derived)
     }
 
     fn definition_signature(
@@ -56,20 +67,18 @@ impl Env {
         Ok(signature)
     }
 
-    fn definition_body(
+    fn validate_definition_shape(
         &self,
         name: &str,
         signature: &Signature,
-        checked: Vec<CheckedEquation>,
+        checked: &[CheckedEquation],
         pos: Pos,
-    ) -> Result<Definition, Error> {
+    ) -> Result<(), Error> {
         if let Some(argument) = checked[0].index {
             let sort = &signature.inputs[argument];
-            self.structural_definition(name, sort, argument, checked, pos)
+            self.validate_structural_clauses(name, sort, argument, checked, pos)
         } else if checked.len() == 1 {
-            Ok(Definition::Plain(
-                checked.into_iter().next().expect("nonempty").clause,
-            ))
+            Ok(())
         } else {
             Err(pos.error(format!(
                 "definition `{name}` without a constructor pattern needs exactly one equation"
@@ -77,21 +86,22 @@ impl Env {
         }
     }
 
-    fn structural_definition(
+    fn validate_structural_clauses(
         &self,
         name: &str,
         sort: &str,
         argument: usize,
-        checked: Vec<CheckedEquation>,
+        checked: &[CheckedEquation],
         pos: Pos,
-    ) -> Result<Definition, Error> {
+    ) -> Result<(), Error> {
         let constructors = self
             .constructors(sort)
             .expect("the structural argument has a datatype sort");
-        let mut clauses = BTreeMap::new();
+        let mut clauses = BTreeSet::new();
         for matched in checked {
             let Some(constructor) = matched
                 .constructor
+                .as_deref()
                 .filter(|_| matched.index == Some(argument))
             else {
                 return Err(matched.pos.error(format!(
@@ -99,17 +109,13 @@ impl Env {
                     argument + 1
                 )));
             };
-            if clauses
-                .insert(constructor.clone(), matched.clause)
-                .is_some()
-            {
+            if !clauses.insert(constructor) {
                 return Err(matched.pos.error(format!(
                     "duplicate equation for constructor `{constructor}`"
                 )));
             }
         }
-        validate_coverage(name, constructors, &clauses, pos)?;
-        Ok(Definition::Structural { argument, clauses })
+        validate_coverage(name, constructors, &clauses, pos)
     }
 
     fn bind(&self, locals: &mut Locals, name: &str, sort: &str, pos: Pos) -> Result<(), Error> {
@@ -124,11 +130,11 @@ impl Env {
 fn validate_coverage(
     name: &str,
     constructors: &[Constructor],
-    clauses: &BTreeMap<String, Clause>,
+    clauses: &BTreeSet<&str>,
     pos: Pos,
 ) -> Result<(), Error> {
     for constructor in constructors {
-        if !clauses.contains_key(&constructor.name) {
+        if !clauses.contains(constructor.name.as_str()) {
             return Err(pos.error(format!(
                 "definition `{name}` is missing a case for `{}`",
                 constructor.name
@@ -142,5 +148,7 @@ struct CheckedEquation {
     pos: Pos,
     index: Option<usize>,
     constructor: Option<String>,
-    clause: Clause,
+    parameters: Vec<Param>,
+    lhs: Term,
+    rhs: Term,
 }

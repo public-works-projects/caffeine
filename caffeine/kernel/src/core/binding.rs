@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 impl Term {
-    pub(super) fn fits(&self, depth: usize, remaining: &mut usize) -> bool {
+    pub(crate) fn fits(&self, depth: usize, remaining: &mut usize) -> bool {
         if *remaining == 0 || depth >= EXPRESSION_DEPTH {
             return false;
         }

@@ -1,5 +1,5 @@
 //! User-facing evidence about the inputs to the ground checker.
-use super::{Base, Detail, Instance};
+use super::{Context, Instance};
 use crate::Names;
 use crate::core::{Locals, Term};
 use crate::syntax::Use;
@@ -16,15 +16,15 @@ pub(super) fn goal_blocker(goal: &Term, complete: bool) -> Option<String> {
 
 fn quantified_goal(goal: &Term) -> &'static str {
     if goal.as_forall().is_some() {
-        "The goal contains a quantifier after unfolding. To check an outer forall, introduce its binder as a theorem parameter and show its body."
+        "The goal contains a quantifier. To check an outer forall, introduce its binder as a theorem parameter and show its body."
     } else {
-        "The goal contains a quantifier after unfolding. Close checks ground goals."
+        "The goal contains a quantifier. Close checks ground goals."
     }
 }
 
-impl Base {
+impl Context<'_> {
     fn omitted(&self) -> impl Iterator<Item = (&str, &Term)> {
-        self.hypotheses.iter().filter_map(|(label, formula)| {
+        self.proofs.iter().filter_map(|(label, formula)| {
             formula
                 .has_quantifier()
                 .then_some((label.as_str(), formula))
@@ -91,24 +91,23 @@ fn ground_conjunct(formula: &Term) -> Option<&Term> {
 
 #[derive(Default)]
 pub(super) struct Notes {
-    steps: BoundedLines,
     effects: BoundedLines,
 }
 
 impl Notes {
-    pub(super) fn observe(&mut self, detail: Detail<'_>, reserved: &Names) {
-        match detail {
-            Detail::Unfold(label, term) => self
-                .steps
-                .push(|| format!("{label}: {}", term.display_in(reserved))),
-            Detail::Use(item, instance, scope) => self
-                .effects
-                .push(|| use_effect(item, instance, scope, reserved)),
-        }
+    pub(super) fn observe(
+        &mut self,
+        item: &Use,
+        instance: &Instance,
+        scope: &Locals,
+        reserved: &Names,
+    ) {
+        self.effects
+            .push(|| use_effect(item, instance, scope, reserved));
     }
 
-    pub(super) fn finish(self) -> (Vec<String>, Vec<String>) {
-        (self.steps.entries, self.effects.entries)
+    pub(super) fn finish(self) -> Vec<String> {
+        self.effects.entries
     }
 }
 

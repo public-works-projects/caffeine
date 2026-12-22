@@ -3,6 +3,7 @@ use crate::syntax::{
     Case, Constructor, Decl, DeclKind, Equation, Expr, Param, Pos, Proof, ProofKind,
 };
 use crate::{CloseCase, check, close_cases};
+use std::collections::BTreeMap;
 
 const POS: Pos = Pos { line: 1, column: 1 };
 
@@ -110,10 +111,11 @@ fn target_stays_out_of_globals_and_checked_prefix_is_available() {
     let ob = one(&declarations, "query");
     assert!(ob.case.is_none());
     assert_eq!(ob.theorem, "query");
-    assert_eq!(ob.goal, equality(named("v0"), named("v1")));
+    assert_eq!(ob.goal, app("eqv", vec![named("v0")]));
     assert_eq!(ob.hypotheses["h"], ob.goal);
-    assert_eq!(ob.globals["axiomEq"], equality(named("v1"), named("v1")));
-    assert_eq!(ob.globals.len(), 2);
+    assert_eq!(ob.globals["axiomEq"], app("eqv", vec![named("v1")]));
+    assert_eq!(ob.globals.len(), 3);
+    assert_eq!(ob.definitions["eqv"], ["eqv_eq"]);
     for name in [
         "A", "Bool", "false", "v0", "v1", "eqv", "h", "axiomEq", "earlier",
     ] {
@@ -122,8 +124,8 @@ fn target_stays_out_of_globals_and_checked_prefix_is_available() {
     assert_eq!(
         ob.globals["earlier"],
         Expr::Forall(
-            param("v2", "A"),
-            Box::new(equality(named("v2"), named("v2")))
+            param("v0", "A"),
+            Box::new(equality(named("v0"), named("v0")))
         ),
     );
     assert!(ob.original.contains("h: eqv(v0)"));

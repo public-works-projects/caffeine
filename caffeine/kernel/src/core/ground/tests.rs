@@ -7,11 +7,14 @@ mod extended;
 const POS: Pos = Pos { line: 1, column: 1 };
 
 fn declare(env: &mut Env, name: &str, kind: DeclKind) {
-    env.declare(&Decl {
-        name: name.into(),
-        kind,
-        pos: POS,
-    })
+    env.declare(
+        &Decl {
+            name: name.into(),
+            kind,
+            pos: POS,
+        },
+        |_| false,
+    )
     .unwrap();
 }
 

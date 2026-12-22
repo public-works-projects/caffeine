@@ -3,10 +3,12 @@
 
 mod core;
 mod diagnostics;
+mod obligation;
 mod replay;
 pub mod syntax;
 
 pub use diagnostics::{CheckFailure, GroundAssignment, GroundValue, OpenGoal};
+pub use obligation::{CloseCase, Obligation};
 
 use crate::core::{Env, Locals, Term};
 use crate::syntax::{Decl, DeclKind, Error, Expr, Param, Pos, ProofKind};
@@ -27,34 +29,6 @@ pub struct Report {
     pub obligations: Vec<String>,
 }
 
-/// An open sequent for untrusted discovery. It never counts as a proof.
-#[derive(Clone, Debug)]
-pub struct Obligation {
-    pub theorem: String,
-    pub case: Option<String>,
-    pub locals: BTreeMap<String, String>,
-    pub globals: BTreeMap<String, Expr>,
-    pub hypotheses: BTreeMap<String, Expr>,
-    pub goal: Expr,
-    pub original: String,
-    pub signatures: BTreeMap<String, (Vec<String>, String)>,
-    /// Visible names that a generated binder or proof label must avoid.
-    pub reserved: BTreeSet<String>,
-}
-
-/// Inspection of the original case and its submitted ground proof.
-/// These reports are display artifacts and carry no authority during replay.
-#[derive(Clone, Debug)]
-pub struct CloseCase {
-    pub goal: Obligation,
-    pub open: Option<String>,
-    pub steps: Vec<String>,
-    /// Ground facts and local witnesses contributed by each validated use.
-    pub effects: Vec<String>,
-    /// Local premises that the ground checker skips because they contain quantifiers.
-    pub omitted: Vec<String>,
-}
-
 struct Fact {
     statement: Term,
     // None marks an axiom. A theorem may have an empty set of premises.
@@ -66,6 +40,7 @@ struct Theory {
     env: Env,
     facts: BTreeMap<String, Fact>,
     pending: BTreeMap<String, Pos>,
+    definitions: BTreeMap<String, Vec<String>>,
 }
 
 impl Theory {
@@ -162,12 +137,12 @@ impl Theory {
         if self.known(&d.name) {
             return Err(d.pos.error(format!("duplicate declaration '{}'", d.name)));
         }
-        if let DeclKind::Data(constructors) = &d.kind {
-            for c in constructors {
-                if self.facts.contains_key(&c.name) {
-                    return Err(d.pos.error(format!("duplicate declaration '{}'", c.name)));
-                }
-            }
+        if let DeclKind::Data(constructors) = &d.kind
+            && let Some(c) = constructors
+                .iter()
+                .find(|c| self.facts.contains_key(&c.name))
+        {
+            return Err(d.pos.error(format!("duplicate declaration '{}'", c.name)));
         }
         Ok(())
     }
@@ -225,12 +200,33 @@ impl Theory {
                 return Ok(Some(report));
             }
             _ => {
-                self.env.declare(d)?;
+                let generated = self.env.declare(d, |name| self.facts.contains_key(name))?;
+                if !generated.is_empty() {
+                    self.remember_definition(d.name.clone(), generated);
+                }
                 return Ok(None);
             }
         };
         self.facts.insert(d.name.clone(), fact);
         Ok(None)
+    }
+
+    fn remember_definition(&mut self, name: String, generated: Vec<(String, Term)>) {
+        self.definitions.insert(
+            name,
+            generated.iter().map(|(label, _)| label.clone()).collect(),
+        );
+        self.facts
+            .extend(generated.into_iter().map(|(label, statement)| {
+                // Admitted definition equations are verified facts with no axiom premises.
+                (
+                    label,
+                    Fact {
+                        statement,
+                        premises: Some(Names::new()),
+                    },
+                )
+            }));
     }
 }
 

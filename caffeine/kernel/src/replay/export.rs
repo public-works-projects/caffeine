@@ -1,8 +1,8 @@
 //! Export a typed case for untrusted discovery.
 use super::Context;
-use crate::core::Term;
+use crate::core::{Locals, Term};
+use crate::syntax::{Expr, Pos};
 use crate::{Names, Obligation};
-use std::collections::BTreeMap;
 
 impl Context<'_> {
     pub(super) fn export(
@@ -10,25 +10,33 @@ impl Context<'_> {
         theorem: &str,
         case: Option<&str>,
         goal: &Term,
-        globals: &BTreeMap<String, Term>,
-        mut normalize: impl FnMut(Option<&str>, &Term) -> Term,
+        locals: Locals,
+        instances: Vec<(Pos, String, Vec<Expr>)>,
     ) -> Obligation {
-        let reserved = self.reserved_names(theorem);
+        let mut reserved = self.reserved_names(theorem);
+        reserved.extend(locals.keys().cloned());
+        // Reification reserves the names in each term. The larger namespace
+        // guards fresh edits without altering formulas when it grows.
+        let term_names = Names::new();
         let hypotheses = self
             .proofs
             .iter()
-            .map(|(name, fact)| (name.clone(), normalize(Some(name), fact).to_expr(&reserved)))
+            .map(|(name, fact)| (name.clone(), fact.to_expr(&term_names)))
             .collect();
         Obligation {
             theorem: theorem.into(),
             case: case.map(String::from),
-            locals: self.locals.clone(),
-            globals: globals
+            locals,
+            globals: self
+                .theory
+                .facts
                 .iter()
-                .map(|(name, term)| (name.clone(), term.to_expr(&reserved)))
+                .map(|(name, fact)| (name.clone(), fact.statement.to_expr(&term_names)))
                 .collect(),
+            definitions: self.theory.definitions.clone(),
+            instances,
             hypotheses,
-            goal: normalize(None, goal).to_expr(&reserved),
+            goal: goal.to_expr(&term_names),
             original: self.pretty_sequent(goal),
             signatures: self.theory.env.signatures(),
             reserved,

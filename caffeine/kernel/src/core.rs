@@ -11,7 +11,6 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 pub use environment::Env;
-pub(crate) use environment::Unfolder;
 
 const BOOL: &str = "Bool";
 const EXPRESSION_DEPTH: usize = 256;
@@ -96,13 +95,6 @@ impl Term {
         }
     }
 
-    pub fn as_app(&self) -> Option<(&str, &[Term])> {
-        match self.kind() {
-            Kind::App(name, args) => Some((name, args)),
-            _ => None,
-        }
-    }
-
     pub fn imp(left: Term, right: Term) -> Term {
         assert_eq!(left.sort(), BOOL);
         assert_eq!(right.sort(), BOOL);
@@ -117,7 +109,6 @@ impl Term {
     }
 
     /// Constructs an equality from two terms of the same sort.
-    #[cfg(test)]
     pub fn eq(left: Term, right: Term) -> Term {
         assert_eq!(left.sort(), right.sort());
         Term::new(BOOL, Kind::Eq(left, right))
