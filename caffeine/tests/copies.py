@@ -63,7 +63,7 @@ def guided():
     assert "(declare-datatypes" in binary["smt"]
     assert "(declare-sort AExp" not in binary["smt"]
     assert all("data AExp" in snap["ordered"] for snap in binary["snapshots"])
-    automatic, = inspect(example("automatic"), "--rlimit", "5000")["cases"]
+    automatic, = inspect(example("automatic"), "--rlimit", "3000")["cases"]
     assert automatic["solver"] == "Z3 could not decide"
     for case in [direct, var, num, binary, first, second, automatic]:
         assert not case["checked"] and case["solver"]
@@ -93,10 +93,17 @@ def preprocessing_examples(runs):
     for name, cases in runs.items():
         directory = root / name
         source = EXAMPLES / (name + ".open.caf")
-        options = ["--rlimit", "5000"] if name == "automatic" else []
-        expected[directory / "trace.txt"] = subprocess.check_output(
+        options = ["--rlimit", "3000"] if name == "automatic" else []
+        trace = subprocess.check_output(
             [CLI, "inspect", source, "--stage", "preprocessing", *options], timeout=30
         )
+        if name == "evalAgree":
+            starts = [trace.index(f"{name} / {label}\n".encode()) for label in cases]
+            assert starts[0] == 0 and starts == sorted(starts)
+            for label, start, stop in zip(cases, starts, starts[1:] + [len(trace)], strict=True):
+                expected[directory / label / "trace.txt"] = trace[start:stop]
+        else:
+            expected[directory / "trace.txt"] = trace
         for label, case in cases.items():
             for index, snap in enumerate(case["snapshots"]):
                 stage = snap["name"].lower()
