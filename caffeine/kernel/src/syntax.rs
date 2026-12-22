@@ -80,6 +80,7 @@ pub struct Proof {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProofKind {
+    Todo,
     Close { uses: Vec<Use>, complete: bool },
     Induction { var: String, cases: Vec<Case> },
 }

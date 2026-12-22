@@ -77,6 +77,16 @@ pub(super) fn check(
     })
 }
 
+pub(super) fn assumption(
+    theory: &Theory,
+    decl: &Decl,
+    params: &[Param],
+    requires: &[(String, Expr)],
+    goal: &Expr,
+) -> Result<Term> {
+    Ok(prepare(theory, decl, params, requires, goal)?.statement)
+}
+
 fn open_error(
     case: Option<&str>,
     pos: Pos,
@@ -158,6 +168,7 @@ impl Context<'_> {
         mut visit: impl FnMut(&Self, Option<&str>, &Proof, &Term, &mut Vec<String>) -> Result<()>,
     ) -> Result<()> {
         match &proof.kind {
+            ProofKind::Todo => Err(proof.pos.error("todo is not a proof")),
             ProofKind::Close { .. } => visit(self, None, proof, goal, log),
             ProofKind::Induction { var, cases } => self.induction_cases(
                 var,

@@ -9,7 +9,7 @@ pub mod syntax;
 pub use diagnostics::{CheckFailure, GroundAssignment, GroundValue, OpenGoal};
 
 use crate::core::{Env, Locals, Term};
-use crate::syntax::{Decl, DeclKind, Error, Expr, Param, Pos};
+use crate::syntax::{Decl, DeclKind, Error, Expr, Param, Pos, ProofKind};
 use std::collections::{BTreeMap, BTreeSet};
 
 type Result<T> = std::result::Result<T, Error>;
@@ -65,6 +65,7 @@ struct Fact {
 struct Theory {
     env: Env,
     facts: BTreeMap<String, Fact>,
+    pending: BTreeMap<String, Pos>,
 }
 
 impl Theory {
@@ -99,6 +100,23 @@ impl Theory {
         }
         axioms.sort();
         (axioms, lines)
+    }
+
+    // CLOSE-ADMIT with open assumptions. A selected theorem needs exactly
+    // its reachable premises. A whole-file success also excludes unused debt.
+    fn ensure_complete(&self, selected: Option<&Decl>, report: Option<&Report>) -> CheckResult<()> {
+        if let Some((name, pos)) = self.pending.iter().find(|(name, _)| {
+            selected.is_none_or(|d| d.name == **name)
+                || report.is_some_and(|r| r.axioms.contains(name))
+        }) {
+            return Err(CheckFailure::Open(OpenGoal {
+                error: pos.error(format!("open goal: pending proof for '{name}'")),
+                theorem: name.clone(),
+                case: None,
+                assignment: None,
+            }));
+        }
+        Ok(())
     }
 
     fn known(&self, name: &str) -> bool {
@@ -171,6 +189,20 @@ impl Theory {
                 goal,
                 proof,
             } => {
+                // A pending statement is a marked assumption. Both the statement
+                // and its transitive users are excluded from unconditional replay.
+                if matches!(proof.kind, ProofKind::Todo) {
+                    let statement = replay::assumption(self, d, params, requires, goal)?;
+                    self.pending.insert(d.name.clone(), proof.pos);
+                    self.facts.insert(
+                        d.name.clone(),
+                        Fact {
+                            statement,
+                            premises: None,
+                        },
+                    );
+                    return Ok(None);
+                }
                 // The current theorem is deliberately absent until its proof checks.
                 let checked = replay::check(self, d, params, requires, goal, proof)?;
                 let reserved = self.reporting_names(&d.name);
@@ -222,6 +254,7 @@ pub fn check_detailed(declarations: &[Decl], selected: Option<&str>) -> CheckRes
             .declare(d)
             .map_err(|failure| failure.in_declaration(&d.name))?;
         if selected == Some(&d.name) {
+            theory.ensure_complete(Some(d), report.as_ref())?;
             return match report {
                 Some(report) => Ok(vec![report]),
                 None => Err(d.pos.error(format!("'{}' is not a theorem", d.name)).into()),
@@ -235,6 +268,7 @@ pub fn check_detailed(declarations: &[Decl], selected: Option<&str>) -> CheckRes
     if let Some(name) = selected {
         return Err(start.error(format!("unknown theorem '{name}'")).into());
     }
+    theory.ensure_complete(None, None)?;
     if reports.is_empty() {
         return Err(start.error("no theorems to check").into());
     }
