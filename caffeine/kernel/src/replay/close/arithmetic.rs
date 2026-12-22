@@ -1,7 +1,7 @@
 //! R-ARITH-01, AR-CLOSE. The certificate is checked under the same
 //! premises and negated goal as the final ground refutation. A row can
 //! never be published as a theorem or exported as an unconditional fact.
-use super::{Context, Evidence, Instance, Term, UseError};
+use super::{Context, Instance, Term, UseError};
 use crate::core::arithmetic::{Checker, Failure, Rule};
 use crate::syntax::{ArithmeticRule as A, ArithmeticStep, Expr, Pos};
 use std::collections::BTreeMap;
@@ -20,31 +20,14 @@ pub(super) fn whole_fact(instance: &Instance) -> Option<Term> {
 struct Rows<'a> {
     premises: &'a BTreeMap<String, Term>,
     applications: &'a [Option<Term>],
-    negated_goal: Term,
-    derived: BTreeMap<&'a str, Term>,
+    negated_goal: &'a Term,
+    derived: &'a BTreeMap<String, Term>,
 }
 
 impl Rows<'_> {
-    fn validate_label(&self, scope: &Context<'_>, step: &ArithmeticStep) -> Result<(), UseError> {
-        scope.fresh(&step.name, step.pos)?;
-        if step.name.is_empty()
-            || step.name.starts_with('@')
-            || self.derived.contains_key(step.name.as_str())
-        {
-            return Err(step
-                .pos
-                .error(format!(
-                    "invalid or repeated arithmetic label '{}'",
-                    step.name
-                ))
-                .into());
-        }
-        Ok(())
-    }
-
     fn lookup(&self, reference: &str, pos: Pos) -> Result<&Term, UseError> {
         let row = if reference == "@goal" {
-            Some(&self.negated_goal)
+            Some(self.negated_goal)
         } else if let Some(index) = reference.strip_prefix('@') {
             index
                 .parse::<usize>()
@@ -67,32 +50,43 @@ impl Rows<'_> {
     }
 }
 
-pub(super) fn check(
-    scope: &Context<'_>,
-    goal: &Term,
-    steps: &[ArithmeticStep],
-    applications: &[Option<Term>],
-    facts: &mut Vec<Term>,
-    observe: &mut impl FnMut(Evidence<'_>),
-) -> Result<(), UseError> {
-    if steps.len() > MAX_STEPS {
-        return Err(UseError::Limit);
+pub(super) struct Arithmetic {
+    negated_goal: Term,
+    derived: BTreeMap<String, Term>,
+    checker: Checker,
+    nodes: usize,
+    references: usize,
+    steps: usize,
+}
+
+impl Arithmetic {
+    pub(super) fn new(goal: &Term) -> Self {
+        Self {
+            negated_goal: goal
+                .as_negation()
+                .cloned()
+                .unwrap_or_else(|| Term::negate(goal.clone())),
+            derived: BTreeMap::new(),
+            checker: Checker::default(),
+            nodes: super::USE_NODES,
+            references: MAX_REFERENCES,
+            steps: MAX_STEPS,
+        }
     }
-    let mut rows = Rows {
-        premises: &scope.proofs,
-        applications,
-        negated_goal: goal
-            .as_negation()
-            .cloned()
-            .unwrap_or_else(|| Term::negate(goal.clone())),
-        derived: BTreeMap::new(),
-    };
-    let mut checker = Checker::default();
-    let mut nodes = super::USE_NODES;
-    let mut references = MAX_REFERENCES;
-    for step in steps {
+
+    pub(super) fn has_label(&self, name: &str) -> bool {
+        self.derived.contains_key(name)
+    }
+
+    pub(super) fn check(
+        &mut self,
+        scope: &Context<'_>,
+        applications: &[Option<Term>],
+        step: &ArithmeticStep,
+    ) -> Result<Term, UseError> {
+        self.steps = self.steps.checked_sub(1).ok_or(UseError::Limit)?;
         let pos = step.pos;
-        rows.validate_label(scope, step)?;
+        self.validate_label(scope, step)?;
         let at_step = |mut error: crate::syntax::Error| {
             error.message = format!("arith {}: {}", step.name, error.message);
             UseError::Malformed(error)
@@ -101,7 +95,7 @@ pub(super) fn check(
             .theory
             .formula(&step.conclusion, &scope.locals, pos)
             .map_err(at_step)?;
-        super::account(&value, &mut nodes)?;
+        super::account(&value, &mut self.nodes)?;
         if value.has_quantifier() {
             return Err(at_step(pos.error("arithmetic conclusions must be ground")));
         }
@@ -109,18 +103,42 @@ pub(super) fn check(
             A::Lin(pairs) => pairs.len(),
             _ => 2,
         };
-        references = references.checked_sub(cost).ok_or(UseError::Limit)?;
-        verify(scope, &rows, &mut checker, step, &value, &mut nodes).map_err(|failure| {
-            match failure {
-                UseError::Malformed(error) => at_step(error),
-                UseError::Limit => UseError::Limit,
-            }
+        self.references = self.references.checked_sub(cost).ok_or(UseError::Limit)?;
+        let rows = Rows {
+            premises: &scope.proofs,
+            applications,
+            negated_goal: &self.negated_goal,
+            derived: &self.derived,
+        };
+        verify(
+            scope,
+            &rows,
+            &mut self.checker,
+            step,
+            &value,
+            &mut self.nodes,
+        )
+        .map_err(|failure| match failure {
+            UseError::Malformed(error) => at_step(error),
+            UseError::Limit => UseError::Limit,
         })?;
-        observe(Evidence::Arithmetic(step, &value));
-        rows.derived.insert(&step.name, value.clone());
-        facts.push(value);
+        self.derived.insert(step.name.clone(), value.clone());
+        Ok(value)
     }
-    Ok(())
+
+    fn validate_label(&self, scope: &Context<'_>, step: &ArithmeticStep) -> Result<(), UseError> {
+        scope.fresh(&step.name, step.pos)?;
+        if step.name.is_empty() || step.name.starts_with('@') || self.has_label(&step.name) {
+            return Err(step
+                .pos
+                .error(format!(
+                    "invalid or repeated arithmetic label '{}'",
+                    step.name
+                ))
+                .into());
+        }
+        Ok(())
+    }
 }
 
 fn verify(
