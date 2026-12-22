@@ -145,6 +145,14 @@ pub(super) fn assumption(
     Ok(prepare(theory, decl, params, requires, goal)?.statement)
 }
 
+fn case_label(name: &str) -> String {
+    if name.starts_with("case ") {
+        name.to_owned()
+    } else {
+        format!("case {name}")
+    }
+}
+
 fn open_error(
     case: Option<&str>,
     pos: Pos,
@@ -153,7 +161,8 @@ fn open_error(
 ) -> crate::syntax::Error {
     match case {
         Some(name) => pos.error(format!(
-            "case {name}: open goal: {reason}\n  {}",
+            "{}: open goal: {reason}\n  {}",
+            case_label(name),
             context.join("\n  ")
         )),
         None => pos.error(format!("open goal: {reason}")),

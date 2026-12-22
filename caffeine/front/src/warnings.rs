@@ -1,4 +1,6 @@
 //! Non-blocking diagnostics for the submitted file, independent of Z3.
+mod ordered;
+
 use crate::parser::Document;
 use caffeine_kernel::{
     close_cases,
@@ -24,6 +26,7 @@ pub fn warnings(doc: &Document, selected: Option<&str>) -> Vec<String> {
                 proof.pos.line, d.name
             ));
         } else if selected.is_none_or(|n| n == d.name) {
+            ordered::warn(proof, &mut result);
             unused(doc, &d.name, &mut result);
         }
     }

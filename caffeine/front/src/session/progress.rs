@@ -1,10 +1,5 @@
-use super::CloseCase;
-
-const GUARD_ARMS: [&str; 2] = ["if", "else"];
-
-pub(super) fn guard_arm(name: &str) -> Option<usize> {
-    GUARD_ARMS.iter().position(|arm| *arm == name)
-}
+use super::{CloseCase, Document};
+use caffeine_kernel::syntax::{DeclKind, ProofKind};
 
 pub(super) enum Progress {
     Pending,
@@ -12,16 +7,35 @@ pub(super) enum Progress {
     Branches,
 }
 
-pub(super) fn opened_arms(cases: &[CloseCase], arm: Option<&str>, check: Option<usize>) -> bool {
-    arm.is_none()
-        && check.is_some()
-        && cases
-            .iter()
-            .map(|case| case.goal.case.as_deref())
-            .eq(GUARD_ARMS.map(Some))
+pub(super) fn opened_arms(
+    doc: &Document,
+    theorem: &str,
+    cases: &[CloseCase],
+    arm: Option<&str>,
+    check: Option<usize>,
+) -> bool {
+    if arm.is_some() || check.is_none() || cases.is_empty() {
+        return false;
+    }
+    let Some(decl) = doc.decls.iter().find(|decl| decl.name == theorem) else {
+        return false;
+    };
+    let DeclKind::Theorem { proof, .. } = &decl.kind else {
+        return false;
+    };
+    let ProofKind::Guarded { test, arms, .. } = &proof.body().kind else {
+        return false;
+    };
+    arms.len() == cases.len()
+        && cases.iter().enumerate().all(|(index, case)| {
+            test.arm_name(index)
+                .is_some_and(|name| case.goal.case.as_ref() == Some(&name))
+        })
 }
 
 pub(super) fn after(
+    doc: &Document,
+    theorem: &str,
     cases: &[CloseCase],
     arm: Option<&str>,
     check: Option<usize>,
@@ -43,6 +57,6 @@ pub(super) fn after(
     } else {
         // Arm-local check ordinals start at zero. They cannot be compared
         // with the checkpoint that was just discharged in the shared prefix.
-        opened_arms(cases, arm, check).then_some(Progress::Branches)
+        opened_arms(doc, theorem, cases, arm, check).then_some(Progress::Branches)
     }
 }

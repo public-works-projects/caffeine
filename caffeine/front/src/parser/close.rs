@@ -15,6 +15,7 @@ pub(super) struct ProofLines {
     pub lines: Vec<ProofLine>,
     pub spans: Vec<Range<usize>>,
     checks: Vec<Range<usize>>,
+    last_start: Option<usize>,
     pub search: SearchHistory,
 }
 
@@ -58,11 +59,12 @@ impl Parser<'_> {
             &mut offers,
         );
         let (stop_indent, own_line) = indent_before(self.source, stop.start);
-        let (first_indent, first_own_line) = indent_before(self.source, start.start);
+        // A deeper line would continue the preceding statement. Even an
+        // inline body inherits the indentation of its first token's line.
         let indent = if complete && own_line {
             stop_indent.to_owned()
-        } else if start.start != stop.start && first_own_line {
-            first_indent.to_owned()
+        } else if let Some(last) = body.last_start {
+            indent_before(self.source, last).0.to_owned()
         } else {
             fallback_indent
         };
@@ -129,6 +131,7 @@ impl Parser<'_> {
             let line = match start.kind {
                 Kind::Word("allow") | Kind::Symbol(".") => {
                     body.search.push(self.search_line()?);
+                    body.last_start = Some(start.start);
                     continue;
                 }
                 Kind::Word("arith") => ProofLine::Arithmetic(self.arithmetic_line()?),
@@ -149,6 +152,7 @@ impl Parser<'_> {
                 }
                 _ => return Ok(body),
             };
+            body.last_start = Some(start.start);
             body.lines.push(line);
             body.spans.push(start.start..self.last_end());
         }

@@ -91,29 +91,50 @@ pub(super) fn resolve<'p>(cx: &Context<'_>, proof: &'p Proof) -> Result<Vec<Arm<
     let ProofKind::Guarded { test, arms, .. } = &proof.kind else {
         return Err(proof.pos.error("expected a statement split"));
     };
-    match test {
-        BranchTest::If(expr) => {
-            let [yes, no] = arms.as_slice() else {
-                return Err(proof
-                    .pos
-                    .error("if requires both the positive and negative case"));
-            };
-            let condition = cx.theory.formula(expr, &cx.locals, proof.pos)?;
-            condition.require_size(1, proof.pos)?;
-            Ok(vec![
-                Arm {
-                    name: "if".into(),
-                    source: yes,
-                    guards: vec![condition.clone()],
-                },
-                Arm {
-                    name: "else".into(),
-                    source: no,
-                    guards: vec![Term::negate(condition)],
-                },
-            ])
-        }
+    let tests = match test {
+        BranchTest::If(expr) => std::slice::from_ref(expr),
+        BranchTest::Cases(tests) => tests.as_slice(),
+    };
+    if tests.is_empty() || arms.len() != tests.len() + 1 {
+        return Err(proof
+            .pos
+            .error("expected a positive arm for each test and a final fallback"));
     }
+    // Bound both replay forks and the total guard volume visited across
+    // paths. Early tests recur in every later arm, including the default.
+    if tests.len() > BranchTest::MAX_TESTS {
+        return Err(proof.pos.error(format!(
+            "too many ordered tests (maximum {})",
+            BranchTest::MAX_TESTS
+        )));
+    }
+    // Allow one full-sized condition in both polarities, including
+    // the implication and false nodes introduced by negation.
+    let mut remaining = crate::core::EXPRESSION_NODES * 2 + 2;
+    let mut missed = Vec::new();
+    let mut result = Vec::with_capacity(arms.len());
+    // R-TERM-04, Ordered.lean Arms.compile. At iteration i, missed
+    // contains exactly the negations of tests 0..i in the prefix scope.
+    for (i, source) in arms.iter().enumerate() {
+        let mut guards = missed.clone();
+        if let Some(expr) = tests.get(i) {
+            let condition = cx.theory.formula(expr, &cx.locals, source.pos)?;
+            condition.require_size(1, source.pos)?;
+            missed.push(Term::negate(condition.clone()));
+            guards.push(condition);
+        }
+        if !guards.iter().all(|t| t.fits(0, &mut remaining)) {
+            return Err(source
+                .pos
+                .error("combined branch guard size limit exceeded"));
+        }
+        result.push(Arm {
+            name: test.arm_name(i).expect("validated guard count"),
+            source,
+            guards,
+        });
+    }
+    Ok(result)
 }
 
 impl Context<'_> {
@@ -161,11 +182,12 @@ impl Context<'_> {
                 .iter()
                 .map(|fact| format!("assume {fact}"))
                 .collect();
+            let label = crate::replay::case_label(&arm.name);
             visit(&context, Some(&arm.name), leaf, goal, &mut branch).map_err(|mut e| {
-                e.message = format!("case {}: {}", arm.name, e.message);
+                e.message = format!("{label}: {}", e.message);
                 e
             })?;
-            log.push(format!("case {}", arm.name));
+            log.push(label);
             log.extend(branch.into_iter().map(|line| format!("  {line}")));
         }
         Ok(())

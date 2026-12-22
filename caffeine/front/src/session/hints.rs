@@ -59,11 +59,14 @@ fn existing_uses<'a>(doc: &'a Document, goal: &Obligation) -> Option<Vec<&'a Use
         return None;
     };
     let proof = proof.body();
-    if let ProofKind::Guarded { prefix, arms, .. } = &proof.kind {
+    if let ProofKind::Guarded {
+        prefix, test, arms, ..
+    } = &proof.kind
+    {
         let Some(arm) = goal.case.as_deref() else {
             return uses_before(prefix, goal.check);
         };
-        let index = super::progress::guard_arm(arm)?;
+        let index = (0..arms.len()).find(|&i| test.arm_name(i).as_deref() == Some(arm))?;
         let ProofKind::Close { lines, .. } = &arms.get(index)?.proof.kind else {
             return None;
         };
@@ -114,7 +117,13 @@ pub(super) fn replay_lines(source: &str, slot: &Slot, lines: &[String]) -> Optio
     let text = parser::insert(source, slot, lines);
     let doc = parser::parse(&text).ok()?;
     let cases = close_cases(&doc.decls, &slot.theorem).ok()?;
-    let progress = super::progress::after(&cases, slot.case.as_deref(), slot.check)?;
+    let progress = super::progress::after(
+        &doc,
+        &slot.theorem,
+        &cases,
+        slot.case.as_deref(),
+        slot.check,
+    )?;
     Some(!matches!(progress, super::progress::Progress::Pending))
 }
 

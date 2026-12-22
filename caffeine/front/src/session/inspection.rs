@@ -148,8 +148,14 @@ impl<'a> Inspection<'a> {
         let proposed = parse(&edit.source)?;
         let cases =
             close_cases(&proposed.decls, &case.goal.theorem).map_err(|error| error.message)?;
-        let progress = progress::after(&cases, case.goal.case.as_deref(), case.goal.check)
-            .ok_or("Missing proof arm")?;
+        let progress = progress::after(
+            &proposed,
+            &case.goal.theorem,
+            &cases,
+            case.goal.case.as_deref(),
+            case.goal.check,
+        )
+        .ok_or("Missing proof arm")?;
         let next = match progress {
             Progress::SameArm(index) => &cases[index],
             // Each arm retains the effects of the shared prefix.

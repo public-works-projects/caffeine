@@ -15,13 +15,24 @@ pub(super) fn at(
 ) -> Result<ProofScope> {
     let ProofKind::Guarded {
         prefix: lines,
+        test,
         close,
         ..
     } = &block.kind
     else {
         return Err(block.pos.error("expected guarded proof"));
     };
-    let mut scope = initial(cx, target, Vec::new(), reserved);
+    // The cursor still belongs to its written arm if the common
+    // prefix fails. Only the new facts depend on successful replay.
+    let path = match point.path {
+        [] => vec![],
+        [index] => vec![
+            test.arm_name(*index)
+                .ok_or_else(|| block.pos.error("unknown guard arm"))?,
+        ],
+        _ => return Err(block.pos.error("invalid guard path")),
+    };
+    let mut scope = initial(cx, target, path, reserved);
     let top = point.path.is_empty();
     let count = if top { point.lines } else { lines.len() };
     if count > lines.len()
@@ -57,12 +68,17 @@ pub(super) fn at(
         };
         return joined(scope, start, arms, target, reserved, outer);
     }
-    let [index] = point.path else {
-        return Err(block.pos.error("invalid guard path"));
-    };
-    let arm = arms
-        .get(*index)
-        .ok_or_else(|| block.pos.error("unknown guard arm"))?;
+    inside(scope, start, &arms[point.path[0]], target, reserved, point)
+}
+
+fn inside<'p>(
+    mut scope: ProofScope,
+    start: Replay<'_, 'p>,
+    arm: &Arm<'p>,
+    target: &Term,
+    reserved: &Names,
+    point: ProgramPoint<'_>,
+) -> Result<ProofScope> {
     let leaf = Leaf::new(&arm.source.proof, None)?;
     if point.after_split
         || point.lines > leaf.lines.len()
@@ -99,7 +115,6 @@ fn mark_inherited(scope: &mut ProofScope) {
 
 fn add_guard(scope: &mut ProofScope, arm: &Arm<'_>, reserved: &Names) {
     mark_inherited(scope);
-    scope.path.push(arm.name.clone());
     for (i, fact) in arm.guards.iter().enumerate() {
         scope.facts.push(VisibleFact {
             kind: "guard",

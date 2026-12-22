@@ -20,7 +20,7 @@ impl Pos {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Param {
     pub name: String,
     pub sort: String,
@@ -32,7 +32,7 @@ pub struct Constructor {
     pub fields: Vec<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Expr {
     Name(String),
     App(String, Vec<Expr>),
@@ -112,6 +112,27 @@ pub enum ProofKind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BranchTest {
     If(Expr),
+    /// One expression per tested arm. The last arm is the default.
+    Cases(Vec<Expr>),
+}
+
+impl BranchTest {
+    /// Replay forks one path per test and a final default.
+    pub const MAX_TESTS: usize = 64;
+
+    pub fn case_name(index: usize) -> String {
+        format!("case {}", index + 1)
+    }
+
+    /// Stable display paths use position, even for repeated tests.
+    pub fn arm_name(&self, index: usize) -> Option<String> {
+        match self {
+            Self::If(_) => ["if", "else"].get(index).map(|s| (*s).into()),
+            Self::Cases(tests) if index < tests.len() => Some(Self::case_name(index)),
+            Self::Cases(tests) if index == tests.len() => Some("_".into()),
+            Self::Cases(_) => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

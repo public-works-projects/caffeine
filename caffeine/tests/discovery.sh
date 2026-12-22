@@ -127,6 +127,36 @@ expect_text "$scratch/stdout" 'else {'
 expect_text "$scratch/stdout" 'use negative(x)'
 replay byCases
 
+# Neither later arm has enough information without the earlier failures.
+cat >"$scratch/ordered.caf" <<'CASE'
+sort A
+predicate P(A)
+predicate Q(A)
+predicate R(A)
+spec first(x: A) { P(x) implies R(x) }
+postulate first
+spec second(x: A) { (not P(x) and Q(x)) implies R(x) }
+postulate second
+spec last(x: A) { (not P(x) and not Q(x)) implies R(x) }
+postulate last
+spec ordered(x: A) { R(x) }
+proof ordered {
+    cases {
+        P(x) { allow first }
+        Q(x) { allow second }
+        _ { allow last }
+    }
+    close
+}
+CASE
+expect_rejection env -i PATH='' "$standalone" check --independent "$scratch/ordered.caf"
+expect_text "$scratch/stderr" 'case 1: open goal'
+expect_success "$caffeine_bin" prove "$scratch/ordered.caf"
+for rule in first second last; do
+    expect_text "$scratch/stdout" "use $rule(x)"
+done
+replay ordered
+
 for variable in auto e; do
     expect_success "$caffeine_bin" prove "$examples/automatic.open.caf" --induct "$variable"
     replay evalAgree

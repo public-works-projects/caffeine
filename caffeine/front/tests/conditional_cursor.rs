@@ -84,6 +84,8 @@ fn a_failed_prefix_supplies_neither_branch_with_an_assumption() {
     let bad = SOURCE.replace("    if P(x)", "    close false\n    if P(x)");
     let point = before(&bad, "arith other");
     assert!(point["error"].is_string());
+    assert_eq!(point["path"], json!(["else"]));
+    assert_eq!(point["scope_span"]["start"], bad.find("else").unwrap());
     assert!(
         point["facts"]
             .as_array()
