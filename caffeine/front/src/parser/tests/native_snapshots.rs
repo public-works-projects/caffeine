@@ -8,7 +8,7 @@ const NATIVE_TREE: &str = "data Tree = Leaf | Node(child: Tree)
 function child(Tree) -> Tree
 predicate __z3_test_4e6f6465(Tree)
 constant t: Tree
-theorem {
+spec {
     __z3_test_4e6f6465(t)
     child(t) = Leaf
     show false
@@ -70,7 +70,7 @@ fn copied_quantifier_can_shadow_a_constructor_name() {
 fn ordinary_source_cannot_declare_snapshot_selector_labels() {
     for source in [
         "data Tree = Leaf | Node(child: Tree)".into(),
-        NATIVE_TREE.replace("theorem {", "theorem ordinary {"),
+        NATIVE_TREE.replace("spec {", "spec ordinary {"),
         NATIVE_TREE.replace("    show false", "    show false\n    close"),
     ] {
         assert!(parse(&source).is_err(), "{source}");

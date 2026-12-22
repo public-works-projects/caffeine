@@ -25,6 +25,7 @@ pub use lexer::{Lexeme, LexemeKind, tokenize};
 pub struct Document {
     pub decls: Vec<Decl>,
     pub slots: Vec<Slot>,
+    pub(crate) measure_slots: BTreeMap<String, std::ops::Range<usize>>,
     pub triggers: BTreeMap<String, Vec<Vec<Expr>>>,
     pub trigger_binders: BTreeMap<String, Vec<Param>>,
     pub annotations: Vec<QuantifierAnnotations>,
@@ -78,7 +79,7 @@ pub fn parse(source: &str) -> Result<Document, Error> {
         if parser.document.snapshot.is_none() {
             return Err(parser
                 .pos()
-                .error("snapshot requires an anonymous open theorem"));
+                .error("snapshot requires an anonymous spec without proof lines"));
         }
     }
     parser.document.synthetic_decls = parser.scalars.declare(&mut parser.document.decls);
@@ -268,6 +269,7 @@ pub fn reserved(word: &str) -> bool {
             | "def"
             | "rule"
             | "theorem"
+            | "axiom"
             | "spec"
             | "proof"
             | "postulate"

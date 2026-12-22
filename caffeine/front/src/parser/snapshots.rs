@@ -1,8 +1,8 @@
-//! Attach the verified observation while keeping the ordinary open theorem.
-use caffeine_kernel::syntax::{DeclKind, Expr, ProofKind};
+//! Read a verified observation as an open spec for solver inspection.
+use caffeine_kernel::syntax::{Decl, DeclKind, Error, Expr, ProofKind};
 use std::collections::BTreeSet;
 
-use super::{Document, Kind, Token};
+use super::{Document, Kind, Parser, Token, edits::indent_before};
 
 pub(super) fn candidate(tokens: &[Token<'_>]) -> bool {
     let [.., show, goal, brace, end] = tokens else {
@@ -18,19 +18,51 @@ pub(super) fn candidate(tokens: &[Token<'_>]) -> bool {
     {
         return false;
     }
-    let Some(theorem) = tokens.iter().position(|t| t.kind == Kind::Word("theorem")) else {
+    let Some(spec) = tokens.iter().position(|t| t.kind == Kind::Word("spec")) else {
         return false;
     };
-    tokens[theorem + 1].kind == Kind::Symbol("{")
-        && !tokens[theorem + 2..]
-            .iter()
-            .any(|t| t.kind == Kind::Word("arith"))
-        && !tokens[..theorem].iter().any(|t| {
+    tokens[spec + 1].kind == Kind::Symbol("{")
+        && !tokens.iter().any(|t| {
             matches!(
                 t.kind,
-                Kind::Word("def" | "rule" | "spec" | "proof" | "postulate" | "todo" | "defined")
+                Kind::Word("use" | "allow" | "arith" | "close" | "proof")
             )
         })
+}
+
+pub(super) fn read(parser: &mut Parser<'_>) -> Result<Decl, Error> {
+    let start = parser.bump();
+    if !parser.snapshot_preamble {
+        return Err(start
+            .pos
+            .error("anonymous `spec` is only for a verified solver snapshot"));
+    }
+    parser.require_continuation(start.indent)?;
+    parser.expect(Kind::Symbol("{"), "`{` before snapshot contents")?;
+    let name = format!("$theorem.{}", parser.document.decls.len());
+    let requires = parser.facts(&name)?;
+    parser.expect(Kind::Word("show"), "`show false` to end the snapshot")?;
+    parser.expect(Kind::Word("false"), "`false` as the snapshot goal")?;
+    let brace = parser.current();
+    if !parser.at(Kind::Symbol("}")) {
+        return Err(parser.expected("`}` after the snapshot goal"));
+    }
+    let (indent, _) = indent_before(parser.source, start.start);
+    let proof = parser.close_proof(&name, None, brace, format!("{indent}    "), Vec::new())?;
+    parser.bump();
+    if !parser.at(Kind::End) {
+        return Err(parser.expected("end of snapshot"));
+    }
+    Ok(Decl {
+        pos: start.pos,
+        name,
+        kind: DeclKind::Theorem {
+            params: Vec::new(),
+            requires,
+            goal: Expr::False,
+            proof,
+        },
+    })
 }
 
 pub(super) fn attach(document: &mut Document, source: &str) {
