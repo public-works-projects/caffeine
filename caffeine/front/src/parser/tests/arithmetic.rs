@@ -1,5 +1,5 @@
 use super::{app, insert, named, parse};
-use caffeine_kernel::syntax::{ArithmeticRule, DeclKind, Expr, Pos, ProofKind};
+use caffeine_kernel::syntax::{ArithmeticRule, DeclKind, Expr, Pos, ProofKind, ProofLine};
 
 #[test]
 fn reads_all_arithmetic_rules_and_preserves_reference_order() {
@@ -27,21 +27,30 @@ proof t {
         panic!("expected theorem");
     };
     let ProofKind::Close {
-        uses,
-        arithmetic,
+        lines,
         complete: true,
     } = &proof.kind
     else {
         panic!("expected complete proof");
     };
-    assert_eq!(arithmetic[0].pos, Pos { line: 8, column: 5 });
-    assert_eq!(arithmetic[0].name, "diff");
-    assert_eq!(uses[0].name, "h");
+    let [
+        ProofLine::Use(first),
+        ProofLine::Arithmetic(diff),
+        rest @ ..,
+    ] = lines.as_slice()
+    else {
+        panic!("expected a use followed by arithmetic lines");
+    };
+    assert_eq!(diff.pos, Pos { line: 8, column: 5 });
+    assert_eq!(diff.name, "diff");
+    assert_eq!(first.name, "h");
     use ArithmeticRule::*;
     assert_eq!(
-        arithmetic
-            .iter()
-            .map(|step| step.rule.clone())
+        std::iter::once(diff.rule.clone())
+            .chain(rest.iter().map(|line| match line {
+                ProofLine::Arithmetic(step) => step.rule.clone(),
+                ProofLine::Use(_) => panic!("expected an arithmetic line"),
+            }))
             .collect::<Vec<_>>(),
         [
             Norm,
@@ -123,33 +132,76 @@ proof t {
     let slot = &document.slots[1];
     assert_eq!(slot.case.as_deref(), Some("S"));
     let suggestion = "arith more: 1 = 1 by norm";
-    let updated = insert(&source, slot, &[suggestion.into()]);
+    let witness = "use h with ih2";
+    let updated = insert(&source, slot, &[suggestion.into(), witness.into()]);
     assert_eq!(
         updated,
         source.replace(
             "0 by norm\r\n",
-            &format!("0 by norm\r\n            {suggestion}\r\n            close\r\n")
+            &format!("0 by norm\r\n            {suggestion}\r\n            {witness}\r\n            close\r\n")
         )
     );
-    assert!(
-        parse(&updated)
-            .unwrap()
-            .slots
-            .iter()
-            .all(|slot| slot.complete)
-    );
+    let edited = parse(&updated).unwrap();
+    assert!(edited.slots.iter().all(|slot| slot.complete));
+    let DeclKind::Theorem { proof, .. } = &edited.decls.last().unwrap().kind else {
+        panic!("expected theorem");
+    };
+    let ProofKind::Induction { cases, .. } = &proof.kind else {
+        panic!("expected induction");
+    };
+    assert_eq!(cases[1].hypotheses, ["ih3"]);
     assert_eq!(
         insert(&source, slot, &[format!("{suggestion}\nclose")]),
-        source
-    );
-    assert_eq!(
-        insert(&source, slot, &[suggestion.into(), "use h".into()]),
         source
     );
 }
 
 #[test]
-fn rejects_malformed_arithmetic_and_uses_after_arithmetic() {
+fn preserves_interleaving_and_leaves_bare_close_terminal() {
+    let source = "spec t { show true }
+proof t {
+    use initial
+    arith bound: 0 = 0 by norm
+    allow extra
+    use bound
+    arith last: 0 = 0 by norm
+    close
+}
+";
+    let document = parse(source).unwrap();
+    let DeclKind::Theorem { proof, .. } = &document.decls.last().unwrap().kind else {
+        panic!("expected theorem");
+    };
+    let ProofKind::Close {
+        lines,
+        complete: true,
+    } = &proof.kind
+    else {
+        panic!("expected complete proof");
+    };
+    let [
+        ProofLine::Use(first),
+        ProofLine::Arithmetic(bound),
+        ProofLine::Use(second),
+        ProofLine::Arithmetic(last),
+    ] = lines.as_slice()
+    else {
+        panic!("expected alternating uses and arithmetic");
+    };
+    assert_eq!(first.name, "initial");
+    assert_eq!(second.name, bound.name);
+    assert_eq!(last.name, "last");
+    let [slot] = document.slots.as_slice() else {
+        panic!("expected one proof slot");
+    };
+    assert_eq!(slot.allows, [(Pos { line: 5, column: 5 }, "extra".into())]);
+    assert_eq!(&source[slot.insert..slot.body_end], "    close");
+    assert!(source[slot.body_start..slot.body_end].starts_with("use initial\n"));
+    assert!(parse(&source.replace("    close\n", "    close\n    use bound\n")).is_err());
+}
+
+#[test]
+fn rejects_malformed_arithmetic() {
     for line in [
         "arith h: 0 = 0 by norm extra",
         "arith h: 0 = 0 by unknown",
@@ -160,7 +212,6 @@ fn rejects_malformed_arithmetic_and_uses_after_arithmetic() {
         "arith h: 0 = 0 by lin 1 @ 1",
         "arith h: 0 = 0 by round h",
         "arith h: 0 = 0 by\n    norm",
-        "arith h: 0 = 0 by norm\n    use r",
     ] {
         let input = format!("spec t {{ show true }}\nproof t {{\n    {line}\n    close\n}}\n");
         assert!(parse(&input).is_err(), "{line}");
@@ -189,7 +240,8 @@ fn arithmetic_proofs_never_get_a_snapshot_sidecar() {
     let DeclKind::Theorem { proof, .. } = &document.decls.last().unwrap().kind else {
         panic!("expected ordinary theorem");
     };
-    assert!(matches!(&proof.kind, ProofKind::Close { arithmetic, .. } if arithmetic.len() == 1));
+    assert!(matches!(&proof.kind, ProofKind::Close { lines, .. }
+        if matches!(lines.as_slice(), [ProofLine::Arithmetic(_)])));
 }
 
 #[test]

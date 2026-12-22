@@ -1,5 +1,5 @@
 use super::{insert, parse};
-use caffeine_kernel::syntax::{DeclKind, Expr, ProofKind};
+use caffeine_kernel::syntax::{DeclKind, Expr, ProofKind, ProofLine};
 
 mod arithmetic;
 mod copies;
@@ -59,14 +59,15 @@ proof twice {
     assert_eq!(requires[1].0, "local");
     let ProofKind::Close {
         complete: true,
-        uses,
-        ..
+        lines,
     } = &proof.kind
     else {
         panic!("expected a complete proof");
     };
-    assert_eq!(uses.len(), 2);
-    assert_eq!(uses[1].args, [app("f", vec![named("a")])]);
+    let [ProofLine::Use(_), ProofLine::Use(second)] = lines.as_slice() else {
+        panic!("expected two uses");
+    };
+    assert_eq!(second.args, [app("f", vec![named("a")])]);
 }
 
 #[test]
@@ -159,14 +160,13 @@ proof check {
     };
     assert_eq!(cases[1].hypotheses, ["ih"]);
     let ProofKind::Close {
-        uses,
+        lines,
         complete: false,
-        ..
     } = &cases[1].proof.kind
     else {
         panic!("expected an open arm");
     };
-    assert_eq!(uses[0].witnesses, ["w"]);
+    assert_eq!(lines[0].as_use().unwrap().witnesses, ["w"]);
     assert!(document.slots[0].complete);
     let edited = insert(source, &document.slots[1], &["use h(w)".into()]);
     assert!(edited.contains("use ih with w\n            use h(w)\n            close\n        }"));

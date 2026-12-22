@@ -5,7 +5,9 @@ use super::Slot;
 pub fn insert(source: &str, slot: &Slot, lines: &[String]) -> String {
     if slot.insert > source.len()
         || !source.is_char_boundary(slot.insert)
-        || !ordered_lines(lines)
+        || !lines.iter().all(|line| {
+            !line.contains(['\r', '\n']) && (line.starts_with("use ") || line.starts_with("arith "))
+        })
         || (slot.complete && lines.is_empty())
     {
         return source.to_owned();
@@ -34,20 +36,6 @@ pub fn insert(source: &str, slot: &Slot, lines: &[String]) -> String {
     }
     updated.push_str(&source[slot.insert..]);
     updated
-}
-
-fn ordered_lines(lines: &[String]) -> bool {
-    let mut arithmetic = false;
-    lines.iter().all(|line| {
-        if line.contains(['\r', '\n']) {
-            return false;
-        }
-        if line.starts_with("arith ") {
-            arithmetic = true;
-            return true;
-        }
-        !arithmetic && line.starts_with("use ")
-    })
 }
 
 pub(super) fn line_start(source: &str, offset: usize) -> usize {

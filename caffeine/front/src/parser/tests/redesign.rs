@@ -47,13 +47,14 @@ fn named_statements_keep_triggers_and_lower_to_their_justifications() {
     let DeclKind::Theorem { proof, .. } = kind("twice") else {
         unreachable!()
     };
-    let ProofKind::Close { uses, complete, .. } = &proof.kind else {
+    let ProofKind::Close { lines, complete } = &proof.kind else {
         unreachable!()
     };
     assert!(*complete);
     assert_eq!(
-        uses.iter()
-            .map(|item| item.name.as_str())
+        lines
+            .iter()
+            .map(|line| line.as_use().unwrap().name.as_str())
             .collect::<Vec<_>>(),
         ["step", "step"]
     );
