@@ -6,6 +6,7 @@ mod checkpoints;
 mod copies;
 mod defined;
 mod forms;
+mod guarded;
 mod native_snapshots;
 mod redesign;
 mod spans;
