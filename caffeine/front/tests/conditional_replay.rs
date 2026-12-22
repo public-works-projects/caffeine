@@ -162,21 +162,25 @@ spec result(x: Int) { true }
 proof result {
     if P(x) {
         use lower with witness
-        arith known: witness >= 0 by lin 1 @1
+        arith known: witness = witness by norm
+        close witness >= 0
         close
     } else {
         use upper with witness
-        arith known: witness <= 0 by lin 1 @1
+        arith known: witness = witness by norm
+        close witness <= 0
         close
     }
 }";
     accepted(source);
     let leaked = source
         .replace("use lower with witness", "use lower with sibling")
-        .replace("known: witness >= 0", "known: sibling >= 0")
-        .replace("known: witness <= 0", "known: sibling <= 0");
+        .replacen("known: witness = witness", "known: sibling = sibling", 1)
+        .replace("close witness >= 0", "close sibling >= 0")
+        .replace("close witness <= 0", "close sibling <= 0");
     let reply = check(&leaked);
     assert_eq!(reply["status"], "input-error", "{leaked}\n{reply}");
+    assert_eq!(reply["error"]["line"], 16, "{leaked}\n{reply}");
 }
 
 #[test]
