@@ -82,6 +82,11 @@ def functions(path, source):
 
 
 def measure(path, source):
+    # sfnt headers distinguish bundled binary fonts from text and licenses.
+    # A NUL or an unusual suffix alone must never exempt a source file.
+    if (path.suffix.lower() in {".otf", ".ttf"} and b"\0" in source[:12]
+            and source.startswith((b"OTTO", b"\x00\x01\x00\x00"))):
+        return
     lines = source.count(b"\n") + int(bool(source) and not source.endswith(b"\n"))
     limits = KERNEL if path.is_relative_to("caffeine/kernel") else SOURCE
     yield limits, 1, lines
