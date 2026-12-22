@@ -1,10 +1,4 @@
-use crate::session::Stage;
-
-pub struct Options<'a> {
-    pub stage: Stage,
-    pub limit: u32,
-    pub induct: Option<&'a str>,
-}
+use caffeine_front::session::{Options, Stage};
 
 pub const HELP: &str = "Caffeine • discovery and independent proof checking
 

@@ -10,23 +10,40 @@ mod stages;
 #[cfg(test)]
 mod tests;
 
+use crate::parser::{self, Document, Slot};
 use caffeine_discovery::{Observation, solve_close};
-use caffeine_front::parser::{self, Document, Slot};
 use caffeine_kernel::{CloseCase, check, close_cases, syntax::DeclKind};
 use serde_json::{Value, json};
 
-pub use stages::{Stage, search};
+pub use stages::{Options, Stage, search};
+
+type Solver<'a> = dyn FnMut(String) -> Result<Observation, String> + 'a;
 
 fn parse(source: &str) -> Result<Document, String> {
     parser::parse(source).map_err(|e| super::diagnostic("input", source, e))
 }
 
 pub fn run(source: &str, suggest: bool) -> Result<Value, String> {
-    evaluate(source, None, suggest, 1_000_000)
+    run_with_solver(source, suggest, solve_close)
 }
 
-fn observe(q: &query::Query, page: &mut Value) -> Result<Observation, String> {
-    let obs = solve_close(q.script.clone())?;
+/// Inspect source and optionally use one solver observation per unresolved case.
+/// The callback receives the exact SMT query. Every proposed edit is checked
+/// independently against the source before it is returned.
+pub fn run_with_solver(
+    source: &str,
+    suggest: bool,
+    mut solver: impl FnMut(String) -> Result<Observation, String>,
+) -> Result<Value, String> {
+    evaluate(source, None, suggest, 1_000_000, &mut solver)
+}
+
+fn observe(
+    q: &query::Query,
+    page: &mut Value,
+    solver: &mut Solver<'_>,
+) -> Result<Observation, String> {
+    let obs = solver(q.script.clone())?;
     let outcome = match obs.output.lines().next() {
         Some("unsat") => "Z3 found a contradiction",
         Some("sat") => "Z3 found a model",
@@ -66,6 +83,7 @@ fn suggest_case(
     case: &CloseCase,
     q: &query::Query,
     page: &mut Value,
+    solver: &mut Solver<'_>,
 ) -> Result<String, String> {
     let goal = &case.goal;
     let slot = doc
@@ -77,7 +95,7 @@ fn suggest_case(
         if q.script.is_empty() {
             return Err("Snapshot query unavailable".into());
         }
-        observe(q, page)?;
+        observe(q, page, solver)?;
         return Err(
             "Inspecting a captured state. Add proof lines to check it as a theorem.".into(),
         );
@@ -90,7 +108,7 @@ fn suggest_case(
     if q.script.is_empty() {
         return Err("Query unavailable".into());
     }
-    let obs = observe(q, page)?;
+    let obs = observe(q, page, solver)?;
     let lines = hints::propose(source, doc, slot, goal, &obs.events, &q.order).ok_or(
         "The observed instances are insufficient for independent replay. The theorem remains open.",
     )?;
@@ -138,7 +156,12 @@ struct Inspection<'a> {
 impl Inspection<'_> {
     // Pin ranges to the submitted document. Later theorems are evaluated
     // against the tentatively edited prefix and must retain that dependency.
-    fn theorem(&mut self, name: &str, has_more: bool) -> Result<bool, String> {
+    fn theorem(
+        &mut self,
+        name: &str,
+        has_more: bool,
+        solver: &mut Solver<'_>,
+    ) -> Result<bool, String> {
         let current = parse(&self.working)?;
         let cases = close_cases(&current.decls, name)
             .map_err(|e| super::diagnostic("input", &self.working, e))?;
@@ -150,8 +173,8 @@ impl Inspection<'_> {
             let mut page = initial(&case, &q, self.doc, &self.dependencies);
             if case.open.is_some() {
                 if self.suggest {
-                    match suggest_case(&self.working, &parse(&self.working)?, &case, &q, &mut page)
-                    {
+                    let source = &self.working;
+                    match suggest_case(source, &parse(source)?, &case, &q, &mut page, solver) {
                         Ok(edit) => {
                             edited = true;
                             self.working = edit;
@@ -182,6 +205,7 @@ fn evaluate(
     selected: Option<&str>,
     suggest: bool,
     limit: u32,
+    solver: &mut Solver<'_>,
 ) -> Result<Value, String> {
     let doc = parse(source)?;
     let status = check(&doc.decls, selected);
@@ -204,7 +228,7 @@ fn evaluate(
         .filter(|d| matches!(d.kind, DeclKind::Theorem { .. }));
     let last = theorems.clone().next_back().map(|d| &d.name);
     for d in theorems {
-        let can_continue = inspection.theorem(&d.name, Some(&d.name) != last)?;
+        let can_continue = inspection.theorem(&d.name, Some(&d.name) != last, solver)?;
         if selected == Some(&d.name) {
             found = true;
             break;

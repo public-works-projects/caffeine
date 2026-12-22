@@ -1,6 +1,6 @@
 //! Advisory matches only. No event text is interpolated as a source edit.
+use crate::parser::{self, Document, Slot};
 use caffeine_discovery::SExpr;
-use caffeine_front::parser::{self, Document, Slot};
 use caffeine_kernel::{
     Obligation, close_cases,
     syntax::{DeclKind, ProofKind, Use},
