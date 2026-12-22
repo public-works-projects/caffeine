@@ -57,6 +57,8 @@ def guided():
     var, num, binary = agreement["cases"]
     first, second = adjunction["cases"]
     assert num["checked"] and not num["solver"] and not num["snapshots"]
+    assert num["solver_result"] is None and num["event_kinds"] == []
+    assert "der" in var["event_kinds"] and "skolem" in binary["event_kinds"]
     assert not second["checked"] and second["dependencies"] == ["unit"]
     assert "Requested · step(f(a))" in direct["observations"]
     assert "Equality elimination · h · x ↦ v" in var["observations"]
@@ -67,9 +69,12 @@ def guided():
     assert any("Symbol x!0" in line and "fact 2" in line and "fact 3" in line for line in changes)
     assert len(binary["preview_effects"]) == 4 and not binary["effects"]
     automatic, = inspect(example("automatic"))["cases"]
-    assert automatic["solver"] == "Z3 found a model"
+    assert automatic["solver"] == "Z3 thinks the goal can fail"
     for case in [direct, var, binary, first, second, automatic]:
         assert not case["checked"] and case["solver"]
+        answer = "sat" if case is automatic else "unsat"
+        assert case["solver_result"] == {"answer": answer, "reason_unknown": None}
+        assert len(case["event_kinds"]) == len(case["events"]) == len(case["observations"])
         assert case["query"] and "(assert " not in case["query"]
         check_copies(case)
     extra = example("twice").replace("sort A", "sort A\nconstant unused: A // unused")

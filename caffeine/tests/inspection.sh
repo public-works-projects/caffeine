@@ -4,7 +4,7 @@ cli=$1
 scratch=$2
 example=examples
 "$cli" inspect "$example/automatic.open.caf" --stage search >"$scratch/plain"
-grep -Fq 'Z3 found a model' "$scratch/plain"
+grep -Fq 'Z3 thinks the goal can fail' "$scratch/plain"
 grep -Fq 'AExp' "$scratch/plain"
 grep -Fiq 'definition' "$scratch/plain"
 if grep -Fq 'CF-00' "$scratch/plain"; then exit 1; fi
@@ -25,9 +25,9 @@ if grep -Fq '"error":' "$scratch/observed"; then
     echo 'A snapshot did not round-trip' >&2
     exit 1
 fi
-test "$(grep -Fo 'Z3 found a contradiction' "$scratch/observed" | wc -l)" -eq 4
+test "$(grep -Fo 'Z3 thinks the goal follows' "$scratch/observed" | wc -l)" -eq 4
 "$cli" inspect "$example/twice.open.caf" --stage search --rlimit 1 >"$scratch/limited"
-grep -Fq 'Z3 gave up' "$scratch/limited"
+grep -Fq 'Z3 could not decide' "$scratch/limited"
 if "$cli" prove "$example/twice.open.caf" --rlimit 1 >"$scratch/rejected" 2>"$scratch/reason"; then
     exit 1
 fi

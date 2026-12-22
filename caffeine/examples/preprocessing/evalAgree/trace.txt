@@ -5,7 +5,7 @@ The ground facts still allow the goal to be false. Ground assignments include (r
   The ground check skips h because it contains a quantifier. Add an instance with `use h(...)` if needed.
 [Query limitations]
 Z3 sees AExp as an uninterpreted sort and its constructors as functions.
-Z3 found a contradiction
+Z3 thinks the goal follows
 [Parsed]
 sort State
 sort Value
@@ -85,7 +85,7 @@ Unexpanded definition calls are uninterpreted in Z3.
 [Names]
 x!0 ↦ xa · proposed witness
 x!1 ↦ xb · proposed witness
-Z3 found a contradiction
+Z3 thinks the goal follows
 [Parsed]
 sort AExp
 sort Op

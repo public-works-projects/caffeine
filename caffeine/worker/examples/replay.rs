@@ -42,7 +42,8 @@ fn limited() {
     assert_eq!(reply["checked"], false);
     assert_eq!(reply["proposal"], Value::Null);
     let page = &reply["cases"][0];
-    assert_eq!(page["solver"], "Z3 gave up");
+    assert_eq!(page["solver"], "Z3 could not decide");
+    assert_eq!(page["solver_result"]["answer"], "unknown");
     assert_eq!(page["snapshots"].as_array().unwrap().len(), 3);
     let events = page["events"].as_array().unwrap();
     assert_eq!(events.last().unwrap(), "truncated (observation_limit)");

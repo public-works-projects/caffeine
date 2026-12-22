@@ -43,7 +43,48 @@ fn host_failure_cannot_close_the_document() {
     let answer = suggest_source(OPEN, |_| Err("worker stopped".into()));
     let reply: Value = serde_json::from_str(&answer).unwrap();
     assert_eq!(reply["cases"][0]["notes"][0], "worker stopped");
+    assert_eq!(reply["cases"][0]["solver_result"], Value::Null);
+    assert_eq!(reply["cases"][0]["solver"], "");
     assert_eq!(reply["solver_failed"], true);
     assert_eq!(reply["checked"], false);
     assert_eq!(reply["proposal"], Value::Null);
+}
+
+#[test]
+fn query_verdict_is_advisory_and_keeps_the_reported_reason() {
+    for (statistics, text, answer, reason) in [
+        ("unsat\n", "Z3 thinks the goal follows", "unsat", None),
+        ("sat\n", "Z3 thinks the goal can fail", "sat", None),
+        (
+            "unknown\n(:rlimit-count 9)\n",
+            "Z3 could not decide",
+            "unknown",
+            None,
+        ),
+        (
+            "unknown\n:reason-unknown resource limits reached\n(:rlimit-count 99)\n",
+            "Z3 could not decide",
+            "unknown",
+            Some("resource limits reached"),
+        ),
+    ] {
+        let result = suggest_source(OPEN, |_| {
+            Ok(Observation {
+                output: statistics.into(),
+                assertions: vec!["[]".into(); 3],
+                ..Observation::default()
+            })
+        });
+        let reply: Value = serde_json::from_str(&result).unwrap();
+        let case = &reply["cases"][0];
+        assert_eq!(case["solver"], text);
+        assert_eq!(
+            case["solver_result"],
+            json!({"answer": answer, "reason_unknown": reason})
+        );
+        assert_eq!(case["statistics"], statistics);
+        assert_eq!(reply["solver_failed"], false);
+        assert_eq!(reply["checked"], false);
+        assert_eq!(reply["proposal"], Value::Null);
+    }
 }

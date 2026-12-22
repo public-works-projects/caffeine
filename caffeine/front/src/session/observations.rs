@@ -35,9 +35,17 @@ fn term(node: &SExpr<'_>) -> Option<String> {
     }
 }
 
-fn describe(raw: &str) -> Option<String> {
+fn decode(raw: &str) -> Option<(&str, SExpr<'_>)> {
     let (kind, data) = raw.split_once(' ')?;
+    if kind.is_empty() || !kind.bytes().all(|c| c.is_ascii_lowercase() || c == b'_') {
+        return None;
+    }
     let event = SExpr::parse(data).ok()?;
+    event.list()?;
+    Some((kind, event))
+}
+
+fn describe(kind: &str, event: &SExpr<'_>) -> Option<String> {
     let parts = event.list()?;
     match (kind, parts) {
         ("truncated", _) => Some("Observation limit reached. The trace is incomplete.".into()),
@@ -72,21 +80,27 @@ fn describe(raw: &str) -> Option<String> {
                 "inconsistent" => return Some("Skipped · inconsistent context".into()),
                 _ => return None,
             };
-            Some(format!("{label} · {}", term(&event)?))
+            Some(format!("{label} · {}", term(event)?))
         }
         _ => None,
     }
 }
 
-pub(super) fn render(events: &[String]) -> Vec<String> {
+// Retain one slot per raw event, including events with unprintable binding terms.
+pub(super) fn render(events: &[String]) -> (Vec<Option<&str>>, Vec<String>) {
     events
         .iter()
         .map(|raw| {
-            describe(raw).unwrap_or_else(|| {
-                "Event unavailable in Caffeine notation. See the raw JSON trace.".into()
-            })
+            let event = decode(raw);
+            let kind = event.as_ref().map(|(kind, _)| *kind);
+            let text = event
+                .and_then(|(kind, data)| describe(kind, &data))
+                .unwrap_or_else(|| {
+                    "Event unavailable in Caffeine notation. See the raw JSON trace.".into()
+                });
+            (kind, text)
         })
-        .collect()
+        .unzip()
 }
 
 #[cfg(test)]
@@ -94,7 +108,38 @@ mod tests {
     use super::*;
 
     #[test]
+    fn kinds_stay_aligned_when_a_description_is_unavailable() {
+        let events = [
+            "der (h x v)",
+            "skolem (ih x |invalid name|)",
+            "bad",
+            "queued (step a)",
+            "batch (complete 1 1 0 0)",
+            "future (new)",
+            "truncated (observation_limit)",
+        ]
+        .map(str::to_string);
+        let (kinds, descriptions) = render(&events);
+        assert_eq!(
+            kinds,
+            [
+                Some("der"),
+                Some("skolem"),
+                None,
+                Some("queued"),
+                Some("batch"),
+                Some("future"),
+                Some("truncated")
+            ]
+        );
+        assert_eq!(descriptions.len(), events.len());
+        assert!(descriptions[1].starts_with("Event unavailable"));
+        assert_eq!(descriptions[3], "Queued · step(a)");
+    }
+
+    #[test]
     fn distinguish_a_request_from_an_edit() {
+        let describe = |raw| decode(raw).and_then(|(kind, data)| super::describe(kind, &data));
         assert_eq!(
             describe("requested (step (f a))").unwrap(),
             "Requested · step(f(a))"
