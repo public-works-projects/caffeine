@@ -2,6 +2,8 @@
 //! [Leino2012Induction] Leino, Automating Induction with an SMT Solver,
 //! §5. Specialize the guarded hypothesis only after the kernel has settled
 //! descent at the exact proposed use. Export the full conditional claim, including premises.
+mod split;
+pub(super) use split::split;
 mod finish;
 pub(super) use finish::with_arithmetic;
 mod numeric;

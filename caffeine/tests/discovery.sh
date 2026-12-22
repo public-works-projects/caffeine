@@ -93,6 +93,13 @@ expect_text "$scratch/stdout" 'close 0 <= limit - i and limit - (i + 1) < limit 
 expect_text "$scratch/stdout" 'use countUp(i + 1, limit)'
 expect_text "$scratch/stdout" 'use step(i, limit)'
 replay countUp
+# A disjunction supports two different recursive calls, one per arm.
+sed '/^    if f(n) < n {$/,/^    }$/d' examples/choice.caf >"$scratch/no-split.caf"
+expect_success "$caffeine_bin" prove "$scratch/no-split.caf"
+cmp "$scratch/stdout" examples/choice.caf
+replay go
+sed '/^    use choice(n)$/d' "$scratch/no-split.caf" >"$scratch/no-choice.caf"
+expect_rejection "$caffeine_bin" prove "$scratch/no-choice.caf"
 expect_success "$caffeine_bin" prove "$examples/adjunction.open.caf"
 replay alphaMonotone
 expect_text "$scratch/stdout" 'checked unit '

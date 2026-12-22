@@ -181,6 +181,10 @@ impl<'a> Inspection<'a> {
                     case = next;
                     contingent = true;
                 }
+                Ok((Progress::CompletedSplit, _)) => {
+                    self.pages.push(page);
+                    return ArmResult::Done(true);
+                }
                 Ok((Progress::Branches, cases)) => {
                     self.pages.push(page);
                     return ArmResult::Branches(cases);
@@ -236,9 +240,11 @@ impl<'a> Inspection<'a> {
             close_cases(&proposed.decls, &case.goal.theorem).map_err(|error| error.message)?;
         let progress = target.progress(case, &proposed, &cases, &edit.source, insertion)?;
         let next = match progress {
-            Progress::SameArm(index) => &cases[index],
+            Progress::SameArm(index) => Some(&cases[index]),
             // Each arm retains the effects of the shared prefix.
-            Progress::Branches => &cases[0],
+            Progress::Branches => Some(&cases[0]),
+            // Arm-local effects must never appear as common evidence.
+            Progress::CompletedSplit => None,
             Progress::Pending => {
                 let message = match target {
                     EditTarget::Slot(_) => "The proposed working did not discharge this goal.",
@@ -251,8 +257,8 @@ impl<'a> Inspection<'a> {
         };
         let count = edit.steps + usize::from(case.goal.check.is_some());
         let effects = next
-            .effects
-            .iter()
+            .into_iter()
+            .flat_map(|arm| &arm.effects)
             .skip(case.effects.len())
             .take(count)
             .cloned()

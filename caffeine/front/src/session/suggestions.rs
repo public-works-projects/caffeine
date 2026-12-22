@@ -58,28 +58,51 @@ pub(super) fn suggest_case(
     ] {
         page[key] = json!(rows.into_iter().map(event_note).collect::<Vec<_>>());
     }
-    let lines = search.proposal.ok_or(
-        "The observed instances are insufficient for independent replay. The theorem remains open.",
-    )?;
-    if lines.lines.iter().any(|line| line.starts_with("arith "))
+    if let Some(proposal) = search.proposal {
+        page["aliases"] = json!(
+            q.aliases
+                .iter()
+                .chain(&proposal.aliases)
+                .collect::<Vec<_>>()
+        );
+        return Ok(edit(source, slot, &proposal.lines, page));
+    }
+    if q.plan.numeric
+        && let Some((updated, lines)) = super::recursive::split(source, doc, slot, goal)
+    {
+        show_working(slot, &lines, page);
+        return Ok(Edit {
+            source: updated,
+            steps: 0,
+        });
+    }
+    Err(
+        "The observed instances are insufficient for independent replay. The theorem remains open."
+            .into(),
+    )
+}
+
+fn edit(source: &str, slot: &Slot, lines: &[String], page: &mut Value) -> Edit {
+    show_working(slot, lines, page);
+    Edit {
+        source: parser::insert(source, slot, lines),
+        steps: lines.len(),
+    }
+}
+
+fn show_working(slot: &Slot, lines: &[String], page: &mut Value) {
+    if lines
+        .iter()
+        .any(|line| line.trim_start().starts_with("arith "))
         && page["arithmetic_origin"].is_null()
     {
         page["arithmetic_origin"] = json!({"kind":"source"});
     }
-    page["aliases"] = json!(q.aliases.iter().chain(&lines.aliases).collect::<Vec<_>>());
-    Ok(edit(source, slot, &lines.lines, page))
-}
-
-fn edit(source: &str, slot: &Slot, lines: &[String], page: &mut Value) -> Edit {
     let mut shown = lines.to_vec();
     if !slot.complete {
         shown.push("close".into());
     }
     page["lines"] = json!(shown);
-    Edit {
-        source: parser::insert(source, slot, lines),
-        steps: lines.len(),
-    }
 }
 
 fn arithmetic_working(

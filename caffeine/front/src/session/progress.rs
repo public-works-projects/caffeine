@@ -5,6 +5,7 @@ pub(super) enum Progress {
     Pending,
     SameArm(usize),
     Branches,
+    CompletedSplit,
 }
 
 pub(super) fn opened_arms(
@@ -77,6 +78,8 @@ pub(super) fn after(
         } else {
             Progress::Pending
         })
+    } else if arm.is_none() && check.is_none() && completed_split(cases) {
+        Some(Progress::CompletedSplit)
     } else {
         // Arm-local check ordinals start at zero. They cannot be compared
         // with the checkpoint that was just discharged in the shared prefix.
@@ -110,4 +113,17 @@ pub(super) fn preserves_target(doc: &Document, theorem: &str, at: Pos) -> bool {
         }
     });
     safe
+}
+
+// A direct final slot can become a conditional. Both children must
+// discharge the original result, including any omitted negative arm.
+pub(super) fn completed_split(cases: &[CloseCase]) -> bool {
+    cases.len() == 2
+        && cases.iter().zip(["if", "else"]).all(|(case, name)| {
+            case.goal.case.as_deref() == Some(name)
+                && case.goal.check.is_none()
+                && case.interrupted_at.is_none()
+                && case.decrease.is_none()
+                && !case.needs_search
+        })
 }

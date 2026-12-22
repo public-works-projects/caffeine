@@ -3,14 +3,20 @@ use super::Slot;
 /// Insert suggested `use`, `arith` and `close P` lines at one parsed proof slot. The resulting
 /// source still has to parse and check independently.
 pub fn insert(source: &str, slot: &Slot, lines: &[String]) -> String {
+    if !lines.iter().all(|line| {
+        line.starts_with("use ") || line.starts_with("arith ") || line.starts_with("close ")
+    }) {
+        return source.to_owned();
+    }
+    insert_working(source, slot, lines)
+}
+
+// Internal generators may also write structured working. Keep the public
+// flat edit API restricted to one ordinary proof step per line.
+pub(crate) fn insert_working(source: &str, slot: &Slot, lines: &[String]) -> String {
     if slot.insert > source.len()
         || !source.is_char_boundary(slot.insert)
-        || !lines.iter().all(|line| {
-            !line.contains(['\r', '\n'])
-                && (line.starts_with("use ")
-                    || line.starts_with("arith ")
-                    || line.starts_with("close "))
-        })
+        || lines.iter().any(|line| line.contains(['\r', '\n']))
         || (slot.complete && lines.is_empty())
     {
         return source.to_owned();
