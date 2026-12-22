@@ -1,6 +1,7 @@
 //! An area: one tile of the window, holding exactly one editor of any type
 //! under a thin header. This is the panel the dock engine tiles.
 
+mod controls;
 mod header;
 
 use std::{cell::Cell, rc::Rc};

@@ -10,7 +10,7 @@ use crate::{
     cases::{self, Choice, Notes, Tone},
     controls,
     document::{Document, Watch},
-    editor::{Editor, EditorCtx},
+    editor::{Control, Editor, EditorCtx},
     readout::Readout,
     suggestion::Case,
 };
@@ -53,15 +53,15 @@ impl Editor for QueryEditor {
         self.document.read(cx).name().clone()
     }
 
-    fn header(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn controls(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Vec<Control> {
         let document = self.document.read(cx);
         let cases = document
             .observed()
             .map(|observed| &observed.reply.cases[..]);
         let cases = cases.unwrap_or_default().to_vec();
         let picker = controls::picker(&cases, self.choice.pick(&cases), Self::pick, cx);
-        let form = controls::switch("form", &FORMS, self.smt as usize, Self::set_form, cx);
-        Some(controls::row().child(picker).child(form).into_any_element())
+        let form = controls::switch("Form", &FORMS, self.smt as usize, Self::set_form, cx);
+        vec![picker, form]
     }
 
     fn save(&self, _: &App) -> Value {

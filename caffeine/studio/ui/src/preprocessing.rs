@@ -13,7 +13,7 @@ use crate::{
     cases::{self, Choice, Notes, Tone},
     controls,
     document::{Document, Watch},
-    editor::{Editor, EditorCtx},
+    editor::{Control, Editor, EditorCtx},
     readout::Readout,
     suggestion::{Case, Snapshot},
 };
@@ -67,7 +67,7 @@ impl Editor for PreprocessingEditor {
         self.document.read(cx).name().clone()
     }
 
-    fn header(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn controls(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Vec<Control> {
         let document = self.document.read(cx);
         let cases = document
             .observed()
@@ -80,20 +80,20 @@ impl Editor for PreprocessingEditor {
             .iter()
             .position(|name| *name == self.stage)
             .unwrap_or(0);
-        let mut header = controls::row().child(controls::picker(&cases, case, Self::pick, cx));
+        let mut all = vec![controls::picker(&cases, case, Self::pick, cx)];
         if !names.is_empty() {
             let rendering = self.compact as usize;
-            header = header
-                .child(controls::switch("stage", &names, at, Self::set_stage, cx))
-                .child(controls::switch(
-                    "rendering",
-                    &RENDERINGS,
-                    rendering,
-                    Self::set_rendering,
-                    cx,
-                ));
+            all.push(controls::switch("Stage", &names, at, Self::set_stage, cx));
+            let pick = Self::set_rendering;
+            all.push(controls::switch(
+                "Rendering",
+                &RENDERINGS,
+                rendering,
+                pick,
+                cx,
+            ));
         }
-        Some(header.into_any_element())
+        all
     }
 
     fn save(&self, _: &App) -> Value {

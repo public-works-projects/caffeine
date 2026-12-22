@@ -6,16 +6,17 @@ use gpui_kit::{
     component::{
         ActiveTheme, Sizable,
         button::{Button, ButtonVariants},
-        menu::{DropdownMenu, PopupMenuItem},
+        menu::{DropdownMenu, PopupMenu, PopupMenuItem},
     },
     prelude::*,
     *,
 };
 
-use super::{Area, HEADER_HEIGHT};
+use super::{Area, HEADER_HEIGHT, controls};
 use crate::commands::{
     CloseArea, ResetLayout, SplitDown, SplitRight, SwapWithNext, ToggleMaximise,
 };
+use crate::editor::{Control, EditorTypes};
 
 /// What follows the pointer while an area is dragged.
 struct Ghost(SharedString);
@@ -33,6 +34,26 @@ impl Render for Ghost {
             .text_color(theme.primary_foreground)
             .child(self.0.clone())
     }
+}
+
+/// The least width left to the title before the controls give way.
+const TITLE: f32 = 40.;
+
+/// The editor types as menu items, the one shown marked.
+fn type_items(
+    menu: PopupMenu,
+    types: &EditorTypes,
+    shown: &'static str,
+    area: &WeakEntity<Area>,
+) -> PopupMenu {
+    types.iter().fold(menu, |menu, editor| {
+        let (area, kind) = (area.clone(), editor.kind);
+        let mark = if kind == shown { "  (shown)" } else { "" };
+        let item = PopupMenuItem::new(format!("{}{mark}", editor.label));
+        menu.item(item.on_click(move |_, window, cx| {
+            let _ = area.update(cx, |area, cx| area.show(kind, window, cx));
+        }))
+    })
 }
 
 impl Area {
@@ -80,20 +101,32 @@ impl Area {
             .ghost()
             .compact()
             .label(types.get(shown).label)
-            .dropdown_menu(move |menu, _, _| {
-                types.iter().fold(menu, |menu, editor| {
-                    let (area, kind) = (area.clone(), editor.kind);
-                    let mark = if kind == shown { "  (shown)" } else { "" };
-                    let item = PopupMenuItem::new(format!("{}{mark}", editor.label));
-                    menu.item(item.on_click(move |_, window, cx| {
-                        let _ = area.update(cx, |area, cx| area.show(kind, window, cx));
-                    }))
-                })
-            })
+            .dropdown_menu(move |menu, _, _| type_items(menu, &types, shown, &area))
     }
 
-    fn area_menu(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    /// What the header has room for at the area's width: everything; or
+    /// without the editor's controls; or the area's menu alone.
+    fn room(&self, controls: &[Control]) -> (bool, bool) {
+        let width = self.bounds.get().size.width.as_f32();
+        let label = self.env.types.get(self.kind()).label;
+        let fixed = controls::button_width(label) + controls::button_width("Area") + 12.;
+        let wanted: f32 = controls
+            .iter()
+            .map(|control| controls::width(control) + 4.)
+            .sum();
+        (width >= fixed + wanted + TITLE, width >= fixed)
+    }
+
+    /// The area's menu. It also holds whatever the header has no room for:
+    /// the editor's `controls`, and the editor types when `types` is set.
+    fn area_menu(
+        &self,
+        controls: Vec<Control>,
+        types: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let target = self.editor.focus_handle(cx);
+        let (area, kinds, shown) = (cx.weak_entity(), self.env.types.clone(), self.kind());
         let zoom = if self.maximised {
             "Restore"
         } else {
@@ -105,15 +138,22 @@ impl Area {
             .compact()
             .label("Area")
             .dropdown_menu(move |menu, _, _| {
-                menu.action_context(target.clone())
-                    .menu("Split right", Box::new(SplitRight))
-                    .menu("Split down", Box::new(SplitDown))
-                    .menu("Swap with next area", Box::new(SwapWithNext))
-                    .menu(zoom, Box::new(ToggleMaximise))
-                    .separator()
-                    .menu("Close area", Box::new(CloseArea))
-                    .separator()
-                    .menu("Reset layout", Box::new(ResetLayout))
+                let menu = match types {
+                    true => type_items(menu.label("Editor type"), &kinds, shown, &area).separator(),
+                    false => menu,
+                };
+                (controls
+                    .iter()
+                    .fold(menu.scrollable(true), controls::section))
+                .action_context(target.clone())
+                .menu("Split right", Box::new(SplitRight))
+                .menu("Split down", Box::new(SplitDown))
+                .menu("Swap with next area", Box::new(SwapWithNext))
+                .menu(zoom, Box::new(ToggleMaximise))
+                .separator()
+                .menu("Close area", Box::new(CloseArea))
+                .separator()
+                .menu("Reset layout", Box::new(ResetLayout))
             })
     }
 
@@ -123,7 +163,13 @@ impl Area {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let extra = self.editor.header(window, cx);
+        let controls = self.editor.controls(window, cx);
+        let (inline, types) = self.room(&controls);
+        let drawn: Vec<AnyElement> = match inline {
+            true => controls.iter().map(controls::inline).collect(),
+            false => Vec::new(),
+        };
+        let collapsed = if inline { Vec::new() } else { controls };
         let title = self.editor.title(cx);
         let theme = cx.theme();
         let (marker, text) = match active {
@@ -146,9 +192,9 @@ impl Area {
             .border_b_1()
             .border_color(theme.border)
             .child(div().w(px(3.)).h_full().flex_none().bg(marker))
-            .child(self.type_menu(cx))
+            .when(types, |header| header.child(self.type_menu(cx)))
             .child(self.handle(title, text, cx))
-            .children(extra)
-            .child(self.area_menu(cx))
+            .children(drawn)
+            .child(self.area_menu(collapsed, !types, cx))
     }
 }

@@ -4,8 +4,8 @@
 use std::rc::Rc;
 
 use gpui_kit::{
-    AnyElement, AnyView, App, AppContext as _, Context, Entity, FocusHandle, Focusable, Render,
-    SharedString, Window,
+    AnyView, App, AppContext as _, Context, Entity, FocusHandle, Focusable, Render, SharedString,
+    Window,
 };
 use serde_json::Value;
 
@@ -21,6 +21,19 @@ pub struct EditorCtx {
     pub changed: Rc<dyn Fn(&mut App)>,
 }
 
+/// One choice among named options that an editor offers through its area.
+#[derive(Clone)]
+pub struct Control {
+    /// What is being chosen, as its menu section is headed.
+    pub name: &'static str,
+    pub options: Vec<SharedString>,
+    pub current: Option<usize>,
+    /// Drawn as a dropdown showing the current option, not as a row of buttons.
+    pub menu: bool,
+    /// Called with the index of the option chosen.
+    pub pick: Rc<dyn Fn(usize, &mut Window, &mut App)>,
+}
+
 /// One editor type. Every type is equal: any of them can fill any area, any
 /// number of times.
 pub trait Editor: Render + Focusable + Sized + 'static {
@@ -34,9 +47,10 @@ pub trait Editor: Render + Focusable + Sized + 'static {
 
     fn title(&self, cx: &App) -> SharedString;
 
-    /// Extra controls for the area header, after the title.
-    fn header(&mut self, _: &mut Window, _: &mut Context<Self>) -> Option<AnyElement> {
-        None
+    /// The view's own choices, which its area offers in its header or,
+    /// when that is too narrow, in its menu.
+    fn controls(&mut self, _: &mut Window, _: &mut Context<Self>) -> Vec<Control> {
+        Vec::new()
     }
 
     /// The view's own state (never the shared state), for the saved layout.
@@ -52,13 +66,13 @@ pub struct AnyEditor {
     view: AnyView,
     focus: Rc<dyn Fn(&App) -> FocusHandle>,
     title: Rc<dyn Fn(&App) -> SharedString>,
-    header: Rc<dyn Fn(&mut Window, &mut App) -> Option<AnyElement>>,
+    controls: Rc<dyn Fn(&mut Window, &mut App) -> Vec<Control>>,
     save: Rc<dyn Fn(&App) -> Value>,
 }
 
 impl AnyEditor {
     fn of<E: Editor>(editor: Entity<E>) -> Self {
-        let (focus, title, header, save) = (
+        let (focus, title, controls, save) = (
             editor.clone(),
             editor.clone(),
             editor.clone(),
@@ -69,8 +83,8 @@ impl AnyEditor {
             view: editor.into(),
             focus: Rc::new(move |cx| focus.read(cx).focus_handle(cx)),
             title: Rc::new(move |cx| title.read(cx).title(cx)),
-            header: Rc::new(move |window, cx| {
-                header.update(cx, |editor, cx| editor.header(window, cx))
+            controls: Rc::new(move |window, cx| {
+                controls.update(cx, |editor, cx| editor.controls(window, cx))
             }),
             save: Rc::new(move |cx| save.read(cx).save(cx)),
         }
@@ -92,8 +106,8 @@ impl AnyEditor {
         (self.title)(cx)
     }
 
-    pub fn header(&self, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
-        (self.header)(window, cx)
+    pub fn controls(&self, window: &mut Window, cx: &mut App) -> Vec<Control> {
+        (self.controls)(window, cx)
     }
 
     pub fn save(&self, cx: &App) -> Value {
