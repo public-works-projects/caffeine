@@ -76,7 +76,7 @@ fn prepare_group<'a>(
     else {
         return Err(d.pos.error("expected a proof group member"));
     };
-    let mut prepared = prepare(theory, d, params, requires, goal)?;
+    let mut prepared = prepare_statement(theory, d, params, requires, goal)?;
     prepared.cx.group = Some(group.scope(theory, &d.name, &prepared.cx.locals)?);
     Ok((prepared, proof))
 }
@@ -100,12 +100,7 @@ fn check_prepared(d: &Decl, proof: &Proof, prepared: Prepared<'_>) -> CheckResul
                 Outcome::Checked(used) => direct.extend(used),
                 Outcome::Open(open) => {
                     let arm = crate::OpenArm {
-                        error: open_error(
-                            case,
-                            open.checkpoint.as_ref().map_or(pos, |(_, pos, _)| *pos),
-                            open.message,
-                            branch,
-                        ),
+                        error: open_error(case, open.goal_at(pos), open.message, branch),
                         case: case.map(str::to_owned),
                         assignment: open.assignment,
                     };
@@ -142,7 +137,7 @@ pub(super) fn assumption(
     requires: &[(String, Expr)],
     goal: &Expr,
 ) -> Result<Term> {
-    Ok(prepare(theory, decl, params, requires, goal)?.statement)
+    Ok(prepare_statement(theory, decl, params, requires, goal)?.statement)
 }
 
 fn case_label(name: &str) -> String {
@@ -170,6 +165,17 @@ fn open_error(
 }
 
 fn prepare<'a>(
+    theory: &'a Theory,
+    d: &Decl,
+    params: &[Param],
+    requires: &[(String, Expr)],
+    goal: &Expr,
+) -> Result<Prepared<'a>> {
+    crate::groups::validate_annotation(theory, d, params)?;
+    prepare_statement(theory, d, params, requires, goal)
+}
+
+fn prepare_statement<'a>(
     theory: &'a Theory,
     d: &Decl,
     params: &[Param],

@@ -44,6 +44,9 @@ pub(super) fn suggest_case(
     }
     let mut search = hints::from_query(source, doc, slot, goal, &obs.events, q);
     arithmetic_working(source, slot, goal, q, &obs.events, page, &mut search);
+    if search.proposal.is_none() {
+        search.proposal = super::recursive::with_arithmetic(source, slot, goal, &q.plan);
+    }
     page["unused_allows"] = json!(search.unused_allows.map(|rows| {
         rows.into_iter()
             .map(|(pos, name)| json!({"line":pos.line,"name":name}))
@@ -55,23 +58,51 @@ pub(super) fn suggest_case(
     ] {
         page[key] = json!(rows.into_iter().map(event_note).collect::<Vec<_>>());
     }
-    let lines = search.proposal.ok_or(
-        "The observed instances are insufficient for independent replay. The theorem remains open.",
-    )?;
-    page["aliases"] = json!(q.aliases.iter().chain(&lines.aliases).collect::<Vec<_>>());
-    Ok(edit(source, slot, &lines.lines, page))
+    if let Some(proposal) = search.proposal {
+        page["aliases"] = json!(
+            q.aliases
+                .iter()
+                .chain(&proposal.aliases)
+                .collect::<Vec<_>>()
+        );
+        return Ok(edit(source, slot, &proposal.lines, page));
+    }
+    if q.plan.numeric
+        && let Some((updated, lines)) = super::recursive::split(source, doc, slot, goal)
+    {
+        show_working(slot, &lines, page);
+        return Ok(Edit {
+            source: updated,
+            steps: 0,
+        });
+    }
+    Err(
+        "The observed instances are insufficient for independent replay. The theorem remains open."
+            .into(),
+    )
 }
 
 fn edit(source: &str, slot: &Slot, lines: &[String], page: &mut Value) -> Edit {
+    show_working(slot, lines, page);
+    Edit {
+        source: parser::insert(source, slot, lines),
+        steps: lines.len(),
+    }
+}
+
+fn show_working(slot: &Slot, lines: &[String], page: &mut Value) {
+    if lines
+        .iter()
+        .any(|line| line.trim_start().starts_with("arith "))
+        && page["arithmetic_origin"].is_null()
+    {
+        page["arithmetic_origin"] = json!({"kind":"source"});
+    }
     let mut shown = lines.to_vec();
     if !slot.complete {
         shown.push("close".into());
     }
     page["lines"] = json!(shown);
-    Edit {
-        source: parser::insert(source, slot, lines),
-        steps: lines.len(),
-    }
 }
 
 fn arithmetic_working(

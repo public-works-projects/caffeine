@@ -11,6 +11,7 @@ use crate::syntax::{Expr, Pos};
 pub(super) struct Replay<'a, 'p> {
     pub(super) scope: Context<'a>,
     facts: Vec<Term>,
+    descent: super::descent::Claims,
     private: Vec<Term>,
     suspended: Option<Vec<Term>>,
     result: Term,
@@ -28,6 +29,7 @@ impl<'a, 'p> Replay<'a, 'p> {
     pub(super) fn new(cx: &Context<'a>, goal: &Term, lines: &'p [ProofLine]) -> Self {
         Self {
             scope: cx.clone(),
+            descent: super::descent::Claims::default(),
             facts: cx
                 .proofs
                 .values()
@@ -118,11 +120,11 @@ impl<'a, 'p> Replay<'a, 'p> {
             ProofLine::Use(item) => self.apply(item, observe),
             // Call collection must reach later uses in incomplete proofs.
             ProofLine::Arithmetic(_) | ProofLine::Check { .. } if advisory => return Ok(None),
-            ProofLine::Arithmetic(step) => self.derive(step, observe),
+            ProofLine::Arithmetic(step) => self.derive(step, observe).map(|()| None),
             ProofLine::Check { .. } => return self.check_statement(observe),
         };
         match result {
-            Ok(()) => Ok(None),
+            Ok(open) => Ok(open),
             Err(UseError::Malformed(e)) => Err(e),
             Err(UseError::Limit) => {
                 let message = match line {
@@ -211,6 +213,7 @@ impl<'a, 'p> Replay<'a, 'p> {
         self.last = None;
         self.frozen = None;
         observe(Evidence::Statement(self.next, &claim));
+        self.descent.commit(&claim);
         self.facts.push(claim);
         self.next += 1;
         if self.next == self.claims.len()
@@ -226,7 +229,7 @@ impl<'a, 'p> Replay<'a, 'p> {
         &mut self,
         item: &Use,
         observe: &mut impl FnMut(Evidence<'_>),
-    ) -> std::result::Result<(), UseError> {
+    ) -> std::result::Result<Option<Open>, UseError> {
         for name in &item.witnesses {
             if self.arithmetic.has_label(name) {
                 return Err(item
@@ -235,13 +238,27 @@ impl<'a, 'p> Replay<'a, 'p> {
                     .into());
             }
         }
-        let instance = self
+        let prepared = self
             .scope
-            .use_fact(item, &mut self.used, &mut self.budget)?;
+            .prepare_use(item, &mut self.used, &mut self.budget)?;
+        if let Some(decrease) = prepared.decrease {
+            super::account(&decrease, &mut self.budget)?;
+            if let Some(open) = self.descent.blocked(item, decrease) {
+                return Ok(Some(open));
+            }
+        }
+        let facts = super::witness::introduce(&mut self.scope, item, prepared.formula)?;
+        for fact in &facts {
+            super::account(fact, &mut self.budget)?;
+        }
+        let instance = super::Instance {
+            arguments: prepared.arguments,
+            facts,
+        };
         observe(Evidence::Application(item, &instance, &self.scope.locals));
         self.applications.push(arithmetic::whole_fact(&instance));
         self.facts.extend(instance.facts);
-        Ok(())
+        Ok(None)
     }
 
     fn derive(
@@ -249,10 +266,7 @@ impl<'a, 'p> Replay<'a, 'p> {
         step: &'p ArithmeticStep,
         observe: &mut impl FnMut(Evidence<'_>),
     ) -> std::result::Result<(), UseError> {
-        if self.frozen.is_none()
-            && self.next < self.claims.len()
-            && arithmetic::references_goal(step)
-        {
+        if self.frozen.is_none() && self.next < self.claims.len() && step.references_goal() {
             let claim = self.claim().map_err(|error| {
                 step.pos.error(format!(
                     "cannot use @goal here. Its target must already be in scope. {}",

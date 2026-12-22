@@ -10,6 +10,12 @@ pub(super) struct Budget {
     left: usize,
 }
 
+impl Default for Budget {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Budget {
     pub(super) fn new() -> Self {
         Self { left: WORK }
@@ -64,6 +70,6 @@ impl Budget {
     }
 }
 
-fn words(number: &BigInt) -> usize {
+pub(super) fn words(number: &BigInt) -> usize {
     1 + number.bits() as usize / 32
 }

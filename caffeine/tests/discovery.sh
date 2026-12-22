@@ -75,6 +75,31 @@ expect_text "$scratch/stdout" 'use step(f(a))'
 replay twice
 sed '/^    \.$/{n;d;}' "$scratch/segments.caf" >"$scratch/no-offer.caf"
 expect_rejection "$caffeine_bin" prove "$scratch/no-offer.caf"
+# A whole numeric claim must precede the recursive use. With both
+# components available, recovery should need only the claim itself.
+expect_success env -i PATH='' "$standalone" check --independent examples/count_up.caf
+sed '/^        close 0 <= limit/d' examples/count_up.caf >"$scratch/no-decrease.caf"
+expect_rejection env -i PATH='' "$standalone" check --independent "$scratch/no-decrease.caf"
+expect_text "$scratch/stderr" 'whole decrease'
+expect_success "$caffeine_bin" prove "$scratch/no-decrease.caf"
+expect_text "$scratch/stdout" 'use countUp(i + 1, limit)'
+replay countUp
+# Restore the numeric call, its proof and one separately offered step.
+sed -e '/^        arith smaller:/d' -e '/^        use countUp(/d' \
+    -e 's/use step(i, limit)/allow step/' "$scratch/no-decrease.caf" >"$scratch/no-call.caf"
+expect_success "$caffeine_bin" prove "$scratch/no-call.caf"
+expect_text "$scratch/stdout" 'by norm'
+expect_text "$scratch/stdout" 'close 0 <= limit - i and limit - (i + 1) < limit - i'
+expect_text "$scratch/stdout" 'use countUp(i + 1, limit)'
+expect_text "$scratch/stdout" 'use step(i, limit)'
+replay countUp
+# A disjunction supports two different recursive calls, one per arm.
+sed '/^    if f(n) < n {$/,/^    }$/d' examples/choice.caf >"$scratch/no-split.caf"
+expect_success "$caffeine_bin" prove "$scratch/no-split.caf"
+cmp "$scratch/stdout" examples/choice.caf
+replay go
+sed '/^    use choice(n)$/d' "$scratch/no-split.caf" >"$scratch/no-choice.caf"
+expect_rejection "$caffeine_bin" prove "$scratch/no-choice.caf"
 expect_success "$caffeine_bin" prove "$examples/adjunction.open.caf"
 replay alphaMonotone
 expect_text "$scratch/stdout" 'checked unit '

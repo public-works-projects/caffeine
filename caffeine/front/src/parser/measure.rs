@@ -1,7 +1,7 @@
 //! The annotation is source evidence. Search may propose it, but parsing
 //! never fills one in for an explicit case analysis.
 use super::{Kind, Parser};
-use caffeine_kernel::syntax::{Error, Level, Measure, Param};
+use caffeine_kernel::syntax::{Error, Expr, Level, Measure, Param};
 
 impl Parser<'_> {
     pub(super) fn measure(&mut self, params: &[Param]) -> Result<Measure, Error> {
@@ -10,7 +10,7 @@ impl Parser<'_> {
         let levels = if self.at(Kind::Word("rank")) {
             vec![]
         } else {
-            self.comma_list(start.indent, |p| p.level(params))?
+            self.comma_list(start.indent, |p| p.level(params, start.indent))?
         };
         let rank = if self.continuing(start.indent) && self.eat(Kind::Word("rank")) {
             self.require_continuation(start.indent)?;
@@ -26,6 +26,16 @@ impl Parser<'_> {
             0
         };
         self.statement_break(start.indent)?;
+        if levels
+            .iter()
+            .any(|level| matches!(level, Level::Integer(_)))
+        {
+            // TERM-NUM builds the zero-floor strict and weak comparisons
+            // even when these ranks are absent from the authored expression.
+            self.scalars.number("0");
+            self.scalars.register_operator("<");
+            self.scalars.register_operator("<=");
+        }
         Ok(Measure { levels, rank })
     }
 
@@ -38,17 +48,27 @@ impl Parser<'_> {
             .ok_or_else(|| pos.error(format!("Unknown measured parameter '{name}'")))
     }
 
-    fn level(&mut self, params: &[Param]) -> Result<Level, Error> {
-        let Kind::Word(kind @ ("max" | "min" | "multiset")) = self.current().kind else {
-            return Ok(Level::Param(self.position(params)?));
-        };
-        if !self
-            .tokens
-            .get(self.index + 1)
-            .is_some_and(|t| t.kind == Kind::Symbol("("))
+    fn level(&mut self, params: &[Param], indent: usize) -> Result<Level, Error> {
+        if let Kind::Word(kind @ ("max" | "min" | "multiset")) = self.current().kind
+            && self.tokens[self.index + 1].kind == Kind::Symbol("(")
         {
-            return Ok(Level::Param(self.position(params)?));
+            return self.collection_level(kind, params);
         }
+        let start = self.index;
+        // Once a comma is read, the next level may start on a new line.
+        let expression = self.statement_expr(indent)?.expr;
+        if self.index == start + 1
+            && let Expr::Name(name) = &expression
+            && let Some(index) = params
+                .iter()
+                .position(|p| p.name == *name && p.sort != "Int")
+        {
+            return Ok(Level::Param(index));
+        }
+        Ok(Level::Integer(expression))
+    }
+
+    fn collection_level(&mut self, kind: &str, params: &[Param]) -> Result<Level, Error> {
         self.bump();
         let indices = self.arguments(|p| p.position(params))?;
         if indices.is_empty() {

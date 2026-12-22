@@ -1,5 +1,6 @@
 //! Independent ground refutation of typed source obligations.
 mod arithmetic;
+mod descent;
 mod guards;
 mod inspect;
 mod point;
@@ -28,6 +29,7 @@ pub(super) enum Outcome {
 
 pub(super) struct Open {
     pub message: String,
+    decrease: Option<(Pos, Term, String)>,
     // The statement address survives a blocked prefix even when no
     // well-typed statement can be exported from that prefix.
     pub checkpoint: Option<(usize, crate::syntax::Pos, Option<Term>)>,
@@ -37,8 +39,18 @@ pub(super) struct Open {
 }
 
 impl Open {
+    // The checker reports the obligation. The cursor separately marks
+    // the transition where a resource limit interrupted that obligation.
+    pub(super) fn goal_at(&self, result: Pos) -> Pos {
+        if let Some((pos, _, _)) = self.decrease {
+            return pos;
+        }
+        self.checkpoint.as_ref().map_or(result, |(_, pos, _)| *pos)
+    }
+
     fn stopped_at(&self) -> Option<Pos> {
         self.interrupted_at
+            .or_else(|| self.decrease.as_ref().map(|(pos, _, _)| *pos))
             .or_else(|| self.checkpoint.as_ref().map(|(_, pos, _)| *pos))
     }
 
@@ -47,6 +59,7 @@ impl Open {
             message: message.into(),
             assignment: None,
             checkpoint: None,
+            decrease: None,
             interrupted_at: None,
         }
     }
@@ -67,6 +80,7 @@ impl Open {
             message,
             assignment,
             checkpoint: None,
+            decrease: None,
             interrupted_at: None,
         }
     }
@@ -126,7 +140,7 @@ impl Context<'_> {
         let mut replay = if let Some(seed) = proof.start {
             match seed.enter(&mut observe) {
                 Ok(replay) => replay,
-                Err(open) => return Ok(self.explained(open)),
+                Err(open) => return Ok(self.explained(*open)),
             }
         } else {
             Replay::new(self, goal, proof.lines)
@@ -145,12 +159,12 @@ impl Context<'_> {
         Outcome::Open(open)
     }
 
-    fn use_fact(
+    fn prepare_use(
         &mut self,
         item: &Use,
         used: &mut Names,
         budget: &mut usize,
-    ) -> std::result::Result<Instance, UseError> {
+    ) -> std::result::Result<PreparedUse, UseError> {
         let mut recursive = false;
         let formula = if let Some(formula) = self.proofs.get(&item.name) {
             formula.clone()
@@ -168,17 +182,19 @@ impl Context<'_> {
         };
         account(&formula, budget)?;
         let (formula, arguments) = self.specialize_use(item, formula, budget)?;
-        if recursive {
+        let decrease = if recursive {
             self.group
                 .as_ref()
                 .expect("recursive application scope")
-                .application(&item.name, &arguments, item.pos, false)?;
-        }
-        let facts = witness::introduce(self, item, formula)?;
-        for fact in &facts {
-            account(fact, budget)?;
-        }
-        Ok(Instance { arguments, facts })
+                .application(&item.name, &arguments, item.pos, false)?
+        } else {
+            None
+        };
+        Ok(PreparedUse {
+            formula,
+            arguments,
+            decrease,
+        })
     }
 
     // CLOSE-USE specializes an available source fact with well-sorted terms.
@@ -229,6 +245,12 @@ fn account(term: &Term, remaining: &mut usize) -> std::result::Result<(), UseErr
     } else {
         Err(UseError::Limit)
     }
+}
+
+struct PreparedUse {
+    formula: Term,
+    arguments: Vec<Term>,
+    decrease: Option<Term>,
 }
 
 enum UseError {

@@ -90,30 +90,31 @@ impl Context<'_> {
                 notes.observe(item, instance, scope, &reserved);
             }
         })?;
-        let (check, target) = match &outcome {
-            Outcome::Open(super::Open {
-                checkpoint: Some((index, pos, term)),
-                message,
-                ..
-            }) => {
-                let target = term.as_ref().ok_or_else(|| {
-                    pos.error(format!("Cannot inspect the pending statement. {message}"))
-                })?;
-                (Some(*index), target)
-            }
-            _ => (None, goal),
-        };
+        let (check, target) = target(&outcome, goal)?;
         let mut exported = self.export(theorem, case, target, locals, instances);
+        if let Outcome::Open(super::Open {
+            decrease: Some((_, _, text)),
+            ..
+        }) = &outcome
+        {
+            exported.original = self.pretty_sequent(text);
+        }
         exported.check = check;
         exported.hypotheses.extend(established);
         exported.reserved.extend(labels);
-        let open = match outcome {
-            Outcome::Checked(_) => None,
-            Outcome::Open(open) => Some(open.message),
+        let (open, decrease, interrupted_at) = match outcome {
+            Outcome::Checked(_) => (None, None, None),
+            Outcome::Open(open) => (
+                Some(open.message),
+                open.decrease.map(|(pos, _, text)| (pos, text)),
+                open.interrupted_at,
+            ),
         };
         let omitted = self.omitted_notes(&exported.reserved);
         Ok(CloseCase {
             goal: exported,
+            decrease,
+            interrupted_at,
             needs_search: open.is_some(),
             open,
             steps: Vec::new(),
@@ -121,4 +122,26 @@ impl Context<'_> {
             omitted,
         })
     }
+}
+
+// Never substitute the result for a pending check that failed to lower.
+// An interrupted path is display-only and has no editable slot.
+fn target<'a>(outcome: &'a Outcome, goal: &'a Term) -> Result<(Option<usize>, &'a Term)> {
+    Ok(match outcome {
+        Outcome::Open(super::Open {
+            checkpoint: Some((index, pos, term)),
+            message,
+            ..
+        }) => {
+            let target = term.as_ref().ok_or_else(|| {
+                pos.error(format!("Cannot inspect the pending statement. {message}"))
+            })?;
+            (Some(*index), target)
+        }
+        Outcome::Open(super::Open {
+            decrease: Some((_, term, _)),
+            ..
+        }) => (None, term),
+        _ => (None, goal),
+    })
 }

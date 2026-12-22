@@ -386,3 +386,5 @@ fn forward_acyclic_dependencies_preserve_selected_checking() {
     assert_eq!(report.direct, ["later"]);
     assert!(check(&source, None).is_err());
 }
+
+mod numeric;

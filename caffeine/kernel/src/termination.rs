@@ -44,10 +44,11 @@ fn compatible(a: &Measure, b: &Measure, cols: usize, rows: usize) -> bool {
 }
 
 // Same here is the conservative non-increase case for a whole layer.
-fn compare(before: &Level, after: &Level, rows: &[Vec<Relation>]) -> Relation {
+pub(crate) fn compare(before: &Level, after: &Level, rows: &[Vec<Relation>]) -> Relation {
     let a = before.indices();
     let b = after.indices();
     match before {
+        Level::Integer(_) => Unknown,
         Level::Param(_) => rows[b[0]][a[0]],
         Level::Max(_) => cover(b, a, |j, i| rows[j][i]),
         Level::Min(_) => cover(a, b, |i, j| rows[j][i]),

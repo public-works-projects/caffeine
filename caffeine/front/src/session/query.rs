@@ -223,7 +223,7 @@ pub(super) fn prepare(
     };
     if q.plan.limited {
         let (trials, arity) = (super::recursive::TRIALS, super::recursive::ARITY);
-        q.warnings.push(format!("Structural search was limited to {trials} trials per case and at most {arity} arguments per call."));
+        q.warnings.push(format!("Recursive search was limited to {trials} trials per case and at most {arity} arguments per call."));
     }
     if let Some(text) = &doc.snapshot {
         let body = snapshot::reopen(text)?;

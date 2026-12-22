@@ -96,6 +96,16 @@ impl Env {
         Ok(result)
     }
 
+    pub(crate) fn int_le(&self, left: Term, right: Term, pos: Pos) -> Result<Term, Error> {
+        let result = self.lower_app("$int.le", vec![left, right], pos)?;
+        result.require_size(0, pos)?;
+        Ok(result)
+    }
+
+    pub(crate) fn int_zero(&self, pos: Pos) -> Result<Term, Error> {
+        self.lower_app("$int.0", vec![], pos)
+    }
+
     fn lower_app(&self, name: &str, args: Vec<Term>, pos: Pos) -> Result<Term, Error> {
         if name == "$ite" {
             return self.lower_conditional(args, pos);

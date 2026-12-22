@@ -181,46 +181,8 @@ pub struct Case {
     pub proof: Proof,
 }
 
-/// Indexes refer to the statement parameters in declaration order. A rank
-/// breaks ties between members of the same structural recursion group.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Measure {
-    pub levels: Vec<Level>,
-    pub rank: u32,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Level {
-    Param(usize),
-    Max(Vec<usize>),
-    Min(Vec<usize>),
-    Multiset(Vec<usize>),
-}
-
-impl Level {
-    pub fn indices(&self) -> &[usize] {
-        match self {
-            Self::Param(i) => std::slice::from_ref(i),
-            Self::Max(v) | Self::Min(v) | Self::Multiset(v) => v,
-        }
-    }
-}
-
-impl Measure {
-    pub fn single(index: usize) -> Self {
-        Self {
-            levels: vec![Level::Param(index)],
-            rank: 0,
-        }
-    }
-
-    pub fn indices(&self) -> Vec<usize> {
-        self.levels
-            .iter()
-            .flat_map(|level| level.indices().iter().copied())
-            .collect()
-    }
-}
+mod measure;
+pub use measure::{Level, Measure};
 
 impl Proof {
     /// Enumerate authored calls once, including the shared prefix. The
@@ -298,4 +260,17 @@ pub enum ArithmeticRule {
     Square(Expr),
     Scale(String, Expr),
     Antisymm(String, String),
+}
+
+impl ArithmeticStep {
+    /// An inserted statement check would change the target of this reference.
+    pub fn references_goal(&self) -> bool {
+        use ArithmeticRule as A;
+        match &self.rule {
+            A::Norm | A::Square(_) => false,
+            A::Lin(pairs) => pairs.iter().any(|(_, name)| name == "@goal"),
+            A::Round(name, _) | A::Scale(name, _) => name == "@goal",
+            A::Product(a, b) | A::Antisymm(a, b) => a == "@goal" || b == "@goal",
+        }
+    }
 }

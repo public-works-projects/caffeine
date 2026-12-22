@@ -14,6 +14,7 @@ const MAX_CANDIDATES: usize = 96;
 pub(super) struct Candidate {
     pub fact: String,
     pub line: String,
+    pub prerequisites: Vec<String>,
     pub events: Vec<usize>,
 }
 
@@ -223,6 +224,7 @@ impl<'a> Candidates<'a> {
             line.push_str(&format!(" with {}", names.join(", ")));
         }
         self.lines.push(Candidate {
+            prerequisites: vec![],
             fact: fact.into(),
             line,
             events,

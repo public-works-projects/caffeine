@@ -178,7 +178,7 @@ fn direct_goal_reference_is_detected_only_in_rule_reference_positions() {
         (A::Antisymm("prior".into(), "other".into()), false),
     ] {
         let item = step("row", Expr::False, rule);
-        assert_eq!(references_goal(&item), expected, "{item:?}");
+        assert_eq!(item.references_goal(), expected, "{item:?}");
     }
 }
 

@@ -1,0 +1,24 @@
+function f(Int) -> Int
+function g(Int) -> Int
+predicate P(Int)
+spec choice(n: Int) { f(n) < n or g(n) < n }
+postulate choice
+spec step(n: Int) { ((0 <= f(n) implies P(f(n))) or (0 <= g(n) implies P(g(n)))) implies P(n) }
+postulate step
+spec go(n: Int) {
+    floor: 0 <= n
+    show P(n)
+}
+proof go {
+    decreases n
+    use choice(n)
+    use step(n)
+    if f(n) < n {
+        close 0 <= n and f(n) < n
+        use go(f(n))
+    } else {
+        close 0 <= n and g(n) < n
+        use go(g(n))
+    }
+    close
+}

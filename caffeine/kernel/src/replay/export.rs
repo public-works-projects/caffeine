@@ -62,7 +62,7 @@ impl Context<'_> {
             .collect()
     }
 
-    fn pretty_sequent(&self, goal: &Term) -> String {
+    pub(super) fn pretty_sequent(&self, goal: &impl std::fmt::Display) -> String {
         let assumptions = self
             .locals
             .iter()

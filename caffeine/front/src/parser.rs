@@ -26,6 +26,7 @@ use caffeine_kernel::{
 use std::{collections::BTreeMap, ops::Range};
 
 pub use edits::insert;
+pub(crate) use edits::insert_working;
 pub(crate) use lexer::token_range;
 use lexer::{Kind, Token, lex};
 pub use lexer::{Lexeme, LexemeKind, tokenize};

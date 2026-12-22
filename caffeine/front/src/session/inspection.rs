@@ -1,8 +1,13 @@
 //! Walk each arm against its current, independently replayed prefix.
+mod decrease;
+mod page;
+mod source;
+
 use super::progress::{self, Progress};
 use super::suggestions::{Edit, suggest_case};
 use super::{CloseCase, Document, Solver, check, close_cases, forward, parse, query, recursive};
 use serde_json::{Value, json};
+use source::Insertion;
 use std::collections::VecDeque;
 
 enum ArmResult {
@@ -10,24 +15,65 @@ enum ArmResult {
     Branches(Vec<CloseCase>),
 }
 
+enum EditTarget {
+    Slot(usize),
+    Decrease(usize),
+}
+
+impl EditTarget {
+    fn progress(
+        &self,
+        prior: &CloseCase,
+        doc: &Document,
+        cases: &[CloseCase],
+        updated: &str,
+        insertion: Insertion,
+    ) -> Result<Progress, String> {
+        let at = match *self {
+            Self::Slot(at) => at,
+            Self::Decrease(at) => {
+                let moved = decrease::position(updated, insertion.forward(at))
+                    .ok_or("Missing recursive use after the proposed insertion")?;
+                return Ok(decrease::after(prior, cases, moved));
+            }
+        };
+        progress::after(
+            doc,
+            &prior.goal.theorem,
+            cases,
+            prior.goal.case.as_deref(),
+            prior.goal.check,
+            updated,
+            at..insertion.forward(at),
+        )
+        .ok_or_else(|| "Missing proof arm".into())
+    }
+}
+
 pub(super) struct Inspection<'a> {
     submitted: &'a Document,
+    submitted_source: &'a str,
     working: String,
     dependencies: Vec<String>,
     pages: Vec<Value>,
     previews: Vec<(usize, Vec<String>)>,
+    insertions: Vec<Insertion>,
+    decrease_edits: usize,
     limit: u32,
     suggest: bool,
 }
 
 impl<'a> Inspection<'a> {
-    pub(super) fn new(submitted: &'a Document, source: &str, limit: u32, suggest: bool) -> Self {
+    pub(super) fn new(submitted: &'a Document, source: &'a str, limit: u32, suggest: bool) -> Self {
         Self {
             submitted,
+            submitted_source: source,
             working: source.to_owned(),
             dependencies: vec![],
             pages: vec![],
             previews: vec![],
+            insertions: vec![],
+            decrease_edits: 0,
             limit,
             suggest,
         }
@@ -97,20 +143,34 @@ impl<'a> Inspection<'a> {
         mut contingent: bool,
     ) -> ArmResult {
         loop {
-            let plan = recursive::plan(&self.working, doc, &case.goal, case.needs_search);
-            let q = forward::offers(doc, &mut case.goal, &plan.targets)
-                .and_then(|()| query::prepare(doc, &case.goal, self.limit, plan))
-                .unwrap_or_else(query::Query::unavailable);
-            let mut page = initial(&case, &q, self.submitted, &self.dependencies, contingent);
-            if !case.needs_search || !self.suggest {
-                if case.needs_search && has_more {
-                    page["notes"] = json!(["Later queries pending until this spec checks."]);
-                }
+            // A replay budget failure is not a final-goal search. No facts,
+            // offers, or source slots beyond the failed transition are usable.
+            if let Some(pos) = case.interrupted_at {
+                let mut page = self.page(doc, &case, &query::Query::default(), contingent);
+                page["source_range"] = json!(
+                    decrease::use_span(&self.working, doc, pos)
+                        .and_then(|r| source::original(&self.insertions, r.start))
+                        .and_then(|start| decrease::authored_span(self.submitted, start))
+                );
+                page["notes"] = json!(["Replay stopped before an editable proof goal."]);
                 self.pages.push(page);
-                return ArmResult::Done(!case.needs_search);
+                return ArmResult::Done(false);
             }
-            let result = suggest_case(&self.working, doc, &case, &q, &mut page, solver)
-                .and_then(|edit| self.advance(doc, &case, edit));
+            let (mut page, result) = if let Some((pos, text)) = &case.decrease {
+                self.decrease(doc, &case, *pos, text, contingent)
+            } else {
+                let q = self.query(doc, &mut case);
+                let mut page = self.page(doc, &case, &q, contingent);
+                if !case.needs_search || !self.suggest {
+                    if case.needs_search && has_more {
+                        page["notes"] = json!(["Later queries pending until this spec checks."]);
+                    }
+                    self.pages.push(page);
+                    return ArmResult::Done(!case.needs_search);
+                }
+                let result = self.suggest(doc, &case, &q, &mut page, solver);
+                (page, result)
+            };
             match result {
                 Ok((Progress::SameArm(index), mut cases)) => {
                     self.pages.push(page);
@@ -120,6 +180,10 @@ impl<'a> Inspection<'a> {
                     }
                     case = next;
                     contingent = true;
+                }
+                Ok((Progress::CompletedSplit, _)) => {
+                    self.pages.push(page);
+                    return ArmResult::Done(true);
                 }
                 Ok((Progress::Branches, cases)) => {
                     self.pages.push(page);
@@ -136,43 +200,72 @@ impl<'a> Inspection<'a> {
         }
     }
 
+    fn query(&self, doc: &Document, case: &mut CloseCase) -> query::Query {
+        let plan = recursive::plan(&self.working, doc, &case.goal, case.needs_search);
+        forward::offers(doc, &mut case.goal, &plan.targets)
+            .and_then(|()| query::prepare(doc, &case.goal, self.limit, plan))
+            .unwrap_or_else(query::Query::unavailable)
+    }
+
+    fn suggest(
+        &mut self,
+        doc: &mut Document,
+        case: &CloseCase,
+        q: &query::Query,
+        page: &mut Value,
+        solver: &mut Solver<'_>,
+    ) -> Result<(Progress, Vec<CloseCase>), String> {
+        let target = doc
+            .slots
+            .iter()
+            .find(|s| s.matches(&case.goal))
+            .ok_or("Missing source span for this case")?
+            .insert;
+        let edit = suggest_case(&self.working, doc, case, q, page, solver)?;
+        self.advance(doc, case, edit, EditTarget::Slot(target))
+    }
+
     fn advance(
         &mut self,
         doc: &mut Document,
         case: &CloseCase,
         edit: Edit,
+        target: EditTarget,
     ) -> Result<(Progress, Vec<CloseCase>), String> {
-        if edit.source == self.working {
-            return Err("The proposed working did not change this proof.".into());
-        }
+        let (EditTarget::Slot(at) | EditTarget::Decrease(at)) = target;
+        let insertion = Insertion::read(&self.working, &edit.source, at)
+            .ok_or("The proposed working was not an insertion at this goal.")?;
         let proposed = parse(&edit.source)?;
         let cases =
             close_cases(&proposed.decls, &case.goal.theorem).map_err(|error| error.message)?;
-        let progress = progress::after(
-            &proposed,
-            &case.goal.theorem,
-            &cases,
-            case.goal.case.as_deref(),
-            case.goal.check,
-        )
-        .ok_or("Missing proof arm")?;
+        let progress = target.progress(case, &proposed, &cases, &edit.source, insertion)?;
         let next = match progress {
-            Progress::SameArm(index) => &cases[index],
+            Progress::SameArm(index) => Some(&cases[index]),
             // Each arm retains the effects of the shared prefix.
-            Progress::Branches => &cases[0],
+            Progress::Branches => Some(&cases[0]),
+            // Arm-local effects must never appear as common evidence.
+            Progress::CompletedSplit => None,
             Progress::Pending => {
-                return Err("The proposed working did not discharge this goal.".into());
+                let message = match target {
+                    EditTarget::Slot(_) => "The proposed working did not discharge this goal.",
+                    EditTarget::Decrease(_) => {
+                        "The decrease did not check from the current proof prefix."
+                    }
+                };
+                return Err(message.into());
             }
         };
         let count = edit.steps + usize::from(case.goal.check.is_some());
         let effects = next
-            .effects
-            .iter()
+            .into_iter()
+            .flat_map(|arm| &arm.effects)
             .skip(case.effects.len())
             .take(count)
             .cloned()
             .collect();
         self.previews.push((self.pages.len(), effects));
+        self.insertions.push(insertion);
+        self.decrease_edits += usize::from(matches!(target, EditTarget::Decrease(_)));
         self.working = edit.source;
         *doc = proposed;
         Ok((progress, cases))
@@ -200,41 +293,4 @@ fn find_arm(doc: &Document, prior: &CloseCase) -> Result<CloseCase, String> {
         .into_iter()
         .find(|case| case.goal.case == prior.goal.case)
         .ok_or_else(|| "Missing proof arm".into())
-}
-
-fn initial(
-    case: &CloseCase,
-    q: &query::Query,
-    doc: &Document,
-    dependencies: &[String],
-    contingent: bool,
-) -> Value {
-    let g = &case.goal;
-    let range = doc
-        .slots
-        .iter()
-        .find(|slot| slot.matches(g))
-        .map(|slot| json!({"start":slot.body_start,"end":slot.body_end}));
-    let dependencies: Vec<_> = dependencies
-        .iter()
-        .map(String::as_str)
-        .chain(contingent.then_some(g.theorem.as_str()))
-        .collect();
-    let diagnostic = if contingent {
-        ""
-    } else {
-        case.open.as_deref().unwrap_or_default()
-    };
-    json!({
-        "theorem":g.theorem, "name":g.case.as_deref().unwrap_or("Direct"), "check_index":g.check,
-        "checked":case.open.is_none() && dependencies.is_empty(),
-        "diagnostic":diagnostic,
-        "dependencies":dependencies,"source_range":range,
-        "effects":case.effects,"omitted":case.omitted,"observations":[], "notes":[],
-        "declaration_origins":q.declaration_origins, "unused_allows":null,
-        "untranslatable_events":[], "unused_events":[], "aliases":q.aliases,"query":q.display,"origins":q.origins,
-        "input":g.original,"steps":case.steps,"solver":"", "solver_result":null,
-        "events":[], "event_kinds":[], "typed_events":[], "arithmetic_origin":null,
-        "snapshots":[], "smt":q.script,"lines":[], "warnings":q.warnings
-    })
 }

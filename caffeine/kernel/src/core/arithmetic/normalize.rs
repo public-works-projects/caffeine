@@ -21,6 +21,14 @@ impl<'work> Normalizer<'work> {
         }
     }
 
+    pub(super) fn atom_count(&self) -> usize {
+        self.atoms.len()
+    }
+
+    pub(super) fn truncate_atoms(&mut self, count: usize) {
+        self.atoms.truncate(count);
+    }
+
     // R-ARITH-01 / AR-NORM follows the reflection invariant of
     // [GregoireMahboubi2005], Grégoire and
     // Mahboubi, TPHOLs 2005, §3.2. Our sparse coefficient representation
