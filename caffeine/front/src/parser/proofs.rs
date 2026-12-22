@@ -1,16 +1,24 @@
 use caffeine_kernel::syntax::{
-    Case, DeclKind, Error, Expr, Param, Pos, Proof, ProofKind, ProofLine, Use,
+    Case, DeclKind, Error, Expr, Param, Proof, ProofKind, ProofLine, Use,
 };
 use std::collections::BTreeSet;
+use std::ops::Range;
 
 use super::{
     Kind, Parser, Slot, Token,
     edits::{indent_before, line_start},
+    spans::{AllowSpan, ScopeSpans},
 };
 
 struct ProofLines {
     lines: Vec<ProofLine>,
-    allows: Vec<(Pos, String)>,
+    spans: Vec<Range<usize>>,
+    allows: Vec<AllowSpan>,
+}
+
+pub(super) struct ParsedProof {
+    pub proof: Proof,
+    pub scope: ScopeSpans,
 }
 
 impl Parser<'_> {
@@ -20,7 +28,7 @@ impl Parser<'_> {
         params: &[Param],
         requires: &[(String, Expr)],
         anchor: Token<'_>,
-    ) -> Result<Proof, Error> {
+    ) -> Result<ParsedProof, Error> {
         let start = self.current().start;
         if !self.at(Kind::Word("decreases")) {
             self.document
@@ -34,11 +42,15 @@ impl Parser<'_> {
         self.document
             .measure_slots
             .insert(theorem.into(), start..end);
-        let proof = Box::new(self.proof_body(theorem, params, requires, anchor)?);
-        Ok(Proof {
+        let mut parsed = self.proof_body(theorem, params, requires, anchor)?;
+        parsed.proof = Proof {
             pos,
-            kind: ProofKind::Measured { measure, proof },
-        })
+            kind: ProofKind::Measured {
+                measure,
+                proof: Box::new(parsed.proof),
+            },
+        };
+        Ok(parsed)
     }
 
     fn proof_body(
@@ -47,7 +59,7 @@ impl Parser<'_> {
         params: &[Param],
         requires: &[(String, Expr)],
         anchor: Token<'_>,
-    ) -> Result<Proof, Error> {
+    ) -> Result<ParsedProof, Error> {
         let body = self.current();
         let mut allows = Vec::new();
         while self.at(Kind::Word("allow")) {
@@ -63,18 +75,31 @@ impl Parser<'_> {
                     .into(),
             }));
         }
-        let split = self.at(Kind::Word("match"));
-        if !split && !self.at(Kind::Word("induction")) {
-            let (indent, own_line) = indent_before(self.source, anchor.start);
-            let default_indent = if own_line {
-                indent.to_owned()
-            } else {
-                format!("{indent}    ")
-            };
-            return self.close_proof(theorem, None, body, default_indent, allows);
+        if matches!(self.current().kind, Kind::Word("match" | "induction")) {
+            return self.split_proof(theorem, params, requires, anchor, allows);
         }
+        let (indent, own_line) = indent_before(self.source, anchor.start);
+        let default_indent = if own_line {
+            indent.to_owned()
+        } else {
+            format!("{indent}    ")
+        };
+        let mut parsed = self.close_proof(theorem, None, body, default_indent, &allows)?;
+        allows.append(&mut parsed.scope.allows);
+        parsed.scope.allows = allows;
+        Ok(parsed)
+    }
 
+    fn split_proof(
+        &mut self,
+        theorem: &str,
+        params: &[Param],
+        requires: &[(String, Expr)],
+        anchor: Token<'_>,
+        allows: Vec<AllowSpan>,
+    ) -> Result<ParsedProof, Error> {
         let start = self.bump();
+        let split = start.kind == Kind::Word("match");
         self.require_continuation(start.indent)?;
         let var = self.name("a datatype parameter")?;
         self.require_continuation(start.indent)?;
@@ -85,16 +110,30 @@ impl Parser<'_> {
             .map(|param| param.sort.as_str());
         let sort = if split { None } else { sort };
         let visible = self.proof_names(theorem, params, requires);
-        let mut cases = vec![self.arm(theorem, sort, &visible, &allows)?];
+        let (first, first_scope) = self.arm(theorem, sort, &visible, &allows)?;
+        let mut cases = vec![first];
+        let mut arms = vec![first_scope];
         while !self.eat(Kind::Symbol("}")) {
-            cases.push(self.arm(theorem, sort, &visible, &allows)?);
+            let (case, scope) = self.arm(theorem, sort, &visible, &allows)?;
+            cases.push(case);
+            arms.push(scope);
         }
-        Ok(Proof {
+        let proof = Proof {
             pos: start.pos,
             kind: if split {
                 ProofKind::Match { var, cases }
             } else {
                 ProofKind::Induction { var, cases }
+            },
+        };
+        Ok(ParsedProof {
+            proof,
+            scope: ScopeSpans {
+                range: anchor.start..self.current().end,
+                allows,
+                arms,
+                split_end: Some(self.last_end()),
+                ..ScopeSpans::default()
             },
         })
     }
@@ -122,8 +161,8 @@ impl Parser<'_> {
         theorem: &str,
         sort: Option<&str>,
         visible: &BTreeSet<String>,
-        allows: &[(Pos, String)],
-    ) -> Result<Case, Error> {
+        allows: &[AllowSpan],
+    ) -> Result<(Case, ScopeSpans), Error> {
         let start = self.current();
         let constructor = self.name("a constructor name")?;
         let fields = if self.continuing(start.indent) && self.at(Kind::Symbol("(")) {
@@ -139,27 +178,33 @@ impl Parser<'_> {
         } else {
             None
         };
+        let header = start.start..self.last_end();
         self.require_continuation(start.indent)?;
         self.expect(Kind::Symbol("{"), "`{` before constructor arm proof")?;
         let (indent, _) = indent_before(self.source, start.start);
-        let proof = self.close_proof(
+        let ParsedProof { proof, mut scope } = self.close_proof(
             theorem,
             Some(constructor.clone()),
             self.current(),
             format!("{indent}    "),
-            allows.to_vec(),
+            allows,
         )?;
         self.expect(Kind::Symbol("}"), "`}` after constructor arm proof")?;
+        scope.range.start = start.start;
+        scope.header = Some(header);
         let hypotheses = hypotheses.unwrap_or_else(|| {
             self.default_hypotheses(sort, &constructor, visible, &fields, &proof)
         });
-        Ok(Case {
-            pos: start.pos,
-            constructor,
-            fields,
-            hypotheses,
-            proof,
-        })
+        Ok((
+            Case {
+                pos: start.pos,
+                constructor,
+                fields,
+                hypotheses,
+                proof,
+            },
+            scope,
+        ))
     }
 
     fn default_hypotheses(
@@ -212,9 +257,13 @@ impl Parser<'_> {
         case: Option<String>,
         start: Token<'_>,
         fallback_indent: String,
-        allows: Vec<(Pos, String)>,
-    ) -> Result<Proof, Error> {
-        let ProofLines { lines, allows } = self.close_lines(allows)?;
+        inherited: &[AllowSpan],
+    ) -> Result<ParsedProof, Error> {
+        let ProofLines {
+            lines,
+            spans,
+            allows,
+        } = self.close_lines()?;
         let stop = self.current();
         let complete = self.eat(Kind::Word("close"));
         if !self.at(Kind::Symbol("}")) {
@@ -246,36 +295,67 @@ impl Parser<'_> {
             complete,
             body_start: start.start,
             body_end: if complete { stop.end } else { stop.start },
-            allows,
+            allows: inherited
+                .iter()
+                .chain(&allows)
+                .map(|allow| (allow.pos, allow.name.clone()))
+                .collect(),
         });
-        Ok(Proof {
-            pos: stop.pos,
-            kind: ProofKind::Close { lines, complete },
+        Ok(ParsedProof {
+            proof: Proof {
+                pos: stop.pos,
+                kind: ProofKind::Close { lines, complete },
+            },
+            scope: ScopeSpans {
+                range: start.start..self.current().end,
+                allows,
+                lines: spans,
+                close: complete.then_some(stop.start..stop.end),
+                ..ScopeSpans::default()
+            },
         })
     }
 
-    fn close_lines(&mut self, mut allows: Vec<(Pos, String)>) -> Result<ProofLines, Error> {
+    fn close_lines(&mut self) -> Result<ProofLines, Error> {
         let mut lines = Vec::new();
+        let mut spans = Vec::new();
+        let mut allows = Vec::new();
         loop {
-            match self.current().kind {
-                Kind::Word("allow") => allows.push(self.allow_line()?),
-                Kind::Word("arith") => lines.push(ProofLine::Arithmetic(self.arithmetic_line()?)),
-                Kind::Word("use") => {
-                    let indent = self.current().indent;
-                    lines.push(ProofLine::Use(self.use_line()?));
-                    self.statement_break(indent)?;
+            let start = self.current();
+            let line = match start.kind {
+                Kind::Word("allow") => {
+                    allows.push(self.allow_line()?);
+                    continue;
                 }
-                _ => return Ok(ProofLines { lines, allows }),
-            }
+                Kind::Word("arith") => ProofLine::Arithmetic(self.arithmetic_line()?),
+                Kind::Word("use") => {
+                    let item = self.use_line()?;
+                    self.statement_break(start.indent)?;
+                    ProofLine::Use(item)
+                }
+                _ => {
+                    return Ok(ProofLines {
+                        lines,
+                        spans,
+                        allows,
+                    });
+                }
+            };
+            lines.push(line);
+            spans.push(start.start..self.last_end());
         }
     }
 
-    fn allow_line(&mut self) -> Result<(Pos, String), Error> {
+    fn allow_line(&mut self) -> Result<AllowSpan, Error> {
         let start = self.bump();
         self.require_continuation(start.indent)?;
         let name = self.name("a spec or definition name")?;
         self.statement_break(start.indent)?;
-        Ok((start.pos, name))
+        Ok(AllowSpan {
+            pos: start.pos,
+            name,
+            range: start.start..self.last_end(),
+        })
     }
 
     fn use_line(&mut self) -> Result<Use, Error> {

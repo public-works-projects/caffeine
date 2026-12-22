@@ -10,16 +10,18 @@ mod measure;
 mod proofs;
 mod scalar;
 mod snapshots;
+mod spans;
 mod specs;
 #[cfg(test)]
 mod tests;
 
 use caffeine_kernel::syntax::{Decl, Error, Expr, Param, Pos};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, ops::Range};
 
 pub use edits::insert;
 use lexer::{Kind, Token, lex};
 pub use lexer::{Lexeme, LexemeKind, tokenize};
+pub(crate) use spans::SourcePoint;
 
 #[derive(Debug, Default)]
 pub struct Document {
@@ -28,6 +30,7 @@ pub struct Document {
     pub spec_names: Vec<String>,
     pub slots: Vec<Slot>,
     pub(crate) measure_slots: BTreeMap<String, std::ops::Range<usize>>,
+    source_index: spans::SourceIndex,
     pub triggers: BTreeMap<String, Vec<Vec<Expr>>>,
     pub trigger_binders: BTreeMap<String, Vec<Param>>,
     pub annotations: Vec<QuantifierAnnotations>,
@@ -35,6 +38,33 @@ pub struct Document {
     pub snapshot: Option<String>,
     /// Number of internal scalar ranks added to the source declaration sequence.
     pub synthetic_decls: usize,
+}
+
+impl Document {
+    pub(crate) fn point_at(&self, offset: usize) -> Option<SourcePoint> {
+        self.source_index.point(offset)
+    }
+
+    pub(crate) fn premise_span(&self, theorem: &str, label: &str) -> Option<Range<usize>> {
+        self.source_index.premise(theorem, label)
+    }
+
+    pub(crate) fn step_span(
+        &self,
+        theorem: &str,
+        path: &[usize],
+        index: usize,
+    ) -> Option<Range<usize>> {
+        self.source_index
+            .scope(theorem, path)?
+            .lines
+            .get(index)
+            .cloned()
+    }
+
+    pub(crate) fn arm_span(&self, theorem: &str, path: &[usize]) -> Option<Range<usize>> {
+        self.source_index.scope(theorem, path)?.header.clone()
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -86,6 +116,7 @@ pub fn parse(source: &str) -> Result<Document, Error> {
     }
     parser.document.synthetic_decls = parser.scalars.declare(&mut parser.document.decls);
     crate::elaborate::prepare(&mut parser.document)?;
+    parser.document.source_index.finish(source);
     Ok(parser.document)
 }
 

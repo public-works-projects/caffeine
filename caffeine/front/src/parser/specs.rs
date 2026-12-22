@@ -18,7 +18,11 @@ struct Justification {
 }
 
 enum JustificationKind {
-    Proof { open: usize, end: usize },
+    Proof {
+        start: usize,
+        open: usize,
+        end: usize,
+    },
     Postulate,
     Todo,
     Defined,
@@ -79,7 +83,7 @@ impl Specs {
         let kind = match start.kind {
             Kind::Word("proof") => {
                 parser.require_continuation(start.indent)?;
-                parser.defer_proof()?
+                parser.defer_proof(start.start)?
             }
             Kind::Word("postulate") => JustificationKind::Postulate,
             Kind::Word("todo") => JustificationKind::Todo,
@@ -169,7 +173,7 @@ impl Parser<'_> {
         self.expect(Kind::Symbol("{"), "`{` before the spec statement")?;
         self.local_constants(&mut params)?;
         let mut requires = self.facts(&name)?;
-        let goal = self.spec_goal(&mut requires)?;
+        let goal = self.spec_goal(&name, &mut requires)?;
         let annotations = self.spec_tail(annotations)?;
         self.add_triggers(name.clone(), &params, &annotations)?;
         self.statement_break(start.indent)?;
@@ -188,7 +192,11 @@ impl Parser<'_> {
         })
     }
 
-    fn spec_goal(&mut self, requires: &mut Vec<(String, Expr)>) -> Result<Expr, Error> {
+    fn spec_goal(
+        &mut self,
+        theorem: &str,
+        requires: &mut Vec<(String, Expr)>,
+    ) -> Result<Expr, Error> {
         if self.at(Kind::Word("show")) {
             let indent = self.bump().indent;
             let goal = self.expr(indent)?;
@@ -196,14 +204,16 @@ impl Parser<'_> {
             return Ok(goal);
         }
         if requires.len() == 1 && requires[0].0 == "$fact.0" {
-            return Ok(requires.pop().expect("one statement").1);
+            let (label, goal) = requires.pop().expect("one statement");
+            self.document.source_index.remove_premise(theorem, &label);
+            return Ok(goal);
         }
         Err(self.expected("one statement or `show` after the spec premises"))
     }
 
     // Defer parsing, so a proof can appear before its statement and still see
     // its parameters, premises, and recursive case fields.
-    fn defer_proof(&mut self) -> Result<JustificationKind, Error> {
+    fn defer_proof(&mut self, start: usize) -> Result<JustificationKind, Error> {
         let open = self.index;
         self.expect(Kind::Symbol("{"), "`{` before proof body")?;
         let mut depth = 1;
@@ -217,6 +227,7 @@ impl Parser<'_> {
             self.bump();
         }
         Ok(JustificationKind::Proof {
+            start,
             open,
             end: self.index,
         })
@@ -251,15 +262,17 @@ impl Parser<'_> {
                 kind: ProofKind::Todo,
             },
             JustificationKind::Defined => unreachable!("definition members are lowered as a group"),
-            JustificationKind::Proof { open, end } => {
+            JustificationKind::Proof { start, open, end } => {
                 self.index = open;
                 let anchor = self.bump();
-                let proof = self.theorem_proof(&name, &params, &requires, anchor)?;
+                let mut parsed = self.theorem_proof(&name, &params, &requires, anchor)?;
                 self.expect(Kind::Symbol("}"), "`}` after proof body")?;
                 if self.index != end {
                     return Err(anchor.pos.error("proof body ended outside its block"));
                 }
-                proof
+                parsed.scope.range.start = start;
+                self.document.source_index.add_proof(name, parsed.scope);
+                parsed.proof
             }
         };
         self.document.decls[index].kind = DeclKind::Theorem {
