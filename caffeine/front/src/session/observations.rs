@@ -1,4 +1,4 @@
-//! Reports explain recorded events. Only hints.rs may propose edits.
+//! Reports explain recorded events. They confer no proof authority.
 use caffeine_discovery::SExpr;
 use serde_json::{Value, json};
 

@@ -1,4 +1,7 @@
 //! Local replay is authoritative. Solver data and proposed edits are disposable.
+mod arithmetic;
+mod suggestions;
+use suggestions::suggest_case;
 mod automatic;
 mod captures;
 mod encode;
@@ -11,7 +14,7 @@ mod stages;
 #[cfg(test)]
 mod tests;
 
-use crate::parser::{self, Document, Slot};
+use crate::parser::{self, Document};
 use caffeine_discovery::{Observation, solve_close};
 use caffeine_kernel::{CloseCase, check, close_cases, syntax::DeclKind};
 use serde_json::{Value, json};
@@ -97,75 +100,12 @@ fn initial(case: &CloseCase, q: &query::Query, doc: &Document, dependencies: &[S
         "declaration_origins":q.declaration_origins, "unused_allows":null,
         "untranslatable_events":[], "unused_events":[], "aliases":q.aliases,"query":q.display,"origins":q.origins,
         "input":g.original,"steps":case.steps,"solver":"", "solver_result":null,
-        "events":[], "event_kinds":[], "typed_events":[],
+        "events":[], "event_kinds":[], "typed_events":[],"arithmetic_origin":null,
         "snapshots":[],"smt":q.script,"lines":[], "warnings":q.warnings
     })
 }
 
-fn suggest_case(
-    source: &str,
-    doc: &Document,
-    case: &CloseCase,
-    q: &query::Query,
-    page: &mut Value,
-    solver: &mut Solver<'_>,
-) -> Result<String, String> {
-    let goal = &case.goal;
-    let slot = doc
-        .slots
-        .iter()
-        .find(|s| s.theorem == goal.theorem && s.case == goal.case)
-        .ok_or("Missing source span for this case")?;
-    if doc.snapshot.is_some() {
-        if q.script.is_empty() {
-            return Err("Snapshot query unavailable".into());
-        }
-        observe(q, page, solver)?;
-        return Err(
-            "Inspecting a captured state. Add proof lines to check it as a theorem.".into(),
-        );
-    }
-    if !slot.complete && hints::complete_without_search(source, slot) {
-        return Ok(edit(source, slot, &[], page));
-    }
-    if q.script.is_empty() {
-        return Err("Query unavailable".into());
-    }
-    let obs = observe(q, page, solver)?;
-    let search = hints::propose(source, doc, slot, goal, &obs.events, &q.order, &q.allowed);
-    page["unused_allows"] = json!(search.unused_allows.map(|rows| {
-        rows.into_iter()
-            .map(|(pos, name)| json!({"line":pos.line,"name":name}))
-            .collect::<Vec<_>>()
-    }));
-    for (key, rows) in [
-        ("unused_events", search.unused_events),
-        ("untranslatable_events", search.untranslatable_events),
-    ] {
-        page[key] = json!(
-            rows.into_iter()
-                .map(|e| json!({"index":e.index,"reason":e.reason}))
-                .collect::<Vec<_>>()
-        );
-    }
-    let lines = search.proposal.ok_or(
-        "The observed instances are insufficient for independent replay. The theorem remains open.",
-    )?;
-    page["aliases"] = json!(q.aliases.iter().chain(&lines.aliases).collect::<Vec<_>>());
-    Ok(edit(source, slot, &lines.lines, page))
-}
-
-fn edit(source: &str, slot: &Slot, lines: &[String], page: &mut Value) -> String {
-    let mut shown = lines.to_vec();
-    if !slot.complete {
-        shown.push("close".into());
-    }
-    page["lines"] = json!(shown);
-    parser::insert(source, slot, lines)
-}
-
-// The edit helper appends uses immediately before close. Only display
-// consequences from the rechecked proposal, skipping existing use lines.
+// Display consequences of the rechecked proposal only, skipping submitted proof lines.
 fn preview_effects(pages: &mut [Value], doc: &Document) -> Result<(), String> {
     for page in pages {
         if page["lines"].as_array().is_none_or(Vec::is_empty) {

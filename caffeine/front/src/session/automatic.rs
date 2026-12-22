@@ -39,7 +39,8 @@ pub fn scaffold(source: &str, selected: Option<&str>, variable: &str) -> Result<
     let DeclKind::Theorem { params, proof, .. } = &d.kind else {
         unreachable!()
     };
-    if !matches!(&proof.kind,ProofKind::Close{uses,..} if uses.is_empty()) {
+    if !matches!(&proof.kind,ProofKind::Close{uses,arithmetic,..} if uses.is_empty() && arithmetic.is_empty())
+    {
         return Err("Induction needs a direct goal without proof lines".into());
     }
     let mut choices = params

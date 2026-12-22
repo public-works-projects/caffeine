@@ -80,7 +80,11 @@ fn replay(source: &str, slot: &Slot, candidates: &[Candidate]) -> Option<bool> {
         .iter()
         .map(|item| item.line.clone())
         .collect::<Vec<_>>();
-    let text = parser::insert(source, slot, &lines);
+    replay_lines(source, slot, &lines)
+}
+
+pub(super) fn replay_lines(source: &str, slot: &Slot, lines: &[String]) -> Option<bool> {
+    let text = parser::insert(source, slot, lines);
     let doc = parser::parse(&text).ok()?;
     let cases = close_cases(&doc.decls, &slot.theorem).ok()?;
     let case = cases.iter().find(|c| c.goal.case == slot.case)?;

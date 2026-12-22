@@ -182,6 +182,7 @@ fn name(text: &str) -> bool {
                 | "induction"
                 | "cases"
                 | "decreases"
+                | "arith"
                 | "rank"
                 | "defined"
                 | "by"
