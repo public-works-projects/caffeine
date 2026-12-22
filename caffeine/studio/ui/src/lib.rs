@@ -39,7 +39,8 @@ use gpui_kit::{
 };
 use wasm_bindgen::prelude::*;
 
-const EXAMPLE_NAME: &str = "twice.caf";
+/// The name of a text that came from no example.
+const UNTITLED: &str = "untitled.caf";
 
 /// The face of labels, menus and headers. It has one upright weight here and
 /// lacks some signs, the arrows among them; those come from the fallback.
@@ -51,7 +52,7 @@ const SOURCE_FONT: &str = "Source Code Pro";
 /// The example source, for the `?selftest` mode of start.js.
 #[wasm_bindgen]
 pub fn example_source() -> String {
-    examples::ALL[examples::FIRST].1.to_owned()
+    examples::ALL[examples::FIRST].2.to_owned()
 }
 
 /// Open the studio on `source`; without one, on the text kept from the last
@@ -59,7 +60,7 @@ pub fn example_source() -> String {
 #[wasm_bindgen]
 pub fn run(source: Option<String>) {
     let kept = || {
-        let (kept, old) = storage::load_text()?;
+        let (kept, old, name) = storage::load_text()?;
         let age = if old {
             ", kept before the language changed"
         } else {
@@ -67,11 +68,14 @@ pub fn run(source: Option<String>) {
         };
         let message = format!("studio-ui: document restored ({} bytes{age})", kept.len());
         web_sys::console::log_1(&message.into());
-        Some((kept, old))
+        Some((kept, old, name.unwrap_or_else(|| UNTITLED.to_owned())))
     };
-    let (source, old) = match source {
-        Some(source) => (source, false),
-        None => kept().unwrap_or_else(|| (examples::ALL[examples::FIRST].1.to_owned(), false)),
+    let (source, old, name) = match source {
+        Some(source) => (source, false, UNTITLED.to_owned()),
+        None => kept().unwrap_or_else(|| {
+            let (_, file, text) = examples::ALL[examples::FIRST];
+            (text.to_owned(), false, file.to_owned())
+        }),
     };
     platform::web_init();
     let platform = Rc::new(WebPlatform::new_with_backend(
@@ -99,7 +103,7 @@ pub fn run(source: Option<String>) {
         theme::apply(UI_FONT, SOURCE_FONT, cx);
 
         gpui_kit::open_window(WindowOptions::default(), cx, move |window, cx| {
-            cx.new(|cx| workspace::Workspace::new(EXAMPLE_NAME, &source, old, window, cx))
+            cx.new(|cx| workspace::Workspace::new(&name, &source, old, window, cx))
         })
         .detach_and_log_err(cx);
     });

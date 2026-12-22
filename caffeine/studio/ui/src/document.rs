@@ -137,6 +137,16 @@ impl Document {
         }
     }
 
+    /// Replace the text with one that has a name of its own. The name stays
+    /// until another such text is loaded, whatever is edited meanwhile.
+    pub fn load(&mut self, name: &str, source: SharedString, cx: &mut Context<Self>) {
+        if self.name.as_ref() != name {
+            self.name = SharedString::new(name);
+            cx.notify();
+        }
+        self.set_source(source, cx);
+    }
+
     /// Replace the text. Setting the text it already has changes nothing and
     /// notifies no one, which is what stops two views echoing each other.
     pub fn set_source(&mut self, source: SharedString, cx: &mut Context<Self>) {

@@ -9,31 +9,32 @@ use crate::document::Document;
 /// What the studio opens on when nothing was kept, and Alt+Shift+E loads.
 pub const FIRST: usize = 0;
 
-/// Name and text, in the order of the menu.
-pub const ALL: [(&str, &str); 6] = [
-    ("twice", include_str!("../../../examples/twice.caf")),
-    ("mutual", include_str!("../../../examples/mutual.caf")),
-    ("evalAgree", include_str!("../../../examples/evalAgree.caf")),
-    (
-        "evalAgree (open)",
-        include_str!("../../../examples/evalAgree.open.caf"),
-    ),
-    (
-        "arithmetic",
-        include_str!("../../../examples/arithmetic.caf"),
-    ),
-    (
-        "arithmetic (open)",
-        include_str!("../../../examples/arithmetic.open.caf"),
-    ),
+macro_rules! example {
+    ($name:literal, $file:literal) => {
+        (
+            $name,
+            $file,
+            include_str!(concat!("../../../examples/", $file)),
+        )
+    };
+}
+
+/// Name, file name and text, in the order of the menu.
+pub const ALL: [(&str, &str, &str); 6] = [
+    example!("twice", "twice.caf"),
+    example!("mutual", "mutual.caf"),
+    example!("evalAgree", "evalAgree.caf"),
+    example!("evalAgree (open)", "evalAgree.open.caf"),
+    example!("arithmetic", "arithmetic.caf"),
+    example!("arithmetic (open)", "arithmetic.open.caf"),
 ];
 
-/// Put an example in place of the text. Every Source view takes it as one
-/// edit, so undo there brings the replaced text back.
+/// Put an example in place of the text, under its file's name. Every Source
+/// view takes it as one edit, so undo there brings the replaced text back.
 pub fn load(document: &Entity<Document>, example: usize, cx: &mut App) {
-    let Some((name, text)) = ALL.get(example) else {
+    let Some((name, file, text)) = ALL.get(example) else {
         return;
     };
-    document.update(cx, |document, cx| document.set_source((*text).into(), cx));
+    document.update(cx, |document, cx| document.load(file, (*text).into(), cx));
     console::log_1(&format!("studio-ui: example loaded: {name}").into());
 }

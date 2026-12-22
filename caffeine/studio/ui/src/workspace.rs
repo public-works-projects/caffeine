@@ -45,6 +45,7 @@ pub struct Workspace {
     _save: Option<Task<()>>,
     /// The text as storage has it, or as the studio opened on it.
     kept: SharedString,
+    kept_name: SharedString,
     /// Said in the strip until the text is next kept.
     notice: Option<&'static str>,
     _document: Subscription,
@@ -123,6 +124,7 @@ impl Workspace {
             _layout: layout,
             _save: None,
             kept: SharedString::new(source),
+            kept_name: SharedString::new(name),
             notice: old_forms.then_some(OLD_FORMS),
             _document,
             _keep: None,
@@ -217,7 +219,8 @@ impl Workspace {
 
     /// Write the document's text to storage once it has stopped changing.
     fn keep_soon(&mut self, cx: &mut Context<Self>) {
-        if *self.env.ctx.document.read(cx).source() == self.kept {
+        let document = self.env.ctx.document.read(cx);
+        if *document.source() == self.kept && *document.name() == self.kept_name {
             return;
         }
         self._keep = Some(cx.spawn(async move |this, cx| {
@@ -227,16 +230,17 @@ impl Workspace {
     }
 
     fn keep(&mut self, cx: &mut Context<Self>) {
-        let text = self.env.ctx.document.read(cx).source().clone();
-        if text == self.kept {
+        let document = self.env.ctx.document.read(cx);
+        let (name, text) = (document.name().clone(), document.source().clone());
+        if text == self.kept && name == self.kept_name {
             return;
         }
-        let message = match storage::save_text(&text) {
-            true => format!("studio-ui: document saved ({} bytes)", text.len()),
+        let message = match storage::save_text(&name, &text) {
+            true => format!("studio-ui: document saved as {name} ({} bytes)", text.len()),
             false => "studio-ui: document not saved: the browser refused it".to_owned(),
         };
         console::log_1(&message.into());
-        self.kept = text;
+        (self.kept, self.kept_name) = (text, name);
         if self.notice.take().is_some() {
             cx.notify();
         }

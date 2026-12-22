@@ -42,9 +42,9 @@ pub fn clear() {
     }
 }
 
-/// The document's text as it was last kept, if any was, and whether it was
-/// kept before the language's forms changed.
-pub fn load_text() -> Option<(String, bool)> {
+/// The document's text as it was last kept, if any was, whether it was kept
+/// before the language's forms changed, and its name if one was kept.
+pub fn load_text() -> Option<(String, bool, Option<String>)> {
     let text = storage()?.get_item(TEXT_KEY).ok()??;
     let stored: Value = serde_json::from_str(&text).ok()?;
     let old = match stored["schema"].as_u64()? {
@@ -52,11 +52,12 @@ pub fn load_text() -> Option<(String, bool)> {
         OLD_FORMS_SCHEMA => true,
         _ => return None,
     };
-    Some((stored["text"].as_str()?.to_owned(), old))
+    let name = stored["name"].as_str().map(str::to_owned);
+    Some((stored["text"].as_str()?.to_owned(), old, name))
 }
 
-/// Keep the document's text. False when the browser refused it.
-pub fn save_text(text: &str) -> bool {
-    let stored = json!({ "schema": TEXT_SCHEMA, "text": text });
+/// Keep the document's text and name. False when the browser refused it.
+pub fn save_text(name: &str, text: &str) -> bool {
+    let stored = json!({ "schema": TEXT_SCHEMA, "name": name, "text": text });
     storage().is_some_and(|storage| storage.set_item(TEXT_KEY, &stored.to_string()).is_ok())
 }
