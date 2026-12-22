@@ -33,6 +33,7 @@ bash ../build-emscripten.sh -p caffeine-studio-worker
 rm -rf "$site"
 mkdir -p "$site"
 cp web/* fonts/*.txt ui/themes/*.txt "$site/"
+cp ui/assets/icons/CREDITS "$site/icon-credits.txt"
 wasm-bindgen --target web --no-typescript --out-dir "$site" --out-name app \
   "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/caffeine_studio_ui.wasm"
 modules="$CARGO_TARGET_DIR/wasm32-unknown-emscripten/release"
