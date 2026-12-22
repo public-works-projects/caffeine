@@ -65,18 +65,33 @@ struct capture {
     ast_manager& owner;
     rust::Vec<rust::String>& assertions;
     rust::Vec<rust::String>& events;
-    size_t bytes = 0;
+    size_t snapshot_bytes = 0;
+    size_t event_bytes = 0;
     bool recording = false;
     bool truncated = false;
     const char* error = nullptr;
 
-    void append(rust::Vec<rust::String>& output, const std::string& value) {
-        if (output.size() >= max_items || value.size() > max_bytes - bytes) {
+    void event(const std::string& value) {
+        if (events.size() >= max_items || value.size() > max_bytes - snapshot_bytes - event_bytes) {
             truncated = true;
             return;
         }
-        bytes += value.size();
-        output.push_back(rust::String(value));
+        event_bytes += value.size();
+        events.push_back(rust::String(value));
+    }
+
+    void snapshot(const std::string& value) {
+        // Required snapshots take priority over the optional trace. Keep a
+        // prefix of events, even when the returned state grows during search.
+        if (assertions.size() >= 3 || value.size() > max_bytes - snapshot_bytes)
+            throw std::length_error("solver snapshot exceeds observation budget");
+        snapshot_bytes += value.size();
+        while (event_bytes > max_bytes - snapshot_bytes) {
+            event_bytes -= events.back().size();
+            events.truncate(events.size() - 1);
+            truncated = true;
+        }
+        assertions.push_back(rust::String(value));
     }
 };
 
@@ -90,7 +105,7 @@ void on_fault(const char* error) noexcept {
 // Observe borrowed objects synchronously and retain only formatted bytes.
 template <typename Read>
 void record(ast_manager* expected, Read&& read) noexcept {
-    if (!active || active->error || active->truncated)
+    if (!active || active->error)
         return;
     if (active->recording || (expected && expected != &active->owner)) {
         on_fault("solver observation entered the wrong context or reentered a callback");
@@ -106,13 +121,19 @@ void record(ast_manager* expected, Read&& read) noexcept {
     active->recording = false;
 }
 
+template <typename Read>
+void record_event(ast_manager* expected, Read&& read) noexcept {
+    if (active && !active->truncated)
+        record(expected, read);
+}
+
 template <typename Item>
 void record_snapshot(ast_manager& owner, unsigned count, Item&& item) noexcept {
     record(&owner, [&](capture& state) {
-        caffeine::snapshot_writer writer(state.context, max_bytes - state.bytes);
+        caffeine::snapshot_writer writer(state.context, max_bytes - state.snapshot_bytes);
         for (unsigned i = 0; i < count; ++i)
             writer.append(*item(i));
-        state.append(state.assertions, writer.finish());
+        state.snapshot(writer.finish());
     });
 }
 
@@ -127,7 +148,7 @@ void on_solver_snapshot(solver const& solver) noexcept {
 
 void on_substitution(char const* action, ast_manager& owner, quantifier const& quant,
                      unsigned binder, expr const& term) noexcept {
-    record(&owner, [&](capture& state) {
+    record_event(&owner, [&](capture& state) {
         const auto qid = quant.get_qid();
         if (qid.is_null() || qid.is_numerical())
             return;
@@ -139,7 +160,7 @@ void on_substitution(char const* action, ast_manager& owner, quantifier const& q
         display << action << " (" << ensure_quote(qid) << ' '
                 << ensure_quote(quant.get_decl_name(binder)) << ' '
                 << mk_ismt2_pp(const_cast<expr*>(&term), owner) << ')';
-        state.append(state.events, display.str());
+        state.event(display.str());
     });
 }
 
@@ -158,9 +179,9 @@ void on_skolem(ast_manager& owner, quantifier const& quant, unsigned binder,
 
 void on_instance(ast_manager& owner, smt::fingerprint const* fingerprint,
                  outcome reason) noexcept {
-    record(&owner, [&](capture& state) {
+    record_event(&owner, [&](capture& state) {
         if (!fingerprint) {
-            state.append(state.events, std::string(name(reason)) + " (anonymous)");
+            state.event(std::string(name(reason)) + " (anonymous)");
             return;
         }
         auto const* quant = static_cast<quantifier const*>(fingerprint->get_data());
@@ -178,7 +199,7 @@ void on_instance(ast_manager& owner, smt::fingerprint const* fingerprint,
         for (unsigned i = 0; i < count; ++i)
             display << ' ' << mk_ismt2_pp(fingerprint->get_arg(i)->get_expr(), owner);
         display << ')';
-        state.append(state.events, display.str());
+        state.event(display.str());
     });
 }
 
@@ -186,11 +207,11 @@ void on_batch(outcome reason, unsigned size, unsigned attempted,
               unsigned deferred, unsigned remaining) noexcept {
     if (size == 0 && reason == outcome::complete)
         return;
-    record(nullptr, [&](capture& state) {
+    record_event(nullptr, [&](capture& state) {
         std::ostringstream display;
         display << "batch (" << name(reason) << ' ' << size << ' ' << attempted
                 << ' ' << deferred << ' ' << remaining << ')';
-        state.append(state.events, display.str());
+        state.event(display.str());
     });
 }
 

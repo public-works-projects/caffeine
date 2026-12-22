@@ -1,0 +1,16 @@
+sort A
+function g(A, A) -> A
+predicate P(A)
+predicate Q(A)
+
+rule pair(x: A, y: A) {
+    P(x) and P(y) implies P(g(x, y))
+    trigger P(x), P(y)
+}
+
+theorem never(a: A) {
+    h: P(a)
+    show Q(a)
+
+    close
+}

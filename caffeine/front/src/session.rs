@@ -44,16 +44,28 @@ fn observe(
     solver: &mut Solver<'_>,
 ) -> Result<Observation, String> {
     let obs = solver(q.script.clone())?;
-    let outcome = match obs.output.lines().next() {
-        Some("unsat") => "Z3 found a contradiction",
-        Some("sat") => "Z3 found a model",
-        Some("unknown") => "Z3 gave up",
+    let mut lines = obs.output.lines();
+    let answer = lines.next().unwrap_or_default();
+    let verdict = match answer {
+        "unsat" => "Z3 thinks the goal follows",
+        "sat" => "Z3 thinks the goal can fail",
+        "unknown" => "Z3 could not decide",
         _ => return Err("Unexpected response from the worker".into()),
     };
-    page["solver"] = json!(outcome);
+    let reason = if answer == "unknown" {
+        lines
+            .find_map(|line| line.strip_prefix(":reason-unknown "))
+            .filter(|s| !s.is_empty())
+    } else {
+        None
+    };
+    page["solver"] = json!(verdict);
+    page["solver_result"] = json!({"answer": answer, "reason_unknown": reason});
     page["statistics"] = json!(obs.output);
+    let (kinds, descriptions) = observations::render(&obs.events);
     page["events"] = json!(obs.events);
-    page["observations"] = json!(observations::render(&obs.events));
+    page["event_kinds"] = json!(kinds);
+    page["observations"] = json!(descriptions);
     page["snapshots"] = json!(captures::snapshots(&obs.assertions, &q.origins)?);
     Ok(obs)
 }
@@ -72,7 +84,8 @@ fn initial(case: &CloseCase, q: &query::Query, doc: &Document, dependencies: &[S
         "dependencies":dependencies,"source_range":range,
         "effects":case.effects,"omitted":case.omitted,"observations":[], "notes":[],
         "aliases":q.aliases,"query":q.display,"origins":q.origins,
-        "input":g.original,"steps":case.steps,"solver":"", "events":[],
+        "input":g.original,"steps":case.steps,"solver":"", "solver_result":null,
+        "events":[], "event_kinds":[],
         "snapshots":[],"smt":q.script,"lines":[], "warnings":q.warnings
     })
 }

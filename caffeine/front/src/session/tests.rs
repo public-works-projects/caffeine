@@ -232,7 +232,7 @@ fn injected_solver_status_or_failure_cannot_authorize_an_edit() {
     let status_only = run_with_solver(TWICE, true, |_| Ok(observed(&[]))).unwrap();
     assert_eq!(
         status_only["cases"][0]["solver"],
-        "Z3 found a contradiction"
+        "Z3 thinks the goal follows"
     );
     assert_eq!(status_only["checked"], false);
     assert!(status_only["proposal"].is_null());
@@ -251,6 +251,6 @@ fn injected_solver_reopens_snapshot_without_proof_edits() {
         Ok(observed(&[]))
     })
     .unwrap();
-    assert_eq!(report["cases"][0]["solver"], "Z3 found a contradiction");
+    assert_eq!(report["cases"][0]["solver"], "Z3 thinks the goal follows");
     assert!(report["proposal"].is_null());
 }

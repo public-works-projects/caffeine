@@ -107,7 +107,7 @@ theorem fromFalse(a: A) {
 }
 CASE
 expect_success "$caffeine_bin" inspect "$scratch/unsupported.caf" --stage search
-expect_text "$scratch/stdout" 'Z3 found a contradiction'
+expect_text "$scratch/stdout" 'Z3 thinks the goal follows'
 expect_rejection "$caffeine_bin" prove "$scratch/unsupported.caf"
 expect_text "$scratch/stderr" 'insufficient for independent replay'
 

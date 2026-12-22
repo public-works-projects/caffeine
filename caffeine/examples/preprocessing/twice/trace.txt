@@ -2,7 +2,7 @@ twice / Direct
 Open
 [Submitted proof]
 The ground facts still allow the goal to be false. Ground assignments include P(a) is true, P(f(f(a))) is false. The source goal remains open. Unexpanded calls are treated as opaque.
-Z3 found a contradiction
+Z3 thinks the goal follows
 [Parsed]
 sort A
 predicate P(A)

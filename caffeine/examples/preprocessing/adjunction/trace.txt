@@ -6,7 +6,7 @@ The ground facts still allow the goal to be false. Ground assignments include le
 Axiom transL · binder x → x_
 Axiom toRight · binder x → x_
 Axiom toLeft · binder x → x_
-Z3 found a contradiction
+Z3 thinks the goal follows
 [Parsed]
 sort L
 sort M
@@ -143,7 +143,7 @@ Axiom transL · binder y → y_
 Axiom toRight · binder x → x_
 Axiom toLeft · binder x → x_
 Theorem unit · binder x → x_
-Z3 found a contradiction
+Z3 thinks the goal follows
 [Parsed]
 sort L
 sort M
