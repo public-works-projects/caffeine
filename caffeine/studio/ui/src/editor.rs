@@ -9,14 +9,14 @@ use gpui_kit::{
 };
 use serde_json::Value;
 
-use crate::{checker::Checker, document::Document};
+use crate::{document::Document, module::Module};
 
 /// What an editor is built from: the shared state it is a view onto. A shared
 /// selection (focus goal, cursor, time range) would be added here.
 #[derive(Clone)]
 pub struct EditorCtx {
     pub document: Entity<Document>,
-    pub checker: Option<Rc<Checker>>,
+    pub checker: Option<Rc<Module>>,
 }
 
 /// One editor type. Every type is equal: any of them can fill any area, any

@@ -1,15 +1,20 @@
-//! The shared document: the source text and the checker's latest answer.
+//! The shared document: the source text, the checker's latest answer and,
+//! for an open goal, the solver's suggestion.
 //!
 //! It is owned by the workspace, outside every area. Editors are views onto
 //! it and never own it.
 
 use std::{rc::Rc, time::Duration};
 
+use futures::future::{Either, select};
 use gpui_kit::{Context, SharedString, Task};
 
 use crate::{
-    checker::{Ask, Checker},
+    module::Outcome,
+    module::{Ask, Module},
     reply::Reply,
+    solver::{SOLVE_TIMEOUT, Solver},
+    suggestion::Suggestion,
 };
 
 /// Typing pauses this long before the source is sent to the checker.
@@ -24,23 +29,37 @@ pub enum CheckState {
     Failed(String),
 }
 
+/// What Z3 has said about the open goal of the current text.
+pub enum Discovery {
+    /// The text is not open, or has not been checked yet.
+    Idle,
+    Pending,
+    Answered(Suggestion),
+    /// The solver timed out, aborted or could not be reached.
+    Failed(String),
+}
+
 pub struct Document {
     name: SharedString,
     source: SharedString,
     /// Counts changes of `source`, so a view can tell whether it is behind.
     revision: u64,
     state: CheckState,
-    checker: Option<Rc<Checker>>,
+    checker: Option<Rc<Module>>,
     /// The check in flight. Replacing it abandons the older request, so a
     /// stale reply never becomes the answer.
     _check: Option<Task<()>>,
+    discovery: Discovery,
+    solver: Solver,
+    /// The suggestion in flight, for the text the last check found open.
+    _discover: Option<Task<()>>,
 }
 
 impl Document {
     pub fn new(
         name: &str,
         source: &str,
-        checker: Option<Rc<Checker>>,
+        checker: Option<Rc<Module>>,
         cx: &mut Context<Self>,
     ) -> Self {
         let state = match checker {
@@ -54,6 +73,9 @@ impl Document {
             state,
             checker,
             _check: None,
+            discovery: Discovery::Idle,
+            solver: Solver::default(),
+            _discover: None,
         };
         this.check_after(Duration::ZERO, cx);
         this
@@ -75,6 +97,10 @@ impl Document {
         &self.state
     }
 
+    pub fn discovery(&self) -> &Discovery {
+        &self.discovery
+    }
+
     /// Replace the text. Setting the text it already has changes nothing and
     /// notifies no one, which is what stops two views echoing each other.
     pub fn set_source(&mut self, source: SharedString, cx: &mut Context<Self>) {
@@ -92,10 +118,11 @@ impl Document {
             return;
         };
         self.state = CheckState::Pending;
+        self.forget_discovery();
         cx.notify();
         self._check = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(delay).await;
-            let Ok(source) = this.update(cx, |this, _| this.source.clone()) else {
+            let Ok((source, revision)) = this.update(cx, |this, _| this.text()) else {
                 return;
             };
             let outcome = checker
@@ -107,8 +134,63 @@ impl Document {
                     Ok(reply) => CheckState::Answered(reply),
                     Err(message) => CheckState::Failed(message),
                 };
+                if matches!(&this.state, CheckState::Answered(reply) if reply.is_open()) {
+                    this.discover(source, revision, cx);
+                }
                 cx.notify();
             });
         }));
+    }
+
+    /// The text and the revision it belongs to, which travel together.
+    fn text(&self) -> (SharedString, u64) {
+        (self.source.clone(), self.revision)
+    }
+
+    /// The text changed: a suggestion for the older text is worthless. A
+    /// query still running is cancelled by terminating its worker.
+    fn forget_discovery(&mut self) {
+        if matches!(self.discovery, Discovery::Pending) {
+            self.solver.discard();
+        }
+        self.discovery = Discovery::Idle;
+        self._discover = None;
+    }
+
+    /// Ask Z3 about `source`, which the checker has just found open. The
+    /// check was debounced, so this follows the same pause in typing.
+    fn discover(&mut self, source: SharedString, revision: u64, cx: &mut Context<Self>) {
+        self.discovery = Discovery::Pending;
+        let reply = self.solver.suggest(&source);
+        self._discover = Some(cx.spawn(async move |this, cx| {
+            let timeout = Box::pin(cx.background_executor().timer(SOLVE_TIMEOUT));
+            let outcome = match select(reply, timeout).await {
+                Either::Left((reply, _)) => {
+                    reply.unwrap_or_else(|_| Err("the solver worker stopped".to_owned()))
+                }
+                Either::Right(_) => Err(format!(
+                    "no answer within {} s; the solver was stopped",
+                    SOLVE_TIMEOUT.as_secs()
+                )),
+            };
+            let _ = this.update(cx, |this, cx| this.discovered(revision, outcome, cx));
+        }));
+    }
+
+    /// Take the solver's answer for `revision`, unless the text has moved on.
+    fn discovered(&mut self, revision: u64, outcome: Outcome, cx: &mut Context<Self>) {
+        if revision != self.revision {
+            return;
+        }
+        let answer = outcome.and_then(|json| Suggestion::parse(&json));
+        // A timeout, an abort or a failed solver leaves a module that must go.
+        if !matches!(&answer, Ok(reply) if !reply.solver_failed) {
+            self.solver.discard();
+        }
+        self.discovery = match answer {
+            Ok(reply) => Discovery::Answered(reply),
+            Err(message) => Discovery::Failed(message),
+        };
+        cx.notify();
     }
 }

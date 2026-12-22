@@ -14,7 +14,7 @@ use gpui_kit::{
 use lsp_types::{SemanticToken, SemanticTokenType, SemanticTokens, SemanticTokensLegend};
 use serde::Deserialize;
 
-use crate::checker::{Ask, Checker};
+use crate::module::{Ask, Module};
 
 /// The worker's kinds and the highlight-theme name each is painted with.
 const LEGEND: &[(&str, &str)] = &[
@@ -50,7 +50,7 @@ struct Reply {
 }
 
 struct WorkerTokens {
-    checker: Rc<Checker>,
+    checker: Rc<Module>,
 }
 
 impl DocumentRangeSemanticTokensProvider for WorkerTokens {
@@ -144,7 +144,7 @@ impl InputHighlighter for Unstyled {
 }
 
 /// Paint `editor` with the worker's tokens.
-pub fn install(editor: &mut EditorState, checker: Rc<Checker>, cx: &mut Context<EditorState>) {
+pub fn install(editor: &mut EditorState, checker: Rc<Module>, cx: &mut Context<EditorState>) {
     let unstyled: InputHighlighterFactory = Rc::new(|_| Some(Box::new(Unstyled)));
     editor.set_highlighter_factory(unstyled, cx);
     editor.lsp_mut().semantic_tokens_provider = Some(Rc::new(WorkerTokens { checker }));

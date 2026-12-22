@@ -16,9 +16,9 @@ use web_sys::console;
 use crate::{
     answer::AnswerEditor,
     area::{Area, AreaEnv, HEADER_HEIGHT},
-    checker::Checker,
     document::Document,
     editor::{Editor as _, EditorCtx, EditorTypes},
+    module::{CHECKER, Module},
     skin::Skin,
     source::SourceEditor,
     storage,
@@ -50,7 +50,7 @@ fn register_areas(env: AreaEnv, cx: &mut App) {
 
 impl Workspace {
     pub fn new(name: &str, source: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let checker = Checker::start().map(Rc::new).ok();
+        let checker = Module::start(CHECKER).map(Rc::new).ok();
         let document = cx.new(|cx| Document::new(name, source, checker.clone(), cx));
         let types = EditorTypes::default()
             .with::<SourceEditor>()

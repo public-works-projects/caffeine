@@ -1,6 +1,7 @@
-//! The answer editor: what the checker said about the document, or that it
-//! has not said yet.
+//! The answer editor: what the checker said about the document and, for an
+//! open goal, what Z3 suggested. It renders replies and decides nothing.
 
+mod discovery;
 mod open;
 
 use gpui_kit::{component::ActiveTheme, prelude::*, *};
@@ -44,7 +45,8 @@ impl Focusable for AnswerEditor {
 impl Render for AnswerEditor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let state = self.document.read(cx).state();
+        let document = self.document.read(cx);
+        let state = document.state();
         let (headline, color) = match state {
             CheckState::Pending => ("Checking…", theme.warning),
             CheckState::Answered(reply) if reply.checked => (reply.headline(), theme.success),
@@ -71,7 +73,9 @@ impl Render for AnswerEditor {
         match state {
             CheckState::Pending => pane.child(muted("Waiting for the Caffeine worker.", cx)),
             CheckState::Failed(message) => pane.child(message.clone()),
-            CheckState::Answered(reply) => pane.children(details(reply, cx)),
+            CheckState::Answered(reply) => pane
+                .children(details(reply, cx))
+                .children(discovery::discovery(document.discovery(), cx)),
         }
     }
 }

@@ -54,6 +54,11 @@ impl Reply {
         serde_json::from_str(json).map_err(|err| format!("unreadable reply: {err}"))
     }
 
+    /// An open goal: the text is well formed and a case is not proved.
+    pub fn is_open(&self) -> bool {
+        self.status == "open"
+    }
+
     /// The headline for the answer pane.
     pub fn headline(&self) -> &'static str {
         match (self.checked, self.status.as_str()) {

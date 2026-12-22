@@ -6,15 +6,17 @@
 
 mod answer;
 mod area;
-mod checker;
 mod commands;
 mod document;
 mod editor;
 mod layout;
+mod module;
 mod reply;
 mod skin;
+mod solver;
 mod source;
 mod storage;
+mod suggestion;
 mod theme;
 mod tokens;
 mod workspace;

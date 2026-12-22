@@ -1,16 +1,19 @@
-// The Caffeine worker: loads the Emscripten module and answers
-// { id, kind: "check" | "tokens", source } with { id, reply: "<json>" } or
+// A Caffeine worker. Its name picks the Emscripten module it hosts:
+// "checker" answers check and tokens, "solver" answers suggest. Either takes
+// { id, kind, source } and posts { id, reply: "<json>" } or
 // { id, failure: "<why>" }.
-import createChecker from "./checker.js";
-
-const entries = { check: "_caffeine_check", tokens: "_caffeine_tokens" };
 let loading = null;
 
+// Imported here rather than at the top, so onmessage is set before any wait.
+async function start() {
+  const { default: createModule } = await import(`./${self.name}.js`);
+  const module = await createModule();
+  postMessage({ ready: true });
+  return module;
+}
+
 function load() {
-  loading ??= createChecker().then((module) => {
-    postMessage({ ready: true });
-    return module;
-  });
+  loading ??= start();
   return loading;
 }
 
@@ -26,18 +29,20 @@ function ask(module, entry, source) {
 }
 
 onmessage = async ({ data: { id, kind, source } }) => {
-  const entry = entries[kind];
-  if (!entry) {
-    postMessage({ id, failure: `unknown request kind: ${kind}` });
-    return;
-  }
   try {
-    postMessage({ id, reply: ask(await load(), entry, source) });
+    const module = await load();
+    const entry = `_caffeine_${kind}`;
+    if (typeof module[entry] !== "function") {
+      postMessage({ id, failure: `unknown request kind: ${kind}` });
+      return;
+    }
+    postMessage({ id, reply: ask(module, entry, source) });
   } catch (error) {
-    // The module aborts on a Rust panic; start a fresh one for the next request.
+    // The module aborted. A checker starts afresh for the next request; the
+    // page throws a failed solver away with its worker.
     loading = null;
     postMessage({ id, failure: String(error?.message ?? error) });
   }
 };
 
-load().catch((error) => console.error("checker failed to load", error));
+load().catch((error) => console.error(`${self.name} failed to load`, error));

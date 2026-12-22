@@ -1,4 +1,4 @@
-//! The Web Worker that hosts the Caffeine module, seen from the interface.
+//! A Web Worker hosting one Caffeine module, seen from the interface.
 
 use std::{
     cell::{Cell, RefCell},
@@ -17,11 +17,17 @@ pub type Outcome = Result<String, String>;
 /// Requests awaiting a reply, by id. Dropping a receiver abandons its request.
 type Pending = Rc<RefCell<HashMap<u32, oneshot::Sender<Outcome>>>>;
 
-/// The entries of the Caffeine module.
+/// The module that answers every keystroke.
+pub const CHECKER: &str = "checker";
+/// The module with Z3 linked in.
+pub const SOLVER: &str = "solver";
+
+/// The entries of the modules: the checker has the first two, the solver the last.
 #[derive(Clone, Copy)]
 pub enum Ask {
     Check,
     Tokens,
+    Suggest,
 }
 
 impl Ask {
@@ -29,11 +35,13 @@ impl Ask {
         match self {
             Self::Check => "check",
             Self::Tokens => "tokens",
+            Self::Suggest => "suggest",
         }
     }
 }
 
-pub struct Checker {
+pub struct Module {
+    name: &'static str,
     worker: Worker,
     pending: Pending,
     next_id: Cell<u32>,
@@ -41,21 +49,23 @@ pub struct Checker {
     _on_error: Closure<dyn FnMut(ErrorEvent)>,
 }
 
-impl Checker {
-    /// Start `worker.js` as a module worker.
-    pub fn start() -> Result<Self, JsValue> {
+impl Module {
+    /// Start `worker.js` as a module worker; its name tells it what to load.
+    pub fn start(name: &'static str) -> Result<Self, JsValue> {
         let options = WorkerOptions::new();
         options.set_type(WorkerType::Module);
+        options.set_name(name);
         let worker = Worker::new_with_options("./worker.js", &options)?;
         let pending = Pending::default();
 
         let waiting = pending.clone();
-        let on_message = Closure::new(move |event: MessageEvent| deliver(&waiting, &event.data()));
+        let on_message =
+            Closure::new(move |event: MessageEvent| deliver(name, &waiting, &event.data()));
         worker.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
 
         let waiting = pending.clone();
         let on_error = Closure::new(move |event: ErrorEvent| {
-            let message = format!("worker failed: {}", event.message());
+            let message = format!("{name} worker failed: {}", event.message());
             console::error_1(&message.as_str().into());
             for (_, sender) in waiting.borrow_mut().drain() {
                 let _ = sender.send(Err(message.clone()));
@@ -64,6 +74,7 @@ impl Checker {
         worker.set_onerror(Some(on_error.as_ref().unchecked_ref()));
 
         Ok(Self {
+            name,
             worker,
             pending,
             next_id: Cell::new(1),
@@ -104,9 +115,12 @@ impl Checker {
     }
 }
 
-impl Drop for Checker {
+/// Dropping the client terminates the worker, whatever it is computing, and
+/// with it every request still waiting.
+impl Drop for Module {
     fn drop(&mut self) {
         self.worker.terminate();
+        console::log_1(&format!("studio-ui: {} worker terminated", self.name).into());
     }
 }
 
@@ -117,9 +131,9 @@ fn field(message: &JsValue, name: &str) -> Option<JsValue> {
 }
 
 /// Hand a worker message to whoever asked for it.
-fn deliver(pending: &Pending, message: &JsValue) {
+fn deliver(name: &str, pending: &Pending, message: &JsValue) {
     if field(message, "ready").is_some() {
-        console::log_1(&"studio-ui: worker reports the Caffeine module is loaded".into());
+        console::log_1(&format!("studio-ui: worker reports the {name} module is loaded").into());
         return;
     }
     let Some(id) = field(message, "id").and_then(|id| id.as_f64()) else {
@@ -140,7 +154,7 @@ fn deliver(pending: &Pending, message: &JsValue) {
         .chars()
         .take(400)
         .collect();
-    console::log_1(&format!("studio-ui: reply {id} {shown}").into());
+    console::log_1(&format!("studio-ui: {name} reply {id} {shown}").into());
     // The receiver is gone when newer text has superseded this request.
     let _ = sender.send(outcome);
 }
