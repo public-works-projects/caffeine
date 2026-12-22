@@ -18,7 +18,7 @@ impl Assumptions<'_> {
     }
 }
 
-pub(crate) fn attach(doc: &Document, value: &mut Value) {
+pub(crate) fn attach(doc: &Document, value: &mut Value, trace: &crate::trace::Trace) {
     let mut file = Assumptions::default();
     let mut by_name = BTreeMap::new();
     for d in &doc.decls {
@@ -54,7 +54,7 @@ pub(crate) fn attach(doc: &Document, value: &mut Value) {
             by_name.insert(proofs[i].name.as_str(), deps.clone());
         }
     }
-    crate::termination::attach(doc, value);
+    crate::termination::attach(doc, value, trace);
     value["warnings"] = json!(crate::warnings(doc, None));
     for (list, key) in [("specs", "name"), ("cases", "theorem")] {
         if let Some(rows) = value.get_mut(list).and_then(Value::as_array_mut) {

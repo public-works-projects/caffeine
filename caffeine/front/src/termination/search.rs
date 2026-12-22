@@ -1,16 +1,20 @@
 //! Untrusted R-TERM-02. Reconstruct explicit levels from the call table.
 //! [KraussHeller2009, §3] Remove strict calls, retaining every weak call
 //! for the next layer. The kernel checks the edited proof independently.
+mod attempts;
 mod multiset;
 mod support;
 
+use crate::trace::Trace;
 use caffeine_kernel::{
     syntax::{Level, Measure},
     termination::{Relation, decreases},
 };
+use serde_json::json;
 use support::{Table, bits};
 
 type Call = (usize, usize, Vec<Vec<Relation>>);
+type Layer = (Vec<Level>, Vec<usize>);
 
 const WORK: usize = 100_000;
 const MAX_MEMBERS: usize = 32;
@@ -33,18 +37,60 @@ struct Problem<'a> {
 
 // Each family gets its own allowance across all layers. Exhausting one
 // must not prevent a different kind of certificate from being tried.
-struct Budget(Option<usize>);
+struct Budget {
+    remaining: Option<usize>,
+    spent: usize,
+}
 
 impl Budget {
+    fn new(allowance: usize) -> Self {
+        Self {
+            remaining: Some(allowance),
+            spent: 0,
+        }
+    }
+
     fn spend(&mut self, units: usize) -> Option<()> {
-        self.0 = self.0?.checked_sub(units);
-        self.0.map(|_| ())
+        self.remaining = self.remaining?.checked_sub(units);
+        self.remaining?;
+        self.spent += units;
+        Some(())
     }
 }
 
-pub(super) fn propose(members: &[Vec<usize>], calls: &[Call]) -> Option<Vec<Measure>> {
+#[cfg(test)]
+fn propose(members: &[Vec<usize>], calls: &[Call]) -> Option<Vec<Measure>> {
+    propose_traced(members, calls, &Trace::disabled())
+}
+
+pub(super) fn propose_traced(
+    members: &[Vec<usize>],
+    calls: &[Call],
+    trace: &Trace,
+) -> Option<Vec<Measure>> {
+    let step = trace.start(
+        "measure_search",
+        json!({
+            "members":members.len(),"calls":calls.len(),
+            "limits":{"work_per_family":WORK,"presentation_work":WORK,
+                "members":MAX_MEMBERS,"calls":MAX_CALLS,"positions_per_member":MAX_PARAMETERS},
+        }),
+    );
+    let result = propose_checked(members, calls, trace);
+    match &result {
+        Ok(answer) => step.finish("ok", json!({"levels":answer[0].levels.len()})),
+        Err(miss) => step.finish(miss.outcome(), json!({"reason":miss.reason()})),
+    }
+    result.ok()
+}
+
+fn propose_checked(
+    members: &[Vec<usize>],
+    calls: &[Call],
+    trace: &Trace,
+) -> Result<Vec<Measure>, Miss> {
     if !valid_input(members, calls) {
-        return None;
+        return Err(Miss::InvalidInput);
     }
     let mut positions = members.to_vec();
     for indices in &mut positions {
@@ -57,29 +103,40 @@ pub(super) fn propose(members: &[Vec<usize>], calls: &[Call]) -> Option<Vec<Meas
         calls,
         tables,
     };
-    let answer = problem.solve(WORK).ok()?;
-    calls
-        .iter()
-        .all(|(a, b, rows)| decreases(&answer[*a], &answer[*b], rows))
-        .then_some(answer)
+    let answer = problem.solve(WORK, trace)?;
+    let step = trace.start("measure_validation", json!({"call_count":calls.len()}));
+    let mut compared = 0;
+    let accepted = calls.iter().all(|(a, b, rows)| {
+        compared += 1;
+        decreases(&answer[*a], &answer[*b], rows)
+    });
+    step.cost(json!({"comparisons":compared}));
+    step.finish(
+        if accepted { "accepted" } else { "rejected" },
+        json!({"accepted":accepted}),
+    );
+    accepted.then_some(answer).ok_or(Miss::InvalidProposal)
 }
 
 #[derive(Debug, PartialEq, Eq)]
 enum Miss {
+    InvalidInput,
     Exhausted,
     Incompatible,
     InvalidProposal,
 }
 
 impl Problem<'_> {
-    fn solve(&self, allowance: usize) -> Result<Vec<Measure>, Miss> {
+    fn solve(&self, allowance: usize, trace: &Trace) -> Result<Vec<Measure>, Miss> {
         let count = self.positions.len();
         // Along a cycle with no Smaller cell, even a strict multiset
         // step would require a drop in cardinality with no way back.
         let weak: Vec<_> = (0..self.calls.len())
             .filter(|&i| !self.tables[i].has_smaller())
             .collect();
-        if !weak.is_empty() && phase_ranks(self.calls, &weak, count).is_none() {
+        if !weak.is_empty()
+            && attempts::rank(self.calls, &weak, count, trace, "weak_precheck").is_none()
+        {
             return Err(Miss::Incompatible);
         }
         let mut result = vec![
@@ -90,19 +147,19 @@ impl Problem<'_> {
             count
         ];
         let mut residual: Vec<_> = (0..self.calls.len()).collect();
-        let mut budgets = std::array::from_fn(|_| Budget(Some(allowance)));
-        let mut presentation = Budget(Some(allowance));
+        let mut budgets = std::array::from_fn(|_| Budget::new(allowance));
+        let mut presentation = Budget::new(allowance);
         // Prepending a productive layer to any solution preserves it.
         // Each iteration removes at least one occurrence, so we need
         // neither a depth cutoff nor backtracking over earlier layers.
         loop {
-            if let Some(ranks) = phase_ranks(self.calls, &residual, count) {
+            if let Some(ranks) = attempts::rank(self.calls, &residual, count, trace, "residual") {
                 for (m, rank) in result.iter_mut().zip(ranks) {
                     m.rank = rank;
                 }
                 return Ok(result);
             }
-            let (levels, later) = self.layer(&residual, &mut budgets, &mut presentation)?;
+            let (levels, later) = self.layer(&residual, &mut budgets, &mut presentation, trace)?;
             for (m, level) in result.iter_mut().zip(levels) {
                 m.levels.push(level);
             }
@@ -115,34 +172,21 @@ impl Problem<'_> {
         residual: &[usize],
         budgets: &mut [Budget; 4],
         presentation: &mut Budget,
-    ) -> Result<(Vec<Level>, Vec<usize>), Miss> {
+        trace: &Trace,
+    ) -> Result<Layer, Miss> {
         if self.positions.iter().any(Vec::is_empty) {
             return Err(Miss::Incompatible);
         }
         let kinds = [Kind::Param, Kind::Max, Kind::Min, Kind::Multiset];
         for (kind, budget) in kinds.into_iter().zip(&mut *budgets) {
-            if budget.0.is_none() {
-                continue;
-            }
-            let candidate = match kind {
-                Kind::Multiset => self.multiset(residual, budget),
-                _ => self.cover(residual, kind, budget),
-            };
-            if let Some(masks) = candidate {
-                let levels = self.levels(kind, &masks);
-                let later = self
-                    .remaining(residual, &levels)
-                    .ok_or(Miss::InvalidProposal)?;
-                if let Some(focus) = self.focused(residual, &masks, presentation) {
-                    let shorter = self.levels(kind, &focus);
-                    if self.remaining(residual, &shorter).as_ref() == Some(&later) {
-                        return Ok((shorter, later));
-                    }
-                }
-                return Ok((levels, later));
+            if budget.remaining.is_some()
+                && let Some(candidate) =
+                    self.try_family(kind, residual, budget, presentation, trace)?
+            {
+                return Ok(candidate);
             }
         }
-        if budgets.iter().any(|b| b.0.is_none()) {
+        if budgets.iter().any(|b| b.remaining.is_none()) {
             Err(Miss::Exhausted)
         } else {
             Err(Miss::Incompatible)

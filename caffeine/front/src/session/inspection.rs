@@ -6,6 +6,7 @@ mod source;
 use super::progress::{self, Progress};
 use super::suggestions::{Edit, suggest_case};
 use super::{CloseCase, Document, Solver, check, close_cases, forward, parse, query, recursive};
+use crate::trace::Trace;
 use serde_json::{Value, json};
 use source::Insertion;
 use std::collections::VecDeque;
@@ -51,6 +52,7 @@ impl EditTarget {
 }
 
 pub(super) struct Inspection<'a> {
+    trace: &'a Trace,
     submitted: &'a Document,
     submitted_source: &'a str,
     working: String,
@@ -64,8 +66,15 @@ pub(super) struct Inspection<'a> {
 }
 
 impl<'a> Inspection<'a> {
-    pub(super) fn new(submitted: &'a Document, source: &'a str, limit: u32, suggest: bool) -> Self {
+    pub(super) fn new(
+        submitted: &'a Document,
+        source: &'a str,
+        limit: u32,
+        suggest: bool,
+        trace: &'a Trace,
+    ) -> Self {
         Self {
+            trace,
             submitted,
             submitted_source: source,
             working: source.to_owned(),
@@ -107,9 +116,13 @@ impl<'a> Inspection<'a> {
         has_more: bool,
         solver: &mut Solver<'_>,
     ) -> Result<bool, String> {
-        let mut doc = parse(&self.working)?;
+        self.trace.case(None);
+        let step = self.trace.start("goals", json!({"theorem":name}));
+        let mut doc = parse(&self.working).inspect_err(|e| step.reject(e))?;
         let cases = close_cases(&doc.decls, name)
-            .map_err(|e| crate::diagnostic("input", &self.working, e))?;
+            .map_err(|e| crate::diagnostic("input", &self.working, e))
+            .inspect_err(|e| step.reject(e))?;
+        step.finish("ok", json!({"arms":cases.len()}));
         let start = self.previews.len();
         let mut pending: VecDeque<_> = cases.into_iter().map(|case| (case, start)).collect();
         let mut unblocked = true;
@@ -118,7 +131,12 @@ impl<'a> Inspection<'a> {
             if self.previews.len() != revision {
                 // Reparse before considering a sibling so its offsets and
                 // validated use positions still refer to one source revision.
-                case = find_arm(&doc, &case)?;
+                self.trace.case(Some(self.pages.len()));
+                let step = self
+                    .trace
+                    .start("refresh", json!({"theorem":name,"arm":case.goal.case}));
+                case = find_arm(&doc, &case).inspect_err(|e| step.reject(e))?;
+                step.finish("ok", Value::Null);
             }
             match self.arm(&mut doc, case, has_more, solver, shared_edit) {
                 ArmResult::Done(complete) => unblocked &= complete,
@@ -143,9 +161,13 @@ impl<'a> Inspection<'a> {
         mut contingent: bool,
     ) -> ArmResult {
         loop {
+            self.trace.case(Some(self.pages.len()));
             // A replay budget failure is not a final-goal search. No facts,
             // offers, or source slots beyond the failed transition are usable.
             if let Some(pos) = case.interrupted_at {
+                self.trace
+                    .start("prefix_replay", json!({"line":pos.line}))
+                    .finish("exhausted", Value::Null);
                 let mut page = self.page(doc, &case, &query::Query::default(), contingent);
                 page["source_range"] = json!(
                     decrease::use_span(&self.working, doc, pos)
@@ -201,10 +223,29 @@ impl<'a> Inspection<'a> {
     }
 
     fn query(&self, doc: &Document, case: &mut CloseCase) -> query::Query {
-        let plan = recursive::plan(&self.working, doc, &case.goal, case.needs_search);
-        forward::offers(doc, &mut case.goal, &plan.targets)
+        let plan = recursive::plan(
+            &self.working,
+            doc,
+            &case.goal,
+            case.needs_search,
+            self.trace,
+        );
+        let step = self.trace.start(
+            "query",
+            json!({"needs_search":case.needs_search,"candidates":plan.calls.len()}),
+        );
+        let q = forward::offers(doc, &mut case.goal, &plan.targets)
             .and_then(|()| query::prepare(doc, &case.goal, self.limit, plan))
-            .unwrap_or_else(query::Query::unavailable)
+            .unwrap_or_else(query::Query::unavailable);
+        step.finish(
+            if q.script.is_empty() {
+                "unavailable"
+            } else {
+                "ok"
+            },
+            json!({"bytes":q.script.len()}),
+        );
+        q
     }
 
     fn suggest(
@@ -221,7 +262,7 @@ impl<'a> Inspection<'a> {
             .find(|s| s.matches(&case.goal))
             .ok_or("Missing source span for this case")?
             .insert;
-        let edit = suggest_case(&self.working, doc, case, q, page, solver)?;
+        let edit = suggest_case(&self.working, doc, case, q, page, solver, self.trace)?;
         self.advance(doc, case, edit, EditTarget::Slot(target))
     }
 
@@ -233,12 +274,19 @@ impl<'a> Inspection<'a> {
         target: EditTarget,
     ) -> Result<(Progress, Vec<CloseCase>), String> {
         let (EditTarget::Slot(at) | EditTarget::Decrease(at)) = target;
+        let step = self
+            .trace
+            .start("edit_replay", json!({"offset":at,"steps":edit.steps}));
         let insertion = Insertion::read(&self.working, &edit.source, at)
-            .ok_or("The proposed working was not an insertion at this goal.")?;
-        let proposed = parse(&edit.source)?;
-        let cases =
-            close_cases(&proposed.decls, &case.goal.theorem).map_err(|error| error.message)?;
-        let progress = target.progress(case, &proposed, &cases, &edit.source, insertion)?;
+            .ok_or("The proposed working was not an insertion at this goal.")
+            .inspect_err(|e| step.reject(e))?;
+        let proposed = parse(&edit.source).inspect_err(|e| step.reject(e))?;
+        let cases = close_cases(&proposed.decls, &case.goal.theorem)
+            .map_err(|error| error.message)
+            .inspect_err(|e| step.reject(e))?;
+        let progress = target
+            .progress(case, &proposed, &cases, &edit.source, insertion)
+            .inspect_err(|e| step.reject(e))?;
         let next = match progress {
             Progress::SameArm(index) => Some(&cases[index]),
             // Each arm retains the effects of the shared prefix.
@@ -252,6 +300,7 @@ impl<'a> Inspection<'a> {
                         "The decrease did not check from the current proof prefix."
                     }
                 };
+                step.finish("rejected", json!({"error":message}));
                 return Err(message.into());
             }
         };
@@ -263,6 +312,13 @@ impl<'a> Inspection<'a> {
             .take(count)
             .cloned()
             .collect();
+        self.trace.edit(
+            at,
+            &edit.source[at..insertion.forward(at)],
+            source::original(&self.insertions, at),
+            step.id(),
+        );
+        step.finish("accepted", json!({"arms":cases.len()}));
         self.previews.push((self.pages.len(), effects));
         self.insertions.push(insertion);
         self.decrease_edits += usize::from(matches!(target, EditTarget::Decrease(_)));
@@ -271,13 +327,35 @@ impl<'a> Inspection<'a> {
         Ok((progress, cases))
     }
 
+    pub(super) fn into_pages(self) -> Vec<Value> {
+        self.pages
+    }
+
     pub(super) fn finish(
         mut self,
         source: &str,
         selected: Option<&str>,
     ) -> Result<(Vec<Value>, Option<String>), String> {
+        self.trace.case(None);
         let mut proposal = None;
-        if self.working != source && check(&parse(&self.working)?.decls, selected).is_ok() {
+        if self.working != source {
+            let step = self
+                .trace
+                .start("proposal_replay", json!({"selected":selected}));
+            let doc = match parse(&self.working) {
+                Ok(doc) => doc,
+                Err(error) => {
+                    step.reject(&error);
+                    self.trace.interrupted(self.pages);
+                    return Err(error);
+                }
+            };
+            let checked = check(&doc.decls, selected);
+            if let Err(error) = checked {
+                step.finish("rejected", json!({"error":error.message}));
+                return Ok((self.pages, None));
+            }
+            step.finish("checked", json!({"edits":self.insertions.len()}));
             for (index, effects) in self.previews {
                 self.pages[index]["preview_effects"] = json!(effects);
             }

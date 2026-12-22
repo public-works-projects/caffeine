@@ -16,6 +16,9 @@ pub(super) struct Candidate {
     pub line: String,
     pub prerequisites: Vec<String>,
     pub events: Vec<usize>,
+    // Speculative source tuples can draw on events that were not translated directly.
+    pub inferred_events: Vec<usize>,
+    pub source: &'static str,
 }
 
 pub(super) struct Candidates<'a> {
@@ -227,7 +230,13 @@ impl<'a> Candidates<'a> {
             prerequisites: vec![],
             fact: fact.into(),
             line,
+            source: if events.is_empty() {
+                "ground"
+            } else {
+                "solver"
+            },
             events,
+            inferred_events: vec![],
         });
     }
 }

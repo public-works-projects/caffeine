@@ -1,5 +1,8 @@
 //! Place proposed measures using the parsed byte ranges of the proof headers.
-use crate::parser::{self, Document};
+use crate::{
+    parser::{self, Document},
+    trace::Trace,
+};
 use caffeine_kernel::{CheckFailure, check_detailed};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, ops::Range};
@@ -17,7 +20,7 @@ pub(super) struct Proposals<'a> {
 }
 
 impl<'a> Proposals<'a> {
-    pub(super) fn new(doc: &Document, source: &'a str) -> Self {
+    pub(super) fn new(doc: &Document, source: &'a str, trace: &Trace) -> Self {
         let newline = if source.contains("\r\n") {
             "\r\n"
         } else if source.contains('\r') && !source.contains('\n') {
@@ -25,10 +28,17 @@ impl<'a> Proposals<'a> {
         } else {
             "\n"
         };
+        let step = trace.start("termination_check", json!({"target":null}));
+        let status = check_status(doc);
+        let all_checked = status == "checked";
+        step.finish(
+            if all_checked { "accepted" } else { "rejected" },
+            json!({"status":status,"checked":all_checked}),
+        );
         Self {
             source,
             newline,
-            all_checked: check_detailed(&doc.decls, None).is_ok(),
+            all_checked,
             edits: Vec::new(),
         }
     }
@@ -37,7 +47,26 @@ impl<'a> Proposals<'a> {
         &mut self,
         doc: &Document,
         lines: &BTreeMap<&str, String>,
+        trace: &Trace,
     ) -> Option<String> {
+        let step = trace.start("measure_edit", json!({"member_count":lines.len()}));
+        let ranges: BTreeMap<_, _> = lines
+            .keys()
+            .map(|&name| (name, doc.measure_slots.get(name)))
+            .collect();
+        let updated = self.group_edits(doc, lines).and_then(|mut edits| {
+            let updated = apply(self.source, &mut edits)?;
+            self.edits.extend(edits);
+            Some(updated)
+        });
+        step.finish(
+            if updated.is_some() { "ok" } else { "skipped" },
+            json!({"lines":lines,"ranges":ranges,"changed":updated.is_some()}),
+        );
+        updated
+    }
+
+    fn group_edits(&self, doc: &Document, lines: &BTreeMap<&str, String>) -> Option<Vec<Edit>> {
         let mut edits = Vec::new();
         for (&name, line) in lines {
             let range = doc.measure_slots.get(name)?.clone();
@@ -51,14 +80,26 @@ impl<'a> Proposals<'a> {
                 edits.push(Edit { range, replacement });
             }
         }
-        let updated = apply(self.source, &mut edits)?;
-        self.edits.extend(edits);
-        Some(updated)
+        Some(edits)
     }
 
-    pub(super) fn finish(mut self, value: &mut Value) {
+    pub(super) fn finish(mut self, value: &mut Value, trace: &Trace) {
+        let edit_count = self.edits.len();
         let edited = apply(self.source, &mut self.edits);
-        let status = edited.as_deref().map(edited_status);
+        let status = edited.as_deref().map(|source| {
+            trace.advance();
+            let step = trace.start("termination_replay", json!({"edit_count":edit_count}));
+            let status = edited_status(source);
+            step.finish(
+                if status == "checked" {
+                    "accepted"
+                } else {
+                    "rejected"
+                },
+                json!({"status":status,"checked":status == "checked"}),
+            );
+            status
+        });
         value["edited"] = json!(edited);
         value["edited_status"] = json!(status);
         value["edited_checked"] = json!(status.map(|status| status == "checked"));
@@ -116,6 +157,10 @@ fn edited_status(source: &str) -> &'static str {
     let Ok(doc) = parser::parse(source) else {
         return "input-error";
     };
+    check_status(&doc)
+}
+
+fn check_status(doc: &Document) -> &'static str {
     match check_detailed(&doc.decls, None) {
         Ok(_) => "checked",
         Err(CheckFailure::Open(_)) => "open",

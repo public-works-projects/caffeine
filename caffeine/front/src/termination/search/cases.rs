@@ -98,8 +98,23 @@ fn running_out_of_work_is_inconclusive() {
         calls: &calls,
         tables,
     };
-    assert_eq!(problem.solve(1), Err(Miss::Exhausted));
-    assert!(problem.solve(WORK).is_ok());
+    let trace = Trace::default();
+    assert_eq!(problem.solve(1, &trace), Err(Miss::Exhausted));
+    let mut reply = json!({});
+    trace.attach(&mut reply);
+    let steps = reply["trace"]["steps"].as_array().unwrap();
+    let denied: Vec<_> = steps
+        .iter()
+        .filter(|step| step["outcome"] == "exhausted")
+        .collect();
+    assert_eq!(denied.len(), 4);
+    assert!(
+        denied
+            .iter()
+            .all(|step| step["input"]["work_remaining"] == 1
+                && step["cost"]["work"]["units"].as_u64().unwrap() <= 1)
+    );
+    assert!(problem.solve(WORK, &Trace::disabled()).is_ok());
 }
 
 #[test]
@@ -115,11 +130,12 @@ fn a_strict_witness_needs_support_across_parallel_calls() {
 
 #[test]
 fn exact_spend_is_distinct_from_a_denied_request() {
-    let mut budget = Budget(Some(5));
+    let mut budget = Budget::new(5);
     assert_eq!(budget.spend(5), Some(()));
-    assert_eq!(budget.0, Some(0));
+    assert_eq!(budget.remaining, Some(0));
     assert_eq!(budget.spend(1), None);
-    assert_eq!(budget.0, None);
+    assert_eq!(budget.remaining, None);
+    assert_eq!(budget.spent, 5);
 }
 
 #[test]

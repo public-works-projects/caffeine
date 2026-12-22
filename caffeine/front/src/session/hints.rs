@@ -1,5 +1,6 @@
 //! Advisory matches only. Reparse and replay every proposed source edit.
 use crate::parser::{self, Document, Slot};
+use crate::trace::Trace;
 use caffeine_discovery::SExpr;
 use caffeine_kernel::{
     Obligation, close_cases,
@@ -13,6 +14,7 @@ mod partial;
 mod terms;
 #[cfg(test)]
 mod tests;
+mod trials;
 
 use bindings::{Evidence, Kind, decode, ordered};
 use candidates::{Candidate, Candidates};
@@ -105,14 +107,6 @@ fn uses_before(lines: &[ProofLine], check: Option<usize>) -> Option<Vec<&Use>> {
     Some(lines[..end].iter().filter_map(ProofLine::as_use).collect())
 }
 
-fn replay(source: &str, slot: &Slot, candidates: &[Candidate]) -> Option<bool> {
-    let lines = candidates
-        .iter()
-        .flat_map(|item| item.prerequisites.iter().chain([&item.line]).cloned())
-        .collect::<Vec<_>>();
-    replay_lines(source, slot, &lines)
-}
-
 pub(super) fn replay_lines(source: &str, slot: &Slot, lines: &[String]) -> Option<bool> {
     let text = parser::insert(source, slot, lines);
     let doc = parser::parse(&text).ok()?;
@@ -130,7 +124,7 @@ pub(super) fn replay_lines(source: &str, slot: &Slot, lines: &[String]) -> Optio
 }
 
 pub fn complete_without_search(source: &str, slot: &Slot) -> bool {
-    replay(source, slot, &[]) == Some(true)
+    replay_lines(source, slot, &[]) == Some(true)
 }
 
 fn reachable<'a>(
@@ -163,7 +157,7 @@ pub(super) fn propose(
     let mut q = super::query::Query::default();
     q.order.clone_from(order);
     q.allowed.clone_from(allowed);
-    from_query(source, doc, slot, goal, events, &q)
+    from_query(source, doc, slot, goal, events, &q, &Trace::default())
 }
 
 pub(super) fn from_query(
@@ -173,6 +167,7 @@ pub(super) fn from_query(
     goal: &Obligation,
     events: &[String],
     q: &super::query::Query,
+    trace: &Trace,
 ) -> Search {
     let order = &q.order;
     let allowed = &q.allowed;
@@ -191,33 +186,51 @@ pub(super) fn from_query(
             line: call.line.clone(),
             prerequisites: call.prerequisites.clone(),
             events: vec![],
+            inferred_events: vec![],
+            source: "finite",
         }));
-    let trace = reachable(events, &hints, &mut search);
+    let evidence = reachable(events, &hints, &mut search);
     hints.skolems(
-        ordered(&trace, Kind::Skolem, order, &mut search),
+        ordered(&evidence, Kind::Skolem, order, &mut search),
         &mut search,
     );
-    hints.substitutions(ordered(&trace, Kind::Der, order, &mut search), &mut search);
-    partial::requested(&mut hints, &trace, &mut search);
+    hints.substitutions(
+        ordered(&evidence, Kind::Der, order, &mut search),
+        &mut search,
+    );
+    partial::requested(&mut hints, &evidence, &mut search);
     hints.ground_facts(&mut search);
-    if let Some(retained) = minimize(source, slot, std::mem::take(&mut hints.lines), &mut search) {
-        let kept = retained
-            .iter()
-            .map(|item| item.fact.as_str())
-            .collect::<BTreeSet<_>>();
-        search.unused_allows = Some(unused_allows(slot, allowed, &kept, &q.plan.targets));
-        let aliases = hints.aliases(&retained);
-        let lines = retained
-            .into_iter()
-            .flat_map(|item| item.prerequisites.into_iter().chain([item.line]))
-            .collect();
-        search.proposal = Some(Proposal { lines, aliases });
+    if let Some(retained) = trials::minimize(
+        source,
+        slot,
+        std::mem::take(&mut hints.lines),
+        &mut search,
+        trace,
+    ) {
+        record_proposal(&mut search, &hints, retained, slot, q);
     }
     search.unused_events.sort_by_key(|event| event.index);
     search
         .untranslatable_events
         .sort_by_key(|event| event.index);
     search
+}
+
+fn record_proposal(
+    search: &mut Search,
+    hints: &Candidates<'_>,
+    retained: Vec<Candidate>,
+    slot: &Slot,
+    q: &super::query::Query,
+) {
+    let kept = retained.iter().map(|item| item.fact.as_str()).collect();
+    search.unused_allows = Some(unused_allows(slot, &q.allowed, &kept, &q.plan.targets));
+    let aliases = hints.aliases(&retained);
+    let lines = retained
+        .into_iter()
+        .flat_map(|item| item.prerequisites.into_iter().chain([item.line]))
+        .collect();
+    search.proposal = Some(Proposal { lines, aliases });
 }
 
 fn unused_allows(
@@ -238,61 +251,4 @@ fn unused_allows(
         })
         .cloned()
         .collect()
-}
-
-// Remove instances before their binders. A trial with an out-of-scope
-// witness fails replay, so it cannot justify deleting its introduction.
-fn minimize(
-    source: &str,
-    slot: &Slot,
-    lines: Vec<Candidate>,
-    search: &mut Search,
-) -> Option<Vec<Candidate>> {
-    let mut lines = if replay(source, slot, &lines) == Some(true) {
-        lines
-    } else {
-        recover(source, slot, lines, search)?
-    };
-    for i in (0..lines.len()).rev() {
-        let removed = lines.remove(i);
-        if replay(source, slot, &lines) == Some(true) {
-            search.unused(removed.events, "unneeded_for_replay");
-        } else {
-            lines.insert(i, removed);
-        }
-    }
-    Some(lines)
-}
-
-fn recover(
-    source: &str,
-    slot: &Slot,
-    lines: Vec<Candidate>,
-    search: &mut Search,
-) -> Option<Vec<Candidate>> {
-    let mut possible = Vec::new();
-    let mut remaining = lines.into_iter();
-    for line in remaining.by_ref() {
-        possible.push(line);
-        match replay(source, slot, &possible) {
-            Some(true) => {
-                for skipped in remaining {
-                    search.unused(skipped.events, "unneeded_for_replay");
-                }
-                return Some(possible);
-            }
-            Some(false) => {}
-            None => {
-                let rejected = possible.pop().expect("the candidate was just inserted");
-                search.untranslatable(rejected.events, "use_rejected");
-            }
-        }
-    }
-    if possible.is_empty() && complete_without_search(source, slot) {
-        return Some(possible);
-    }
-    for item in possible {
-        search.unused(item.events, "no_checked_proposal");
-    }
-    None
 }

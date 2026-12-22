@@ -6,7 +6,7 @@ mod tests;
 
 pub use scope::scope_source;
 
-use crate::{diagnostics::failure_fields, parser, session};
+use crate::{diagnostics::failure_fields, parser, session, trace::Trace};
 use caffeine_discovery::Observation;
 use caffeine_kernel::{CheckFailure, Report, check_detailed};
 use serde_json::{Value, json};
@@ -21,7 +21,7 @@ pub fn check_source(source: &str) -> String {
         Ok(reports) => checked(&reports),
         Err(failure) => rejected(failure),
     };
-    crate::assumptions::attach(&doc, &mut result);
+    crate::assumptions::attach(&doc, &mut result, &Trace::disabled());
     result.to_string()
 }
 
@@ -54,7 +54,8 @@ pub fn suggest_source(
     mut solve: impl FnMut(String) -> Result<Observation, String>,
 ) -> String {
     let mut failed = false;
-    let mut reply = session::run_with_solver(source, true, |script| {
+    let trace = Trace::default();
+    let mut reply = session::profiled(source, &trace, &mut |script| {
         solve(script).inspect_err(|_| failed = true)
     })
     .unwrap_or_else(|error| {
@@ -75,6 +76,7 @@ pub fn suggest_source(
     });
     // A browser host must discard a poisoned solver module. A normal
     // unknown result or an insufficient set of hints is not a host failure.
+    trace.attach(&mut reply);
     reply["solver_failed"] = json!(failed);
     reply.to_string()
 }
@@ -82,18 +84,23 @@ pub fn suggest_source(
 /// Return typed call comparisons and editable decrease proposals. This
 /// operation checks the combined edit separately and never runs discovery.
 pub fn termination_source(source: &str) -> String {
-    match parser::parse(source) {
+    let trace = Trace::default();
+    let step = trace.start("parse", json!({"bytes":source.len()}));
+    let parsed = parser::parse(source);
+    step.finish(if parsed.is_ok() { "ok" } else { "rejected" }, Value::Null);
+    let mut reply = match parsed {
         Err(e) => json!({
             "error":{"line":e.pos.line,"column":e.pos.column,"message":e.message},
             "edited":null,"edited_checked":null,"edited_status":null,"groups":[]
         }),
         Ok(doc) => {
             let mut value = json!({"error":null});
-            crate::termination::attach_source(&doc, source, &mut value);
+            crate::termination::attach_source(&doc, source, &mut value, &trace);
             value
         }
-    }
-    .to_string()
+    };
+    trace.attach(&mut reply);
+    reply.to_string()
 }
 
 /// Describe an existing worker trace for inspection without running a
