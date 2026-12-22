@@ -16,7 +16,7 @@ pub extern "C" fn caffeine_alloc(len: usize) -> *mut u8 {
 ///
 /// # Safety
 /// `ptr` must come from `caffeine_alloc(len)` and must not be used again.
-pub unsafe fn reply(ptr: *mut u8, len: usize, answer: fn(&str) -> String) -> *mut c_char {
+pub unsafe fn reply(ptr: *mut u8, len: usize, answer: impl FnOnce(&str) -> String) -> *mut c_char {
     // SAFETY: the caller passes back the allocation made by `caffeine_alloc(len)`.
     let bytes = unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len)) };
     let json = answer(&String::from_utf8_lossy(&bytes));
