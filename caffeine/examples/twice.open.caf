@@ -2,14 +2,18 @@ sort A
 function f(A) -> A
 predicate P(A)
 
-rule step(x: A) {
+spec step(x: A) {
     P(x) implies P(f(x))
     trigger P(x)
 }
 
-theorem twice(a: A) {
+postulate step
+
+spec twice(a: A) {
     h: P(a)
     show P(f(f(a)))
-
+}
+proof twice {
+    allow step
     close
 }

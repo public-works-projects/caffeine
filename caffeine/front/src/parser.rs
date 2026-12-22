@@ -74,6 +74,7 @@ pub fn parse(source: &str) -> Result<Document, Error> {
         snapshots::attach(&mut parser.document, source);
     }
     parser.document.synthetic_decls = parser.scalars.declare(&mut parser.document.decls);
+    crate::elaborate::prepare(&mut parser.document)?;
     Ok(parser.document)
 }
 

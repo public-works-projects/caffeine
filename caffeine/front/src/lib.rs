@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 
+mod assumptions;
+mod elaborate;
 pub mod parser;
 pub mod service;
 pub mod session;

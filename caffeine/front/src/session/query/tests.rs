@@ -27,12 +27,23 @@ rule global(x: A) {
 theorem demo(x: A) {
     h: P(x)
     show P(x)
+    allow global
     close
 }",
         "demo",
     );
-    assert_eq!(query.origins, ["Axiom global", "Premise h", "Negated goal"]);
-    assert_eq!(query.aliases, ["Axiom global · binder x → x_"]);
+    assert_eq!(
+        query.origins,
+        [
+            "allow global at line 10 · global",
+            "Premise h",
+            "Negated goal"
+        ]
+    );
+    assert_eq!(
+        query.aliases,
+        ["allow global at line 10 · global · binder x → x_"]
+    );
     assert!(
         query
             .display
@@ -61,6 +72,7 @@ rule r(x: A) {
 }
 theorem demo() {
     show false
+    allow r
     close
 }",
         "demo",
@@ -131,4 +143,78 @@ theorem {
     let q = lower_example(source, name);
     assert!(q.script.contains(":qid |#17|"), "{}", q.script);
     assert!(q.warnings.iter().any(|s| s.contains("Numeric quantifier")));
+}
+
+#[test]
+fn named_instances_are_conditional_and_do_not_enable_triggers() {
+    let src = "sort A
+predicate P(A)
+predicate Q(A)
+spec step(x: A) {
+    h: P(x)
+    show Q(x)
+}
+postulate step
+spec t(a: A) { Q(a) }
+proof t {
+    use step(a)
+    close
+}";
+    let q = lower_example(src, "t");
+    assert_eq!(
+        assertions(&q.script),
+        ["(assert (=> (P a) (Q a)))", "(assert (not (Q a)))"]
+    );
+    assert_eq!(q.origins, ["use step at line 11", "Negated goal"]);
+    assert!(caffeine_kernel::check(&parser::parse(src).unwrap().decls, None).is_err());
+    let more = src.replace(
+        "spec t",
+        "sort Real\nconstant extra: A\nrule unrelated() { false }\nspec t",
+    );
+    assert_eq!(q.script, lower_example(&more, "t").script);
+}
+
+#[test]
+fn allowing_a_proof_never_imports_its_justification() {
+    let src = "sort A
+predicate P(A)
+rule base(x: A) { P(x) }
+theorem via(x: A) {
+    show P(x)
+    use base(x)
+    close
+}
+theorem t(y: A) {
+    show P(y)
+    allow via
+    close
+}";
+    let q = lower_example(src, "t");
+    assert!(q.script.contains(":qid via"));
+    assert!(!q.script.contains("base"));
+    assert!(caffeine_kernel::check(&parser::parse(src).unwrap().decls, None).is_err());
+    let shadow = src.replace("theorem t", "constant x_: A\ntheorem t");
+    assert_eq!(q.script, lower_example(&shadow, "t").script);
+}
+
+#[test]
+fn definitions_require_one_explicit_instance_per_computation() {
+    let src = "sort A
+def id(x: A) -> A { id(x) = x }
+theorem t(a: A) {
+    show id(a) = a
+    allow id
+    close
+}";
+    let q = lower_example(src, "t");
+    assert!(q.script.contains(":qid id_eq"));
+    assert!(q.script.contains(":pattern ((id "));
+    assert!(caffeine_kernel::check(&parser::parse(src).unwrap().decls, None).is_err());
+    let used = src.replace("allow id", "use id(a)");
+    assert!(caffeine_kernel::check(&parser::parse(&used).unwrap().decls, None).is_ok());
+    let q = lower_example(&used, "t");
+    assert_eq!(
+        assertions(&q.script),
+        ["(assert (= (id a) a))", "(assert (not (= (id a) a)))"]
+    );
 }
