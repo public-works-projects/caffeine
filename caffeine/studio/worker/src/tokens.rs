@@ -178,7 +178,7 @@ mod tests {
     /// reserves them; this file names none of them.
     #[test]
     fn the_words_of_the_new_forms_are_keywords() {
-        let source = "spec s() { true }\nproof s { decreases rank 0\n allow s\n cases x { } }\n\
+        let source = "spec s() { true }\nproof s { decreases rank 0\n allow s\n match x { } }\n\
                       postulate p\ntodo t\ndefined f by g\n";
         let reply: Value = serde_json::from_str(&tokens_json(source)).unwrap();
         let lines: Vec<&str> = source.lines().collect();
@@ -196,7 +196,7 @@ mod tests {
             "decreases",
             "rank",
             "allow",
-            "cases",
+            "match",
             "postulate",
             "todo",
             "defined",
