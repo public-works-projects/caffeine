@@ -71,11 +71,21 @@ pub struct VisibleFact {
     pub origin: FactOrigin,
 }
 
+/// An unproved decrease at a particular recursive use.
+#[derive(Debug)]
+pub struct VisibleDecrease {
+    pub text: String,
+    pub pos: Pos,
+    /// Arm name when this goal is shown at a split's join.
+    pub arm: Option<String>,
+}
+
 #[derive(Debug)]
 pub struct ProofScope {
     pub path: Vec<String>,
     pub facts: Vec<VisibleFact>,
     pub goals: Vec<String>,
+    pub decreases: Vec<VisibleDecrease>,
     /// When present, the first goal is this intermediate check.
     pub check: Option<usize>,
     /// A failed transition leaves the last successful prefix visible.

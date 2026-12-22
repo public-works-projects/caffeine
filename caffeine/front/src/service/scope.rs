@@ -47,15 +47,22 @@ fn inspect(source: &str, offset: usize) -> Result<Option<Value>, Error> {
         .into_iter()
         .map(|fact| fact_json(source, &doc, &point.theorem, &point.path, fact))
         .collect::<Vec<_>>();
-    let goals = scope
-        .goals
-        .into_iter()
-        .enumerate()
-        .map(|(i, text)| match (i, scope.check) {
-            (0, Some(index)) => json!({"kind":"statement","text":text,"check_index":index}),
-            _ => json!({"kind":"goal","text":text}),
-        })
-        .collect::<Vec<_>>();
+    let decreases = scope.decreases.into_iter().filter_map(|goal| {
+        let use_span = stopped(source, &doc, goal.pos)?;
+        (use_span.start <= offset).then(
+            || json!({"kind":"decrease","text":goal.text,"span":range(use_span),"arm":goal.arm}),
+        )
+    });
+    let result_goals =
+        scope
+            .goals
+            .into_iter()
+            .enumerate()
+            .map(|(i, text)| match (i, scope.check) {
+                (0, Some(index)) => json!({"kind":"statement","text":text,"check_index":index}),
+                _ => json!({"kind":"goal","text":text}),
+            });
+    let goals = decreases.chain(result_goals).collect::<Vec<_>>();
     let allows = point
         .allows
         .into_iter()
@@ -66,20 +73,20 @@ fn inspect(source: &str, offset: usize) -> Result<Option<Value>, Error> {
         "span": range(point.span), "scope_span": range(point.scope_span),
         "facts": facts, "goals": goals, "allows": allows,
         "error": scope.error,
-        "error_span": scope.error_pos.and_then(|pos| stopped(source, &doc, pos)),
+        "error_span": scope.error_pos.and_then(|pos| stopped(source, &doc, pos)).map(range),
     })))
 }
 
 // Report the stopped statement even when the cursor is in another block.
 // Headers and structural errors can instead identify a single token.
-fn stopped(source: &str, doc: &parser::Document, pos: Pos) -> Option<Value> {
+fn stopped(source: &str, doc: &parser::Document, pos: Pos) -> Option<Range<usize>> {
     let token = parser::token_range(source, pos)?;
     let span = doc
         .point_at(token.start)
         .map(|p| p.span)
         .filter(|s| !s.is_empty())
         .unwrap_or(token);
-    Some(range(span))
+    Some(span)
 }
 
 fn fact_json(
