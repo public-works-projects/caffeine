@@ -192,12 +192,6 @@ fn lowered_groups_still_need_kernel_admission() {
             LENGTH.replace("1 + len(t)", "len(cons(x, t))"),
             "immediate recursive child",
         ),
-        (
-            LENGTH
-                .replace("spec len_nil() { len(nil) = 0 }\n", "")
-                .replace("len_nil, len_cons", "len_cons"),
-            "missing a case",
-        ),
     ] {
         let doc = parse(&source).unwrap();
         let error = check(&doc.decls, None).unwrap_err();

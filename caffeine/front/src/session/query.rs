@@ -211,7 +211,7 @@ fn ordinary(doc: &Document, goal: &Obligation, mut q: Query) -> Result<Query, St
     else {
         return Err("expected theorem".into());
     };
-    let scope = CaseScope::read(goal, params, requires, &proof.kind);
+    let scope = CaseScope::read(goal, params, requires, &proof.body().kind);
     let selection = q.select(doc, goal)?;
     q.reserved = selection.reserved;
     q.declarations(&selection.declarations, goal)?;

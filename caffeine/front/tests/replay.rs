@@ -26,7 +26,7 @@ fn forward_uses_require_a_justified_statement() {
     let doc = parse(later).unwrap();
     assert_eq!(check(&doc.decls, None).unwrap()[0].axioms, ["later"]);
     let cycle = later.replace("use later", "use first");
-    assert!(parse(&cycle).unwrap_err().message.contains("cycle"));
+    assert!(check(&parse(&cycle).unwrap().decls,None).unwrap_err().message.contains("cycle"));
 }
 
 #[test]

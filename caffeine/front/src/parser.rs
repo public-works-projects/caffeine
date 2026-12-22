@@ -5,6 +5,7 @@ mod edits;
 mod expressions;
 mod facts;
 mod lexer;
+mod measure;
 mod proofs;
 mod scalar;
 mod snapshots;
@@ -277,6 +278,9 @@ pub fn reserved(word: &str) -> bool {
             | "trigger"
             | "no_pattern"
             | "induction"
+            | "cases"
+            | "decreases"
+            | "rank"
             | "with"
             | "use"
             | "close"
