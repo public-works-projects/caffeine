@@ -107,7 +107,9 @@ impl Context<'_> {
             match scope.use_fact(item, &mut used, &mut budget) {
                 Ok(instance) => {
                     observe(Evidence::Application(item, &instance, &scope.locals));
-                    if !steps.is_empty() { references.push(arithmetic::whole_fact(&instance)); }
+                    if !steps.is_empty() {
+                        references.push(arithmetic::whole_fact(&instance));
+                    }
                     facts.extend(instance.facts);
                 }
                 Err(UseError::Malformed(err)) => return Err(err),
@@ -127,10 +129,14 @@ impl Context<'_> {
             return Ok(Outcome::Open(Open::message("advisory call comparison")));
         }
         if !steps.is_empty() {
-            match arithmetic::check(&scope,goal,steps,&references,&mut facts,&mut observe) {
+            match arithmetic::check(&scope, goal, steps, &references, &mut facts, &mut observe) {
                 Ok(()) => (),
                 Err(UseError::Malformed(e)) => return Err(e),
-                Err(UseError::Limit) => return Ok(Outcome::Open(Open::message("arithmetic certificate exceeds the checking budget"))),
+                Err(UseError::Limit) => {
+                    return Ok(Outcome::Open(Open::message(
+                        "arithmetic certificate exceeds the checking budget",
+                    )));
+                }
             }
         }
         if let Some(reason) = notes::goal_blocker(goal, complete) {

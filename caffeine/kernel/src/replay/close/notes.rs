@@ -106,8 +106,19 @@ impl Notes {
             .push(|| use_effect(item, instance, scope, reserved));
     }
 
-    pub(super) fn arithmetic(&mut self, step: &crate::syntax::ArithmeticStep, value: &Term, reserved: &Names) {
-        self.effects.push(|| format!("arith {} · local to this refutation\n  {}",step.name,value.display_in(reserved)));
+    pub(super) fn arithmetic(
+        &mut self,
+        step: &crate::syntax::ArithmeticStep,
+        value: &Term,
+        reserved: &Names,
+    ) {
+        self.effects.push(|| {
+            format!(
+                "arith {} · local to this refutation\n  {}",
+                step.name,
+                value.display_in(reserved)
+            )
+        });
     }
 
     pub(super) fn finish(self) -> Vec<String> {

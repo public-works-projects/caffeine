@@ -49,10 +49,14 @@ fn a_late_generated_name_conflict_leaves_the_definition_rank_unregistered() {
 
 #[test]
 fn a_constructor_family_cannot_replace_the_integers() {
-    let int = declaration("Int", DeclKind::Data(vec![Constructor {
-        name: "Zero".into(), fields: vec![],
-    }]));
-    let mut env=Env::default();
+    let int = declaration(
+        "Int",
+        DeclKind::Data(vec![Constructor {
+            name: "Zero".into(),
+            fields: vec![],
+        }]),
+    );
+    let mut env = Env::default();
     assert!(env.declare(&int, |_| false).is_err());
     assert!(env.declare_datatypes(&[int], |_| false).is_err());
     assert!(!env.is_sort("Int"));
