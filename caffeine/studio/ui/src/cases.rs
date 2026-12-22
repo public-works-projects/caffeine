@@ -167,7 +167,7 @@ pub fn block(notes: Notes, cx: &App) -> Div {
                 .flex_wrap()
                 .gap_x_2()
                 .text_color(color)
-                .child(text),
+                .child(div().min_w_0().max_w_full().child(text)),
         );
     }
     div()
