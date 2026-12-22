@@ -10,7 +10,7 @@ pub(crate) use inspect::collect_cases;
 use super::Context;
 use crate::core::{Locals, Term, Unfolder, ground};
 use crate::syntax::{Error, Proof, ProofKind, Use};
-use crate::{Names, Result};
+use crate::{GroundAssignment, Names, Result};
 use std::collections::BTreeMap;
 
 type Limited<T> = std::result::Result<T, &'static str>;
@@ -22,7 +22,33 @@ struct Base {
 
 pub(super) enum Outcome {
     Checked(Names),
-    Open(String),
+    Open(Open),
+}
+
+pub(super) struct Open {
+    pub message: String,
+    pub assignment: Option<GroundAssignment>,
+}
+
+impl Open {
+    fn message(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            assignment: None,
+        }
+    }
+
+    fn ground(failure: ground::Failure) -> Self {
+        let message = failure.message();
+        let assignment = match failure {
+            ground::Failure::Message(_) => None,
+            ground::Failure::Assignment(assignment) => Some(assignment),
+        };
+        Self {
+            message,
+            assignment,
+        }
+    }
 }
 
 enum Detail<'a> {
@@ -53,10 +79,13 @@ impl Context<'_> {
         let mut unfold = self.theory.env.unfolder();
         let base = match self.prepare_close(goal, &mut unfold, &mut observe) {
             Ok(base) => base,
-            Err(reason) => return Ok((None, Outcome::Open(reason.into()))),
+            Err(reason) => return Ok((None, Outcome::Open(Open::message(reason)))),
         };
         let outcome = match self.try_close(&base, &mut unfold, uses, *complete, observe)? {
-            Outcome::Open(reason) => Outcome::Open(base.explain_open(reason)),
+            Outcome::Open(mut open) => {
+                open.message = base.explain_open(open.message);
+                Outcome::Open(open)
+            }
             checked => checked,
         };
         Ok((Some(base), outcome))
@@ -102,17 +131,17 @@ impl Context<'_> {
                     facts.extend(instance.facts);
                 }
                 Err(UseError::Malformed(err)) => return Err(err),
-                Err(UseError::Limited(reason)) => return Ok(Outcome::Open(reason.into())),
+                Err(UseError::Limited(reason)) => return Ok(Outcome::Open(Open::message(reason))),
             }
         }
         if let Some(reason) = notes::goal_blocker(&base.goal, complete) {
-            return Ok(Outcome::Open(reason));
+            return Ok(Outcome::Open(Open::message(reason)));
         }
         // CLOSE-REFUTE. The only premises are ground context facts and checked
         // source instances. Neither pending universals nor solver records enter here.
         match ground::refute(&self.theory.env, &facts, &base.goal) {
             Ok(()) => Ok(Outcome::Checked(used)),
-            Err(reason) => Ok(Outcome::Open(reason)),
+            Err(failure) => Ok(Outcome::Open(Open::ground(failure))),
         }
     }
 

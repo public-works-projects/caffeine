@@ -114,7 +114,7 @@ fn binary_agreement_needs_the_two_guarded_disagreements_and_both_instances() {
     for omitted in [2, 5] {
         let mut incomplete = facts.clone();
         incomplete.remove(omitted);
-        let error = refute(&env, &incomplete, &goal).unwrap_err();
+        let error = refute(&env, &incomplete, &goal).unwrap_err().message();
         assert!(error.contains("The ground facts still allow the goal to be false."));
         assert!(
             error.contains(

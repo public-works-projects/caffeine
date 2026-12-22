@@ -6,6 +6,7 @@ mod tests;
 mod theory;
 
 use super::{BOOL, EXPRESSION_DEPTH, Env, Kind, Term};
+use crate::{GroundAssignment, GroundValue};
 use std::collections::BTreeMap;
 
 type Id = usize;
@@ -45,9 +46,30 @@ struct Problem<'a> {
     partial_datatypes: bool,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Failure {
+    Message(&'static str),
+    Assignment(GroundAssignment),
+}
+
+impl Failure {
+    pub(crate) fn message(&self) -> String {
+        match self {
+            Self::Message(message) => (*message).into(),
+            Self::Assignment(assignment) => assignment_message(assignment),
+        }
+    }
+}
+
+impl From<&'static str> for Failure {
+    fn from(message: &'static str) -> Self {
+        Self::Message(message)
+    }
+}
+
 /// Facts and goal have already been checked and normalized by replay.
 /// Only exhaustion of all branches by sound conflicts proves the goal.
-pub(crate) fn refute(env: &Env, facts: &[Term], goal: &Term) -> Result<(), String> {
+pub(crate) fn refute(env: &Env, facts: &[Term], goal: &Term) -> Result<(), Failure> {
     let mut budget = Budget(1_000_000);
     let mut problem = Problem::new();
     for (formula, sign) in facts.iter().map(|fact| (fact, true)).chain([(goal, false)]) {
@@ -61,7 +83,9 @@ pub(crate) fn refute(env: &Env, facts: &[Term], goal: &Term) -> Result<(), Strin
     problem.exhaustiveness(env, &mut budget)?;
     match problem.search(&mut budget)? {
         None => Ok(()),
-        Some(assignment) => Err(problem.open(&assignment)),
+        Some(assignment) => Err(Failure::Assignment(
+            problem.surviving_assignment(&assignment),
+        )),
     }
 }
 
@@ -182,13 +206,9 @@ impl<'a> Problem<'a> {
         Ok(id)
     }
 
-    fn open(&self, assignment: &[Option<bool>]) -> String {
-        let mut explanation = String::from(if self.partial_datatypes {
-            "With partial datatype reasoning, a Boolean assignment survives with the goal false."
-        } else {
-            "The ground facts still allow the goal to be false."
-        });
-        let values = self
+    fn surviving_assignment(&self, assignment: &[Option<bool>]) -> GroundAssignment {
+        const DISPLAYED_VALUES: usize = 12;
+        let mut values = self
             .terms
             .iter()
             .zip(assignment)
@@ -199,20 +219,40 @@ impl<'a> Problem<'a> {
                     None
                 }
             });
-        let mut choices: Vec<_> = values
-            .take(13)
-            .map(|(term, sign)| format!("{term} is {sign}"))
-            .collect();
-        if choices.len() == 13 {
-            choices[12] = "…".into();
+        GroundAssignment {
+            values: values
+                .by_ref()
+                .take(DISPLAYED_VALUES)
+                .map(|(term, value)| GroundValue {
+                    term: term.to_string(),
+                    value,
+                })
+                .collect(),
+            partial_datatypes: self.partial_datatypes,
+            truncated: values.next().is_some(),
         }
-        if !choices.is_empty() {
-            explanation.push_str(" Ground assignments include ");
-            explanation.push_str(&choices.join(", "));
-            explanation.push('.');
-        }
-        explanation
-            .push_str(" The source goal remains open. Unexpanded calls are treated as opaque.");
-        explanation
     }
+}
+
+fn assignment_message(assignment: &GroundAssignment) -> String {
+    let mut explanation = String::from(if assignment.partial_datatypes {
+        "With partial datatype reasoning, a Boolean assignment survives with the goal false."
+    } else {
+        "The ground facts still allow the goal to be false."
+    });
+    let mut choices = assignment
+        .values
+        .iter()
+        .map(|GroundValue { term, value }| format!("{term} is {value}"))
+        .collect::<Vec<_>>();
+    if assignment.truncated {
+        choices.push("…".into());
+    }
+    if !choices.is_empty() {
+        explanation.push_str(" Ground assignments include ");
+        explanation.push_str(&choices.join(", "));
+        explanation.push('.');
+    }
+    explanation.push_str(" The source goal remains open. Unexpanded calls are treated as opaque.");
+    explanation
 }
