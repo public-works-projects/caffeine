@@ -69,7 +69,7 @@ jobs:
         env:
           CAFFEINE_Z3_JOBS: 3
         run: |
-          bash build-discovery.sh
+          bash build-discovery.sh --test
           bash tests/discovery.sh
           cargo test --locked -p caffeine-z3
           native=$(find target/debug/build -type d -path '*/out/z3' -print -quit)

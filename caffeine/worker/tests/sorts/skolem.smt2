@@ -1,0 +1,8 @@
+(declare-sort U 0)
+(declare-sort V 0)
+(declare-type-var A)
+(declare-const seed A)
+(declare-fun p (A A) Bool)
+(assert (exists ((x A)) (! (p (as seed A) x) :qid rule)))
+(assert (or (not (exists ((u U)) (! (p (as seed U) u) :qid uWitness)))
+            (not (exists ((v V)) (! (p (as seed V) v) :qid vWitness)))))

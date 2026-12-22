@@ -1,0 +1,8 @@
+(declare-sort K 0)
+(declare-sort U 0)
+(declare-type-var A)
+(declare-const k K)
+(declare-const seed A)
+(declare-fun p (K A A) Bool)
+(assert (forall ((z K)) (exists ((x A)) (! (p z (as seed A) x) :qid rule))))
+(assert (not (exists ((u U)) (! (p k (as seed U) u) :qid witness))))

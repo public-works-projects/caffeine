@@ -21,3 +21,6 @@ target=${CARGO_TARGET_DIR:-target}
 mkdir -p "$target/discovery"
 cp "$target/debug/caffeine" "$target/debug/caffeine-worker" "$target/discovery/"
 printf 'Caffeine discovery build %s\n' "$CAFFEINE_BUILD_ID"
+if [[ ${1:-} == --test ]]; then
+    cargo test --locked -p caffeine-worker --test sorts -- --ignored
+fi
