@@ -1,7 +1,10 @@
 //! Host-independent replies for editing and discovery. Only the submitted
 //! document's kernel result sets `checked`. A proposal is separate source.
+mod scope;
 #[cfg(test)]
 mod tests;
+
+pub use scope::scope_source;
 
 use crate::{diagnostics::failure_fields, parser, session};
 use caffeine_discovery::Observation;

@@ -54,7 +54,7 @@ impl Context<'_> {
         let mut instances = Vec::new();
         let mut labels = Vec::new();
         let outcome = self.evaluate_close(proof, goal, |evidence| match evidence {
-            Evidence::Arithmetic(step, term) => {
+            Evidence::Arithmetic(step, term, _) => {
                 labels.push(step.name.clone());
                 notes.arithmetic(step, term, &reserved);
             }

@@ -1,0 +1,153 @@
+use super::*;
+use crate::Theory;
+use crate::syntax::{Decl, DeclKind};
+
+const POS: Pos = Pos { line: 1, column: 1 };
+
+fn theory() -> Theory {
+    let mut theory = Theory::default();
+    for (name, kind) in [
+        ("Int", DeclKind::Sort),
+        ("$int.0", DeclKind::Function(Vec::new(), "Int".into())),
+        ("$int.ge", binary("Bool")),
+        ("$int.le", binary("Bool")),
+        ("$int.mul", binary("Int")),
+    ] {
+        let decl = Decl {
+            name: name.into(),
+            pos: POS,
+            kind,
+        };
+        theory.env.declare(&decl, |_| false).unwrap();
+    }
+    theory
+}
+
+fn binary(result: &str) -> DeclKind {
+    DeclKind::Function(vec!["Int".into(), "Int".into()], result.into())
+}
+
+fn name(name: &str) -> Expr {
+    Expr::Name(name.into())
+}
+
+fn app(head: &str, a: Expr, b: Expr) -> Expr {
+    Expr::App(head.into(), vec![a, b])
+}
+
+fn equal(a: Expr, b: Expr) -> Expr {
+    Expr::Eq(Box::new(a), Box::new(b))
+}
+
+fn bound(relation: &str, var: &str) -> Expr {
+    app(relation, name(var), name("$int.0"))
+}
+
+fn lower(scope: &Context<'_>, formula: &Expr) -> Term {
+    scope.theory.formula(formula, &scope.locals, POS).unwrap()
+}
+
+fn scope(theory: &Theory) -> Context<'_> {
+    let mut scope = Context {
+        theory,
+        locals: BTreeMap::from([("x".into(), "Int".into()), ("y".into(), "Int".into())]),
+        proofs: BTreeMap::new(),
+        premise_order: Vec::new(),
+        group: None,
+    };
+    for (label, formula) in [
+        ("nonpositive_x", bound("$int.le", "x")),
+        ("nonnegative_y", bound("$int.ge", "y")),
+    ] {
+        scope.proofs.insert(label.into(), lower(&scope, &formula));
+    }
+    scope
+}
+
+fn step(name: &str, conclusion: Expr, rule: A) -> ArithmeticStep {
+    ArithmeticStep {
+        pos: POS,
+        name: name.into(),
+        conclusion,
+        rule,
+    }
+}
+
+fn lin(weight: &str, label: &str) -> A {
+    A::Lin(vec![(weight.into(), label.into())])
+}
+
+fn check_steps(
+    checker: &mut Arithmetic,
+    scope: &Context<'_>,
+    steps: impl IntoIterator<Item = (ArithmeticStep, bool)>,
+) {
+    let applications = [Some(scope.proofs["nonpositive_x"].clone())];
+    for (step, private) in steps {
+        match checker.check(scope, &applications, &step) {
+            Ok(_) => assert_eq!(checker.depends_on_goal(&step.name), private, "{step:?}"),
+            Err(UseError::Malformed(error)) => panic!("{step:?}: {}", error.message),
+            Err(UseError::Limit) => panic!("{step:?}: unexpected budget failure"),
+        }
+    }
+}
+
+#[test]
+fn all_referenced_rows_contribute_to_goal_dependence() {
+    let theory = theory();
+    let scope = scope(&theory);
+    let result = bound("$int.ge", "x");
+    let goal = Term::negate(lower(&scope, &result));
+    let mut checker = Arithmetic::new(&goal);
+    let reflexivity = equal(name("x"), name("x"));
+    let square = app("$int.mul", name("x"), name("x"));
+    let product = app("$int.mul", name("x"), name("y"));
+    check_steps(
+        &mut checker,
+        &scope,
+        [
+            (step("plain", reflexivity.clone(), A::Norm), false),
+            (
+                step("applied", bound("$int.le", "x"), lin("1", "@1")),
+                false,
+            ),
+            (
+                step(
+                    "square",
+                    app("$int.ge", square, name("$int.0")),
+                    A::Square(name("x")),
+                ),
+                false,
+            ),
+            (step("zero", reflexivity.clone(), lin("0", "@goal")), true),
+            (
+                step("round", result, A::Round("@goal".into(), "1".into())),
+                true,
+            ),
+            (
+                step(
+                    "product",
+                    app("$int.ge", product, name("$int.0")),
+                    A::Product("nonnegative_y".into(), "round".into()),
+                ),
+                true,
+            ),
+            (
+                step(
+                    "same",
+                    equal(name("x"), name("$int.0")),
+                    A::Antisymm("applied".into(), "round".into()),
+                ),
+                true,
+            ),
+            (
+                step(
+                    "scaled",
+                    reflexivity,
+                    A::Scale("same".into(), name("$int.0")),
+                ),
+                true,
+            ),
+        ],
+    );
+}

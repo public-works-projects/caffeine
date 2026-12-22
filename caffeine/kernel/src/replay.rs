@@ -3,7 +3,7 @@ mod close;
 mod export;
 mod induction;
 
-pub(super) use close::{collect_cases, collect_group_cases};
+pub(super) use close::{collect_cases, collect_group_cases, scope_at};
 
 use crate::core::{Locals, Term};
 use crate::groups::{Group, Scope};

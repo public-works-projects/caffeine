@@ -7,6 +7,15 @@ use crate::syntax::{Case, Constructor, Expr, Pos, Proof, ProofKind};
 use crate::{Names, Result};
 use std::collections::BTreeMap;
 
+struct Split<'a, 'p> {
+    var: &'p str,
+    cases: &'p [Case],
+    property: Option<Term>,
+    operation: &'static str,
+    sort: &'a str,
+    constructors: &'a [Constructor],
+}
+
 impl Context<'_> {
     pub(super) fn induction_cases(
         &self,
@@ -15,19 +24,14 @@ impl Context<'_> {
         log: &mut Vec<String>,
         mut visit: impl FnMut(&Self, &Case, &Term, &mut Vec<String>) -> Result<()>,
     ) -> Result<()> {
-        let (var, cases, property) = match &proof.kind {
-            ProofKind::Induction { var, cases } => {
-                (var, cases, Some(self.induction_property(var, goal)))
-            }
-            ProofKind::Match { var, cases } => (var, cases, None),
-            _ => return Err(proof.pos.error("expected match or induction")),
-        };
-        let operation = if property.is_some() {
-            "induction"
-        } else {
-            "match"
-        };
-        let (sort, constructors) = self.split_datatype(var, proof.pos, operation)?;
+        let Split {
+            var,
+            cases,
+            property,
+            operation,
+            sort,
+            constructors,
+        } = self.split(proof, goal)?;
         match &property {
             Some(property) => log.push(format!("induction property on {var} : {property}")),
             None => log.push(format!("match {var}")),
@@ -70,6 +74,64 @@ impl Context<'_> {
             }
         }
         Ok(())
+    }
+
+    fn split<'p>(&self, proof: &'p Proof, goal: &Term) -> Result<Split<'_, 'p>> {
+        let (var, cases, property) = match &proof.kind {
+            ProofKind::Induction { var, cases } => {
+                (var, cases, Some(self.induction_property(var, goal)))
+            }
+            ProofKind::Match { var, cases } => (var, cases, None),
+            _ => return Err(proof.pos.error("expected match or induction")),
+        };
+        let operation = if property.is_some() {
+            "induction"
+        } else {
+            "match"
+        };
+        let (sort, constructors) = self.split_datatype(var, proof.pos, operation)?;
+        Ok(Split {
+            var,
+            cases,
+            property,
+            operation,
+            sort,
+            constructors,
+        })
+    }
+
+    // Inspect one arm without replaying siblings. Only induction_cases
+    // checks exhaustiveness and can contribute to a checked proof.
+    pub(super) fn arm_at<'p>(
+        &self,
+        proof: &'p Proof,
+        goal: &Term,
+        index: usize,
+    ) -> Result<(Self, &'p Case, Term)> {
+        let split = self.split(proof, goal)?;
+        let case = split
+            .cases
+            .get(index)
+            .ok_or_else(|| proof.pos.error("invalid arm index"))?;
+        let ctor = split
+            .constructors
+            .iter()
+            .find(|c| c.name == case.constructor)
+            .ok_or_else(|| {
+                case.pos.error(format!(
+                    "'{}' is not a constructor of {}",
+                    case.constructor, split.sort
+                ))
+            })?;
+        let (cx, target) = self.case_context(
+            case,
+            ctor,
+            split.var,
+            goal,
+            split.property.as_ref(),
+            &mut vec![],
+        )?;
+        Ok((cx, case, target))
     }
 
     fn split_datatype(
