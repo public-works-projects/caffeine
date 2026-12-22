@@ -1,10 +1,10 @@
 //! Diagnostics and on-demand search. Only the kernel checks certificates.
 mod edits;
 mod search;
-use crate::{elaborate, parser::Document};
+use crate::{elaborate, parser::Document, trace::Trace};
 use caffeine_kernel::{
     CallRow, check,
-    syntax::{Decl, DeclKind, Expr, Level, Measure, Param, ProofKind},
+    syntax::{Decl, DeclKind, Error, Expr, Level, Measure, Param, ProofKind},
     termination::Relation,
     termination_rows,
 };
@@ -21,17 +21,26 @@ pub(crate) fn proofs(doc: &Document) -> Vec<&Decl> {
         .collect()
 }
 
-pub(crate) fn attach(doc: &Document, value: &mut Value) {
-    attach_groups(doc, value, None);
+pub(crate) fn attach(doc: &Document, value: &mut Value, trace: &Trace) {
+    attach_groups(doc, value, None, trace);
 }
 
-pub(crate) fn attach_source(doc: &Document, source: &str, value: &mut Value) {
-    let mut edits = edits::Proposals::new(doc, source);
-    attach_groups(doc, value, Some(&mut edits));
-    edits.finish(value);
+pub(crate) fn attach_source(doc: &Document, source: &str, value: &mut Value, trace: &Trace) {
+    let mut edits = edits::Proposals::new(doc, source, trace);
+    attach_groups(doc, value, Some(&mut edits), trace);
+    edits.finish(value, trace);
 }
 
-fn attach_groups(doc: &Document, value: &mut Value, mut edits: Option<&mut edits::Proposals<'_>>) {
+fn attach_groups(
+    doc: &Document,
+    value: &mut Value,
+    mut edits: Option<&mut edits::Proposals<'_>>,
+    trace: &Trace,
+) {
+    let step = trace.start(
+        "termination_groups",
+        json!({"search":edits.is_some(),"source_revision":0}),
+    );
     let proofs = proofs(doc);
     let data: BTreeSet<_> = doc
         .decls
@@ -46,8 +55,11 @@ fn attach_groups(doc: &Document, value: &mut Value, mut edits: Option<&mut edits
         if members.len() == 1 && !recursive(first) {
             continue;
         }
-        groups.push(inspect(doc, &members, &data, edits.as_deref_mut()));
+        trace.group(Some(groups.len()));
+        groups.push(inspect(doc, &members, &data, edits.as_deref_mut(), trace));
     }
+    trace.group(None);
+    let group_count = groups.len();
     value["groups"] = json!(groups);
     value["partial_definitions"] = json!(
         partial(doc)
@@ -56,6 +68,7 @@ fn attach_groups(doc: &Document, value: &mut Value, mut edits: Option<&mut edits
             }))
             .collect::<Vec<_>>()
     );
+    step.finish("ok", json!({"group_count":group_count}));
 }
 
 fn recursive(d: &Decl) -> bool {
@@ -76,6 +89,7 @@ fn inspect(
     members: &[&Decl],
     data: &BTreeSet<&str>,
     edits: Option<&mut edits::Proposals<'_>>,
+    trace: &Trace,
 ) -> Value {
     let names: Vec<_> = members.iter().map(|d| d.name.as_str()).collect();
     let params: Vec<_> = members
@@ -94,29 +108,58 @@ fn inspect(
         json!({"members":names,"parameters":labels,"rows":null,"error":null,"proposal":null});
     let checked = edits
         .as_ref()
-        .is_some_and(|p| p.all_checked || check(&doc.decls, Some(names[0])).is_ok());
+        .is_some_and(|p| p.all_checked || check_group(doc, names[0], trace));
     if edits.is_some() {
         result["checked"] = json!(checked);
         result["proposal_source"] = Value::Null;
     }
-    match termination_rows(&doc.decls, names[0]) {
-        Err(e) => {
-            result["error"] = json!({"line":e.pos.line,"column":e.pos.column,"message":e.message})
-        }
+    match call_table(doc, names[0], trace) {
+        Err(e) => result["error"] = diagnostic(&e),
         Ok(rows) => {
             result["rows"] = json!(rows.iter().map(row_json).collect::<Vec<_>>());
             if let Some(edits) = edits
                 && !checked
                 && !rows.is_empty()
                 && !members.iter().any(|decl| has_numeric_measure(decl))
-                && let Some(lines) = proposal(&names, &params, data, rows)
+                && let Some(lines) = proposal(&names, &params, data, rows, trace)
             {
-                result["proposal_source"] = json!(edits.group(doc, &lines));
+                result["proposal_source"] = json!(edits.group(doc, &lines, trace));
                 result["proposal"] = json!(lines);
             }
         }
     }
     result
+}
+
+fn check_group(doc: &Document, target: &str, trace: &Trace) -> bool {
+    let step = trace.start("termination_check", json!({"target":target}));
+    match check(&doc.decls, Some(target)) {
+        Ok(_) => {
+            step.finish("accepted", json!({"checked":true}));
+            true
+        }
+        Err(error) => {
+            step.finish(
+                "rejected",
+                json!({"checked":false,"error":diagnostic(&error)}),
+            );
+            false
+        }
+    }
+}
+
+fn call_table(doc: &Document, target: &str, trace: &Trace) -> Result<Vec<CallRow>, Error> {
+    let step = trace.start("call_table", json!({"target":target}));
+    let result = termination_rows(&doc.decls, target);
+    match &result {
+        Ok(rows) => step.finish("ok", json!({"row_count":rows.len()})),
+        Err(error) => step.finish("rejected", json!({"error":diagnostic(error)})),
+    }
+    result
+}
+
+fn diagnostic(error: &Error) -> Value {
+    json!({"line":error.pos.line,"column":error.pos.column,"message":error.message})
 }
 
 fn row_json(row: &CallRow) -> Value {
@@ -142,6 +185,7 @@ fn proposal<'a>(
     params: &[&[Param]],
     data: &BTreeSet<&str>,
     rows: Vec<CallRow>,
+    trace: &Trace,
 ) -> Option<BTreeMap<&'a str, String>> {
     let positions: Vec<Vec<_>> = params
         .iter()
@@ -158,7 +202,7 @@ fn proposal<'a>(
         .into_iter()
         .map(|r| Some((index(&r.caller)?, index(&r.callee)?, r.relations)))
         .collect::<Option<_>>()?;
-    let measures = search::propose(&positions, &calls)?;
+    let measures = search::propose_traced(&positions, &calls, trace)?;
     names
         .iter()
         .zip(params)
