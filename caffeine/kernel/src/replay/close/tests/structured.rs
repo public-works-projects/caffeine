@@ -123,6 +123,7 @@ fn inductive_goal(goal: Expr, uses: Vec<Use>) -> Vec<Decl> {
         sort: "Nat".into(),
     }];
     proof.kind = ProofKind::Induction {
+        close: false,
         var: "n".into(),
         cases: vec![
             arm("Zero", &[], &[], vec![]),
@@ -180,4 +181,36 @@ fn malformed_later_arm_still_takes_precedence_over_the_first_open_arm() {
     assert_eq!(legacy.message, rejected.error().message);
     assert_eq!(legacy.message, inspect.message);
     assert!(legacy.message.contains("case Succ: unknown fact 'unknown'"));
+}
+
+#[test]
+fn covering_a_leaf_is_independent_of_diagnostic_positions() {
+    let goal = Expr::Eq(Box::new(name("n")), Box::new(name("n")));
+    for shared in [false, true] {
+        for local in [[true, true], [false, true], [true, false], [false, false]] {
+            let mut source = inductive_goal(goal.clone(), vec![]);
+            let DeclKind::Theorem { proof, .. } = &mut source[1].kind else {
+                unreachable!()
+            };
+            let ProofKind::Induction { cases, close, .. } = &mut proof.kind else {
+                unreachable!()
+            };
+            *close = shared;
+            for (case, written) in cases.iter_mut().zip(local) {
+                let ProofKind::Close { complete, .. } = &mut case.proof.kind else {
+                    unreachable!()
+                };
+                *complete = written;
+                // A caller may construct a tree with every location identical.
+                case.pos = POS;
+                case.proof.pos = POS;
+            }
+            let expected = local.map(|written| written || shared);
+            assert_eq!(check(&source, None).is_ok(), expected.iter().all(|&ok| ok));
+            let cases = close_cases(&source, "target").unwrap();
+            for (case, closed) in cases.iter().zip(expected) {
+                assert_eq!(case.open.is_none(), closed);
+            }
+        }
+    }
 }

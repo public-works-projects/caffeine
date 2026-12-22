@@ -46,7 +46,9 @@ pub struct ProgramPoint<'a> {
     pub path: &'a [usize],
     /// Number of complete proof lines before this point in its block.
     pub lines: usize,
-    /// Whether the cursor has passed the block's final check.
+    /// The split has ended, even if the following close is still ahead.
+    pub after_split: bool,
+    /// Whether the cursor has passed the block's own bare close.
     pub closed: bool,
 }
 

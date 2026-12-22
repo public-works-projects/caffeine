@@ -179,6 +179,7 @@ fn induction() -> Vec<Decl> {
         vec![("h".into(), app("p", vec![named("tree")]))],
         app("p", vec![named("tree")]),
         proof(ProofKind::Induction {
+            close: false,
             var: "tree".into(),
             cases: vec![leaf, node],
         }),

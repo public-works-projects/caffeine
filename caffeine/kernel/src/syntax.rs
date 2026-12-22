@@ -87,6 +87,8 @@ pub enum ProofKind {
     Match {
         var: String,
         cases: Vec<Case>,
+        /// A bare close following the split covers each still-open arm.
+        close: bool,
     },
     Todo,
     Close {
@@ -96,6 +98,8 @@ pub enum ProofKind {
     Induction {
         var: String,
         cases: Vec<Case>,
+        /// A bare close following the split covers each still-open arm.
+        close: bool,
     },
 }
 

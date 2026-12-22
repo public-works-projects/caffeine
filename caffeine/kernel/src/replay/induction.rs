@@ -81,10 +81,10 @@ impl Context<'_> {
 
     fn split<'p>(&self, proof: &'p Proof, goal: &Term) -> Result<Split<'_, 'p>> {
         let (var, cases, property) = match &proof.kind {
-            ProofKind::Induction { var, cases } => {
+            ProofKind::Induction { var, cases, .. } => {
                 (var, cases, Some(self.induction_property(var, goal)))
             }
-            ProofKind::Match { var, cases } => (var, cases, None),
+            ProofKind::Match { var, cases, .. } => (var, cases, None),
             _ => return Err(proof.pos.error("expected match or induction")),
         };
         let operation = if property.is_some() {

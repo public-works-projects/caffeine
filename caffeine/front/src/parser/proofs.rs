@@ -103,6 +103,7 @@ impl Parser<'_> {
         let sort = if split { None } else { sort };
         let visible = self.proof_names(theorem, params, requires);
         let inherited = search.inherit();
+        let first_slot = self.document.slots.len();
         let (first, first_scope) = self.arm(theorem, sort, &visible, inherited.as_ref())?;
         let mut cases = vec![first];
         let mut arms = vec![first_scope];
@@ -111,12 +112,22 @@ impl Parser<'_> {
             cases.push(case);
             arms.push(scope);
         }
+        let split_end = self.last_end();
+        let close = self.split_close(first_slot)?;
         let proof = Proof {
             pos: start.pos,
             kind: if split {
-                ProofKind::Match { var, cases }
+                ProofKind::Match {
+                    var,
+                    cases,
+                    close: close.is_some(),
+                }
             } else {
-                ProofKind::Induction { var, cases }
+                ProofKind::Induction {
+                    var,
+                    cases,
+                    close: close.is_some(),
+                }
             },
         };
         Ok(ParsedProof {
@@ -125,10 +136,27 @@ impl Parser<'_> {
                 range: anchor.start..self.current().end,
                 search,
                 arms,
-                split_end: Some(self.last_end()),
+                close,
+                split_end: Some(split_end),
                 ..ScopeSpans::default()
             },
         })
+    }
+
+    fn split_close(&mut self, first_slot: usize) -> Result<Option<std::ops::Range<usize>>, Error> {
+        let token = self.current();
+        if !self.eat(Kind::Word("close")) {
+            return Ok(None);
+        }
+        if !self.at(Kind::Symbol("}")) {
+            return Err(self.expected("`}` after the shared bare `close`"));
+        }
+        // SCOPE-CLOSE covers the arms for editing. Their AST still records
+        // only a close written inside that arm.
+        for slot in &mut self.document.slots[first_slot..] {
+            slot.complete = true;
+        }
+        Ok(Some(token.start..token.end))
     }
 
     fn proof_names(

@@ -249,3 +249,37 @@ proof demo { close }";
     assert!(first["label"].is_null());
     assert_eq!(first["span"], span(src, "n = n"));
 }
+
+#[test]
+fn focus_covers_the_enclosing_proof_or_arm_independently_of_the_active_line() {
+    let src = "// λ\r\ndata N = Z | S(N)\r\nspec demo(n: N) { n = n }\r\nproof demo {
+    match n {
+        Z { close }
+        S(k) {
+            close k = k
+        }
+    }
+    close
+}";
+    let root = &src[src.find("proof demo").unwrap()..];
+    let arm = "S(k) {\n            close k = k\n        }";
+    let step = "close k = k";
+    for pos in ["proof demo", "match n", "close\n}"] {
+        let point = before(src, pos);
+        assert_eq!(point["path"], json!([]));
+        assert_eq!(point["scope_span"], span(src, root));
+    }
+    let line = before(src, step);
+    assert_eq!(line["span"], span(src, step));
+    for at in [
+        line,
+        before(src, "S(k)"),
+        before(src, "}\n    }\n    close"),
+    ] {
+        assert_eq!(at["path"], json!(["S"]));
+        assert_eq!(at["scope_span"], span(src, arm));
+    }
+    let gap = after(src, step);
+    assert_eq!(gap["scope_span"], span(src, arm));
+    assert_eq!(gap["span"]["start"], gap["span"]["end"]);
+}

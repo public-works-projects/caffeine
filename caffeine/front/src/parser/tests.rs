@@ -9,6 +9,7 @@ mod forms;
 mod native_snapshots;
 mod redesign;
 mod spans;
+mod split_close;
 
 fn named(name: &str) -> Expr {
     Expr::Name(name.into())

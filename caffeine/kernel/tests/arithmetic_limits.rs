@@ -117,6 +117,7 @@ fn an_exhausted_prefix_cannot_skip_a_pending_statement() {
     let point = caffeine_kernel::ProgramPoint {
         path: &[],
         lines: 1,
+        after_split: false,
         closed: false,
     };
     let scope = caffeine_kernel::proof_scope(&source, "result", point).unwrap();
