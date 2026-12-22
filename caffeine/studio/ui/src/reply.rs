@@ -9,8 +9,10 @@ pub struct Reply {
     pub status: String,
     #[serde(default)]
     pub summary: String,
-    #[serde(default)]
-    pub theorems: Vec<Theorem>,
+    /// The checked specs. The language has sent this list as `theorems`
+    /// and is to send it as `specs`; either is read, one at a time.
+    #[serde(default, alias = "theorems")]
+    pub specs: Vec<Spec>,
     pub error: Option<Diagnostic>,
     /// Remarks that do not stop the text from being checked.
     #[serde(default)]
@@ -24,10 +26,10 @@ pub struct Reply {
 }
 
 #[derive(Clone, Debug, Deserialize)]
-pub struct Theorem {
+pub struct Spec {
     pub name: String,
     pub statement: String,
-    /// What this theorem's proof rests on, through everything it uses.
+    /// What this spec's proof rests on, through everything it uses.
     #[serde(default)]
     pub postulates: Vec<String>,
     #[serde(default)]

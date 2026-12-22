@@ -834,6 +834,7 @@ dependencies = [
  "caffeine-front",
  "caffeine-kernel",
  "caffeine-worker",
+ "serde",
  "serde_json",
 ]
 

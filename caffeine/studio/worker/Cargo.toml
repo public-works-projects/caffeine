@@ -19,5 +19,8 @@ caffeine-front = { path = "../../front" }
 caffeine-kernel = { path = "../../kernel" }
 serde_json = "1"
 
+[dev-dependencies]
+serde = { version = "1", features = ["derive"] }
+
 [target.'cfg(target_os = "emscripten")'.dependencies]
 caffeine-worker = { path = "../../worker" }

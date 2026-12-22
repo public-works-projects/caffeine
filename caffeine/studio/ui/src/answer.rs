@@ -8,7 +8,7 @@ use crate::{
     cases::{self, Notes, Tone},
     document::{CheckState, Document},
     editor::{Editor, EditorCtx},
-    reply::{Reply, Theorem},
+    reply::{Reply, Spec},
 };
 
 pub struct AnswerEditor {
@@ -97,14 +97,14 @@ fn remarks(reply: &Reply, notes: &mut Notes) {
     }
 }
 
-/// What one theorem rests on, to set after its statement.
-fn rests_on(theorem: &Theorem) -> Option<String> {
+/// What one spec rests on, to set after its statement.
+fn rests_on(spec: &Spec) -> Option<String> {
     let mut parts = Vec::new();
-    if !theorem.postulates.is_empty() {
-        parts.push(format!("assumes {}", theorem.postulates.join(", ")));
+    if !spec.postulates.is_empty() {
+        parts.push(format!("assumes {}", spec.postulates.join(", ")));
     }
-    if !theorem.todo.is_empty() {
-        parts.push(format!("unfinished {}", theorem.todo.join(", ")));
+    if !spec.todo.is_empty() {
+        parts.push(format!("unfinished {}", spec.todo.join(", ")));
     }
     (!parts.is_empty()).then(|| parts.join(" · "))
 }
@@ -125,17 +125,15 @@ impl Render for AnswerEditor {
             cx.theme().mono_font_family.clone(),
             cx.theme().muted_foreground,
         );
-        let theorems = answered
-            .iter()
-            .flat_map(|answered| &answered.reply.theorems);
-        let theorems = theorems.map(|theorem| {
+        let specs = answered.iter().flat_map(|answered| &answered.reply.specs);
+        let specs = specs.map(|spec| {
             let statement = div()
                 .font_family(mono.clone())
-                .child(theorem.statement.clone());
+                .child(spec.statement.clone());
             (div().flex().flex_wrap().gap_x_2())
-                .child(format!("spec {}", theorem.name))
+                .child(format!("spec {}", spec.name))
                 .child(statement)
-                .children(rests_on(theorem).map(|rests| div().text_color(dim).child(rests)))
+                .children(rests_on(spec).map(|rests| div().text_color(dim).child(rests)))
         });
         let stale = answered.as_ref().is_some_and(|answered| answered.stale);
         div()
@@ -146,6 +144,6 @@ impl Render for AnswerEditor {
             .text_xs()
             .when(stale, |pane| pane.opacity(0.5))
             .child(cases::block(notes, cx).border_b_0())
-            .child(div().flex().flex_col().px_2().children(theorems))
+            .child(div().flex().flex_col().px_2().children(specs))
     }
 }
