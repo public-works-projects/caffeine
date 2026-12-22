@@ -48,14 +48,14 @@ proof decrease {
 }
 
 function double(Int) -> Int
-spec twiceValue(x: Int) { double(x) = x + x }
-defined double by twiceValue
+spec double_eq(x: Int) { double(x) = x + x }
+defined double by double_eq
 
 spec cancel(x: Int) {
     show double(x) - x = x
 }
 proof cancel {
-    use twiceValue(x)
+    use double_eq(x)
     arith same: double(x) - x = x by lin 1 @1
     close
 }
