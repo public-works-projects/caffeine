@@ -182,8 +182,14 @@ fn validate(
         .iter()
         .find(|c| c.goal.case == goal.case)
         .or_else(|| {
-            super::progress::opened_arms(&cases, goal.case.as_deref(), goal.check)
-                .then(|| &cases[0])
+            super::progress::opened_arms(
+                &doc,
+                &goal.theorem,
+                &cases,
+                goal.case.as_deref(),
+                goal.check,
+            )
+            .then(|| &cases[0])
         })?;
     let (prefix, rest) = case.goal.instances.split_at_checked(goal.instances.len())?;
     let (_, actual, facts) = rest.first()?;

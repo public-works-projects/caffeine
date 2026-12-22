@@ -104,8 +104,12 @@ impl Query {
         requires: &[(String, Expr)],
         scope: CaseScope<'_>,
     ) -> Result<(), String> {
+        let mut extra = goal.hypotheses.keys().collect::<Vec<_>>();
+        extra.sort_unstable_by_key(|name| {
+            guard_index(name).map_or((name.as_str(), 0), |index| ("$guard.", index))
+        });
         let mut seen = BTreeSet::new();
-        for n in scope.labels.iter().copied().chain(goal.hypotheses.keys()) {
+        for n in scope.labels.iter().copied().chain(extra) {
             if let Some(expr) = goal.hypotheses.get(n)
                 && seen.insert(n)
             {
@@ -121,6 +125,10 @@ impl Query {
     }
 }
 
+fn guard_index(name: &str) -> Option<usize> {
+    name.strip_prefix("$guard.")?.parse().ok()
+}
+
 fn hypothesis_origin(name: &str, goal: &Obligation, scope: &CaseScope<'_>) -> String {
     for (prefix, kind) in [
         ("$check.", "Checked statement"),
@@ -134,10 +142,12 @@ fn hypothesis_origin(name: &str, goal: &Obligation, scope: &CaseScope<'_>) -> St
             return format!("{kind} {index}");
         }
     }
-    if name == "$guard.0"
-        && let Some(arm) = goal.case.as_deref()
-    {
-        return format!("Branch guard · {arm}");
+    if let (Some(index), Some(arm)) = (guard_index(name), goal.case.as_deref()) {
+        return if matches!(arm, "if" | "else") {
+            format!("Branch guard · {arm}")
+        } else {
+            format!("Branch guard {} · {arm}", index + 1)
+        };
     }
     if name.starts_with('$') {
         "Unlabelled premise".into()
