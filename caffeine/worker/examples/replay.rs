@@ -47,6 +47,7 @@ fn main() {
         let failed = caffeine_worker::suggest_source(include_str!("../../examples/twice.open.caf"));
         let reply: Value = serde_json::from_str(&failed).unwrap();
         assert_eq!(reply["solver_failed"], true);
+        assert_eq!(reply["cases"][0]["notes"][0], "Z3 worker already used");
         assert_eq!(reply["checked"], false);
         assert_eq!(reply["proposal"], Value::Null);
     }

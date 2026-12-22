@@ -16,5 +16,15 @@ flags=(
     -Clink-arg=-sSTACK_SIZE=20971520
     -Clink-arg=-sINITIAL_MEMORY=67108864
 )
-export CARGO_TARGET_WASM32_UNKNOWN_EMSCRIPTEN_RUSTFLAGS="${flags[*]}"
+# Cargo takes only the highest-priority flag source. Keep caller additions
+# while putting the host's required link settings in the same source.
+if [[ -v CARGO_ENCODED_RUSTFLAGS ]]; then
+    for flag in "${flags[@]}"; do
+        CARGO_ENCODED_RUSTFLAGS+="${CARGO_ENCODED_RUSTFLAGS:+$'\x1f'}$flag"
+    done
+elif [[ -v RUSTFLAGS ]]; then
+    export RUSTFLAGS="$RUSTFLAGS ${flags[*]}"
+else
+    export CARGO_TARGET_WASM32_UNKNOWN_EMSCRIPTEN_RUSTFLAGS="${CARGO_TARGET_WASM32_UNKNOWN_EMSCRIPTEN_RUSTFLAGS:-} ${flags[*]}"
+fi
 exec cargo build --locked --release --target wasm32-unknown-emscripten "$@"
