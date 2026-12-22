@@ -5,19 +5,31 @@ use super::{Kind, Parser, QuantifierAnnotations, expressions::ParsedExpr};
 pub(super) struct Rule {
     pub(super) params: Vec<Param>,
     pub(super) body: ParsedExpr,
-    annotations: QuantifierAnnotations,
+    pub(super) annotations: QuantifierAnnotations,
 }
 
 impl Parser<'_> {
     pub(super) fn rule_body(&mut self, pos: Pos, indent: usize) -> Result<Rule, Error> {
         self.require_continuation(indent)?;
         let params = self.arguments(Self::param)?;
-        let mut annotations = self.annotations(pos, indent)?;
+        let annotations = self.annotations(pos, indent)?;
         self.require_continuation(indent)?;
         self.expect(Kind::Symbol("{"), "`{` before rule body")?;
         let body_indent = self.current().indent;
-        let body = self.clause(body_indent, false)?;
+        let body = self.statement_expr(body_indent)?;
         self.statement_break(body_indent)?;
+        let annotations = self.rule_tail(annotations)?;
+        Ok(Rule {
+            params,
+            body,
+            annotations,
+        })
+    }
+
+    pub(super) fn rule_tail(
+        &mut self,
+        mut annotations: QuantifierAnnotations,
+    ) -> Result<QuantifierAnnotations, Error> {
         while let Kind::Word(keyword @ ("trigger" | "no_pattern")) = self.current().kind {
             let indent = self.bump().indent;
             if keyword == "trigger" {
@@ -28,11 +40,7 @@ impl Parser<'_> {
             self.statement_break(indent)?;
         }
         self.expect(Kind::Symbol("}"), "`}` after rule body")?;
-        Ok(Rule {
-            params,
-            body,
-            annotations,
-        })
+        Ok(annotations)
     }
 
     fn trigger_terms(&mut self, indent: usize) -> Result<Vec<Expr>, Error> {
@@ -46,8 +54,12 @@ impl Parser<'_> {
         }
     }
 
-    pub(super) fn add_triggers(&mut self, key: String, rule: &Rule) -> Result<(), Error> {
-        let annotations = &rule.annotations;
+    pub(super) fn add_triggers(
+        &mut self,
+        key: String,
+        params: &[Param],
+        annotations: &QuantifierAnnotations,
+    ) -> Result<(), Error> {
         if annotations.has_values() {
             self.document.annotations.push(annotations.clone());
         }
@@ -60,9 +72,7 @@ impl Parser<'_> {
             {
                 return Err(annotations.pos.error("duplicate trigger scope"));
             }
-            self.document
-                .trigger_binders
-                .insert(key, rule.params.clone());
+            self.document.trigger_binders.insert(key, params.to_vec());
         }
         Ok(())
     }
@@ -71,7 +81,7 @@ impl Parser<'_> {
         let mut facts = Vec::new();
         while !matches!(
             self.current().kind,
-            Kind::Word("show") | Kind::Symbol("}") | Kind::End
+            Kind::Word("show" | "trigger" | "no_pattern") | Kind::Symbol("}") | Kind::End
         ) {
             self.fact(theorem, &mut facts)?;
         }
@@ -88,61 +98,20 @@ impl Parser<'_> {
                 let name = self.name("a local rule name")?;
                 let rule = self.rule_body(pos, start.indent)?;
                 let label = label.unwrap_or(name);
-                self.add_triggers(format!("{theorem}/{label}"), &rule)?;
+                self.add_triggers(
+                    format!("{theorem}/{label}"),
+                    &rule.params,
+                    &rule.annotations,
+                )?;
                 let formula = rule.body.quantify(rule.params, false, pos)?.expr;
                 facts.push((label, formula));
             }
-            Kind::Word("if" | "unless") if label.is_none() => {
-                self.conditional_fact(start.indent, facts)?;
-            }
             _ => {
-                let formula = self.clause(start.indent, label.is_some())?;
+                let formula = self.fact_expr(start.indent, label.is_some())?;
                 push_fact(facts, label, formula.expr);
             }
         }
         self.statement_break(start.indent)
-    }
-
-    fn conditional_fact(
-        &mut self,
-        indent: usize,
-        facts: &mut Vec<(String, Expr)>,
-    ) -> Result<(), Error> {
-        let unless = self.bump().kind == Kind::Word("unless");
-        let guard = self.parsed_expr(indent)?;
-        if self.continuing(indent) && self.eat(Kind::Symbol("{")) {
-            return self.fact_group(guard, unless, facts);
-        }
-        if unless {
-            return Err(self.expected("`{` after `unless` guard"));
-        }
-        let body = self.conditional_branches(indent, guard)?;
-        push_fact(facts, None, self.clause_conditions(indent, body)?.expr);
-        Ok(())
-    }
-
-    fn fact_group(
-        &mut self,
-        guard: ParsedExpr,
-        unless: bool,
-        facts: &mut Vec<(String, Expr)>,
-    ) -> Result<(), Error> {
-        let exception = if unless {
-            guard
-        } else {
-            guard.negate(self.pos())?
-        };
-        loop {
-            let indent = self.current().indent;
-            let label = self.fact_label()?;
-            let pos = self.pos();
-            let member = self.fact_expr(indent, label.is_some())?;
-            push_fact(facts, label, exception.clone().disjoin(member, pos)?.expr);
-            self.statement_break(indent)?;
-            if self.eat(Kind::Symbol("}")) {
-                return Ok(());
-            }
-        }
     }
 
     fn fact_label(&mut self) -> Result<Option<String>, Error> {
@@ -165,33 +134,6 @@ impl Parser<'_> {
         } else {
             self.statement_expr(indent)
         }
-    }
-
-    fn clause(&mut self, indent: usize, after_label: bool) -> Result<ParsedExpr, Error> {
-        let body = self.fact_expr(indent, after_label)?;
-        self.clause_conditions(indent, body)
-    }
-
-    fn clause_conditions(&mut self, indent: usize, body: ParsedExpr) -> Result<ParsedExpr, Error> {
-        if !self.continuing(indent) || !self.eat(Kind::Word("if")) {
-            return Ok(body);
-        }
-        let pos = self.pos();
-        let mut conditions = self.comma_list(indent, |p| p.parsed_expr(indent))?;
-        if conditions.len() > 128 {
-            return Err(self.pos().error("clause has more than 128 conditions"));
-        }
-        let last = conditions
-            .pop()
-            .expect("a guarded clause has a condition")
-            .negate(pos)?;
-        let exception = conditions
-            .into_iter()
-            .rev()
-            .try_fold(last, |right, condition| {
-                condition.negate(pos)?.disjoin(right, pos)
-            })?;
-        body.disjoin(exception, pos)
     }
 }
 

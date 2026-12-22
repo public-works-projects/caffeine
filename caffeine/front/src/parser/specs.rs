@@ -1,0 +1,220 @@
+use caffeine_kernel::syntax::{Decl, DeclKind, Error, Expr, Pos, Proof, ProofKind};
+use std::collections::{BTreeMap, BTreeSet};
+
+use super::{Kind, Parser};
+
+#[derive(Default)]
+struct Specs {
+    names: BTreeSet<String>,
+    positions: Vec<usize>,
+    justifications: BTreeMap<String, Justification>,
+}
+
+struct Justification {
+    pos: Pos,
+    kind: JustificationKind,
+}
+
+enum JustificationKind {
+    Proof { open: usize, end: usize },
+    Postulate,
+    Todo,
+}
+
+pub(super) fn read_file(parser: &mut Parser<'_>) -> Result<(), Error> {
+    let mut specs = Specs::default();
+    while !parser.at(Kind::End) {
+        match parser.current().kind {
+            Kind::Word("spec") => specs.statement(parser)?,
+            Kind::Word("proof" | "postulate" | "todo") => specs.justification(parser)?,
+            _ => {
+                let decl = parser.declaration()?;
+                parser.document.decls.push(decl);
+            }
+        }
+    }
+    specs.finish(parser)?;
+    parser.document.slots.sort_by_key(|slot| slot.body_start);
+    Ok(())
+}
+
+impl Specs {
+    fn statement(&mut self, parser: &mut Parser<'_>) -> Result<(), Error> {
+        let decl = parser.specification()?;
+        if !self.names.insert(decl.name.clone()) {
+            return Err(decl.pos.error(format!("duplicate spec `{}`", decl.name)));
+        }
+        self.positions.push(parser.document.decls.len());
+        parser.document.decls.push(decl);
+        Ok(())
+    }
+
+    fn justification(&mut self, parser: &mut Parser<'_>) -> Result<(), Error> {
+        let start = parser.bump();
+        parser.require_continuation(start.indent)?;
+        let name = parser.name("the spec being justified")?;
+        let kind = match start.kind {
+            Kind::Word("proof") => {
+                parser.require_continuation(start.indent)?;
+                parser.defer_proof()?
+            }
+            Kind::Word("postulate") => JustificationKind::Postulate,
+            Kind::Word("todo") => JustificationKind::Todo,
+            _ => unreachable!("justification keyword checked"),
+        };
+        parser.statement_break(start.indent)?;
+        let justification = Justification {
+            pos: start.pos,
+            kind,
+        };
+        if self
+            .justifications
+            .insert(name.clone(), justification)
+            .is_some()
+        {
+            return Err(start
+                .pos
+                .error(format!("spec `{name}` already has a justification")));
+        }
+        Ok(())
+    }
+
+    fn finish(mut self, parser: &mut Parser<'_>) -> Result<(), Error> {
+        for (name, justification) in &self.justifications {
+            if !self.names.contains(name) {
+                return Err(justification.pos.error(format!("no spec named `{name}`")));
+            }
+        }
+        let end = parser.index;
+        for index in self.positions {
+            let decl = &parser.document.decls[index];
+            let justification = self.justifications.remove(&decl.name).ok_or_else(|| {
+                decl.pos.error(format!(
+                    "spec `{}` needs a proof, postulate or todo",
+                    decl.name
+                ))
+            })?;
+            parser.justify(index, justification)?;
+        }
+        parser.index = end;
+        Ok(())
+    }
+}
+
+impl Parser<'_> {
+    fn specification(&mut self) -> Result<Decl, Error> {
+        let start = self.bump();
+        self.require_continuation(start.indent)?;
+        let name = self.name("a spec name")?;
+        self.require_continuation(start.indent)?;
+        let mut params = if self.at(Kind::Symbol("(")) {
+            self.arguments(Self::param)?
+        } else {
+            Vec::new()
+        };
+        let annotations = self.annotations(start.pos, start.indent)?;
+        self.require_continuation(start.indent)?;
+        self.expect(Kind::Symbol("{"), "`{` before the spec statement")?;
+        self.local_constants(&mut params)?;
+        let mut requires = self.facts(&name)?;
+        let goal = self.spec_goal(&mut requires)?;
+        let annotations = self.rule_tail(annotations)?;
+        self.add_triggers(name.clone(), &params, &annotations)?;
+        self.statement_break(start.indent)?;
+        Ok(Decl {
+            pos: start.pos,
+            name,
+            kind: DeclKind::Theorem {
+                params,
+                requires,
+                goal,
+                proof: Proof {
+                    pos: start.pos,
+                    kind: ProofKind::Todo,
+                },
+            },
+        })
+    }
+
+    fn spec_goal(&mut self, requires: &mut Vec<(String, Expr)>) -> Result<Expr, Error> {
+        if self.at(Kind::Word("show")) {
+            let indent = self.bump().indent;
+            let goal = self.expr(indent)?;
+            self.statement_break(indent)?;
+            return Ok(goal);
+        }
+        if requires.len() == 1 && requires[0].0 == "$fact.0" {
+            return Ok(requires.pop().expect("one statement").1);
+        }
+        Err(self.expected("one statement or `show` after the spec premises"))
+    }
+
+    // Defer parsing, so a proof can appear before its statement and still see
+    // its parameters, premises, and recursive case fields.
+    fn defer_proof(&mut self) -> Result<JustificationKind, Error> {
+        let open = self.index;
+        self.expect(Kind::Symbol("{"), "`{` before proof body")?;
+        let mut depth = 1;
+        while depth > 0 {
+            match self.current().kind {
+                Kind::Symbol("{") => depth += 1,
+                Kind::Symbol("}") => depth -= 1,
+                Kind::End => return Err(self.expected("`}` after proof body")),
+                _ => {}
+            }
+            self.bump();
+        }
+        Ok(JustificationKind::Proof {
+            open,
+            end: self.index,
+        })
+    }
+
+    fn justify(&mut self, index: usize, item: Justification) -> Result<(), Error> {
+        let decl = &mut self.document.decls[index];
+        let name = decl.name.clone();
+        let kind = std::mem::replace(&mut decl.kind, DeclKind::Sort);
+        let DeclKind::Theorem {
+            params,
+            requires,
+            goal,
+            ..
+        } = kind
+        else {
+            unreachable!("only spec statements are pending")
+        };
+        let proof = match item.kind {
+            JustificationKind::Postulate => {
+                if requires.len() >= 256 {
+                    return Err(item.pos.error("postulate has too many premises"));
+                }
+                let statement = requires.into_iter().rev().fold(goal, |body, (_, premise)| {
+                    Expr::Imp(Box::new(premise), Box::new(body))
+                });
+                self.document.decls[index].kind = DeclKind::Axiom(params, statement);
+                return Ok(());
+            }
+            JustificationKind::Todo => Proof {
+                pos: item.pos,
+                kind: ProofKind::Todo,
+            },
+            JustificationKind::Proof { open, end } => {
+                self.index = open;
+                let anchor = self.bump();
+                let proof = self.theorem_proof(&name, &params, &requires, anchor)?;
+                self.expect(Kind::Symbol("}"), "`}` after proof body")?;
+                if self.index != end {
+                    return Err(anchor.pos.error("proof body ended outside its block"));
+                }
+                proof
+            }
+        };
+        self.document.decls[index].kind = DeclKind::Theorem {
+            params,
+            requires,
+            goal,
+            proof,
+        };
+        Ok(())
+    }
+}

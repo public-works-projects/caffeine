@@ -10,7 +10,6 @@ const COMPARE: u8 = 5;
 const ADD: u8 = 6;
 const MUL: u8 = 7;
 
-#[derive(Clone)]
 pub(super) struct ParsedExpr {
     pub(super) expr: Expr,
     height: usize,
@@ -28,15 +27,6 @@ impl ParsedExpr {
 
     pub(super) fn negate(self, pos: Pos) -> Result<Self, Error> {
         Self::new(negated(self.expr), self.height + 1, pos)
-    }
-
-    pub(super) fn disjoin(self, right: Self, pos: Pos) -> Result<Self, Error> {
-        let height = self.height.max(right.height) + 1;
-        Self::new(
-            Expr::Or(Box::new(self.expr), Box::new(right.expr)),
-            height,
-            pos,
-        )
     }
 
     pub(super) fn quantify(
@@ -170,7 +160,7 @@ impl Parser<'_> {
         self.conditional_branches(indent, guard)
     }
 
-    pub(super) fn conditional_branches(
+    fn conditional_branches(
         &mut self,
         indent: usize,
         guard: ParsedExpr,

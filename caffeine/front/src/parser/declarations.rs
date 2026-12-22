@@ -36,7 +36,7 @@ impl Parser<'_> {
             "def" => self.definition(indent)?,
             "rule" => {
                 let rule = self.rule_body(pos, indent)?;
-                self.add_triggers(name.clone(), &rule)?;
+                self.add_triggers(name.clone(), &rule.params, &rule.annotations)?;
                 DeclKind::Axiom(rule.params, rule.body.expr)
             }
             _ => unreachable!("declaration keyword checked"),
@@ -138,7 +138,7 @@ impl Parser<'_> {
         })
     }
 
-    fn local_constants(&mut self, params: &mut Vec<Param>) -> Result<(), Error> {
+    pub(super) fn local_constants(&mut self, params: &mut Vec<Param>) -> Result<(), Error> {
         while self.at(Kind::Word("constant")) {
             let indent = self.bump().indent;
             params.push(self.param_on(indent)?);

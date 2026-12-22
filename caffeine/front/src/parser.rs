@@ -7,6 +7,7 @@ mod lexer;
 mod proofs;
 mod scalar;
 mod snapshots;
+mod specs;
 #[cfg(test)]
 mod tests;
 
@@ -41,6 +42,7 @@ pub struct Slot {
     pub body_start: usize,
     /// Ends immediately after `close`, or before the enclosing `}` if it is absent.
     pub body_end: usize,
+    pub allows: Vec<(Pos, String)>,
 }
 
 #[derive(Clone, Debug)]
@@ -66,10 +68,7 @@ pub fn parse(source: &str) -> Result<Document, Error> {
         document: Document::default(),
         scalars: scalar::Scalars::default(),
     };
-    while !parser.at(Kind::End) {
-        let decl = parser.declaration()?;
-        parser.document.decls.push(decl);
-    }
+    specs::read_file(&mut parser)?;
     if lossless_snapshot {
         snapshots::attach(&mut parser.document, source);
     }
@@ -259,6 +258,11 @@ pub fn reserved(word: &str) -> bool {
             | "def"
             | "rule"
             | "theorem"
+            | "spec"
+            | "proof"
+            | "postulate"
+            | "todo"
+            | "allow"
             | "show"
             | "trigger"
             | "no_pattern"
@@ -275,7 +279,6 @@ pub fn reserved(word: &str) -> bool {
             | "if"
             | "then"
             | "else"
-            | "unless"
             | "false"
             | "true"
     )

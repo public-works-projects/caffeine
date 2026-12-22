@@ -22,9 +22,12 @@ pub(super) fn candidate(tokens: &[Token<'_>]) -> bool {
         return false;
     };
     tokens[theorem + 1].kind == Kind::Symbol("{")
-        && !tokens[..theorem]
-            .iter()
-            .any(|t| matches!(t.kind, Kind::Word("data" | "def" | "rule")))
+        && !tokens[..theorem].iter().any(|t| {
+            matches!(
+                t.kind,
+                Kind::Word("data" | "def" | "rule" | "spec" | "proof" | "postulate" | "todo")
+            )
+        })
 }
 
 pub(super) fn attach(document: &mut Document, source: &str) {
