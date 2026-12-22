@@ -17,6 +17,7 @@ mod module;
 mod preprocessing;
 mod query;
 mod readout;
+mod recursion;
 mod reply;
 mod skin;
 mod solver;
@@ -24,6 +25,7 @@ mod source;
 mod storage;
 mod suggestion;
 mod suggestions;
+mod termination;
 mod theme;
 mod tokens;
 mod workspace;
@@ -59,12 +61,20 @@ pub fn example_source() -> String {
 #[wasm_bindgen]
 pub fn run(source: Option<String>) {
     let kept = || {
-        let kept = storage::load_text()?;
-        let message = format!("studio-ui: document restored ({} bytes)", kept.len());
+        let (kept, old) = storage::load_text()?;
+        let age = if old {
+            ", kept before the language changed"
+        } else {
+            ""
+        };
+        let message = format!("studio-ui: document restored ({} bytes{age})", kept.len());
         web_sys::console::log_1(&message.into());
-        Some(kept)
+        Some((kept, old))
     };
-    let source = source.or_else(kept).unwrap_or_else(|| EXAMPLE.to_owned());
+    let (source, old) = match source {
+        Some(source) => (source, false),
+        None => kept().unwrap_or_else(|| (EXAMPLE.to_owned(), false)),
+    };
     platform::web_init();
     let platform = Rc::new(WebPlatform::new_with_backend(
         false,
@@ -87,7 +97,7 @@ pub fn run(source: Option<String>) {
         theme::apply(UI_FONT, SOURCE_FONT, cx);
 
         gpui_kit::open_window(WindowOptions::default(), cx, move |window, cx| {
-            cx.new(|cx| workspace::Workspace::new(EXAMPLE_NAME, &source, window, cx))
+            cx.new(|cx| workspace::Workspace::new(EXAMPLE_NAME, &source, old, window, cx))
         })
         .detach_and_log_err(cx);
     });

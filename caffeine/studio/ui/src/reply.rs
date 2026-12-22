@@ -12,12 +12,26 @@ pub struct Reply {
     #[serde(default)]
     pub theorems: Vec<Theorem>,
     pub error: Option<Diagnostic>,
+    /// Remarks that do not stop the text from being checked.
+    #[serde(default)]
+    pub warnings: Vec<String>,
+    /// Every statement the text assumes without proof.
+    #[serde(default)]
+    pub postulates: Vec<String>,
+    /// Every statement whose proof the text leaves unfinished.
+    #[serde(default)]
+    pub todo: Vec<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct Theorem {
     pub name: String,
     pub statement: String,
+    /// What this theorem's proof rests on, through everything it uses.
+    #[serde(default)]
+    pub postulates: Vec<String>,
+    #[serde(default)]
+    pub todo: Vec<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]

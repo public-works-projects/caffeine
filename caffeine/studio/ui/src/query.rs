@@ -3,7 +3,7 @@
 
 use std::rc::Rc;
 
-use gpui_kit::{prelude::*, *};
+use gpui_kit::{component::ActiveTheme, prelude::*, *};
 use serde_json::{Value, json};
 
 use crate::{
@@ -20,6 +20,8 @@ const FORMS: [&str; 2] = ["Caffeine", "SMT-LIB"];
 pub struct QueryEditor {
     document: Entity<Document>,
     readout: Entity<Readout>,
+    /// The view's own focus: the readout is not always drawn.
+    focus: FocusHandle,
     choice: Choice,
     /// Show the SMT-LIB script rather than its Caffeine rendering.
     smt: bool,
@@ -37,6 +39,7 @@ impl Editor for QueryEditor {
         let mut this = Self {
             document: ctx.document.clone(),
             readout: cx.new(|cx| Readout::new(checker, window, cx)),
+            focus: cx.focus_handle(),
             choice: Choice::restore(&saved["case"]),
             smt: saved["form"].as_str() == Some("smt"),
             changed: ctx.changed.clone(),
@@ -132,9 +135,50 @@ impl QueryEditor {
     }
 }
 
+/// Why each assertion and each declaration is in the query, as the reply
+/// gives it. Assertions are numbered in the order of the text.
+fn reasons(case: &Case, cx: &App) -> Stateful<Div> {
+    let theme = cx.theme();
+    let list = |heading: String, reasons: &[String], numbered: bool| {
+        let rows = reasons.iter().enumerate().map(|(at, reason)| {
+            let ordinal = if numbered {
+                format!("{:>3}", at + 1)
+            } else {
+                "  ·".to_owned()
+            };
+            (div().flex().gap_x_2())
+                .child(cases::raw(ordinal, cx))
+                .child(reason.clone())
+        });
+        (div().flex().flex_col())
+            .child(div().text_color(theme.muted_foreground).child(heading))
+            .children(rows)
+    };
+    let assertions = format!("Why each assertion is there ({})", case.origins.len());
+    let declarations = format!(
+        "Why each declaration is there ({})",
+        case.declaration_origins.len()
+    );
+    div()
+        .id("reasons")
+        .flex_none()
+        .max_h(px(170.))
+        .overflow_y_scroll()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .px_2()
+        .py_1()
+        .text_xs()
+        .border_t_1()
+        .border_color(theme.border)
+        .child(list(assertions, &case.origins, true))
+        .child(list(declarations, &case.declaration_origins, false))
+}
+
 impl Focusable for QueryEditor {
-    fn focus_handle(&self, cx: &App) -> FocusHandle {
-        self.readout.focus_handle(cx)
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
     }
 }
 
@@ -153,10 +197,12 @@ impl Render for QueryEditor {
             .min_h_0()
             .when(stale, |body| body.opacity(0.5));
         div()
+            .track_focus(&self.focus)
             .size_full()
             .flex()
             .flex_col()
             .child(cases::block(notes, cx))
             .child(body.when(case.is_some(), |body| body.child(self.readout.clone())))
+            .children(case.map(|case| reasons(case, cx).when(stale, |list| list.opacity(0.5))))
     }
 }

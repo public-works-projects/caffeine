@@ -42,6 +42,17 @@ pub struct Case {
     /// Where each assertion of the query comes from, in order.
     #[serde(default)]
     pub origins: Vec<String>,
+    /// Why each declaration of the query is there. Not in the text's order.
+    #[serde(default)]
+    pub declaration_origins: Vec<String>,
+    /// The `allow` lines the proposal did not need; none before a proposal.
+    pub unused_allows: Option<Vec<Allow>>,
+    /// Events that could not be put as Caffeine instances, by index into
+    /// the observations, and events that were put aside.
+    #[serde(default)]
+    pub untranslatable_events: Vec<EventNote>,
+    #[serde(default)]
+    pub unused_events: Vec<EventNote>,
     #[serde(default)]
     pub warnings: Vec<String>,
     /// Everything Z3 reported while it ran, in order, in words.
@@ -54,6 +65,19 @@ pub struct Case {
     /// The assertions as Z3 held them at each stage; empty when it was not asked.
     #[serde(default)]
     pub snapshots: Vec<Snapshot>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Allow {
+    pub line: usize,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct EventNote {
+    /// Zero-based, into the case's observations.
+    pub index: usize,
+    pub reason: String,
 }
 
 #[derive(Clone, Debug, Deserialize)]

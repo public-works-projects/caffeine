@@ -21,6 +21,8 @@ use crate::{
 pub struct PreprocessingEditor {
     document: Entity<Document>,
     readout: Entity<Readout>,
+    /// The view's own focus: the readout is not always drawn.
+    focus: FocusHandle,
     choice: Choice,
     /// The stage's name in the reply; the first stage when it has no such stage.
     stage: String,
@@ -43,6 +45,7 @@ impl Editor for PreprocessingEditor {
         let mut this = Self {
             document: ctx.document.clone(),
             readout: cx.new(|cx| Readout::new(checker, window, cx)),
+            focus: cx.focus_handle(),
             choice: Choice::restore(&saved["case"]),
             stage: saved["stage"].as_str().unwrap_or_default().to_owned(),
             rows: Rc::default(),
@@ -156,8 +159,8 @@ impl PreprocessingEditor {
 }
 
 impl Focusable for PreprocessingEditor {
-    fn focus_handle(&self, cx: &App) -> FocusHandle {
-        self.readout.focus_handle(cx)
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
     }
 }
 
@@ -189,6 +192,7 @@ impl Render for PreprocessingEditor {
         };
         let lists = stage.map(|_| lists::region(&self.headings, &self.list, &self.rows, cx));
         div()
+            .track_focus(&self.focus)
             .size_full()
             .flex()
             .flex_col()

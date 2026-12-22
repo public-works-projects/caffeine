@@ -92,6 +92,47 @@ fn case_block(case: &Case, cx: &App) -> Div {
                 .text_color(theme.muted_foreground)
                 .children(notes),
         )
+        .child(leftovers(case, cx))
+}
+
+/// What the proposal did not use and what could not be put as Caffeine:
+/// permissions it did not need, and events, each with its reason.
+fn leftovers(case: &Case, cx: &App) -> Div {
+    let theme = cx.theme();
+    let unused = case.unused_allows.iter().flatten();
+    let unused: Vec<String> = unused
+        .map(|allow| format!("allow {} (line {})", allow.name, allow.line))
+        .collect();
+    let permissions = (!unused.is_empty()).then(|| {
+        let text = format!(
+            "Unused permissions ({}): {}",
+            unused.len(),
+            unused.join(", ")
+        );
+        div().text_color(theme.warning).child(text)
+    });
+    let lists = [
+        ("Untranslated instances", &case.untranslatable_events),
+        ("Events put aside", &case.unused_events),
+    ];
+    let events = lists.into_iter().filter(|(_, list)| !list.is_empty());
+    let events = events.map(|(heading, list)| {
+        let rows = list.iter().map(|event| {
+            let said = case.observations.get(event.index).cloned();
+            (div().flex().gap_x_2())
+                .child(cases::raw(
+                    format!("{:>4} {}", event.index + 1, event.reason),
+                    cx,
+                ))
+                .child(said.unwrap_or_else(|| "no such observation".to_owned()))
+        });
+        (div().flex().flex_col())
+            .child(format!("{heading} ({})", list.len()))
+            .child(div().flex().flex_col().pl_2().children(rows))
+    });
+    (div().flex().flex_col().text_color(theme.muted_foreground))
+        .children(permissions)
+        .children(events)
 }
 
 impl SuggestionsEditor {

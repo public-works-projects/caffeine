@@ -11,7 +11,10 @@ const SCHEMA: u64 = 2;
 
 /// Where the document's text is kept, with its own schema number.
 const TEXT_KEY: &str = "caffeine-studio.document";
-const TEXT_SCHEMA: u64 = 1;
+const TEXT_SCHEMA: u64 = 2;
+/// The schema of texts written before the language's forms changed. Such a
+/// text is still opened, and its reader told.
+const OLD_FORMS_SCHEMA: u64 = 1;
 
 fn storage() -> Option<web_sys::Storage> {
     web_sys::window()?.local_storage().ok()?
@@ -39,14 +42,17 @@ pub fn clear() {
     }
 }
 
-/// The document's text as it was last kept, if any was.
-pub fn load_text() -> Option<String> {
+/// The document's text as it was last kept, if any was, and whether it was
+/// kept before the language's forms changed.
+pub fn load_text() -> Option<(String, bool)> {
     let text = storage()?.get_item(TEXT_KEY).ok()??;
     let stored: Value = serde_json::from_str(&text).ok()?;
-    if stored["schema"].as_u64() != Some(TEXT_SCHEMA) {
-        return None;
-    }
-    stored["text"].as_str().map(str::to_owned)
+    let old = match stored["schema"].as_u64()? {
+        TEXT_SCHEMA => false,
+        OLD_FORMS_SCHEMA => true,
+        _ => return None,
+    };
+    Some((stored["text"].as_str()?.to_owned(), old))
 }
 
 /// Keep the document's text. False when the browser refused it.
