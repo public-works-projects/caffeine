@@ -3,7 +3,10 @@
 
 use std::mem;
 
-use futures::future::{Either, select};
+use futures::{
+    channel::oneshot,
+    future::{Either, select},
+};
 use gpui_kit::{Context, SharedString};
 use web_sys::console;
 
@@ -23,6 +26,39 @@ impl Document {
             }),
             _ => (self.outdated.as_ref()).map(|reply| Observed { reply, stale: true }),
         }
+    }
+
+    /// Whether what the solver's views show is the inspection example and
+    /// not a reply about the text.
+    pub fn inspection(&self) -> bool {
+        self.inspection
+    }
+
+    /// Put the language's sort-specialization example to the solver in place
+    /// of the text, which is left as it is. Its reply is shown until the text
+    /// is next put to the solver.
+    pub fn inspect_specialization(&mut self, cx: &mut Context<Self>) {
+        self.forget_discovery();
+        self.outdated = None;
+        self.inspection = true;
+        let reply = self.solver.specialization();
+        self.await_solver(reply, self.revision, cx);
+        console::log_1(&"studio-ui: inspection example asked: specialization".into());
+        cx.notify();
+    }
+
+    /// Leave the inspection example: the solver is asked about the text
+    /// again, if the checker has answered for it.
+    pub fn leave_inspection(&mut self, cx: &mut Context<Self>) {
+        if !self.inspection {
+            return;
+        }
+        self.forget_discovery();
+        if matches!(self.state, CheckState::Answered(_)) {
+            let (source, revision) = self.text();
+            self.discover(source, revision, cx);
+        }
+        cx.notify();
     }
 
     /// Register a view of the solver's cases. If the current text has been
@@ -59,17 +95,30 @@ impl Document {
         if matches!(self.discovery, Discovery::Pending) {
             self.solver.discard();
         }
-        if let Discovery::Answered(reply) = mem::replace(&mut self.discovery, Discovery::Idle) {
+        let before = mem::replace(&mut self.discovery, Discovery::Idle);
+        // The inspection example was never about the text, old or new.
+        if let (Discovery::Answered(reply), false) = (before, self.inspection) {
             self.outdated = Some(reply);
         }
+        self.inspection = false;
         self._discover = None;
     }
 
     /// Ask Z3 about `source`, which the checker has just answered for. The
     /// check was debounced, so this follows the same pause in typing.
     pub(super) fn discover(&mut self, source: SharedString, revision: u64, cx: &mut Context<Self>) {
-        self.discovery = Discovery::Pending;
         let reply = self.solver.suggest(&source);
+        self.await_solver(reply, revision, cx);
+    }
+
+    /// Wait for the solver's reply, no longer than a query may take.
+    fn await_solver(
+        &mut self,
+        reply: oneshot::Receiver<Outcome>,
+        revision: u64,
+        cx: &mut Context<Self>,
+    ) {
+        self.discovery = Discovery::Pending;
         self._discover = Some(cx.spawn(async move |this, cx| {
             let timeout = Box::pin(cx.background_executor().timer(SOLVE_TIMEOUT));
             let outcome = match select(reply, timeout).await {

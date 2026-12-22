@@ -10,6 +10,10 @@ use crate::{
     suggestion::{Case, Suggestion},
 };
 
+/// Said over the inspection example wherever its reply is shown.
+const INSPECTION: &str = "Inspection example, read-only: this is the language's own solver query, \
+                          not the Source text. It stays until the text is next put to Z3.";
+
 /// The case a view was last told to show. Empty until the user picks one.
 #[derive(Clone, Default)]
 pub struct Choice {
@@ -86,6 +90,9 @@ pub fn standing(document: &Document) -> Notes {
     };
     if observed.stale {
         notes.push(("stale: from an older text".to_owned(), Tone::Warning));
+    }
+    if document.inspection() {
+        notes.push((INSPECTION.to_owned(), Tone::Warning));
     }
     if let Some(error) = &observed.reply.error {
         notes.extend(failure(&observed.reply, error));

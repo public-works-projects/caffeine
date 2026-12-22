@@ -6,7 +6,7 @@ const MODULES: &[(&str, &str)] = &[
         "checker",
         "_caffeine_check,_caffeine_tokens,_caffeine_termination",
     ),
-    ("solver", "_caffeine_suggest"),
+    ("solver", "_caffeine_suggest,_caffeine_specialization"),
 ];
 
 fn main() {

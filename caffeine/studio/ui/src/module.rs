@@ -22,13 +22,15 @@ pub const CHECKER: &str = "checker";
 /// The module with Z3 linked in.
 pub const SOLVER: &str = "solver";
 
-/// The entries of the modules: the solver has `Suggest`, the checker the rest.
+/// The entries of the modules: the solver has `Suggest` and `Specialization`,
+/// the checker the rest.
 #[derive(Clone, Copy)]
 pub enum Ask {
     Check,
     Tokens,
     Termination,
     Suggest,
+    Specialization,
 }
 
 impl Ask {
@@ -38,6 +40,7 @@ impl Ask {
             Self::Tokens => "tokens",
             Self::Termination => "termination",
             Self::Suggest => "suggest",
+            Self::Specialization => "specialization",
         }
     }
 }

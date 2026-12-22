@@ -20,3 +20,25 @@ pub unsafe extern "C" fn caffeine_suggest(ptr: *mut u8, len: usize) -> *mut std:
     // SAFETY: the caller upholds the contract of `reply`.
     unsafe { abi::reply(ptr, len, caffeine_worker::suggest_source) }
 }
+
+/// The language's bundled sort-specialization example, run here: a reply of
+/// the same shape as a session's, for inspection only. The buffer is freed
+/// and not read, for the example takes no text. A failed run is reported as
+/// a failed solver, so the page discards this module.
+///
+/// # Safety
+/// `ptr` must come from `caffeine_alloc(len)` and must not be used again.
+#[cfg(target_os = "emscripten")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn caffeine_specialization(
+    ptr: *mut u8,
+    len: usize,
+) -> *mut std::ffi::c_char {
+    fn example(_: &str) -> String {
+        caffeine_worker::specialization_example().unwrap_or_else(|error| {
+            serde_json::json!({ "error": error, "cases": [], "solver_failed": true }).to_string()
+        })
+    }
+    // SAFETY: the caller upholds the contract of `reply`.
+    unsafe { abi::reply(ptr, len, example) }
+}

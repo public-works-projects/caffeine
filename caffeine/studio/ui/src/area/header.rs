@@ -75,11 +75,17 @@ fn returning(mut control: Control, editor: &FocusHandle) -> Control {
 /// Every example after the first, which has a command and a key of its own.
 fn example_items(menu: PopupMenu, document: &Entity<Document>) -> PopupMenu {
     let rest = examples::ALL.iter().enumerate().skip(examples::FIRST + 1);
-    rest.fold(menu, |menu, (index, (name, _, _))| {
+    let menu = rest.fold(menu, |menu, (index, (name, _, _))| {
         let document = document.clone();
         let item = PopupMenuItem::new(format!("Load example: {name}"));
         menu.item(item.on_click(move |_, _, cx| examples::load(&document, index, cx)))
-    })
+    });
+    // Not a text: the solver's views show it and the text stays as it is.
+    let document = document.clone();
+    let inspect = PopupMenuItem::new("Specialization (inspection, read-only)");
+    menu.item(inspect.on_click(move |_, _, cx| {
+        document.update(cx, |document, cx| document.inspect_specialization(cx))
+    }))
 }
 
 impl Area {

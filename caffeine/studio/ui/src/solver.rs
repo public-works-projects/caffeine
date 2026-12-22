@@ -21,12 +21,21 @@ pub struct Solver {
 impl Solver {
     /// Ask for the discovery session of `source`, starting a worker if none is up.
     pub fn suggest(&self, source: &str) -> oneshot::Receiver<Outcome> {
+        self.request(Ask::Suggest, source)
+    }
+
+    /// Ask for the language's sort-specialization example, which takes no text.
+    pub fn specialization(&self) -> oneshot::Receiver<Outcome> {
+        self.request(Ask::Specialization, "")
+    }
+
+    fn request(&self, ask: Ask, source: &str) -> oneshot::Receiver<Outcome> {
         let mut module = self.module.borrow_mut();
         if module.is_none() {
             *module = Module::start(SOLVER).ok();
         }
         match module.as_ref() {
-            Some(module) => module.request(Ask::Suggest, source),
+            Some(module) => module.request(ask, source),
             None => {
                 let (sender, receiver) = oneshot::channel();
                 let _ = sender.send(Err("the solver worker could not be started".to_owned()));

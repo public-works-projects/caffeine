@@ -76,6 +76,9 @@ pub struct Document {
     discovery: Discovery,
     /// The reply for an older text, kept until a newer one arrives.
     outdated: Option<Suggestion>,
+    /// The solver's reply, or the one awaited, is for the language's own
+    /// inspection example and says nothing about the text.
+    inspection: bool,
     watchers: Rc<Cell<usize>>,
     solver: Solver,
     /// The suggestion in flight, for the text the last check found open.
@@ -103,6 +106,7 @@ impl Document {
             answered_before: None,
             discovery: Discovery::Idle,
             outdated: None,
+            inspection: false,
             watchers: Rc::default(),
             solver: Solver::default(),
             _discover: None,

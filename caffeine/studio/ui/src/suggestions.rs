@@ -165,6 +165,16 @@ impl SuggestionsEditor {
     fn outcome(&self, reply: &Suggestion, stale: bool, cx: &mut Context<Self>) -> Div {
         let theme = cx.theme();
         let row = div().flex().items_center().gap_2();
+        if self.document.read(cx).inspection() {
+            let leave = cx.listener(|this, _, _, cx| {
+                this.document
+                    .update(cx, |document, cx| document.leave_inspection(cx));
+            });
+            let button = Button::new("leave")
+                .xsmall()
+                .label("Return to the Source text");
+            return row.child(button.on_click(leave));
+        }
         if reply.proposal.is_none() {
             let none = "No proposal: replay accepted no complete source.";
             return row.text_color(theme.muted_foreground).child(none);
