@@ -6,6 +6,9 @@ use crate::core::arithmetic::{Checker, Failure, Rule};
 use crate::syntax::{ArithmeticRule as A, ArithmeticStep, Expr, Pos};
 use std::collections::BTreeMap;
 
+#[cfg(test)]
+mod tests;
+
 const MAX_STEPS: usize = 4096;
 const MAX_REFERENCES: usize = 32768;
 
@@ -21,13 +24,18 @@ struct Rows<'a> {
     premises: &'a BTreeMap<String, Term>,
     applications: &'a [Option<Term>],
     negated_goal: &'a Term,
-    derived: &'a BTreeMap<String, Term>,
+    derived: &'a BTreeMap<String, CheckedRow>,
+}
+
+enum CheckedRow {
+    Ordinary(Term),
+    Private(Term),
 }
 
 impl Rows<'_> {
-    fn lookup(&self, reference: &str, pos: Pos) -> Result<&Term, UseError> {
+    fn lookup(&self, reference: &str, pos: Pos) -> Result<(&Term, bool), UseError> {
         let row = if reference == "@goal" {
-            Some(self.negated_goal)
+            Some((self.negated_goal, true))
         } else if let Some(index) = reference.strip_prefix('@') {
             index
                 .parse::<usize>()
@@ -35,10 +43,13 @@ impl Rows<'_> {
                 .and_then(|i| i.checked_sub(1))
                 .and_then(|i| self.applications.get(i))
                 .and_then(Option::as_ref)
+                .map(|term| (term, false))
         } else {
-            self.derived
-                .get(reference)
-                .or_else(|| self.premises.get(reference))
+            match self.derived.get(reference) {
+                Some(CheckedRow::Ordinary(term)) => Some((term, false)),
+                Some(CheckedRow::Private(term)) => Some((term, true)),
+                None => self.premises.get(reference).map(|term| (term, false)),
+            }
         };
         // The budgeted normalizer checks groundness. Never traverse a whole premise per reference.
         row.ok_or_else(|| {
@@ -52,7 +63,7 @@ impl Rows<'_> {
 
 pub(super) struct Arithmetic {
     negated_goal: Term,
-    derived: BTreeMap<String, Term>,
+    derived: BTreeMap<String, CheckedRow>,
     checker: Checker,
     nodes: usize,
     references: usize,
@@ -76,6 +87,10 @@ impl Arithmetic {
 
     pub(super) fn has_label(&self, name: &str) -> bool {
         self.derived.contains_key(name)
+    }
+
+    pub(super) fn depends_on_goal(&self, name: &str) -> bool {
+        matches!(self.derived.get(name), Some(CheckedRow::Private(_)))
     }
 
     pub(super) fn check(
@@ -110,7 +125,7 @@ impl Arithmetic {
             negated_goal: &self.negated_goal,
             derived: &self.derived,
         };
-        verify(
+        let depends_on_goal = verify(
             scope,
             &rows,
             &mut self.checker,
@@ -122,7 +137,12 @@ impl Arithmetic {
             UseError::Malformed(error) => at_step(error),
             UseError::Limit => UseError::Limit,
         })?;
-        self.derived.insert(step.name.clone(), value.clone());
+        let row = if depends_on_goal {
+            CheckedRow::Private(value.clone())
+        } else {
+            CheckedRow::Ordinary(value.clone())
+        };
+        self.derived.insert(step.name.clone(), row);
         Ok(value)
     }
 
@@ -148,9 +168,14 @@ fn verify(
     step: &ArithmeticStep,
     value: &Term,
     nodes: &mut usize,
-) -> Result<(), UseError> {
+) -> Result<bool, UseError> {
     let pos = step.pos;
-    let get = |name: &str| rows.lookup(name, pos);
+    let mut depends_on_goal = false;
+    let mut get = |name: &str| {
+        let (term, private) = rows.lookup(name, pos)?;
+        depends_on_goal |= private;
+        Ok::<_, UseError>(term)
+    };
     let mut factor = |expr: &Expr| -> Result<Term, UseError> {
         let term = scope.theory.env.lower(expr, &scope.locals, pos)?;
         super::account(&term, nodes)?;
@@ -186,5 +211,6 @@ fn verify(
     checker.check(value, rule).map_err(|err| match err {
         Failure::Invalid(reason) => UseError::Malformed(pos.error(reason)),
         Failure::Limit => UseError::Limit,
-    })
+    })?;
+    Ok(depends_on_goal)
 }
