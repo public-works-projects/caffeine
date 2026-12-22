@@ -70,12 +70,12 @@ impl Candidates<'_> {
             return;
         }
         let (names, proposed) = if let Some(item) = existing {
-            self.instances.insert((fact.into(), String::new()));
+            self.instances.insert((fact.into(), vec![]));
             search.unused(events, "already_submitted");
             (item.witnesses.clone(), None)
-        } else if self.reserve(fact, "", &events, search) {
+        } else if self.reserve(fact, &[], &events, search) {
             let names = self.fresh_names(&sorts);
-            self.add(fact, "", &names, events);
+            self.add(fact, &[], &names, events);
             (
                 names,
                 self.lines.last().map(|candidate| candidate.line.clone()),

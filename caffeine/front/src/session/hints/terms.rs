@@ -18,8 +18,8 @@ impl<'a, F: Fn(&str) -> Option<&'a str>> Terms<'a, F> {
         }
     }
 
-    pub fn arguments(&self, args: &[&SExpr<'_>]) -> Option<String> {
-        Some(self.all(args.iter().copied())?.join(", "))
+    pub fn arguments(&self, args: &[&SExpr<'_>]) -> Option<Vec<String>> {
+        self.all(args.iter().copied())
     }
 
     fn all<'expr, 'text: 'expr>(

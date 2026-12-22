@@ -1,13 +1,19 @@
 use super::*;
 
+mod equations;
+
 const TWICE: &str = "sort A
 function f(A) -> A
 predicate P(A)
-rule step(x: A) { P(x) implies P(f(x)) }
-rule spare(x: A) { P(x) }
-theorem demo(a: A) {
+spec step(x: A) { P(x) implies P(f(x)) }
+postulate step
+spec spare(x: A) { P(x) }
+postulate spare
+spec demo(a: A) {
     h: P(a)
     show P(f(f(a)))
+}
+proof demo {
     close
 }";
 
@@ -133,11 +139,10 @@ fn a_nullary_allowed_clause_needs_no_instantiation_event() {
     let source = "sort A
 constant a: A
 predicate P(A)
-rule seed() { P(a) }
-theorem demo() {
-    show P(a)
-    close
-}";
+spec seed() { P(a) }
+postulate seed
+spec demo() { P(a) }
+proof demo { close }";
     let search = solve(
         source,
         &["equations"],
@@ -154,10 +159,13 @@ fn a_concrete_backward_use_can_introduce_a_fresh_unlinked_witness() {
     let source = "sort A
 predicate P(A)
 predicate Q(A)
-rule back(a: A) { (forall x: A. P(a)) implies Q(a) }
-theorem demo(a: A) {
+spec back(a: A) { (forall x: A. P(a)) implies Q(a) }
+postulate back
+spec demo(a: A) {
     h: P(a)
     show Q(a)
+}
+proof demo {
     close
 }";
     let search = solve(
@@ -208,6 +216,13 @@ fn binary_trace_reconstructs_with_projections_and_unlinked_witnesses() {
         .proposal
         .expect("Binary must replay using the candidate terms");
     assert_eq!(proposal.lines.len(), 8);
+    assert_eq!(
+        proposal.lines[..2],
+        [
+            "use eval(Binary(o, a, b), s)",
+            "use eval(Binary(o, a, b), t)"
+        ],
+    );
     assert!(proposal.aliases.is_empty());
     assert_eq!(search.unused_allows.unwrap(), []);
     assert_eq!(
@@ -227,11 +242,10 @@ fn a_projection_requires_its_actual_constructor() {
     let source = "sort A
 data Tree = Leaf(A) | Other(A)
 predicate P(A)
-rule seed(x: A) { P(x) }
-theorem demo(v: A) {
-    show P(v)
-    close
-}";
+spec seed(x: A) { P(x) }
+postulate seed
+spec demo(v: A) { P(v) }
+proof demo { close }";
     let good = "requested (seed ($caffeine.field.Leaf.0 (Leaf v)))";
     let bad = "requested (seed ($caffeine.field.Leaf.0 (Other v)))";
     let replay = |event| {
