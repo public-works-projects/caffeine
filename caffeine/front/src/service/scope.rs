@@ -1,5 +1,5 @@
 use crate::parser;
-use caffeine_kernel::{ProgramPoint, proof_scope, syntax::Error};
+use caffeine_kernel::{FactOrigin, ProgramPoint, VisibleFact, proof_scope, syntax::Error};
 use serde_json::{Value, json};
 use std::ops::Range;
 
@@ -37,21 +37,7 @@ fn inspect(source: &str, offset: usize) -> Result<Option<Value>, String> {
     let facts = scope
         .facts
         .into_iter()
-        .map(|fact| {
-            let span = match (fact.line, fact.kind) {
-                (Some(index), _) => doc.step_span(&point.theorem, &point.path, index),
-                (None, "premise") => fact
-                    .label
-                    .as_deref()
-                    .and_then(|label| doc.premise_span(&point.theorem, label)),
-                (None, "induction") => doc.arm_span(&point.theorem, &point.path),
-                _ => None,
-            };
-            json!({
-                "kind": fact.kind, "label": fact.label.filter(|name| !name.starts_with("$fact.")), "text": fact.text,
-                "span": span.map(range), "local_to_goal": fact.local_to_goal,
-            })
-        })
+        .map(|fact| fact_json(&doc, &point.theorem, &point.path, fact))
         .collect::<Vec<_>>();
     let goals = scope
         .goals
@@ -73,6 +59,23 @@ fn inspect(source: &str, offset: usize) -> Result<Option<Value>, String> {
         "facts": facts, "goals": goals, "allows": allows,
         "error": scope.error,
     })))
+}
+
+fn fact_json(doc: &parser::Document, theorem: &str, path: &[usize], fact: VisibleFact) -> Value {
+    let span = match fact.origin {
+        FactOrigin::Premise => fact
+            .label
+            .as_deref()
+            .and_then(|label| doc.premise_span(theorem, label)),
+        FactOrigin::Induction => doc.arm_span(theorem, path),
+        FactOrigin::Line(index) => doc.step_span(theorem, path, index),
+        FactOrigin::Prefix(index) => doc.step_span(theorem, &[], index),
+        FactOrigin::Guard(index) => doc.guard_span(theorem, index),
+    };
+    json!({
+        "kind": fact.kind, "label": fact.label.filter(|name| !name.starts_with("$fact.")),
+        "text": fact.text, "span": span.map(range), "local_to_goal": fact.local_to_goal,
+    })
 }
 
 fn range(span: Range<usize>) -> Value {

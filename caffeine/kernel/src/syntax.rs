@@ -90,6 +90,12 @@ pub enum ProofKind {
         /// A bare close following the split covers each still-open arm.
         close: bool,
     },
+    Guarded {
+        prefix: Vec<ProofLine>,
+        test: BranchTest,
+        arms: Vec<GuardArm>,
+        close: bool,
+    },
     Todo,
     Close {
         lines: Vec<ProofLine>,
@@ -101,6 +107,17 @@ pub enum ProofKind {
         /// A bare close following the split covers each still-open arm.
         close: bool,
     },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BranchTest {
+    If(Expr),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GuardArm {
+    pub pos: Pos,
+    pub proof: Proof,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -162,6 +179,31 @@ impl Measure {
 }
 
 impl Proof {
+    /// Enumerate authored calls once, including the shared prefix. The
+    /// scheduler and frontend must agree on which labels are hypotheses.
+    /// Replay separately validates every arm shape and local binding.
+    pub fn visit_lines<'p>(&'p self, mut visit: impl FnMut(&'p [ProofLine], &[String])) {
+        match &self.body().kind {
+            ProofKind::Close { lines, .. } => visit(lines, &[]),
+            ProofKind::Induction { cases, .. } | ProofKind::Match { cases, .. } => {
+                for case in cases {
+                    if let ProofKind::Close { lines, .. } = &case.proof.kind {
+                        visit(lines, &case.hypotheses);
+                    }
+                }
+            }
+            ProofKind::Guarded { prefix, arms, .. } => {
+                visit(prefix, &[]);
+                for arm in arms {
+                    if let ProofKind::Close { lines, .. } = &arm.proof.kind {
+                        visit(lines, &[]);
+                    }
+                }
+            }
+            ProofKind::Todo | ProofKind::Measured { .. } => {}
+        }
+    }
+
     pub fn body(&self) -> &Proof {
         match &self.kind {
             ProofKind::Measured { proof, .. } => proof,

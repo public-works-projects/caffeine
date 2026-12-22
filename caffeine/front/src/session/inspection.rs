@@ -1,9 +1,14 @@
 //! Walk each arm against its current, independently replayed prefix.
+use super::progress::{self, Progress};
 use super::suggestions::{Edit, suggest_case};
-use super::{
-    CloseCase, Document, Solver, check, close_cases, forward, hints, parse, query, recursive,
-};
+use super::{CloseCase, Document, Solver, check, close_cases, forward, parse, query, recursive};
 use serde_json::{Value, json};
+use std::collections::VecDeque;
+
+enum ArmResult {
+    Done(bool),
+    Branches(Vec<CloseCase>),
+}
 
 pub(super) struct Inspection<'a> {
     submitted: &'a Document,
@@ -60,14 +65,22 @@ impl<'a> Inspection<'a> {
         let cases = close_cases(&doc.decls, name)
             .map_err(|e| crate::diagnostic("input", &self.working, e))?;
         let start = self.previews.len();
+        let mut pending: VecDeque<_> = cases.into_iter().map(|case| (case, start)).collect();
         let mut unblocked = true;
-        for mut case in cases {
-            if self.previews.len() > start {
+        let mut shared_edit = false;
+        while let Some((mut case, revision)) = pending.pop_front() {
+            if self.previews.len() != revision {
                 // Reparse before considering a sibling so its offsets and
                 // validated use positions still refer to one source revision.
                 case = find_arm(&doc, &case)?;
             }
-            unblocked &= self.arm(&mut doc, case, has_more, solver);
+            match self.arm(&mut doc, case, has_more, solver, shared_edit) {
+                ArmResult::Done(complete) => unblocked &= complete,
+                ArmResult::Branches(arms) => {
+                    shared_edit = true;
+                    pending.extend(arms.into_iter().map(|arm| (arm, self.previews.len())));
+                }
+            }
         }
         if self.previews.len() > start {
             self.dependencies.push(name.to_owned());
@@ -81,8 +94,8 @@ impl<'a> Inspection<'a> {
         mut case: CloseCase,
         has_more: bool,
         solver: &mut Solver<'_>,
-    ) -> bool {
-        let mut contingent = false;
+        mut contingent: bool,
+    ) -> ArmResult {
         loop {
             let plan = recursive::plan(&self.working, doc, &case.goal, case.needs_search);
             let q = forward::offers(doc, &mut case.goal, &plan.targets)
@@ -94,24 +107,30 @@ impl<'a> Inspection<'a> {
                     page["notes"] = json!(["Later queries pending until this spec checks."]);
                 }
                 self.pages.push(page);
-                return !case.needs_search;
+                return ArmResult::Done(!case.needs_search);
             }
             let result = suggest_case(&self.working, doc, &case, &q, &mut page, solver)
                 .and_then(|edit| self.advance(doc, &case, edit));
             match result {
-                Ok(next) => {
+                Ok((Progress::SameArm(index), mut cases)) => {
                     self.pages.push(page);
+                    let next = cases.swap_remove(index);
                     if !next.needs_search {
-                        return true;
+                        return ArmResult::Done(true);
                     }
                     case = next;
                     contingent = true;
                 }
+                Ok((Progress::Branches, cases)) => {
+                    self.pages.push(page);
+                    return ArmResult::Branches(cases);
+                }
+                Ok((Progress::Pending, _)) => unreachable!("advance requires a discharged goal"),
                 Err(error) => {
                     page["lines"] = json!([]);
                     page["notes"] = json!([error]);
                     self.pages.push(page);
-                    return false;
+                    return ArmResult::Done(false);
                 }
             }
         }
@@ -122,12 +141,23 @@ impl<'a> Inspection<'a> {
         doc: &mut Document,
         case: &CloseCase,
         edit: Edit,
-    ) -> Result<CloseCase, String> {
-        let proposed = parse(&edit.source)?;
-        let next = find_arm(&proposed, case)?;
-        if edit.source == self.working || !hints::discharged(case.goal.check, &next) {
-            return Err("The proposed working did not discharge this goal.".into());
+    ) -> Result<(Progress, Vec<CloseCase>), String> {
+        if edit.source == self.working {
+            return Err("The proposed working did not change this proof.".into());
         }
+        let proposed = parse(&edit.source)?;
+        let cases =
+            close_cases(&proposed.decls, &case.goal.theorem).map_err(|error| error.message)?;
+        let progress = progress::after(&cases, case.goal.case.as_deref(), case.goal.check)
+            .ok_or("Missing proof arm")?;
+        let next = match progress {
+            Progress::SameArm(index) => &cases[index],
+            // Each arm retains the effects of the shared prefix.
+            Progress::Branches => &cases[0],
+            Progress::Pending => {
+                return Err("The proposed working did not discharge this goal.".into());
+            }
+        };
         let count = edit.steps + usize::from(case.goal.check.is_some());
         let effects = next
             .effects
@@ -139,7 +169,7 @@ impl<'a> Inspection<'a> {
         self.previews.push((self.pages.len(), effects));
         self.working = edit.source;
         *doc = proposed;
-        Ok(next)
+        Ok((progress, cases))
     }
 
     pub(super) fn finish(

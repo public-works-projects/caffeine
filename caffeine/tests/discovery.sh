@@ -101,6 +101,32 @@ sed '/^            close$/d; $i\    close' examples/swap.caf >"$scratch/shared-m
 expect_success env -i PATH='' "$standalone" check --independent "$scratch/shared-match.caf"
 expect_text "$scratch/stdout" 'checked countdown '
 
+# The negative case is real even with no else block in the submitted file.
+cat >"$scratch/conditional.caf" <<'CASE'
+sort A
+predicate P(A)
+predicate Q(A)
+spec positive(x: A) { P(x) implies Q(x) }
+postulate positive
+spec negative(x: A) { not P(x) implies Q(x) }
+postulate negative
+spec byCases(x: A) { Q(x) }
+proof byCases {
+    allow negative
+    if P(x) {
+        use positive(x)
+        close
+    }
+    close
+}
+CASE
+expect_rejection env -i PATH='' "$standalone" check --independent "$scratch/conditional.caf"
+expect_text "$scratch/stderr" 'case else: open goal'
+expect_success "$caffeine_bin" prove "$scratch/conditional.caf"
+expect_text "$scratch/stdout" 'else {'
+expect_text "$scratch/stdout" 'use negative(x)'
+replay byCases
+
 for variable in auto e; do
     expect_success "$caffeine_bin" prove "$examples/automatic.open.caf" --induct "$variable"
     replay evalAgree

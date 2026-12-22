@@ -36,9 +36,11 @@ struct Rows<'a> {
     derived: &'a BTreeMap<String, CheckedRow>,
 }
 
+#[derive(Clone)]
 enum CheckedRow {
     Ordinary(Term),
     Private(Term),
+    Suspended(Term),
     Retired,
 }
 
@@ -58,7 +60,7 @@ impl Rows<'_> {
             match self.derived.get(reference) {
                 Some(CheckedRow::Ordinary(term)) => Some((term, false)),
                 Some(CheckedRow::Private(term)) => Some((term, true)),
-                Some(CheckedRow::Retired) => None,
+                Some(CheckedRow::Suspended(_) | CheckedRow::Retired) => None,
                 None => self.premises.get(reference).map(|term| (term, false)),
             }
         };
@@ -72,14 +74,22 @@ impl Rows<'_> {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct Arithmetic {
     negated_goal: Term,
     derived: BTreeMap<String, CheckedRow>,
     private_labels: Vec<String>,
+    suspended: Option<SuspendedGoal>,
     checker: Checker,
     nodes: usize,
     references: usize,
     steps: usize,
+}
+
+#[derive(Clone)]
+struct SuspendedGoal {
+    negated_goal: Term,
+    labels: Vec<String>,
 }
 
 impl Arithmetic {
@@ -88,6 +98,7 @@ impl Arithmetic {
             negated_goal: refutation_assumption(goal),
             derived: BTreeMap::new(),
             private_labels: Vec::new(),
+            suspended: None,
             checker: Checker::default(),
             nodes: super::USE_NODES,
             references: MAX_REFERENCES,
@@ -113,6 +124,51 @@ impl Arithmetic {
                 .expect("a private label has a checked row");
             *row = CheckedRow::Retired;
         }
+    }
+
+    // TERM-SPLIT. Child statements may use ordinary rows. Rows justified
+    // under the main refutation keep their names but stay unavailable.
+    pub(super) fn suspend_goal(&mut self) {
+        assert!(
+            self.suspended.is_none(),
+            "arithmetic goal already suspended"
+        );
+        let labels = std::mem::take(&mut self.private_labels);
+        for label in &labels {
+            let row = self.derived.get_mut(label).expect("checked private label");
+            let CheckedRow::Private(term) = std::mem::replace(row, CheckedRow::Retired) else {
+                unreachable!("active private label must own its term");
+            };
+            *row = CheckedRow::Suspended(term);
+        }
+        self.suspended = Some(SuspendedGoal {
+            negated_goal: self.negated_goal.clone(),
+            labels,
+        });
+    }
+
+    // Restore only after reset_goal has discharged any child-private rows
+    // and selected the original goal again.
+    pub(super) fn resume_goal(&mut self) {
+        assert!(
+            self.private_labels.is_empty(),
+            "child arithmetic goal is still active"
+        );
+        let saved = self
+            .suspended
+            .take_if(|saved| saved.negated_goal == self.negated_goal)
+            .expect("restore the suspended arithmetic goal before resuming it");
+        for label in &saved.labels {
+            let row = self
+                .derived
+                .get_mut(label)
+                .expect("checked suspended label");
+            let CheckedRow::Suspended(term) = std::mem::replace(row, CheckedRow::Retired) else {
+                unreachable!("suspended label must own its term");
+            };
+            *row = CheckedRow::Private(term);
+        }
+        self.private_labels = saved.labels;
     }
 
     pub(super) fn check(

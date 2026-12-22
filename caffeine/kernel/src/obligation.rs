@@ -52,14 +52,23 @@ pub struct ProgramPoint<'a> {
     pub closed: bool,
 }
 
+/// The source owner of a visible fact, independent of byte positions.
+#[derive(Clone, Copy, Debug)]
+pub enum FactOrigin {
+    Premise,
+    Induction,
+    Line(usize),
+    Prefix(usize),
+    Guard(usize),
+}
+
 #[derive(Debug)]
 pub struct VisibleFact {
     pub kind: &'static str,
     pub label: Option<String>,
     pub text: String,
     pub local_to_goal: bool,
-    /// Index in the current block, absent for premises and arm assumptions.
-    pub line: Option<usize>,
+    pub origin: FactOrigin,
 }
 
 #[derive(Debug)]

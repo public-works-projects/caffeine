@@ -5,6 +5,7 @@ const WORK: usize = 1_000_000;
 const COEFFICIENT_BITS: u64 = 4096;
 const DECIMAL_DIGITS: usize = 1234;
 
+#[derive(Clone)]
 pub(super) struct Budget {
     left: usize,
 }

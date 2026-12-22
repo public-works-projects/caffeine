@@ -12,6 +12,7 @@ use normalize::Normalizer;
 use polynomial::Polynomial;
 use relation::{Goal, Row};
 
+#[derive(Clone)]
 pub(crate) struct Checker {
     work: Budget,
 }

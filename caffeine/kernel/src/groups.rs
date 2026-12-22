@@ -37,6 +37,7 @@ pub(super) struct Scope<'a> {
     caller: &'a str,
     parameters: Vec<Term>,
     pattern: Option<Pattern>,
+    branch: Option<String>,
 }
 
 #[derive(Clone)]
@@ -169,6 +170,7 @@ impl<'a> Group<'a> {
             caller,
             parameters,
             pattern: None,
+            branch: None,
         })
     }
 }
@@ -224,6 +226,10 @@ impl Scope<'_> {
         self.group.trace.is_some()
     }
 
+    pub(super) fn guard(&mut self, name: &str) {
+        self.branch = Some(name.into());
+    }
+
     pub(super) fn case(&mut self, var: &str, name: &str, instance: Term, children: Vec<Term>) {
         let index = self.group.members[self.caller]
             .params
@@ -271,7 +277,11 @@ impl Scope<'_> {
             trace.borrow_mut().push(CallRow {
                 caller: self.caller.to_owned(),
                 callee: target.to_owned(),
-                case: self.pattern.as_ref().map(|p| p.name.clone()),
+                case: self
+                    .pattern
+                    .as_ref()
+                    .map(|p| p.name.clone())
+                    .or_else(|| self.branch.clone()),
                 pos,
                 relations,
                 implicit,

@@ -42,6 +42,7 @@ pub(super) struct ScopeSpans {
     pub lines: Vec<Range<usize>>,
     pub close: Option<Range<usize>>,
     pub arms: Vec<ScopeSpans>,
+    pub guards: Vec<Range<usize>>,
     pub split_end: Option<usize>,
 }
 

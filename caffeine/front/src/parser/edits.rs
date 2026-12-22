@@ -25,10 +25,20 @@ pub fn insert(source: &str, slot: &Slot, lines: &[String]) -> String {
     if inline {
         updated.push_str(newline);
     }
+    if let Some(indent) = &slot.implicit_else {
+        updated.push_str(indent);
+        updated.push_str("else {");
+        updated.push_str(newline);
+    }
     let close = (!slot.complete).then_some("close");
     for line in lines.iter().map(String::as_str).chain(close) {
         updated.push_str(&slot.indent);
         updated.push_str(line);
+        updated.push_str(newline);
+    }
+    if let Some(indent) = &slot.implicit_else {
+        updated.push_str(indent);
+        updated.push('}');
         updated.push_str(newline);
     }
     if inline {

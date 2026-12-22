@@ -6,6 +6,7 @@ mod defined;
 mod edits;
 mod expressions;
 mod facts;
+mod guarded;
 mod lexer;
 mod measure;
 mod offers;
@@ -72,6 +73,14 @@ impl Document {
         self.source_index.scope(theorem, path)?.header.clone()
     }
 
+    pub(crate) fn guard_span(&self, theorem: &str, index: usize) -> Option<Range<usize>> {
+        self.source_index
+            .scope(theorem, &[])?
+            .guards
+            .get(index)
+            .cloned()
+    }
+
     pub(crate) fn search_events(
         &self,
         theorem: &str,
@@ -96,6 +105,7 @@ pub struct Slot {
     /// Ends after the check or bare close, or before `}` if the proof is open.
     pub body_end: usize,
     pub allows: Offers,
+    implicit_else: Option<String>,
 }
 
 impl Slot {

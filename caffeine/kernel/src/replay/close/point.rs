@@ -2,11 +2,12 @@
 //! [NielsonEtAl1999] F. Nielson, H. R. Nielson and C. Hankin, Principles
 //! of Program Analysis, §§1.2–1.3, pp. 3–5. Use block entry and exit
 //! points for exact proof prefixes. No data-flow join across siblings.
+mod guarded;
 use super::{Context, Evidence, Leaf, Outcome, Replay, Term};
 use crate::groups::Group;
 use crate::replay::{prepare, prepare_group};
 use crate::syntax::{Decl, DeclKind, Proof, ProofKind};
-use crate::{Names, ProgramPoint, ProofScope, Result, Theory, VisibleFact};
+use crate::{FactOrigin, Names, ProgramPoint, ProofScope, Result, Theory, VisibleFact};
 
 pub(crate) fn scope_at(
     theory: &Theory,
@@ -31,6 +32,10 @@ pub(crate) fn scope_at(
     let mut cx = prepared.cx;
     let mut target = prepared.goal;
     let mut block = proof.body();
+    if matches!(block.kind, ProofKind::Guarded { .. }) {
+        let reserved = cx.reserved_names(&decl.name);
+        return guarded::at(&cx, block, &target, &reserved, point);
+    }
     let mut path = Vec::new();
     for &index in point.path {
         let (child, case, goal) = cx.arm_at(block, &target, index)?;
@@ -59,35 +64,16 @@ fn inspect_block(
             {
                 return Err(block.pos.error("invalid proof boundary"));
             }
-            let mut replay = Replay::new(cx, target, lines);
-            for (i, line) in lines[..point.lines].iter().enumerate() {
-                let mut record = |event: Evidence<'_>| append(&mut scope, reserved, i, event);
-                scope.error = match replay.advance(line, &mut record) {
-                    Ok(None) => continue,
-                    Ok(Some(open)) => {
-                        if let Some((index, _, claim)) = open.checkpoint {
-                            show_statement(&mut scope, index, claim, reserved);
-                        }
-                        Some(open.message)
-                    }
-                    Err(e) => {
-                        if let Some((index, _)) = replay.pending() {
-                            show_statement(&mut scope, index, None, reserved);
-                        }
-                        Some(e.message)
-                    }
-                };
-                return Ok(scope);
-            }
-            if let Some((index, claim)) = replay.next_statement() {
-                show_statement(&mut scope, index, claim, reserved);
-            }
-            if point.closed {
-                match replay.finish(target, true) {
-                    Outcome::Checked(_) => scope.goals.clear(),
-                    Outcome::Open(open) => scope.error = Some(open.message),
-                }
-            }
+            let replay = Replay::new(cx, target, lines);
+            prefix(
+                &mut scope,
+                replay,
+                target,
+                lines,
+                point.lines,
+                point.closed,
+                reserved,
+            );
         }
         ProofKind::Match { close, .. } | ProofKind::Induction { close, .. }
             if point.lines == 0 && (!point.closed || point.after_split && *close) =>
@@ -106,6 +92,48 @@ fn inspect_block(
         _ => return Err(block.pos.error("invalid proof boundary")),
     }
     Ok(scope)
+}
+
+fn prefix<'a, 'p>(
+    scope: &mut ProofScope,
+    mut replay: Replay<'a, 'p>,
+    target: &Term,
+    lines: &'p [crate::syntax::ProofLine],
+    count: usize,
+    closed: bool,
+    reserved: &Names,
+) -> Option<Replay<'a, 'p>> {
+    for (i, line) in lines[..count].iter().enumerate() {
+        let mut record = |event: Evidence<'_>| append(scope, reserved, i, event);
+        scope.error = match replay.advance(line, &mut record) {
+            Ok(None) => continue,
+            Ok(Some(open)) => {
+                if let Some((index, _, claim)) = open.checkpoint {
+                    show_statement(scope, index, claim, reserved);
+                }
+                Some(open.message)
+            }
+            Err(e) => {
+                if let Some((index, _)) = replay.pending() {
+                    show_statement(scope, index, None, reserved);
+                }
+                Some(e.message)
+            }
+        };
+        return None;
+    }
+    if let Some((index, claim)) = replay.next_statement() {
+        show_statement(scope, index, claim, reserved);
+    }
+    if closed {
+        match replay.finish(target, true) {
+            Outcome::Checked(_) => scope.goals.clear(),
+            Outcome::Open(open) => scope.error = Some(open.message),
+        }
+        None
+    } else {
+        Some(replay)
+    }
 }
 
 fn show_statement(scope: &mut ProofScope, index: usize, claim: Option<Term>, reserved: &Names) {
@@ -137,7 +165,11 @@ fn initial(cx: &Context<'_>, goal: &Term, path: Vec<String>, reserved: &Names) -
             label: Some(name.clone()),
             text: cx.proofs[name].display_in(reserved).to_string(),
             local_to_goal: false,
-            line: None,
+            origin: if premise.contains(name) {
+                FactOrigin::Premise
+            } else {
+                FactOrigin::Induction
+            },
         });
     }
     ProofScope {
@@ -156,18 +188,20 @@ fn append(scope: &mut ProofScope, reserved: &Names, index: usize, event: Evidenc
             label,
             text: value.display_in(reserved).to_string(),
             local_to_goal,
-            line: Some(index),
+            origin: FactOrigin::Line(index),
         });
     };
     match event {
         Evidence::Statement(_, claim) => {
-            scope.facts.retain(|fact| !fact.local_to_goal);
+            scope
+                .facts
+                .retain(|fact| !fact.local_to_goal || matches!(fact.origin, FactOrigin::Prefix(_)));
             scope.facts.push(VisibleFact {
                 kind: "statement",
                 label: None,
                 text: claim.display_in(reserved).to_string(),
                 local_to_goal: false,
-                line: Some(index),
+                origin: FactOrigin::Line(index),
             });
         }
         Evidence::Arithmetic(step, term, private) => {

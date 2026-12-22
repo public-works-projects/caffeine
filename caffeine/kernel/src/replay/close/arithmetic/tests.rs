@@ -263,3 +263,114 @@ fn reset_preserves_ordinary_rows_and_budgets_and_retires_private_labels() {
         )],
     );
 }
+
+fn check_hidden(checker: &mut Arithmetic, scope: &Context<'_>, labels: &[&str]) {
+    for &label in labels {
+        assert!(checker.has_label(label));
+        assert!(!checker.depends_on_goal(label));
+        let item = step("attempt", equal(name("x"), name("x")), lin("0", label));
+        assert!(matches!(
+            checker.check(scope, &[], &item),
+            Err(UseError::Malformed(error)) if error.message.contains("earlier ground fact")
+        ));
+    }
+}
+
+#[test]
+fn child_goal_resets_preserve_suspended_rows_until_the_main_goal_resumes() {
+    let theory = theory();
+    let mut scope = scope(&theory);
+    let main_bound = bound("$int.ge", "x");
+    let child_bound = bound("$int.ge", "y");
+    let main_goal = Term::negate(lower(&scope, &main_bound));
+    let child_goal = Term::negate(lower(&scope, &child_bound));
+    let reflexivity = equal(name("x"), name("x"));
+    let mut checker = Arithmetic::new(&main_goal);
+    check_steps(
+        &mut checker,
+        &scope,
+        [
+            (step("ordinary", reflexivity.clone(), A::Norm), false),
+            (step("outer", main_bound, lin("1", "@goal")), true),
+            (
+                step("outer_copy", reflexivity.clone(), lin("0", "outer")),
+                true,
+            ),
+        ],
+    );
+    let budget = (checker.steps, checker.references, checker.nodes);
+    checker.suspend_goal();
+    let mut sibling = checker.clone();
+    checker.reset_goal(&child_goal);
+    assert_eq!((checker.steps, checker.references, checker.nodes), budget);
+
+    let collision = step("outer_copy", reflexivity.clone(), A::Norm);
+    assert!(matches!(
+        checker.check(&scope, &[], &collision),
+        Err(UseError::Malformed(error)) if error.message.contains("repeated arithmetic label")
+    ));
+    scope
+        .proofs
+        .insert("outer_copy".into(), lower(&scope, &reflexivity));
+    check_hidden(&mut checker, &scope, &["outer", "outer_copy"]);
+    scope.proofs.remove("outer_copy");
+
+    check_steps(
+        &mut checker,
+        &scope,
+        [
+            (step("child", child_bound, lin("1", "@goal")), true),
+            (
+                step("ordinary_copy", reflexivity.clone(), lin("1", "ordinary")),
+                false,
+            ),
+        ],
+    );
+    checker.reset_goal(&Term::negate(lower(&scope, &bound("$int.le", "x"))));
+    check_hidden(&mut checker, &scope, &["outer", "outer_copy", "child"]);
+
+    let budget = (checker.steps, checker.references, checker.nodes);
+    checker.reset_goal(&main_goal);
+    checker.resume_goal();
+    assert_eq!((checker.steps, checker.references, checker.nodes), budget);
+    assert!(checker.depends_on_goal("outer"));
+    check_hidden(&mut checker, &scope, &["child"]);
+    check_steps(
+        &mut checker,
+        &scope,
+        [
+            (
+                step("restored", reflexivity.clone(), lin("1", "outer_copy")),
+                true,
+            ),
+            (
+                step("still_ordinary", reflexivity, lin("1", "ordinary_copy")),
+                false,
+            ),
+        ],
+    );
+    checker.reset_goal(&main_goal);
+    check_hidden(
+        &mut checker,
+        &scope,
+        &["outer", "outer_copy", "child", "restored"],
+    );
+
+    assert!(!sibling.has_label("child"));
+    sibling.reset_goal(&main_goal);
+    sibling.resume_goal();
+    assert!(sibling.depends_on_goal("outer_copy"));
+}
+
+#[test]
+#[should_panic(expected = "restore the suspended arithmetic goal before resuming it")]
+fn a_suspended_refutation_cannot_resume_under_another_goal() {
+    let theory = theory();
+    let scope = scope(&theory);
+    let main = lower(&scope, &bound("$int.ge", "x"));
+    let child = lower(&scope, &bound("$int.ge", "y"));
+    let mut checker = Arithmetic::new(&main);
+    checker.suspend_goal();
+    checker.reset_goal(&child);
+    checker.resume_goal();
+}

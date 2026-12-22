@@ -1,5 +1,6 @@
 //! Independent ground refutation of typed source obligations.
 mod arithmetic;
+mod guards;
 mod inspect;
 mod point;
 mod state;
@@ -68,6 +69,7 @@ enum Evidence<'a> {
     Statement(usize, &'a Term),
 }
 
+#[derive(Clone)]
 struct Instance {
     arguments: Vec<Term>,
     facts: Vec<Term>,
@@ -75,11 +77,11 @@ struct Instance {
 
 // R-TERM-04 SCOPE-CLOSE. A shared check covers each pending leaf.
 // It contributes no assumptions. A local close retains its own location.
-#[derive(Clone, Copy)]
 pub(super) struct Leaf<'p> {
     pub pos: Pos,
     lines: &'p [ProofLine],
     complete: bool,
+    start: Option<Box<guards::Start<'p>>>,
 }
 
 impl<'p> Leaf<'p> {
@@ -95,6 +97,7 @@ impl<'p> Leaf<'p> {
             },
             lines,
             complete: *complete || covered.is_some(),
+            start: None,
         })
     }
 }
@@ -110,7 +113,15 @@ impl Context<'_> {
         goal: &Term,
         observe: impl FnMut(Evidence<'_>),
     ) -> Result<Outcome> {
-        let mut replay = Replay::new(self, goal, proof.lines);
+        let mut observe = observe;
+        let mut replay = if let Some(seed) = proof.start {
+            match seed.enter(&mut observe) {
+                Ok(replay) => replay,
+                Err(open) => return Ok(self.explained(open)),
+            }
+        } else {
+            Replay::new(self, goal, proof.lines)
+        };
         if let Some(open) = replay.run(proof.lines, observe)? {
             return Ok(self.explained(open));
         }

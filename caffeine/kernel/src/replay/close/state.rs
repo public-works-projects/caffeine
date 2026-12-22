@@ -7,10 +7,12 @@ use crate::syntax::{Expr, Pos};
 
 // R-TERM-04 TERM-PREFIX. Facts, witnesses, and application indices
 // advance together. Each budget belongs to the entire proof path.
+#[derive(Clone)]
 pub(super) struct Replay<'a, 'p> {
-    scope: Context<'a>,
+    pub(super) scope: Context<'a>,
     facts: Vec<Term>,
     private: Vec<Term>,
+    suspended: Option<Vec<Term>>,
     result: Term,
     claims: Vec<(Pos, &'p Expr)>,
     next: usize,
@@ -33,14 +35,9 @@ impl<'a, 'p> Replay<'a, 'p> {
                 .cloned()
                 .collect(),
             private: Vec::new(),
+            suspended: None,
             result: goal.clone(),
-            claims: lines
-                .iter()
-                .filter_map(|line| match line {
-                    ProofLine::Check { pos, statement } => Some((*pos, statement)),
-                    _ => None,
-                })
-                .collect(),
+            claims: Self::claims(lines),
             next: 0,
             frozen: None,
             used: Names::new(),
@@ -49,6 +46,50 @@ impl<'a, 'p> Replay<'a, 'p> {
             arithmetic: arithmetic::Arithmetic::new(goal),
             last: None,
         }
+    }
+
+    fn claims(lines: &'p [ProofLine]) -> Vec<(Pos, &'p Expr)> {
+        lines
+            .iter()
+            .filter_map(|line| match line {
+                ProofLine::Check { pos, statement } => Some((*pos, statement)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    // R-TERM-04 TERM-SPLIT. Fork the committed prefix. The child gets
+    // the remaining path budget and its own assumptions and local checks.
+    pub(super) fn branch(
+        &self,
+        lines: &'p [ProofLine],
+        name: &str,
+        guards: &[Term],
+        pos: Pos,
+    ) -> Result<Self> {
+        let mut child = self.clone();
+        if let Some(group) = &mut child.scope.group {
+            group.guard(name);
+        }
+        for (i, guard) in guards.iter().enumerate() {
+            let label = format!("$guard.{i}");
+            child.scope.fresh(&label, pos)?;
+            if child.arithmetic.has_label(&label) {
+                return Err(pos.error("branch guard conflicts with an arithmetic label"));
+            }
+            child.scope.proofs.insert(label, guard.clone());
+            if !guard.has_quantifier() {
+                child.facts.push(guard.clone());
+            }
+        }
+        child.claims = Self::claims(lines);
+        child.next = 0;
+        if !child.claims.is_empty() && !child.private.is_empty() {
+            child.arithmetic.suspend_goal();
+            child.suspended = Some(std::mem::take(&mut child.private));
+            child.last = None;
+        }
+        Ok(child)
     }
 
     pub(super) fn run(
@@ -167,6 +208,12 @@ impl<'a, 'p> Replay<'a, 'p> {
         observe(Evidence::Statement(self.next, &claim));
         self.facts.push(claim);
         self.next += 1;
+        if self.next == self.claims.len()
+            && let Some(rows) = self.suspended.take()
+        {
+            self.private = rows;
+            self.arithmetic.resume_goal();
+        }
         Ok(None)
     }
 
