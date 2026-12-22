@@ -18,6 +18,7 @@ fn obligation(hypotheses: Vec<(&str, Expr)>, goal: Expr) -> Obligation {
     Obligation {
         theorem: "test".into(),
         case: None,
+        check: None,
         locals: ["x", "y", "z"].map(|n| (n.into(), "Int".into())).into(),
         globals: Default::default(),
         definitions: Default::default(),

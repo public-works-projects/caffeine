@@ -2,7 +2,7 @@
 use crate::parser::{self, Document, Slot};
 use caffeine_discovery::SExpr;
 use caffeine_kernel::{
-    Obligation, close_cases,
+    CloseCase, Obligation, close_cases,
     syntax::{DeclKind, Pos, ProofKind, ProofLine, Use},
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -69,7 +69,18 @@ fn existing_uses<'a>(doc: &'a Document, goal: &Obligation) -> Option<Vec<&'a Use
             proof
         };
     if let ProofKind::Close { lines, .. } = &proof.kind {
-        Some(lines.iter().filter_map(ProofLine::as_use).collect())
+        let end = match goal.check {
+            Some(check) => {
+                lines
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, line)| matches!(line, ProofLine::Check { .. }))
+                    .nth(check)?
+                    .0
+            }
+            None => lines.len(),
+        };
+        Some(lines[..end].iter().filter_map(ProofLine::as_use).collect())
     } else {
         None
     }
@@ -88,7 +99,14 @@ pub(super) fn replay_lines(source: &str, slot: &Slot, lines: &[String]) -> Optio
     let doc = parser::parse(&text).ok()?;
     let cases = close_cases(&doc.decls, &slot.theorem).ok()?;
     let case = cases.iter().find(|c| c.goal.case == slot.case)?;
-    Some(!case.needs_search)
+    Some(discharged(slot.check, case))
+}
+
+pub(super) fn discharged(check: Option<usize>, next: &CloseCase) -> bool {
+    match check {
+        Some(index) => next.goal.check.is_none_or(|next| next > index),
+        None => next.goal.check.is_none() && !next.needs_search,
+    }
 }
 
 pub fn complete_without_search(source: &str, slot: &Slot) -> bool {
