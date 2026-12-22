@@ -13,6 +13,7 @@ mod document;
 mod editor;
 mod layout;
 mod module;
+mod query;
 mod readout;
 mod reply;
 mod skin;

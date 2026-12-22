@@ -1,0 +1,161 @@
+//! The query editor: what Z3 is sent for one case, as Caffeine text or as the
+//! SMT-LIB script itself. A read-only view onto the solver's reply.
+
+use std::rc::Rc;
+
+use gpui_kit::{prelude::*, *};
+use serde_json::{Value, json};
+
+use crate::{
+    cases::{self, Choice, Notes, Tone},
+    controls,
+    document::{Document, Watch},
+    editor::{Editor, EditorCtx},
+    readout::Readout,
+    suggestion::Case,
+};
+
+const FORMS: [&str; 2] = ["Caffeine", "SMT-LIB"];
+
+pub struct QueryEditor {
+    document: Entity<Document>,
+    readout: Entity<Readout>,
+    choice: Choice,
+    /// Show the SMT-LIB script rather than its Caffeine rendering.
+    smt: bool,
+    changed: Rc<dyn Fn(&mut App)>,
+    _watch: Watch,
+    _changes: Subscription,
+}
+
+impl Editor for QueryEditor {
+    const KIND: &'static str = "query";
+    const LABEL: &'static str = "Query";
+
+    fn build(ctx: &EditorCtx, saved: &Value, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let checker = ctx.checker.clone();
+        let mut this = Self {
+            document: ctx.document.clone(),
+            readout: cx.new(|cx| Readout::new(checker, window, cx)),
+            choice: Choice::restore(&saved["case"]),
+            smt: saved["form"].as_str() == Some("smt"),
+            changed: ctx.changed.clone(),
+            _watch: ctx.document.update(cx, |document, cx| document.watch(cx)),
+            _changes: cx.observe_in(&ctx.document, window, |this, _, window, cx| {
+                this.refresh(window, cx)
+            }),
+        };
+        this.refresh(window, cx);
+        this
+    }
+
+    fn title(&self, cx: &App) -> SharedString {
+        self.document.read(cx).name().clone()
+    }
+
+    fn header(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let document = self.document.read(cx);
+        let cases = document
+            .observed()
+            .map(|observed| &observed.reply.cases[..]);
+        let cases = cases.unwrap_or_default().to_vec();
+        let picker = controls::picker(&cases, self.choice.pick(&cases), Self::pick, cx);
+        let form = controls::switch("form", &FORMS, self.smt as usize, Self::set_form, cx);
+        Some(controls::row().child(picker).child(form).into_any_element())
+    }
+
+    fn save(&self, _: &App) -> Value {
+        let form = if self.smt { "smt" } else { "caffeine" };
+        json!({ "case": self.choice.save(), "form": form })
+    }
+}
+
+impl QueryEditor {
+    fn pick(&mut self, choice: Choice, window: &mut Window, cx: &mut Context<Self>) {
+        self.choice = choice;
+        self.chose(window, cx);
+    }
+
+    fn set_form(&mut self, form: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.smt = form == 1;
+        self.chose(window, cx);
+    }
+
+    /// The view's own state changed: show it and have the layout saved.
+    fn chose(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.refresh(window, cx);
+        (self.changed)(cx);
+    }
+
+    /// Put the text of the shown case, in the shown form, into the readout.
+    fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let text = {
+            let observed = self.document.read(cx).observed();
+            let case = observed.and_then(|observed| self.choice.pick(&observed.reply.cases));
+            case.map(|case| self.text(case).to_owned())
+                .unwrap_or_default()
+        };
+        let highlighted = !self.smt;
+        self.readout.update(cx, |readout, cx| {
+            readout.show(&text, highlighted, window, cx)
+        });
+        cx.notify();
+    }
+
+    fn text<'a>(&self, case: &'a Case) -> &'a str {
+        if self.smt { &case.smt } else { &case.query }
+    }
+
+    /// One line of counts, then what the reply says about this query.
+    fn facts(&self, case: &Case, notes: &mut Notes) {
+        let sent = match (case.solver.is_empty(), case.checked) {
+            (false, _) => case.solver.clone(),
+            (true, true) => "not sent to Z3: this case is checked".to_owned(),
+            (true, false) => "not sent to Z3".to_owned(),
+        };
+        let counts = format!(
+            "{} · lines {} · assertions {} · {sent}",
+            cases::label(case),
+            self.text(case).lines().count(),
+            case.origins.len(),
+        );
+        notes.push((counts, Tone::Plain));
+        notes.extend(
+            case.warnings
+                .iter()
+                .map(|warning| (warning.clone(), Tone::Warning)),
+        );
+        if case.solver.is_empty() {
+            notes.extend(case.notes.iter().map(|note| (note.clone(), Tone::Muted)));
+        }
+    }
+}
+
+impl Focusable for QueryEditor {
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.readout.focus_handle(cx)
+    }
+}
+
+impl Render for QueryEditor {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let document = self.document.read(cx);
+        let observed = document.observed();
+        let case = (observed.as_ref()).and_then(|observed| self.choice.pick(&observed.reply.cases));
+        let mut notes = cases::standing(document);
+        if let Some(case) = case {
+            self.facts(case, &mut notes);
+        }
+        let stale = observed.is_some_and(|observed| observed.stale);
+        let body = div()
+            .flex_1()
+            .min_h_0()
+            .when(stale, |body| body.opacity(0.5));
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(cases::block(notes, cx))
+            .child(body.when(case.is_some(), |body| body.child(self.readout.clone())))
+    }
+}
