@@ -2,6 +2,8 @@
 //! stage, with what changed there and what Z3 reported. A read-only view
 //! onto the solver's reply; two of them side by side compare two stages.
 
+mod lists;
+
 use std::rc::Rc;
 
 use gpui_kit::{component::ActiveTheme, prelude::*, *};
@@ -157,39 +159,10 @@ impl PreprocessingEditor {
             (true, false) => "no stages: Z3 was not asked".to_owned(),
         };
         notes.push((format!("{} · {said}", cases::label(case)), Tone::Plain));
+        notes.extend(cases::raw_answer(case));
         if case.snapshots.is_empty() {
             notes.extend(case.notes.iter().map(|note| (note.clone(), Tone::Muted)));
         }
-    }
-
-    /// The stage's changes and the whole run's observations, as tight lists.
-    fn lists(&self, case: &Case, stage: &Snapshot, cx: &App) -> Stateful<Div> {
-        let theme = cx.theme();
-        let list = |heading: String, items: &[String]| {
-            let rows = items.iter().map(|item| div().child(item.clone()));
-            div()
-                .flex()
-                .flex_col()
-                .child(div().text_color(theme.muted_foreground).child(heading))
-                .child(div().flex().flex_col().children(rows))
-        };
-        let changes = format!("Changes at {} ({})", stage.name, stage.changes.len());
-        let observations = format!("Observations, whole run ({})", case.observations.len());
-        div()
-            .id("lists")
-            .flex_none()
-            .max_h_2_5()
-            .overflow_y_scroll()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .px_2()
-            .py_1()
-            .text_xs()
-            .border_t_1()
-            .border_color(theme.border)
-            .child(list(changes, &stage.changes))
-            .child(list(observations, &case.observations))
     }
 }
 
@@ -227,7 +200,7 @@ impl Render for PreprocessingEditor {
         };
         let lists = case
             .zip(stage)
-            .map(|(case, stage)| self.lists(case, stage, cx));
+            .map(|(case, stage)| lists::lists(case, stage, cx));
         div()
             .size_full()
             .flex()

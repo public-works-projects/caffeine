@@ -71,6 +71,8 @@ pub fn run(source: Option<String>) {
                 Cow::Borrowed(include_bytes!("../../fonts/SourceCodePro-Regular.otf")),
                 Cow::Borrowed(include_bytes!("../../fonts/SourceCodePro-It.otf")),
                 Cow::Borrowed(include_bytes!("../../fonts/SourceCodePro-Bold.otf")),
+                // GPUI falls back to this family for glyphs the others lack.
+                Cow::Borrowed(include_bytes!("../../fonts/DejaVuSansMono.ttf")),
             ])
             .expect("load the bundled fonts");
         gpui_kit::init(cx);

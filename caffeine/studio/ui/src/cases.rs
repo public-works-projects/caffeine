@@ -57,6 +57,8 @@ pub enum Tone {
     Muted,
     Warning,
     Danger,
+    /// Small, dim and monospace, set beside the note before it.
+    Raw,
 }
 
 pub type Notes = Vec<(String, Tone)>;
@@ -96,19 +98,53 @@ pub fn standing(document: &Document) -> Notes {
     notes
 }
 
+/// Z3's own answer for the case, with its reason when it could not decide,
+/// to set beside the verdict sentence.
+pub fn raw_answer(case: &Case) -> Option<(String, Tone)> {
+    let result = case.solver_result.as_ref()?;
+    let raw = match &result.reason_unknown {
+        Some(reason) => format!("{} ({reason})", result.answer),
+        None => result.answer.clone(),
+    };
+    Some((raw, Tone::Raw))
+}
+
+/// Raw text as it is set beside a sentence.
+pub fn raw(text: String, cx: &App) -> Div {
+    let theme = cx.theme();
+    div()
+        .font_family(theme.mono_font_family.clone())
+        .text_color(theme.muted_foreground)
+        .opacity(0.8)
+        .child(text)
+}
+
 /// A tight block of notes, one per line.
 pub fn block(notes: Notes, cx: &App) -> Div {
     let theme = cx.theme();
-    let lines = notes.into_iter().map(|(text, tone)| {
+    let mut lines: Vec<Div> = Vec::new();
+    for (text, tone) in notes {
         let color = match tone {
             Tone::Plain => theme.foreground,
             Tone::Good => theme.success,
             Tone::Muted => theme.muted_foreground,
             Tone::Warning => theme.warning,
             Tone::Danger => theme.danger,
+            Tone::Raw => {
+                let before = lines.pop().unwrap_or_else(div);
+                lines.push(before.child(raw(text, cx)));
+                continue;
+            }
         };
-        div().text_color(color).child(text)
-    });
+        lines.push(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap_x_2()
+                .text_color(color)
+                .child(text),
+        );
+    }
     div()
         .flex()
         .flex_col()

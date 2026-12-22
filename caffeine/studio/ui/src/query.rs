@@ -120,6 +120,7 @@ impl QueryEditor {
             case.origins.len(),
         );
         notes.push((counts, Tone::Plain));
+        notes.extend(cases::raw_answer(case));
         notes.extend(
             case.warnings
                 .iter()

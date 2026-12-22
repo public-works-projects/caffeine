@@ -71,7 +71,11 @@ fn case_block(case: &Case, cx: &App) -> Div {
     div()
         .flex()
         .flex_col()
-        .child(heading)
+        .child(
+            (div().flex().flex_wrap().gap_x_2())
+                .child(heading)
+                .children(cases::raw_answer(case).map(|(raw, _)| cases::raw(raw, cx))),
+        )
         .children(after.map(|after| div().text_color(theme.muted_foreground).child(after)))
         .child(
             div()

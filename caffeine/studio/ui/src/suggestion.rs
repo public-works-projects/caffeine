@@ -37,6 +37,8 @@ pub struct Case {
     /// The same query as the SMT-LIB script the solver is given.
     #[serde(default)]
     pub smt: String,
+    /// Z3's own answer, when it gave one.
+    pub solver_result: Option<SolverResult>,
     /// Where each assertion of the query comes from, in order.
     #[serde(default)]
     pub origins: Vec<String>,
@@ -45,9 +47,20 @@ pub struct Case {
     /// Everything Z3 reported while it ran, in order, in words.
     #[serde(default)]
     pub observations: Vec<String>,
+    /// The bridge's tag for each observation, by index; none for an event
+    /// whose envelope could not be read.
+    #[serde(default)]
+    pub event_kinds: Vec<Option<String>>,
     /// The assertions as Z3 held them at each stage; empty when it was not asked.
     #[serde(default)]
     pub snapshots: Vec<Snapshot>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct SolverResult {
+    pub answer: String,
+    /// Z3's reason for an unknown answer, when it supplied one.
+    pub reason_unknown: Option<String>,
 }
 
 /// The assertions inside Z3 at one stage, in two renderings.
