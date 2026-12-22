@@ -112,6 +112,7 @@ pub fn specialization_example(
     let script = include_str!("../../examples/specialization.smt2");
     let observation = solve(format!("; caffeine-close\n{script}"))?;
     let mut page = describe_observation(&observation)?;
+    session::record_result(&observation, &mut page, session::Subject::Inspection)?;
     page["theorem"] = json!("specialization");
     page["name"] = json!("Inspection");
     page["checked"] = json!(false);

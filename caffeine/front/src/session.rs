@@ -48,12 +48,29 @@ fn observe(
     solver: &mut Solver<'_>,
 ) -> Result<Observation, String> {
     let obs = solver(q.script.clone())?;
+    record_result(&obs, page, Subject::Goal)?;
+    describe(&obs, page, &q.origins)?;
+    Ok(obs)
+}
+
+pub(crate) enum Subject {
+    Goal,
+    Inspection,
+}
+
+pub(crate) fn record_result(
+    obs: &Observation,
+    page: &mut Value,
+    subject: Subject,
+) -> Result<(), String> {
     let mut lines = obs.output.lines();
     let answer = lines.next().unwrap_or_default();
-    let verdict = match answer {
-        "unsat" => "Z3 thinks the goal follows",
-        "sat" => "Z3 thinks the goal can fail",
-        "unknown" => "Z3 could not decide",
+    let verdict = match (subject, answer) {
+        (Subject::Goal, "unsat") => "Z3 thinks the goal follows",
+        (Subject::Goal, "sat") => "Z3 thinks the goal can fail",
+        (Subject::Inspection, "unsat") => "Z3 reports unsatisfiable assertions",
+        (Subject::Inspection, "sat") => "Z3 reports satisfiable assertions",
+        (_, "unknown") => "Z3 could not decide",
         _ => return Err("Unexpected response from the worker".into()),
     };
     let reason = if answer == "unknown" {
@@ -66,8 +83,7 @@ fn observe(
     page["solver"] = json!(verdict);
     page["solver_result"] = json!({"answer": answer, "reason_unknown": reason});
     page["statistics"] = json!(obs.output);
-    describe(&obs, page, &q.origins)?;
-    Ok(obs)
+    Ok(())
 }
 
 pub(crate) fn describe(
