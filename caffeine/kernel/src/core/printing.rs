@@ -1,3 +1,4 @@
+mod decrease;
 use super::{Kind, Term};
 use crate::syntax::{Expr, Param};
 use std::collections::BTreeSet;

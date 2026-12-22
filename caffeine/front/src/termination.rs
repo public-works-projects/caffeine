@@ -63,6 +63,14 @@ fn recursive(d: &Decl) -> bool {
         || elaborate::globals(d).iter().any(|item| item.name == d.name)
 }
 
+fn has_numeric_measure(decl: &Decl) -> bool {
+    let DeclKind::Theorem { proof, .. } = &decl.kind else {
+        return false;
+    };
+    matches!(&proof.kind, ProofKind::Measured { measure, .. }
+        if measure.levels.iter().any(|level| matches!(level, Level::Integer(_))))
+}
+
 fn inspect(
     doc: &Document,
     members: &[&Decl],
@@ -100,6 +108,7 @@ fn inspect(
             if let Some(edits) = edits
                 && !checked
                 && !rows.is_empty()
+                && !members.iter().any(|decl| has_numeric_measure(decl))
                 && let Some(lines) = proposal(&names, &params, data, rows)
             {
                 result["proposal_source"] = json!(edits.group(doc, &lines));
@@ -150,23 +159,22 @@ fn proposal<'a>(
         .map(|r| Some((index(&r.caller)?, index(&r.callee)?, r.relations)))
         .collect::<Option<_>>()?;
     let measures = search::propose(&positions, &calls)?;
-    Some(
-        names
-            .iter()
-            .zip(params)
-            .zip(measures)
-            .map(|((&name, params), m)| (name, render(params, &m)))
-            .collect(),
-    )
+    names
+        .iter()
+        .zip(params)
+        .zip(measures)
+        .map(|((&name, params), m)| Some((name, render(params, &m)?)))
+        .collect()
 }
 
-fn render(params: &[Param], measure: &Measure) -> String {
+fn render(params: &[Param], measure: &Measure) -> Option<String> {
     let mut levels = measure
         .levels
         .iter()
         .map(|level| {
             let kind = match level {
-                Level::Param(i) => return params[*i].name.clone(),
+                Level::Param(i) => return Some(params[*i].name.clone()),
+                Level::Integer(_) => return None,
                 Level::Max(_) => "max",
                 Level::Min(_) => "min",
                 Level::Multiset(_) => "multiset",
@@ -177,17 +185,17 @@ fn render(params: &[Param], measure: &Measure) -> String {
                 .map(|&i| params[i].name.as_str())
                 .collect::<Vec<_>>()
                 .join(", ");
-            format!("{kind}({list})")
+            Some(format!("{kind}({list})"))
         })
-        .collect::<Vec<_>>()
+        .collect::<Option<Vec<_>>>()?
         .join(", ");
     if levels.is_empty() {
-        return format!("decreases rank {}", measure.rank);
+        return Some(format!("decreases rank {}", measure.rank));
     }
     if measure.rank != 0 {
         levels.push_str(&format!(" rank {}", measure.rank));
     }
-    format!("decreases {levels}")
+    Some(format!("decreases {levels}"))
 }
 
 pub(crate) fn partial(doc: &Document) -> impl Iterator<Item = (&str, Vec<&str>)> {

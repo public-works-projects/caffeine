@@ -3,11 +3,14 @@
 //! of Program Analysis, §§1.2–1.3, pp. 3–5. Use block entry and exit
 //! points for exact proof prefixes. No data-flow join across siblings.
 mod guarded;
-use super::{Context, Evidence, Leaf, Outcome, Replay, Term};
+mod prefix;
+use super::{Context, Evidence, Leaf, Open, Outcome, Replay, Term};
 use crate::groups::Group;
+use crate::obligation::VisibleDecrease;
 use crate::replay::{prepare, prepare_group};
 use crate::syntax::{Decl, DeclKind, Error, Pos, Proof, ProofKind};
 use crate::{FactOrigin, Names, ProgramPoint, ProofScope, Result, Theory, VisibleFact};
+use prefix::prefix;
 
 pub(crate) fn scope_at(
     theory: &Theory,
@@ -94,59 +97,6 @@ fn inspect_block(
     Ok(scope)
 }
 
-fn prefix<'a, 'p>(
-    scope: &mut ProofScope,
-    mut replay: Replay<'a, 'p>,
-    target: &Term,
-    lines: &'p [crate::syntax::ProofLine],
-    count: usize,
-    close: Option<Pos>,
-    reserved: &Names,
-) -> Option<Replay<'a, 'p>> {
-    for (i, line) in lines[..count].iter().enumerate() {
-        let mut record = |event: Evidence<'_>| append(scope, reserved, i, event);
-        scope.error = match replay.advance(line, &mut record) {
-            Ok(None) => continue,
-            Ok(Some(open)) => {
-                scope.error_pos = open.stopped_at();
-                if let Some((index, _, claim)) = open.checkpoint {
-                    show_statement(scope, index, claim, reserved);
-                }
-                Some(open.message)
-            }
-            Err(e) => {
-                scope.error_pos = Some(e.pos);
-                if let Some((index, _)) = replay.pending() {
-                    show_statement(scope, index, None, reserved);
-                }
-                Some(e.message)
-            }
-        };
-        return None;
-    }
-    if let Some((index, claim)) = replay.next_statement() {
-        show_statement(scope, index, claim, reserved);
-    }
-    if let Some(pos) = close {
-        match replay.finish(target, true) {
-            Outcome::Checked(_) => scope.goals.clear(),
-            Outcome::Open(open) => scope.fail(pos.error(open.message)),
-        }
-        None
-    } else {
-        Some(replay)
-    }
-}
-
-fn show_statement(scope: &mut ProofScope, index: usize, claim: Option<Term>, reserved: &Names) {
-    scope.check = Some(index);
-    let text = claim.map_or_else(
-        || "Pending statement (target unavailable at this point)".into(),
-        |claim| claim.display_in(reserved).to_string(),
-    );
-    scope.goals.insert(0, text);
-}
-
 fn initial(cx: &Context<'_>, goal: &Term, path: Vec<String>, reserved: &Names) -> ProofScope {
     let mut facts = Vec::new();
     let premise = cx
@@ -179,6 +129,7 @@ fn initial(cx: &Context<'_>, goal: &Term, path: Vec<String>, reserved: &Names) -
         check: None,
         facts,
         goals: vec![goal.display_in(reserved).to_string()],
+        decreases: Vec::new(),
         error: None,
         error_pos: None,
     }
@@ -219,6 +170,16 @@ fn append(scope: &mut ProofScope, reserved: &Names, index: usize, event: Evidenc
 }
 
 impl ProofScope {
+    fn add_decrease(&mut self, open: &mut Open, arm: Option<&str>) {
+        if let Some((pos, _, text)) = open.decrease.take() {
+            self.decreases.push(VisibleDecrease {
+                text,
+                pos,
+                arm: arm.map(str::to_owned),
+            });
+        }
+    }
+
     fn fail(&mut self, error: Error) {
         self.error = Some(error.message);
         self.error_pos = Some(error.pos);
@@ -272,8 +233,9 @@ fn note_arm(
 ) {
     let error = match outcome {
         Ok(Some(Outcome::Checked(_))) => return,
-        Ok(Some(Outcome::Open(open))) => {
+        Ok(Some(Outcome::Open(mut open))) => {
             let pos = open.stopped_at().unwrap_or(pos);
+            scope.add_decrease(&mut open, Some(name));
             if let Some((_, _, Some(claim))) = open.checkpoint {
                 goals.push(format!("{name}: close {}", claim.display_in(reserved)));
             }

@@ -75,6 +75,15 @@ expect_text "$scratch/stdout" 'use step(f(a))'
 replay twice
 sed '/^    \.$/{n;d;}' "$scratch/segments.caf" >"$scratch/no-offer.caf"
 expect_rejection "$caffeine_bin" prove "$scratch/no-offer.caf"
+# A whole numeric claim must precede the recursive use. With both
+# components available, recovery should need only the claim itself.
+expect_success env -i PATH='' "$standalone" check --independent examples/count_up.caf
+sed '/^        close 0 <= limit/d' examples/count_up.caf >"$scratch/no-decrease.caf"
+expect_rejection env -i PATH='' "$standalone" check --independent "$scratch/no-decrease.caf"
+expect_text "$scratch/stderr" 'whole decrease'
+expect_success "$caffeine_bin" prove "$scratch/no-decrease.caf"
+expect_text "$scratch/stdout" 'use countUp(i + 1, limit)'
+replay countUp
 expect_success "$caffeine_bin" prove "$examples/adjunction.open.caf"
 replay alphaMonotone
 expect_text "$scratch/stdout" 'checked unit '

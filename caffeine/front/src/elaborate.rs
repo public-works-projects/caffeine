@@ -71,6 +71,8 @@ pub(crate) fn prepare(doc: &mut Document) -> Result<(), Error> {
 
 fn uses_mut(proof: &mut Proof) -> Vec<&mut Use> {
     match &mut proof.kind {
+        // Integer measures are ordinary terms. Equation shorthand expands
+        // only an explicit `use` in the proof body.
         ProofKind::Measured { proof, .. } => uses_mut(proof),
         ProofKind::Match { cases, .. } | ProofKind::Induction { cases, .. } => cases
             .iter_mut()

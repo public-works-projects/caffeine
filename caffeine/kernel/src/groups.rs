@@ -1,10 +1,12 @@
 //! R-06 PROOF-GROUP. Check all conditional proofs before publishing any
 //! statement. Each recursive instance has a strictly smaller tagged measure.
-use crate::core::{Locals, Term};
+mod measure;
+use crate::core::{Env, Locals, Term};
 use crate::replay::{self, Checked};
-use crate::syntax::{Decl, DeclKind, Expr, Measure, Param, Pos, ProofKind};
-use crate::termination::{Relation, decreases};
+use crate::syntax::{Decl, DeclKind, Expr, Param, Pos, ProofKind};
+use crate::termination::Relation;
 use crate::{CheckResult, CloseCase, Names, Result, Theory};
+use measure::{Plan, Residual};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
@@ -28,12 +30,13 @@ pub(super) struct Group<'a> {
 struct Member<'a> {
     params: &'a [Param],
     statement: Term,
-    measure: Option<Measure>,
+    measure: Option<Plan>,
 }
 
 #[derive(Clone)]
 pub(super) struct Scope<'a> {
     group: &'a Group<'a>,
+    env: &'a Env,
     caller: &'a str,
     parameters: Vec<Term>,
     pattern: Option<Pattern>,
@@ -45,6 +48,16 @@ struct Pattern {
     index: usize,
     name: String,
     children: Vec<Term>,
+}
+
+// A declaration with no recursive edges still has to typecheck its annotation.
+pub(super) fn validate_annotation(theory: &Theory, decl: &Decl, params: &[Param]) -> Result<()> {
+    if let DeclKind::Theorem { proof, .. } = &decl.kind
+        && matches!(proof.kind, ProofKind::Measured { .. })
+    {
+        Plan::check(theory, decl, params)?;
+    }
+    Ok(())
 }
 
 pub(super) fn check(theory: &Theory, members: &[&Decl]) -> CheckResult<Vec<Checked>> {
@@ -100,7 +113,7 @@ impl<'a> Group<'a> {
             let measure = if advisory {
                 None
             } else {
-                Some(measure(theory, d, params)?)
+                Some(Plan::check(theory, d, params)?)
             };
             let statement = replay::assumption(theory, d, params, requires, goal)?;
             let member = Member {
@@ -131,6 +144,7 @@ impl<'a> Group<'a> {
                 }
             }
         }
+        measure::check_shapes(&members, declarations)?;
         let trace = advisory.then(|| RefCell::new(Vec::new()));
         Ok(Self { members, trace })
     }
@@ -152,7 +166,7 @@ impl<'a> Group<'a> {
 
     pub(super) fn scope(
         &'a self,
-        theory: &Theory,
+        theory: &'a Theory,
         caller: &'a str,
         locals: &Locals,
     ) -> Result<Scope<'a>> {
@@ -167,50 +181,13 @@ impl<'a> Group<'a> {
             .collect::<Result<Vec<_>>>()?;
         Ok(Scope {
             group: self,
+            env: &theory.env,
             caller,
             parameters,
             pattern: None,
             branch: None,
         })
     }
-}
-
-fn measure(theory: &Theory, d: &Decl, params: &[Param]) -> Result<Measure> {
-    let DeclKind::Theorem { proof, .. } = &d.kind else {
-        unreachable!()
-    };
-    let measure = match &proof.kind {
-        ProofKind::Measured { measure, .. } => measure.clone(),
-        ProofKind::Induction { var, .. } => {
-            let index = params.iter().position(|p| &p.name == var).ok_or_else(|| {
-                proof
-                    .pos
-                    .error(format!("unknown induction parameter '{var}'"))
-            })?;
-            Measure::single(index)
-        }
-        _ => {
-            return Err(proof.pos.error(format!(
-                "recursive proof '{}' is in a cycle and needs a decrease certificate",
-                d.name
-            )));
-        }
-    };
-    if measure
-        .levels
-        .iter()
-        .any(|level| level.indices().is_empty())
-        || measure.indices().into_iter().any(|i| {
-            params
-                .get(i)
-                .is_none_or(|p| theory.env.constructors(&p.sort).is_none())
-        })
-    {
-        return Err(proof
-            .pos
-            .error("measure positions must select finite-tree datatype parameters"));
-    }
-    Ok(measure)
 }
 
 impl Scope<'_> {
@@ -247,7 +224,13 @@ impl Scope<'_> {
     pub(super) fn induction_child(&self, child: &Term, pos: Pos) -> Result<()> {
         let mut arguments = self.parameters.clone();
         arguments[self.pattern.as_ref().expect("induction case").index] = child.clone();
-        self.application(self.caller, &arguments, pos, true)
+        if self
+            .application(self.caller, &arguments, pos, true)?
+            .is_some()
+        {
+            return Err(pos.error("an implicit induction hypothesis needs structural descent"));
+        }
+        Ok(())
     }
 
     pub(super) fn application(
@@ -256,7 +239,7 @@ impl Scope<'_> {
         arguments: &[Term],
         pos: Pos,
         implicit: bool,
-    ) -> Result<()> {
+    ) -> Result<Option<Term>> {
         let callee = &self.group.members[target];
         let Some(arguments) = arguments.get(..callee.params.len()) else {
             return Err(pos.error(format!(
@@ -286,25 +269,25 @@ impl Scope<'_> {
                 relations,
                 implicit,
             });
-            return Ok(());
+            return Ok(None);
         }
-        let caller_measure = self.group.members[self.caller]
-            .measure
-            .as_ref()
-            .expect("checked measure");
-        let callee_measure = callee.measure.as_ref().expect("checked measure");
-        if decreases(caller_measure, callee_measure, &relations) {
-            Ok(())
-        } else {
-            let step = if implicit {
-                "induction hypothesis"
-            } else {
-                "recursive use"
-            };
-            Err(pos.error(format!(
-                "{step} from '{}' to '{target}' does not decrease its measure",
-                self.caller
-            )))
+        let caller = &self.group.members[self.caller];
+        let before = caller.endpoint(&self.parameters);
+        let after = callee.endpoint(arguments);
+        match before.decrease(&after, self.env, &relations, pos)? {
+            Residual::Solved => Ok(None),
+            Residual::Claim(term) => Ok(Some(term)),
+            Residual::Failed => {
+                let step = if implicit {
+                    "induction hypothesis"
+                } else {
+                    "recursive use"
+                };
+                Err(pos.error(format!(
+                    "{step} from '{}' to '{target}' does not decrease its measure",
+                    self.caller
+                )))
+            }
         }
     }
 

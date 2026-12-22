@@ -2,6 +2,8 @@ use super::{Checker, Failure, Rule};
 use crate::core::{BOOL, Kind, Term};
 use crate::syntax::Param;
 
+mod lookup;
+
 fn int(literal: &str) -> Term {
     Term::new("Int", Kind::App(format!("$int.{literal}"), vec![]))
 }

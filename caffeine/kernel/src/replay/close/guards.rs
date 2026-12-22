@@ -33,7 +33,7 @@ impl<'p> Start<'p> {
     pub(super) fn enter(
         self,
         observe: &mut impl FnMut(Evidence<'_>),
-    ) -> std::result::Result<Replay<'p, 'p>, Open> {
+    ) -> std::result::Result<Replay<'p, 'p>, Box<Open>> {
         for prior in &self.history {
             observe(match prior {
                 Prior::Application(item, instance) => {
@@ -46,7 +46,7 @@ impl<'p> Start<'p> {
             });
         }
         match self.failure {
-            Some(open) => Err(open),
+            Some(open) => Err(Box::new(open)),
             None => Ok(self.replay),
         }
     }

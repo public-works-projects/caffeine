@@ -1,0 +1,36 @@
+predicate reached(Int, Int)
+
+spec stop(i: Int, limit: Int) {
+    not (i <= limit) implies reached(i, limit)
+}
+postulate stop
+
+spec step(i: Int, limit: Int) {
+    reached(i + 1, limit) implies reached(i, limit)
+}
+postulate step
+
+spec countUpFloor(i: Int, limit: Int) {
+    bound: i <= limit
+    show 0 <= limit - i
+}
+proof countUpFloor {
+    arith floor: 0 <= limit - i by lin 1 bound
+    close
+}
+
+spec countUp(i: Int, limit: Int) { reached(i, limit) }
+proof countUp {
+    decreases limit - i
+    if i <= limit {
+        use countUpFloor(i, limit)
+        arith smaller: limit - (i + 1) < limit - i by norm
+        close 0 <= limit - i and limit - (i + 1) < limit - i
+        use countUp(i + 1, limit)
+        use step(i, limit)
+        close
+    } else {
+        use stop(i, limit)
+        close
+    }
+}
