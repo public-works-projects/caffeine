@@ -25,10 +25,21 @@ if grep -Eq '"compact(_error)?":' "$scratch/observed"; then
     echo 'Unexpected compact snapshot field' >&2
     exit 1
 fi
-if grep -Fq '"error":' "$scratch/observed"; then
-    echo 'A snapshot did not round-trip' >&2
-    exit 1
-fi
+python3 -B - "$scratch/observed" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1]) as stream:
+    for line in stream:
+        reply = json.loads(line)
+        for group in reply["groups"]:
+            assert group["error"] is None, group
+        for case in reply["cases"]:
+            captures = case["snapshots"]
+            assert [s["name"] for s in captures] == ["Parsed", "Asserted", "Returned"]
+            for snapshot in captures:
+                assert "error" not in snapshot and snapshot["ordered"], snapshot
+PY
 test "$(grep -Fo 'Z3 thinks the goal follows' "$scratch/observed" | wc -l)" -eq 5
 "$cli" inspect "$example/twice.open.caf" --stage search --rlimit 1 >"$scratch/limited"
 grep -Fq 'Z3 could not decide' "$scratch/limited"
