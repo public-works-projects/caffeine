@@ -1,37 +1,44 @@
 //! R-TERM-05. Reparse every proposed edge, including any change to the
 //! recursive component. A trial has no authority outside its checked prefix.
-use super::Call;
+use super::{Call, Probe};
 use crate::parser::{self, Slot};
 use crate::session::{arithmetic, progress};
 use caffeine_kernel::{CloseCase, Obligation, close_cases, syntax::Pos};
+use serde_json::json;
 use std::collections::BTreeSet;
 
 pub(super) fn validate(
-    source: &str,
-    slot: &Slot,
-    goal: &Obligation,
+    probe: &Probe<'_>,
     name: &str,
     line: String,
     reserved: &mut BTreeSet<String>,
 ) -> Option<Call> {
     let mut prerequisites = Vec::new();
-    let attempt = |steps: &[String]| trial(source, slot, goal, steps, &line);
-    let mut outcome = attempt(&prerequisites)?;
+    let mut outcome = replay(probe, "plain", &prerequisites, &line)?;
     if let Attempt::Blocked(case) = outcome {
         let (_, statement) = case.decrease.as_ref()?;
         let claim = format!("close {statement}");
         prerequisites.push(claim.clone());
         // A successful close needs no arithmetic. Otherwise synthesize
         // direct rows from the earlier prefix, never from this instance.
-        outcome = match attempt(&prerequisites) {
+        outcome = match replay(probe, "decrease", &prerequisites, &line) {
             Some(Attempt::Committed(facts)) => Attempt::Committed(facts),
             _ => {
+                let step = probe
+                    .trace
+                    .start("recursive_decrease", json!({"statement": statement}));
                 prerequisites = arithmetic::decrease(&case.goal, reserved);
+                let status = if prerequisites.is_empty() {
+                    "abandoned"
+                } else {
+                    "ok"
+                };
+                step.finish(status, json!({"lines": prerequisites}));
                 if prerequisites.is_empty() {
                     return None;
                 }
                 prerequisites.push(claim);
-                attempt(&prerequisites)?
+                replay(probe, "arithmetic_decrease", &prerequisites, &line)?
             }
         };
     }
@@ -40,7 +47,8 @@ pub(super) fn validate(
     };
     if actual != name
         || facts.is_empty()
-        || goal
+        || probe
+            .goal
             .instances
             .iter()
             .any(|(_, n, fs)| n == name && fs == &facts)
@@ -53,6 +61,24 @@ pub(super) fn validate(
         facts,
         prerequisites,
     })
+}
+
+fn replay(probe: &Probe<'_>, stage: &str, prerequisites: &[String], line: &str) -> Option<Attempt> {
+    let step = probe.trace.start(
+        "recursive_replay",
+        json!({"stage": stage, "prerequisites": prerequisites}),
+    );
+    let outcome = trial(probe.source, probe.slot, probe.goal, prerequisites, line);
+    let (status, output) = match &outcome {
+        Some(Attempt::Committed((_, facts))) => ("ok", json!({"facts": facts.len()})),
+        Some(Attempt::Blocked(case)) => (
+            "rejected",
+            json!({"reason": "decrease", "statement": case.decrease.as_ref().map(|(_, text)| text)}),
+        ),
+        None => ("rejected", json!({})),
+    };
+    step.finish(status, output);
+    outcome
 }
 
 enum Attempt {

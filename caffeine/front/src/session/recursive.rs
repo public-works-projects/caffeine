@@ -8,11 +8,16 @@ mod finish;
 pub(super) use finish::with_arithmetic;
 mod numeric;
 mod trial;
-use crate::{elaborate, parser::Document};
+use crate::{
+    elaborate,
+    parser::{Document, Slot},
+    trace::Trace,
+};
 use caffeine_kernel::{
     Obligation,
-    syntax::{DeclKind, Expr, Level, Param, ProofKind},
+    syntax::{Decl, DeclKind, Expr, Level, Param, ProofKind},
 };
+use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) const TRIALS: usize = 24;
@@ -52,7 +57,13 @@ fn targets(doc: &Document, caller: &str) -> BTreeSet<String> {
     found
 }
 
-pub(super) fn plan(source: &str, doc: &Document, goal: &Obligation, open: bool) -> Plan {
+pub(super) fn plan(
+    source: &str,
+    doc: &Document,
+    goal: &Obligation,
+    open: bool,
+    trace: &Trace,
+) -> Plan {
     let mut plan = Plan::default();
     let Some(caller) = doc.decls.iter().find(|d| d.name == goal.theorem) else {
         return plan;
@@ -67,51 +78,119 @@ pub(super) fn plan(source: &str, doc: &Document, goal: &Obligation, open: bool) 
         .levels
         .iter()
         .any(|l| matches!(l, Level::Integer(_)));
-    let mut reserved = BTreeSet::new();
-    plan.targets = targets(doc, &goal.theorem);
+    let search = trace.start(
+        "recursive_search",
+        json!({"spec": goal.theorem, "arm": goal.case, "check": goal.check, "numeric": plan.numeric}),
+    );
+    let targets = targets(doc, &goal.theorem);
     if !open {
-        return plan;
+        search.finish("skipped", json!({"reason": "closed"}));
+        return Plan { targets, ..plan };
     }
     let Some(slot) = doc.slots.iter().find(|slot| slot.matches(goal)) else {
-        return plan;
+        search.finish("skipped", json!({"reason": "no_slot"}));
+        return Plan { targets, ..plan };
     };
     let peers = doc
         .decls
         .iter()
-        .filter(|d| d.name != goal.theorem && plan.targets.contains(&d.name));
-    let mut trials = TRIALS;
-    for target in std::iter::once(caller).chain(peers) {
-        let Some(formal) = measured_params(&target.kind) else {
-            continue;
-        };
-        if goal.hypotheses.contains_key(&target.name) {
-            continue;
-        }
-        if formal.len() > ARITY || trials == 0 {
-            plan.limited = true;
-            continue;
-        }
-        let mut tuples = finite(goal, params, formal, &proof.body().kind, trials + 1);
-        if plan.numeric {
-            tuples = interleave(tuples, numeric::offsets(goal, params, formal, trials + 1));
-        }
-        plan.limited |= tuples.len() > trials;
-        for args in tuples.into_iter().take(trials) {
-            trials -= 1;
-            let line = format!("use {}({})", target.name, args.join(", "));
-            let mut names = reserved.clone();
-            if let Some(call) = trial::validate(source, slot, goal, &target.name, line, &mut names)
-                && !plan
-                    .calls
-                    .iter()
-                    .any(|prev| prev.name == call.name && prev.facts == call.facts)
-            {
-                reserved = names;
-                plan.calls.push(call);
+        .filter(|d| d.name != goal.theorem && targets.contains(&d.name));
+    let probe = Probe {
+        source,
+        slot,
+        goal,
+        trace,
+    };
+    let attempted = plan.discover(
+        &probe,
+        std::iter::once(caller).chain(peers),
+        params,
+        &proof.body().kind,
+    );
+    search.cost(json!({"attempted": attempted, "trial_limit": TRIALS, "max_arity": ARITY}));
+    search.finish(
+        if plan.limited { "exhausted" } else { "ok" },
+        json!({"accepted": plan.calls.len(), "limited": plan.limited}),
+    );
+    plan.targets = targets;
+    plan
+}
+
+impl Plan {
+    fn discover<'a>(
+        &mut self,
+        probe: &Probe<'_>,
+        targets: impl Iterator<Item = &'a Decl>,
+        params: &[Param],
+        body: &ProofKind,
+    ) -> usize {
+        let mut trials = TRIALS;
+        let mut reserved = BTreeSet::new();
+        for target in targets {
+            let Some(formal) = measured_params(&target.kind) else {
+                continue;
+            };
+            if probe.goal.hypotheses.contains_key(&target.name) {
+                continue;
+            }
+            if formal.len() > ARITY || trials == 0 {
+                self.limited = true;
+                continue;
+            }
+            let tuples = candidates(probe.goal, params, formal, body, trials + 1, self.numeric);
+            self.limited |= tuples.len() > trials;
+            for (generator, args) in tuples.into_iter().take(trials) {
+                trials -= 1;
+                probe.candidate(self, &target.name, generator, &args, &mut reserved);
             }
         }
+        TRIALS - trials
     }
-    plan
+}
+
+struct Probe<'a> {
+    source: &'a str,
+    slot: &'a Slot,
+    goal: &'a Obligation,
+    trace: &'a Trace,
+}
+
+impl Probe<'_> {
+    fn candidate(
+        &self,
+        plan: &mut Plan,
+        target: &str,
+        generator: &str,
+        args: &[String],
+        reserved: &mut BTreeSet<String>,
+    ) {
+        let line = format!("use {target}({})", args.join(", "));
+        let step = self.trace.start(
+            "recursive_candidate",
+            json!({
+                "source": "finite", "generator": generator, "target": target, "line": line,
+            }),
+        );
+        let mut names = reserved.clone();
+        let Some(call) = trial::validate(self, target, line, &mut names) else {
+            step.finish("rejected", json!({}));
+            return;
+        };
+        if plan
+            .calls
+            .iter()
+            .any(|prev| prev.name == call.name && prev.facts == call.facts)
+        {
+            step.finish("skipped", json!({"reason": "duplicate_facts"}));
+            return;
+        }
+        step.finish("accepted", json!({
+            "lines": call.prerequisites.iter().chain(std::iter::once(&call.line)).collect::<Vec<_>>(),
+            "facts": call.facts.len(),
+        }));
+        *reserved = names;
+        plan.calls.push(call);
+    }
 }
 
 fn measured_params(kind: &DeclKind) -> Option<&[Param]> {
@@ -179,16 +258,33 @@ fn finite(
     tuples
 }
 
+type Candidate = (&'static str, Vec<String>);
+
+fn candidates(
+    goal: &Obligation,
+    params: &[Param],
+    formal: &[Param],
+    body: &ProofKind,
+    limit: usize,
+    numeric: bool,
+) -> Vec<Candidate> {
+    let structural = finite(goal, params, formal, body, limit);
+    if !numeric {
+        return structural.into_iter().map(|t| ("structural", t)).collect();
+    }
+    interleave(structural, numeric::offsets(goal, params, formal, limit))
+}
+
 // Preserve the existing first structural choice and share the remaining
 // bound fairly with integer terms, without charging duplicate tuples twice.
-fn interleave(structural: Vec<Vec<String>>, offsets: Vec<Vec<String>>) -> Vec<Vec<String>> {
+fn interleave(structural: Vec<Vec<String>>, offsets: Vec<Vec<String>>) -> Vec<Candidate> {
     let mut result = Vec::new();
-    let mut a = structural.into_iter();
-    let mut b = offsets.into_iter();
+    let mut a = structural.into_iter().map(|tuple| ("structural", tuple));
+    let mut b = offsets.into_iter().map(|tuple| ("offset", tuple));
     while a.len() + b.len() > 0 {
-        for tuple in [a.next(), b.next()].into_iter().flatten() {
-            if !result.contains(&tuple) {
-                result.push(tuple);
+        for (generator, tuple) in [a.next(), b.next()].into_iter().flatten() {
+            if !result.iter().any(|(_, prev)| *prev == tuple) {
+                result.push((generator, tuple));
             }
         }
     }

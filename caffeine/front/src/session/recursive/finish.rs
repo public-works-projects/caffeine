@@ -3,41 +3,81 @@
 use super::Plan;
 use crate::parser::{self, Slot};
 use crate::session::{arithmetic, hints};
+use crate::trace::Trace;
 use caffeine_kernel::{Obligation, close_cases};
+use serde_json::json;
 
 pub(in crate::session) fn with_arithmetic(
     source: &str,
     slot: &Slot,
     goal: &Obligation,
     plan: &Plan,
+    trace: &Trace,
 ) -> Option<hints::Proposal> {
     if !plan.numeric {
         return None;
     }
     for call in &plan.calls {
+        let step = trace.start(
+            "recursive_arithmetic",
+            json!({"source": "checked_call", "call": call.line}),
+        );
         let mut lines = call.prerequisites.clone();
         lines.push(call.line.clone());
-        let Some(after) = after_call(source, slot, goal, &lines) else {
+        let replay = trace.start("recursive_replay", json!({"stage": "after_call"}));
+        let after = after_call(source, slot, goal, &lines);
+        replay.finish(if after.is_some() { "ok" } else { "rejected" }, json!({}));
+        let Some(after) = after else {
+            step.finish("rejected", json!({"reason": "changed_prefix"}));
             continue;
         };
         // Solver events describe the original query. Use only source rows
         // from this new prefix when assigning numbered references.
-        let proposed = arithmetic::suggest(&after, &[], &[], |working| {
-            let length = lines.len();
-            lines.extend_from_slice(working);
-            let checked = hints::replay_lines(source, slot, &lines) == Some(true);
-            lines.truncate(length);
-            checked
-        });
-        if let Some((working, _)) = proposed {
+        if let Some(working) = source_working(source, slot, &after, &mut lines, trace) {
             lines.extend(working);
+            step.finish("accepted", json!({"lines": lines}));
             return Some(hints::Proposal {
                 lines,
                 aliases: vec![],
             });
         }
+        step.finish("abandoned", json!({"reason": "no_working"}));
     }
     None
+}
+
+pub(super) fn source_working(
+    source: &str,
+    slot: &Slot,
+    goal: &Obligation,
+    prefix: &mut Vec<String>,
+    trace: &Trace,
+) -> Option<Vec<String>> {
+    let search = trace.start(
+        "recursive_arithmetic_search",
+        json!({"source": "local_rows"}),
+    );
+    let mut attempted = 0;
+    let proposed = arithmetic::suggest(goal, &[], &[], |working| {
+        attempted += 1;
+        let step = trace.start("recursive_arithmetic_replay", json!({"working": working}));
+        let length = prefix.len();
+        prefix.extend_from_slice(working);
+        let checked = hints::replay_lines(source, slot, prefix) == Some(true);
+        prefix.truncate(length);
+        step.finish(if checked { "ok" } else { "rejected" }, json!({}));
+        checked
+    });
+    search.cost(json!({"attempted": attempted}));
+    search.finish(
+        if proposed.is_some() {
+            "ok"
+        } else {
+            "abandoned"
+        },
+        json!({}),
+    );
+    proposed.map(|(working, _)| working)
 }
 
 fn after_call(
