@@ -1,0 +1,216 @@
+// These descriptions are projections of captures, separate from proof syntax.
+// Keep exact trees in the event data even when their descriptions are abbreviated.
+use serde_json::Value;
+
+const ITEMS: usize = 6;
+const DEPTH: usize = 4;
+
+pub(super) fn roots(data: &Value) -> Option<&[Value]> {
+    let roots = data.as_array()?.as_slice();
+    match roots.split_last() {
+        Some((last, terms)) if last.is_object() => Some(terms),
+        _ => Some(roots),
+    }
+}
+
+pub(super) fn single(data: &Value) -> Option<&Value> {
+    let [node] = roots(data)? else { return None };
+    Some(node)
+}
+
+pub(super) fn items(mut values: impl Iterator<Item = Option<String>>) -> Option<String> {
+    let mut terms = values.by_ref().take(ITEMS).collect::<Option<Vec<_>>>()?;
+    if values.next().is_some() {
+        terms.push("…".into());
+    }
+    Some(terms.join(", "))
+}
+
+fn symbol(value: &Value) -> Option<String> {
+    if let Some(name) = value.as_str() {
+        let plain = !name.is_empty()
+            && name
+                .chars()
+                .all(|c| c.is_alphanumeric() || "_!.=<>+-*".contains(c));
+        return Some(if plain {
+            name.into()
+        } else {
+            value.to_string()
+        });
+    }
+    Some(format!("#{}", value.get("int")?.as_i64()?))
+}
+
+pub(super) fn sort(node: &Value) -> Option<String> {
+    sort_at(node, DEPTH)
+}
+
+fn sort_at(node: &Value, depth: usize) -> Option<String> {
+    if node.is_string() {
+        return symbol(node);
+    }
+    if let Some(var) = node.get("var") {
+        return Some(format!("'{}", symbol(var)?));
+    }
+    let name = symbol(node.get("sort").or_else(|| node.get("datatype"))?)?;
+    match node.get("args") {
+        None => Some(name),
+        Some(args) if depth > 0 => {
+            let args = items(args.as_array()?.iter().map(|arg| sort_at(arg, depth - 1)))?;
+            Some(format!("{name}[{args}]"))
+        }
+        Some(_) => Some(format!("{name}[…]")),
+    }
+}
+
+fn result(node: &Value) -> Option<String> {
+    match node.as_array()?.as_slice() {
+        [tag, _, kind, ty, _] if tag == "app" && kind.is_u64() => sort(ty),
+        [tag, index, ty] if tag == "var" && index.is_u64() => sort(ty),
+        [tag, _, _, _] if tag == "forall" || tag == "exists" => Some("Bool".into()),
+        _ => None,
+    }
+}
+
+pub(super) fn term(node: &Value) -> Option<String> {
+    let expression = term_at(node, DEPTH)?;
+    Some(format!("{expression}: {}", result(node)?))
+}
+
+pub(super) fn describe(node: &Value) -> Option<String> {
+    if matches!(node.get(0)?.as_str()?, "forall" | "exists") {
+        Quantifier::read(node)?.describe()
+    } else {
+        term(node)
+    }
+}
+
+fn term_at(node: &Value, depth: usize) -> Option<String> {
+    match node.as_array()?.as_slice() {
+        [tag, name, kind, _, args] if tag == "app" && kind.is_u64() => {
+            let name = symbol(name)?;
+            let args = args.as_array()?;
+            if args.is_empty() {
+                Some(name)
+            } else if depth == 0 {
+                Some(format!("{name}(…)"))
+            } else {
+                let args =
+                    items(args.iter().map(|arg| {
+                        Some(format!("{}: {}", term_at(arg, depth - 1)?, result(arg)?))
+                    }))?;
+                Some(format!("{name}({args})"))
+            }
+        }
+        // A substitution term may refer to enclosing binders absent from the capture.
+        // Show its recorded index instead of tying it to a local binder by name.
+        [tag, index, _] if tag == "var" => Some(format!("var[{}]", index.as_u64()?)),
+        [tag, _, _, _] if tag == "forall" || tag == "exists" => {
+            let quantifier = Quantifier::read(node)?;
+            Some(format!("{} {{ … }}", quantifier.heading()?))
+        }
+        _ => None,
+    }
+}
+
+fn binder(value: &Value) -> Option<String> {
+    let [name, ty] = value.as_array()?.as_slice() else {
+        return None;
+    };
+    Some(format!("{}: {}", symbol(name)?, sort(ty)?))
+}
+
+pub(super) struct Quantifier<'a> {
+    name: String,
+    binders: &'a [Value],
+    body: &'a Value,
+}
+
+impl<'a> Quantifier<'a> {
+    pub(super) fn read(node: &'a Value) -> Option<Self> {
+        let [tag, binders, body, metadata] = node.as_array()?.as_slice() else {
+            return None;
+        };
+        let tag = tag.as_str()?;
+        if !matches!(tag, "forall" | "exists") {
+            return None;
+        }
+        let name = match metadata.as_object()?.get("qid") {
+            None | Some(Value::Null) => tag.to_owned(),
+            Some(qid) => symbol(qid)?,
+        };
+        Some(Self {
+            name,
+            binders: binders.as_array()?,
+            body,
+        })
+    }
+
+    pub(super) fn binder(&self, index: usize) -> Option<String> {
+        binder(self.binders.get(index)?)
+    }
+
+    fn heading(&self) -> Option<String> {
+        Some(format!(
+            "{}({})",
+            self.name,
+            items(self.binders.iter().map(binder))?
+        ))
+    }
+
+    pub(super) fn describe(&self) -> Option<String> {
+        let heading = self.heading()?;
+        let ranks = ranks(self.body)?;
+        if ranks.is_empty() {
+            Some(heading)
+        } else {
+            Some(format!("{heading} · ranks {ranks}"))
+        }
+    }
+}
+
+fn ranks(body: &Value) -> Option<String> {
+    let mut walk = vec![(body, 0)];
+    let mut printed = Vec::new();
+    let mut abbreviated = false;
+    // Prefer application ranks over leaf constants and generic Boolean connectives.
+    // Ranks are captured sorts, including sorts appearing only inside the body.
+    while let Some((node, depth)) = walk.pop() {
+        if printed.len() == ITEMS {
+            abbreviated = true;
+            break;
+        }
+        if depth > DEPTH {
+            abbreviated = true;
+            continue;
+        }
+        match node.as_array()?.as_slice() {
+            [tag, name, kind, ty, args] if tag == "app" && kind.is_u64() => {
+                let args = args.as_array()?;
+                let name = symbol(name)?;
+                if !args.is_empty()
+                    && !matches!(name.as_str(), "and" | "or" | "=>" | "not" | "ite" | "=")
+                {
+                    let domain = items(args.iter().map(result))?;
+                    let rank = format!("{name}({domain}) → {}", sort(ty)?);
+                    if !printed.contains(&rank) {
+                        printed.push(rank);
+                    }
+                }
+                abbreviated |= args.len() > ITEMS;
+                walk.extend(args.iter().take(ITEMS).rev().map(|arg| (arg, depth + 1)));
+            }
+            [tag, _, nested, _] if tag == "forall" || tag == "exists" => {
+                walk.push((nested, depth + 1))
+            }
+            [tag, index, ty] if tag == "var" && index.is_u64() => {
+                sort(ty)?;
+            }
+            _ => return None,
+        }
+    }
+    if abbreviated {
+        printed.push("…".into());
+    }
+    Some(printed.join(", "))
+}
