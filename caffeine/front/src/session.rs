@@ -10,6 +10,7 @@ mod forward;
 mod hints;
 mod observations;
 mod pattern;
+mod progress;
 mod query;
 mod recursive;
 mod stages;

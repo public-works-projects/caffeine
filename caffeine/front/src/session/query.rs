@@ -105,31 +105,49 @@ impl Query {
         scope: CaseScope<'_>,
     ) -> Result<(), String> {
         let mut seen = BTreeSet::new();
-        for n in scope.labels.into_iter().chain(goal.hypotheses.keys()) {
+        for n in scope.labels.iter().copied().chain(goal.hypotheses.keys()) {
             if let Some(expr) = goal.hypotheses.get(n)
                 && seen.insert(n)
             {
                 let source = hypothesis_binders(requires, n, expr);
                 let key = format!("{}/{n}", goal.theorem);
                 let label = if n.starts_with('$') { "" } else { n };
-                let origin = if let Some(index) = n
-                    .strip_prefix("$check.")
-                    .and_then(|s| s.parse::<usize>().ok())
-                    .and_then(|index| index.checked_add(1))
-                {
-                    format!("Checked statement {index}")
-                } else if label.is_empty() {
-                    "Unlabelled premise".into()
-                } else if scope.arm.is_some_and(|(_, arm)| arm.hypotheses.contains(n)) {
-                    format!("Induction hypothesis {n}")
-                } else {
-                    format!("Premise {n}")
-                };
+                let origin = hypothesis_origin(n, goal, &scope);
                 let groups = patterns(doc, &key, expr, goal, scope.arm)?;
                 self.assert(origin, label, &source, &groups, expr);
             }
         }
         Ok(())
+    }
+}
+
+fn hypothesis_origin(name: &str, goal: &Obligation, scope: &CaseScope<'_>) -> String {
+    for (prefix, kind) in [
+        ("$check.", "Checked statement"),
+        ("$prefix.", "Shared checked statement"),
+    ] {
+        if let Some(index) = name
+            .strip_prefix(prefix)
+            .and_then(|s| s.parse::<usize>().ok())
+            .and_then(|index| index.checked_add(1))
+        {
+            return format!("{kind} {index}");
+        }
+    }
+    if name == "$guard.0"
+        && let Some(arm) = goal.case.as_deref()
+    {
+        return format!("Branch guard · {arm}");
+    }
+    if name.starts_with('$') {
+        "Unlabelled premise".into()
+    } else if scope
+        .arm
+        .is_some_and(|(_, arm)| arm.hypotheses.iter().any(|label| label == name))
+    {
+        format!("Induction hypothesis {name}")
+    } else {
+        format!("Premise {name}")
     }
 }
 
