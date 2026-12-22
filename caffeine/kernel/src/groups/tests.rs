@@ -55,6 +55,7 @@ fn proof(kind: ProofKind) -> Proof {
 
 fn close(uses: Vec<Use>) -> Proof {
     proof(ProofKind::Close {
+        arithmetic: vec![],
         uses,
         complete: true,
     })

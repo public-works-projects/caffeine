@@ -46,7 +46,7 @@ pub(super) fn attach(document: &mut Document, source: &str) {
     if !theorem.name.starts_with("$theorem.")
         || !params.is_empty()
         || !matches!(goal, Expr::False)
-        || !matches!(&proof.kind, ProofKind::Close { uses, complete: false } if uses.is_empty())
+        || !matches!(&proof.kind, ProofKind::Close { uses, complete: false, .. } if uses.is_empty())
         || !prefix.iter().all(|decl| {
             matches!(
                 decl.kind,

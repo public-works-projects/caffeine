@@ -80,11 +80,24 @@ pub struct Proof {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProofKind {
-    Measured { measure: Measure, proof: Box<Proof> },
-    Cases { var: String, cases: Vec<Case> },
+    Measured {
+        measure: Measure,
+        proof: Box<Proof>,
+    },
+    Cases {
+        var: String,
+        cases: Vec<Case>,
+    },
     Todo,
-    Close { uses: Vec<Use>, complete: bool },
-    Induction { var: String, cases: Vec<Case> },
+    Close {
+        uses: Vec<Use>,
+        arithmetic: Vec<ArithmeticStep>,
+        complete: bool,
+    },
+    Induction {
+        var: String,
+        cases: Vec<Case>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -152,4 +165,24 @@ impl Proof {
             _ => self,
         }
     }
+}
+
+/// Untrusted working submitted after the concrete proof applications.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ArithmeticStep {
+    pub pos: Pos,
+    pub name: String,
+    pub conclusion: Expr,
+    pub rule: ArithmeticRule,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ArithmeticRule {
+    Norm,
+    Lin(Vec<(String, String)>),
+    Round(String, String),
+    Product(String, String),
+    Square(Expr),
+    Scale(String, Expr),
+    Antisymm(String, String),
 }

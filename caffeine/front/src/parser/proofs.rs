@@ -222,7 +222,11 @@ impl Parser<'_> {
         });
         Ok(Proof {
             pos: stop.pos,
-            kind: ProofKind::Close { uses, complete },
+            kind: ProofKind::Close {
+                uses,
+                complete,
+                arithmetic: vec![],
+            },
         })
     }
 

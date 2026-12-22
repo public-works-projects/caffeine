@@ -61,9 +61,19 @@ impl Context<'_> {
         goal: &Term,
         observe: impl FnMut(&Use, &Instance, &Locals),
     ) -> Result<Outcome> {
-        let ProofKind::Close { uses, complete } = &proof.kind else {
+        let ProofKind::Close {
+            uses,
+            complete,
+            arithmetic,
+        } = &proof.kind
+        else {
             return Err(proof.pos.error("expected a close proof"));
         };
+        if !arithmetic.is_empty() {
+            return Err(proof
+                .pos
+                .error("arithmetic certificate checking is pending"));
+        }
         match self.try_close(goal, uses, *complete, observe)? {
             Outcome::Open(mut open) => {
                 open.message = self.explain_open(open.message);

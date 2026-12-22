@@ -59,7 +59,11 @@ fn theorem(premises: Vec<(&str, Expr)>, goal: Expr, uses: Vec<Use>, complete: bo
             goal,
             proof: Proof {
                 pos: POS,
-                kind: ProofKind::Close { uses, complete },
+                kind: ProofKind::Close {
+                    uses,
+                    complete,
+                    arithmetic: vec![],
+                },
             },
         },
     )

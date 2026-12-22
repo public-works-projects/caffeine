@@ -55,6 +55,7 @@ theorem twice(a: A) {
     let ProofKind::Close {
         complete: true,
         uses,
+        ..
     } = &proof.kind
     else {
         panic!("expected a complete proof");
@@ -150,6 +151,7 @@ theorem check(n: Nat, q: Bool) {
     let ProofKind::Close {
         uses,
         complete: false,
+        ..
     } = &cases[1].proof.kind
     else {
         panic!("expected an open arm");

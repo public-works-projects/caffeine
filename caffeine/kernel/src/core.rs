@@ -19,16 +19,16 @@ const EXPRESSION_NODES: usize = 500_000;
 pub type Locals = BTreeMap<String, String>;
 
 /// Its fields are private so source expressions enter Core only through lowering.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Term(Arc<Node>);
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Node {
     sort: Arc<str>,
     kind: Kind,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Kind {
     Local(String),
     Bound(usize),
