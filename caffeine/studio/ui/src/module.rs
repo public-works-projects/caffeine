@@ -29,6 +29,7 @@ pub enum Ask {
     Check,
     Tokens,
     Termination,
+    Outline,
     Suggest,
     Specialization,
 }
@@ -39,6 +40,7 @@ impl Ask {
             Self::Check => "check",
             Self::Tokens => "tokens",
             Self::Termination => "termination",
+            Self::Outline => "outline",
             Self::Suggest => "suggest",
             Self::Specialization => "specialization",
         }

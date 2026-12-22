@@ -4,11 +4,21 @@
 //! scroll position and undo history. The text itself is the document's: a
 //! change here is pushed to the document, and a change made elsewhere is
 //! pulled in as one replacement of the part that differs.
+//!
+//! The cursor of the view last used sets the document's focus, and every
+//! view marks the focused proof or arm in its gutter. With several cursors
+//! the one the kit calls active counts.
 
 use std::ops::Range;
 
 use gpui_kit::{
-    component::input::{Editor as CodeEditor, EditorState, InputEvent},
+    component::{
+        ActiveTheme,
+        input::{
+            Editor as CodeEditor, EditorState, GutterDecoration, GutterDecorationCollection,
+            InputEvent,
+        },
+    },
     prelude::*,
     *,
 };
@@ -17,6 +27,7 @@ use serde_json::{Value, json};
 use crate::{
     document::Document,
     editor::{Editor, EditorCtx},
+    focus::Focus,
     tokens,
 };
 
@@ -25,7 +36,12 @@ pub struct SourceEditor {
     input: Entity<EditorState>,
     /// The document revision this view's text matches.
     revision: u64,
-    _subscriptions: [Subscription; 2],
+    /// The cursor as the document was last told it.
+    caret: usize,
+    /// The gutter bar beside the focus, and the focus it was drawn for.
+    marks: GutterDecorationCollection,
+    marked: Option<Focus>,
+    _subscriptions: [Subscription; 3],
 }
 
 impl Editor for SourceEditor {
@@ -43,6 +59,7 @@ impl Editor for SourceEditor {
             .map_or(0, |caret| caret as usize)
             .min(text.len());
         let checker = ctx.checker.clone();
+        let mut marks = None;
         let input = cx.new(|cx| {
             let mut input = EditorState::new(window, cx)
                 .folding(false)
@@ -51,22 +68,37 @@ impl Editor for SourceEditor {
                 tokens::install(&mut input, checker, cx);
             }
             input.set_selected_range(caret..caret, cx);
+            marks = Some(input.create_gutter_decorations_collection(Vec::new(), cx));
             input
         });
         let edits = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, _, cx| {
-            if matches!(event, InputEvent::Change) {
-                this.push(cx);
+            match event {
+                InputEvent::Change => this.push(cx),
+                // The view now in use is the one whose cursor counts.
+                InputEvent::Focus => this.report(true, cx),
+                _ => {}
             }
         });
-        let changes = cx.observe_in(&document, window, |this, _, window, cx| {
-            this.pull(window, cx)
+        let moves = cx.observe_in(&input, window, |this, _, window, cx| {
+            let active = this.input.focus_handle(cx).is_focused(window);
+            this.report(active, cx);
         });
-        Self {
+        let changes = cx.observe_in(&document, window, |this, _, window, cx| {
+            this.pull(window, cx);
+            this.mark(cx);
+        });
+        let mut this = Self {
             document,
             input,
             revision,
-            _subscriptions: [edits, changes],
-        }
+            caret,
+            marks: marks.expect("the input was built"),
+            marked: None,
+            _subscriptions: [edits, changes, moves],
+        };
+        this.report(true, cx);
+        this.mark(cx);
+        this
     }
 
     fn title(&self, cx: &App) -> SharedString {
@@ -87,6 +119,35 @@ impl SourceEditor {
             document.set_source(text, cx);
             document.revision()
         });
+    }
+
+    /// Tell the document where the cursor is. A view speaks when it is the
+    /// one in use (`active`), or was the last to speak and its cursor has
+    /// moved, as it does when text is inserted before it from elsewhere.
+    fn report(&mut self, active: bool, cx: &mut Context<Self>) {
+        let cursor = self.input.read(cx).cursor();
+        let view = cx.entity_id();
+        let mine = self.document.read(cx).cursor_view() == Some(view);
+        if !(active || mine) || (mine && cursor == self.caret) {
+            return;
+        }
+        self.caret = cursor;
+        self.document
+            .update(cx, |document, cx| document.set_cursor(view, cursor, cx));
+    }
+
+    /// Draw the gutter bar beside the focus, when the focus has changed.
+    fn mark(&mut self, cx: &mut Context<Self>) {
+        let focus = self.document.read(cx).focus().cloned();
+        if focus == self.marked {
+            return;
+        }
+        let color = cx.theme().primary.opacity(0.7);
+        let bars = focus
+            .iter()
+            .map(|focus| GutterDecoration::new(focus.span.range()).with_color(color));
+        self.marks.set(bars.collect(), cx);
+        self.marked = focus;
     }
 
     /// Bring this view up to date with the document, keeping its own caret.

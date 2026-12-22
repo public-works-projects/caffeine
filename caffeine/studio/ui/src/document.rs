@@ -5,6 +5,7 @@
 //! it and never own it.
 
 mod discovery;
+mod place;
 
 use std::{cell::Cell, mem, rc::Rc, time::Duration};
 
@@ -90,6 +91,7 @@ pub struct Document {
     solver: Solver,
     /// The suggestion in flight, for the text the last check found open.
     _discover: Option<Task<()>>,
+    place: place::Place,
 }
 
 impl Document {
@@ -118,7 +120,9 @@ impl Document {
             watchers: Rc::default(),
             solver: Solver::default(),
             _discover: None,
+            place: place::Place::default(),
         };
+        this.outline(cx);
         this.check_after(Duration::ZERO, cx);
         this
     }
@@ -179,6 +183,7 @@ impl Document {
         }
         self.source = source;
         self.revision += 1;
+        self.outline(cx);
         self.check_after(DEBOUNCE, cx);
     }
 

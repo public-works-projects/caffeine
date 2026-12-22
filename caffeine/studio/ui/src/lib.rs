@@ -13,6 +13,7 @@ mod document;
 mod editor;
 mod examples;
 mod facts;
+mod focus;
 mod layout;
 mod module;
 mod preprocessing;
