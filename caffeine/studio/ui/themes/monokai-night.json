@@ -80,6 +80,7 @@
           "attribute": { "color": "#FD971F" },
           "variable.special": { "color": "#FD971F", "font_style": "italic" },
           "property": { "color": "#E6DB74", "font_style": "italic" },
+          "punctuation.special": { "color": "#fe413f" },
           "variable": { "color": "#F8F8F2" }
         }
       }

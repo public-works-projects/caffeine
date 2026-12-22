@@ -1,50 +1,15 @@
 //! Highlighting tokens for one source text, as JSON.
 //!
-//! Lexical kinds come from the tolerant scanner, so they survive text that
-//! does not parse. When the text does parse, identifiers are also coloured by
+//! Lexical kinds come from the language's own tokenizer, so they survive text
+//! that does not parse. When the text does parse, identifiers are also coloured by
 //! looking their spelling up among the document's declarations; that lookup
 //! ignores scope.
 
 use std::collections::HashMap;
 
-use caffeine_front::parser::Document;
+use caffeine_front::parser::{Document, LexemeKind, reserved, tokenize};
 use caffeine_kernel::syntax::{DeclKind, Param};
 use serde_json::{Value, json};
-
-use crate::lexer::{Class, lex};
-
-/// The parser's reserved words (`reserved` in caffeine-front's parser.rs,
-/// which is private), without `true` and `false`.
-fn reserved(word: &str) -> bool {
-    matches!(
-        word,
-        "sort"
-            | "constant"
-            | "function"
-            | "predicate"
-            | "data"
-            | "def"
-            | "rule"
-            | "theorem"
-            | "show"
-            | "trigger"
-            | "no_pattern"
-            | "induction"
-            | "with"
-            | "use"
-            | "close"
-            | "forall"
-            | "exists"
-            | "not"
-            | "and"
-            | "or"
-            | "implies"
-            | "if"
-            | "then"
-            | "else"
-            | "unless"
-    )
-}
 
 type Names = HashMap<String, &'static str>;
 
@@ -54,14 +19,16 @@ pub fn tokens_json(source: &str) -> String {
     let names = caffeine_front::parser::parse(source)
         .ok()
         .map(|document| names(&document));
-    let tokens: Vec<Value> = lex(source)
+    let tokens: Vec<Value> = tokenize(source)
         .into_iter()
         .filter_map(|lexeme| {
-            let kind = match lexeme.class {
-                Class::Comment => "comment",
-                Class::Number => "number",
-                Class::Attribute => "string",
-                Class::Word => word_kind(lexeme.text, names.as_ref())?,
+            let kind = match lexeme.kind {
+                LexemeKind::Comment => "comment",
+                LexemeKind::Number => "number",
+                LexemeKind::Attribute => "string",
+                LexemeKind::Invalid => "invalid",
+                LexemeKind::Symbol => return None,
+                LexemeKind::Name => word_kind(lexeme.text, names.as_ref())?,
             };
             Some(json!({
                 "line": lexeme.line,
@@ -74,6 +41,7 @@ pub fn tokens_json(source: &str) -> String {
     json!({ "unit": "scalar", "resolved": names.is_some(), "tokens": tokens }).to_string()
 }
 
+/// `true` and `false` are reserved words too, so they are tested first.
 fn word_kind(word: &str, names: Option<&Names>) -> Option<&'static str> {
     match word {
         "true" | "false" => Some("boolean"),
@@ -177,5 +145,21 @@ mod tests {
         let found = kinds("sort A\nrule r(x: A) {\n    P(x) implies 12\n");
         let kinds: Vec<&str> = found.iter().map(|t| t.3.as_str()).collect();
         assert_eq!(kinds, ["keyword", "keyword", "keyword", "number"]);
+    }
+
+    #[test]
+    fn invalid_fragments_and_literals_are_marked() {
+        let found =
+            kinds("sort A // \u{e9}\nconstant c: A = tru\u{20ac} true \"open\n@x(\"s\") 7\n");
+        let brief: Vec<_> = found
+            .iter()
+            .map(|t| (t.0, t.1, t.2, t.3.as_str()))
+            .collect();
+        assert!(brief.contains(&(0, 7, 4, "comment")));
+        assert!(brief.contains(&(1, 19, 1, "invalid")));
+        assert!(brief.contains(&(1, 21, 4, "boolean")));
+        assert!(brief.contains(&(1, 26, 5, "invalid")));
+        assert!(brief.iter().any(|t| t.0 == 2 && t.3 == "string"));
+        assert!(brief.contains(&(2, 8, 1, "number")));
     }
 }

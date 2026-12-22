@@ -6,7 +6,6 @@
 //! hands it back to `caffeine_release`.
 
 mod check;
-mod lexer;
 mod tokens;
 
 use std::ffi::{CString, c_char};

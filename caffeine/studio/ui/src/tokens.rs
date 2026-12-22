@@ -30,6 +30,8 @@ const LEGEND: &[(&str, &str)] = &[
     ("theorem", "title"),
     ("parameter", "variable.special"),
     ("label", "property"),
+    // No theme name means "error"; the theme paints this one in its danger colour.
+    ("invalid", "punctuation.special"),
 ];
 
 /// Zero-based; `start` and `length` count Unicode scalar values, which is the
