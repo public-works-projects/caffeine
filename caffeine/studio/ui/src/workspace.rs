@@ -19,6 +19,7 @@ use crate::{
     document::Document,
     editor::{Editor as _, EditorCtx, EditorTypes},
     module::{CHECKER, Module},
+    preprocessing::PreprocessingEditor,
     query::QueryEditor,
     skin::Skin,
     source::SourceEditor,
@@ -56,7 +57,8 @@ impl Workspace {
         let types = EditorTypes::default()
             .with::<SourceEditor>()
             .with::<AnswerEditor>()
-            .with::<QueryEditor>();
+            .with::<QueryEditor>()
+            .with::<PreprocessingEditor>();
         let this = cx.weak_entity();
         // Deferred: an area may change while the workspace is being updated.
         let changed: Rc<dyn Fn(&mut App)> = Rc::new(move |cx| {
