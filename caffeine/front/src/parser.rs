@@ -70,6 +70,12 @@ impl Document {
             .cloned()
     }
 
+    /// Returns the authored head and UTF-8 byte ranges of its arguments.
+    /// Supply the offset of the step's `use` keyword.
+    pub fn use_site(&self, start: usize) -> Option<(&str, &[Range<usize>])> {
+        self.source_index.use_site(start)
+    }
+
     pub(crate) fn arm_span(&self, theorem: &str, path: &[usize]) -> Option<Range<usize>> {
         self.source_index.scope(theorem, path)?.header.clone()
     }

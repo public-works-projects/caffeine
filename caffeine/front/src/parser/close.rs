@@ -184,8 +184,14 @@ impl Parser<'_> {
         let start = self.bump();
         self.require_continuation(start.indent)?;
         let name = self.name("an instance source")?;
+        let mut arg_spans = Vec::new();
         let args = if self.continuing(start.indent) && self.at(Kind::Symbol("(")) {
-            self.arguments(|p| p.expr(start.indent))?
+            self.arguments(|p| {
+                let first = p.current().start;
+                let arg = p.expr(start.indent)?;
+                arg_spans.push(first..p.last_end());
+                Ok(arg)
+            })?
         } else {
             Vec::new()
         };
@@ -197,6 +203,9 @@ impl Parser<'_> {
         } else {
             Vec::new()
         };
+        self.document
+            .source_index
+            .add_use(start.start, name.clone(), arg_spans);
         Ok(Use {
             pos: start.pos,
             name,
