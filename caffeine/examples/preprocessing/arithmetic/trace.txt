@@ -1,7 +1,7 @@
 weighted / Direct
 Open
 [Submitted proof]
-The ground facts still allow the goal to be false. Ground assignments include (x >= ((2 * y) + 2)) is true, (y >= ((3 * z) + 2)) is true, (x >= ((6 * z) + 6)) is false. The source goal remains open. Unexpanded calls are treated as opaque.
+The goal remains open. `close` does not infer integer bounds or calculate sums and products. If the proof needs integer arithmetic, supply it with `arith` lines before `close`.
 Z3 thinks the goal follows
 [Parsed]
 constant x: Int

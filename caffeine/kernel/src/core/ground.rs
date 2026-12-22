@@ -83,6 +83,13 @@ pub(crate) fn refute(env: &Env, facts: &[Term], goal: &Term) -> Result<(), Failu
     problem.exhaustiveness(env, &mut budget)?;
     match problem.search(&mut budget)? {
         None => Ok(()),
+        // A surviving Boolean valuation can be impossible over the integers.
+        // Do not publish it as a sample in either the CLI or the editor.
+        Some(_) if problem.terms.iter().any(|(sort, _, _)| *sort == "Int") => {
+            Err(Failure::Message(
+                "The goal remains open. `close` does not infer integer bounds or calculate sums and products. If the proof needs integer arithmetic, supply it with `arith` lines before `close`.",
+            ))
+        }
         Some(assignment) => Err(Failure::Assignment(
             problem.surviving_assignment(&assignment),
         )),

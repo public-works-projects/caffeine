@@ -155,3 +155,74 @@ fn invalid_observations_cannot_authorize_or_claim_a_proof() {
     let edited = reply["proposal"].as_str().unwrap();
     assert_eq!(status(edited)["checked"], true);
 }
+
+#[test]
+fn integer_goals_do_not_offer_boolean_counterexamples() {
+    for source in [WEIGHTED.to_owned(), WEIGHTED.replace("+ 6\n", "+ 7\n")] {
+        let check = status(&source);
+        let reply = observed(&source);
+        assert_eq!(check["status"], "open");
+        assert_eq!(check["error"], reply["diagnostic"]);
+        assert_eq!(check["error"]["assignment"], Value::Null);
+        let message = check["error"]["message"].as_str().unwrap();
+        assert!(message.contains("`close` does not infer integer bounds"));
+        assert!(message.contains("`arith`"));
+        assert!(!message.contains("is false"));
+    }
+}
+
+#[test]
+fn both_editor_services_point_to_the_rejected_step_and_explain_it() {
+    for (step, why) in [
+        (
+            "false by lin 1 @goal, 1 hx, 1 hy",
+            "still contains variable terms",
+        ),
+        (
+            "false by lin 1 @goal, -1 hx, 2 hy",
+            "weight on input 2 is negative",
+        ),
+        (
+            "false by lin 1 @goal, 1 hx, 2 other",
+            "'other' does not name",
+        ),
+        ("x >= 6*z + 7 by lin 1 hx, 2 hy", "does not establish"),
+        ("x >= 0 by round hx 0", "divisor must be positive"),
+    ] {
+        let source = WEIGHTED.replace("    close", &format!("    arith bad: {step}\n    close"));
+        let check = status(&source);
+        let reply = observed(&source);
+        assert_eq!(check["status"], "input-error", "{check}");
+        assert_eq!(check["error"], reply["diagnostic"]);
+        assert_eq!(reply["status"], "input-error");
+        let err = &reply["diagnostic"];
+        assert_eq!(err["line"], 7);
+        assert_eq!(err["column"], 5);
+        let message = err["message"].as_str().unwrap();
+        assert!(
+            message.contains("arith bad:") && message.contains(why),
+            "{message}"
+        );
+        assert!(reply["proposal"].is_null());
+    }
+}
+
+#[test]
+fn a_valid_but_insufficient_line_is_distinct_from_an_error() {
+    let source = WEIGHTED.replace(
+        "    close",
+        "    arith first: x >= 2*y + 2 by lin 1 hx\n    close",
+    );
+    let check = status(&source);
+    let reply = observed(&source);
+    assert_eq!(check["status"], "open");
+    assert_eq!(check["error"], reply["diagnostic"]);
+    assert!(
+        check["summary"]
+            .as_str()
+            .unwrap()
+            .contains("`arith first` checked")
+    );
+    assert_eq!(reply["cases"][0]["arithmetic_origin"]["kind"], "source");
+    assert_eq!(status(reply["proposal"].as_str().unwrap())["checked"], true);
+}

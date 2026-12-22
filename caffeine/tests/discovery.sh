@@ -117,6 +117,12 @@ assert case["event_kinds"][index] == "arithmetic"
 assert case["observations"][index].startswith("Linear conflict")
 event = json.loads(case["events"][index].split(" ", 1)[1])
 assert event["kind"] == "linear_conflict"
+typed = next(e["data"] for e in case["typed_events"] if e["index"] == index)
+assert [(r["coefficient"], case["origins"][r["assertion"]]) for r in typed["rows"]] == [
+    ("1", "Negated goal"), ("1", "Premise hx"), ("2", "Premise hy"),
+]
+assert all(r["binding"] == "normalized" for r in typed["rows"])
+assert all("assertion" not in r for r in event["rows"])
 assert sorted(row["coefficient"] for row in event["rows"]) == ["1", "1", "2"]
 assert case["lines"] == ["arith working1: false by lin 1 @goal, 1 hx, 2 hy"]
 assert reply["proposal"] == open("examples/arithmetic.caf").read().split("\n\nspec parity")[0] + "\n"

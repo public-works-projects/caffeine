@@ -103,7 +103,7 @@ fn events<'a>(report: &'a Value, kind: &str) -> Vec<&'a Value> {
 #[test]
 #[ignore = "requires a matched discovery build"]
 fn instantiation_ranks_do_not_collapse() {
-    let report = round_trip(include_str!("sorts/rank-only.smt2"), "unsat");
+    let report = round_trip(include_str!("../../examples/specialization.smt2"), "unsat");
     let specs = events(&report, "specialize");
     let calls = events(&report, "requested");
     assert_eq!(calls.len(), 2);
@@ -160,5 +160,35 @@ fn distinct_sort_arguments_survive_copying() {
         include_str!("sorts/identity.smt2"),
     ] {
         round_trip(src, "unsat");
+    }
+}
+
+#[test]
+#[ignore = "requires a matched discovery build"]
+fn specialization_example_is_live_and_inspection_only() {
+    let reply: Value =
+        serde_json::from_str(&caffeine_worker::specialization_example().unwrap()).unwrap();
+    assert_eq!(reply["status"], "inspection");
+    assert_eq!(reply["checked"], false);
+    assert!(reply["proposal"].is_null());
+    let case = &reply["cases"][0];
+    assert_eq!(case["checked"], false);
+    assert_eq!(case["solver"], "Z3 reports unsatisfiable assertions");
+    assert_eq!(case["solver_result"]["answer"], "unsat");
+    assert!(case["solver_result"]["reason_unknown"].is_null());
+    assert_eq!(case["snapshots"].as_array().unwrap().len(), 3);
+    for stage in case["snapshots"].as_array().unwrap() {
+        assert_eq!(stage["copyable"], false);
+        assert!(stage.get("error").is_none());
+    }
+    for sort in ["U", "V"] {
+        let label = format!("Sort specialization · 'A ↦ {sort}");
+        assert!(
+            case["observations"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|message| { message.as_str().is_some_and(|s| s.starts_with(&label)) })
+        );
     }
 }

@@ -4,6 +4,7 @@ use num_bigint::BigInt;
 use std::collections::BTreeMap;
 
 mod observed;
+pub(super) use observed::link_assertions;
 mod polynomial;
 mod search;
 mod source;

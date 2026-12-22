@@ -25,6 +25,23 @@ struct Rows<'a> {
 }
 
 impl Rows<'_> {
+    fn validate_label(&self, scope: &Context<'_>, step: &ArithmeticStep) -> Result<(), UseError> {
+        scope.fresh(&step.name, step.pos)?;
+        if step.name.is_empty()
+            || step.name.starts_with('@')
+            || self.derived.contains_key(step.name.as_str())
+        {
+            return Err(step
+                .pos
+                .error(format!(
+                    "invalid or repeated arithmetic label '{}'",
+                    step.name
+                ))
+                .into());
+        }
+        Ok(())
+    }
+
     fn lookup(&self, reference: &str, pos: Pos) -> Result<&Term, UseError> {
         let row = if reference == "@goal" {
             Some(&self.negated_goal)
@@ -75,29 +92,30 @@ pub(super) fn check(
     let mut references = MAX_REFERENCES;
     for step in steps {
         let pos = step.pos;
-        scope.fresh(&step.name, pos)?;
-        if step.name.is_empty()
-            || step.name.starts_with('@')
-            || rows.derived.contains_key(step.name.as_str())
-        {
-            return Err(pos
-                .error(format!(
-                    "invalid or repeated arithmetic label '{}'",
-                    step.name
-                ))
-                .into());
-        }
-        let value = scope.theory.formula(&step.conclusion, &scope.locals, pos)?;
+        rows.validate_label(scope, step)?;
+        let at_step = |mut error: crate::syntax::Error| {
+            error.message = format!("arith {}: {}", step.name, error.message);
+            UseError::Malformed(error)
+        };
+        let value = scope
+            .theory
+            .formula(&step.conclusion, &scope.locals, pos)
+            .map_err(at_step)?;
         super::account(&value, &mut nodes)?;
         if value.has_quantifier() {
-            return Err(pos.error("arithmetic conclusions must be ground").into());
+            return Err(at_step(pos.error("arithmetic conclusions must be ground")));
         }
         let cost = match &step.rule {
             A::Lin(pairs) => pairs.len(),
             _ => 2,
         };
         references = references.checked_sub(cost).ok_or(UseError::Limit)?;
-        verify(scope, &rows, &mut checker, step, &value, &mut nodes)?;
+        verify(scope, &rows, &mut checker, step, &value, &mut nodes).map_err(|failure| {
+            match failure {
+                UseError::Malformed(error) => at_step(error),
+                UseError::Limit => UseError::Limit,
+            }
+        })?;
         observe(Evidence::Arithmetic(step, &value));
         rows.derived.insert(&step.name, value.clone());
         facts.push(value);
@@ -148,9 +166,7 @@ fn verify(
         A::Antisymm(a, b) => Rule::Antisymm(get(a)?, get(b)?),
     };
     checker.check(value, rule).map_err(|err| match err {
-        Failure::Invalid(reason) => {
-            UseError::Malformed(pos.error(format!("arith {}: {reason}", step.name)))
-        }
+        Failure::Invalid(reason) => UseError::Malformed(pos.error(reason)),
         Failure::Limit => UseError::Limit,
     })
 }

@@ -92,24 +92,35 @@ fn linear(normal: &mut Normalizer<'_>, goal: &Goal, rows: Vec<(&str, &Term)>) ->
     normal.work.spend(rows.len())?;
     let mut sum = Polynomial::default();
     let mut equal = true;
-    for (weight, fact) in rows {
+    for (index, (weight, fact)) in rows.into_iter().enumerate() {
         let weight = normal.work.number(weight)?;
         let row = normal.row(fact)?;
         if !row.equal {
             if weight.sign() == num_bigint::Sign::Minus {
-                return Err(invalid("inequality weight must be nonnegative"));
+                return Err(Failure::Invalid(format!(
+                    "the weight on input {} is negative. An inequality needs a nonnegative weight.",
+                    index + 1
+                )));
             }
             equal &= weight.sign() == num_bigint::Sign::NoSign;
         }
         sum.add_scaled(row.polynomial, &weight, normal.work)?;
     }
-    goal.check(
-        &Row {
-            polynomial: sum,
-            equal,
-        },
-        normal.work,
-    )
+    let proof = Row {
+        polynomial: sum,
+        equal,
+    };
+    goal.check(&proof, normal.work).map_err(|error| match error {
+        Failure::Invalid(_) if matches!(goal, Goal::False) => {
+            if proof.polynomial.constant_sign().is_none() {
+                invalid("the weighted sum still contains variable terms. Check the weights and premises to derive a contradiction.")
+            } else {
+                invalid("the weighted sum is consistent. Check the weights and premises to derive a contradiction.")
+            }
+        }
+        Failure::Invalid(_) => invalid("the weighted sum does not establish the stated conclusion. Check the weights, premises and result."),
+        Failure::Limit => Failure::Limit,
+    })
 }
 
 // R-ARITH-01 / AR-ROUND. An integer at least c/d is at least ceil(c/d)
