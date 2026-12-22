@@ -84,7 +84,7 @@ pub enum ProofKind {
         measure: Measure,
         proof: Box<Proof>,
     },
-    Cases {
+    Match {
         var: String,
         cases: Vec<Case>,
     },

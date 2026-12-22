@@ -70,7 +70,7 @@ pub(crate) fn prepare(doc: &mut Document) -> Result<(), Error> {
 fn uses_mut(proof: &mut Proof) -> Vec<&mut Use> {
     match &mut proof.kind {
         ProofKind::Measured { proof, .. } => uses_mut(proof),
-        ProofKind::Cases { cases, .. } | ProofKind::Induction { cases, .. } => cases
+        ProofKind::Match { cases, .. } | ProofKind::Induction { cases, .. } => cases
             .iter_mut()
             .flat_map(|c| uses_mut(&mut c.proof))
             .collect(),
@@ -96,7 +96,7 @@ pub(crate) fn globals<'a>(decl: &'a Decl) -> Vec<&'a Use> {
             }));
         }
     };
-    if let ProofKind::Induction { cases, .. } | ProofKind::Cases { cases, .. } = &proof.kind {
+    if let ProofKind::Induction { cases, .. } | ProofKind::Match { cases, .. } = &proof.kind {
         for case in cases {
             collect(&case.proof, &case.hypotheses);
         }

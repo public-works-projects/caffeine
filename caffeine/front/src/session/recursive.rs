@@ -126,7 +126,7 @@ fn finite<'a>(
         return vec![];
     }
     let fields = match body {
-        ProofKind::Cases { cases, .. } | ProofKind::Induction { cases, .. } => cases
+        ProofKind::Match { cases, .. } | ProofKind::Induction { cases, .. } => cases
             .iter()
             .find(|c| Some(&c.constructor) == goal.case.as_ref())
             .map(|c| c.fields.as_slice())

@@ -50,7 +50,7 @@ impl<'a> CaseScope<'a> {
             labels: requires.iter().map(|(n, _)| n).collect(),
             arm: None,
         };
-        if let ProofKind::Induction { var, cases, .. } | ProofKind::Cases { var, cases } = proof
+        if let ProofKind::Induction { var, cases, .. } | ProofKind::Match { var, cases } = proof
             && let Some(case) = cases
                 .iter()
                 .find(|c| Some(&c.constructor) == goal.case.as_ref())

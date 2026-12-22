@@ -13,7 +13,7 @@ def copyForest(f: Forest) -> Forest {
 spec treeIdentity(t: Tree) { copyTree(t) = t }
 proof treeIdentity {
     decreases t
-    cases t {
+    match t {
         Leaf {
             use copyTree(Leaf)
             close
@@ -29,7 +29,7 @@ proof treeIdentity {
 spec forestIdentity(f: Forest) { copyForest(f) = f }
 proof forestIdentity {
     decreases f
-    cases f {
+    match f {
         Empty {
             use copyForest(Empty)
             close

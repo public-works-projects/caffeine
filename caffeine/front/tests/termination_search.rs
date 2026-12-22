@@ -39,7 +39,7 @@ fn flip_source(positions: &[&str], callee: &str, arguments: &str) -> String {
         "data N = Z | S(N)
 spec flip({parameters}) {{ n = n }}
 proof flip {{
-    cases n {{
+    match n {{
         Z {{ close }}
         S(k) {{
             use {callee}({arguments})

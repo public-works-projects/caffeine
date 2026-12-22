@@ -80,7 +80,7 @@ fn call_edges(units: &[&[Decl]]) -> Vec<Vec<usize>> {
                     }
                 };
                 match &proof.body().kind {
-                    ProofKind::Cases { cases, .. } | ProofKind::Induction { cases, .. } => {
+                    ProofKind::Match { cases, .. } | ProofKind::Induction { cases, .. } => {
                         for case in cases {
                             add(&case.proof, &case.hypotheses);
                         }

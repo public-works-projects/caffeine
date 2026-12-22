@@ -54,7 +54,17 @@ impl Parser<'_> {
         while self.at(Kind::Word("allow")) {
             allows.push(self.allow_line()?);
         }
-        let split = self.at(Kind::Word("cases"));
+        if self.at(Kind::Word("cases")) {
+            let start = self.bump();
+            return Err(start.pos.error(match self.current().kind {
+                Kind::Word(var) => format!(
+                    "Datatype splits now use `match`. Replace `cases {var}` with `match {var}`."
+                ),
+                _ => "`cases` is reserved for ordered statement arms, which are not available yet."
+                    .into(),
+            }));
+        }
+        let split = self.at(Kind::Word("match"));
         if !split && !self.at(Kind::Word("induction")) {
             let (indent, own_line) = indent_before(self.source, anchor.start);
             let default_indent = if own_line {
@@ -67,9 +77,9 @@ impl Parser<'_> {
 
         let start = self.bump();
         self.require_continuation(start.indent)?;
-        let var = self.name("an induction parameter")?;
+        let var = self.name("a datatype parameter")?;
         self.require_continuation(start.indent)?;
-        self.expect(Kind::Symbol("{"), "`{` before induction arms")?;
+        self.expect(Kind::Symbol("{"), "`{` before constructor arms")?;
         let sort = params
             .iter()
             .find(|param| param.name == var)
@@ -83,7 +93,7 @@ impl Parser<'_> {
         Ok(Proof {
             pos: start.pos,
             kind: if split {
-                ProofKind::Cases { var, cases }
+                ProofKind::Match { var, cases }
             } else {
                 ProofKind::Induction { var, cases }
             },
@@ -116,9 +126,9 @@ impl Parser<'_> {
         allows: &[(Pos, String)],
     ) -> Result<Case, Error> {
         let start = self.current();
-        let constructor = self.name("a constructor name in an induction arm")?;
+        let constructor = self.name("a constructor name")?;
         let fields = if self.continuing(start.indent) && self.at(Kind::Symbol("(")) {
-            self.arguments(|p| p.name("an induction field name"))?
+            self.arguments(|p| p.name("a field name"))?
         } else {
             Vec::new()
         };
@@ -131,7 +141,7 @@ impl Parser<'_> {
             None
         };
         self.require_continuation(start.indent)?;
-        self.expect(Kind::Symbol("{"), "`{` before induction arm proof")?;
+        self.expect(Kind::Symbol("{"), "`{` before constructor arm proof")?;
         let (indent, _) = indent_before(self.source, start.start);
         let proof = self.close_proof(
             theorem,
@@ -140,7 +150,7 @@ impl Parser<'_> {
             format!("{indent}    "),
             allows.to_vec(),
         )?;
-        self.expect(Kind::Symbol("}"), "`}` after induction arm proof")?;
+        self.expect(Kind::Symbol("}"), "`}` after constructor arm proof")?;
         let hypotheses = hypotheses.unwrap_or_else(|| {
             self.default_hypotheses(sort, &constructor, visible, &fields, &proof)
         });

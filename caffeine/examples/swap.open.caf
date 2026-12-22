@@ -12,7 +12,7 @@ spec countdown(n: N, m: N) { finishes(n, m) }
 proof countdown {
     allow stop
     allow turn
-    cases n {
+    match n {
         Z {
             use stop(m)
             close
