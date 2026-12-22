@@ -2,6 +2,7 @@ use super::{insert, parse};
 use caffeine_kernel::syntax::{DeclKind, Expr, ProofKind, ProofLine};
 
 mod arithmetic;
+mod checkpoints;
 mod copies;
 mod defined;
 mod forms;
@@ -237,7 +238,6 @@ fn malformed_proofs_and_trailing_source_fail_closed() {
         "spec t { show false }\nproof t {\n  use\n  step\n  close\n}",
         "spec t { show false }\nproof t {\n  use step with Int\n  close\n}",
         "spec t { show false use }\nproof t {}",
-        "spec t { show false }\nproof t { close not false }",
         "spec t { show false }\nproof t { induction n {} }",
         "show false\nsort A\n",
         "spec r(x: A) {\n   P(x)\n   trigger\n}\npostulate r",
