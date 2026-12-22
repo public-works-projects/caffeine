@@ -31,6 +31,11 @@ pub(super) fn suggest_case(
         return Err("Query unavailable".into());
     }
     let obs = observe(q, page, solver)?;
+    if let (Some(parsed), Some(events)) =
+        (obs.assertions.first(), page["typed_events"].as_array_mut())
+    {
+        arithmetic::link_assertions(goal, parsed, q.origins.len(), events);
+    }
     let mut search = hints::propose(source, doc, slot, goal, &obs.events, &q.order, &q.allowed);
     arithmetic_working(source, slot, goal, q, &obs.events, page, &mut search);
     page["unused_allows"] = json!(search.unused_allows.map(|rows| {

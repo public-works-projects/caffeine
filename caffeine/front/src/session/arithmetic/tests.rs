@@ -221,3 +221,26 @@ proof demo {
     assert_eq!(index, Some(0));
     assert!(lines[0].ends_with("1 @1, 1 @goal, 1 hx"));
 }
+
+#[test]
+fn displayed_links_use_unique_normalized_rows_in_parsed_order() {
+    let mut data = traced_chain();
+    for row in data["rows"].as_array_mut().unwrap() {
+        row.as_object_mut().unwrap().remove("assertion");
+    }
+    let event = json!({"kind":"arithmetic","index":3,"data":data});
+    let terms = &data["terms"];
+    let neg = json!(["app", "not", 265, "Bool", [terms[2]]]);
+    let capture = json!([neg,terms[0],terms[1],terms[1],{"datatypes":[]}]);
+    let link = |count| {
+        let mut events = [event.clone()];
+        super::link_assertions(&chain(), &capture.to_string(), count, &mut events);
+        events[0]["data"]["rows"].clone()
+    };
+    let rows = link(4);
+    assert_eq!(rows[0]["assertion"], 1);
+    assert_eq!(rows[0]["binding"], "normalized");
+    assert!(rows[1].get("assertion").is_none());
+    assert_eq!(rows[2]["assertion"], 0);
+    assert_eq!(link(3), data["rows"]);
+}

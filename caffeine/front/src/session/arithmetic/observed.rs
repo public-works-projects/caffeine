@@ -8,7 +8,9 @@ use num_bigint::{BigInt, Sign};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
+mod links;
 mod terms;
+pub(in crate::session) use links::link_assertions;
 
 pub(super) fn replay(
     goal: &Obligation,

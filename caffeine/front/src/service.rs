@@ -103,3 +103,22 @@ pub fn describe_observation(obs: &Observation) -> Result<Value, String> {
     session::describe(obs, &mut reply, &[])?;
     Ok(reply)
 }
+
+/// Run only the bundled sort-specialization example. The source language
+/// cannot express this query. Its case is for inspection and has no proof.
+pub fn specialization_example(
+    mut solve: impl FnMut(String) -> Result<Observation, String>,
+) -> Result<String, String> {
+    let script = include_str!("../../examples/specialization.smt2");
+    let observation = solve(format!("; caffeine-close\n{script}"))?;
+    let mut page = describe_observation(&observation)?;
+    page["theorem"] = json!("specialization");
+    page["name"] = json!("Inspection");
+    page["checked"] = json!(false);
+    page["smt"] = json!(script);
+    page["notes"] = json!(["This solver example uses sort parameters and is read-only."]);
+    Ok(json!({
+        "status": "inspection", "checked": false, "proposal": null, "cases": [page]
+    })
+    .to_string())
+}

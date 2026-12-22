@@ -33,8 +33,14 @@ impl Open {
         }
     }
 
-    fn ground(failure: ground::Failure) -> Self {
-        let message = failure.message();
+    fn ground(failure: ground::Failure, last: Option<&ArithmeticStep>) -> Self {
+        let mut message = failure.message();
+        if let Some(last) = last {
+            message.push_str(&format!(
+                " The arithmetic steps through `arith {}` checked.",
+                last.name
+            ));
+        }
         let assignment = match failure {
             ground::Failure::Message(_) => None,
             ground::Failure::Assignment(assignment) => Some(assignment),
@@ -145,7 +151,7 @@ impl Context<'_> {
         // CLOSE-OPAQUE. Retain ranked applications and add only explicit instances.
         match ground::refute(&self.theory.env, &facts, goal) {
             Ok(()) => Ok(Outcome::Checked(used)),
-            Err(failure) => Ok(Outcome::Open(Open::ground(failure))),
+            Err(failure) => Ok(Outcome::Open(Open::ground(failure, steps.last()))),
         }
     }
 

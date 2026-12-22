@@ -23,3 +23,9 @@ fn solve(script: String) -> Result<Observation, String> {
         run: 0,
     })
 }
+
+/// Run only the bundled sort-specialization example. The source language
+/// cannot express this query. Its case is for inspection and has no proof.
+pub fn specialization_example() -> Result<String, String> {
+    caffeine_front::service::specialization_example(solve)
+}
