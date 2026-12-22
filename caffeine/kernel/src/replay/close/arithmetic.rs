@@ -20,6 +20,15 @@ pub(super) fn whole_fact(instance: &Instance) -> Option<Term> {
     }
 }
 
+pub(super) fn references_goal(step: &ArithmeticStep) -> bool {
+    match &step.rule {
+        A::Norm | A::Square(_) => false,
+        A::Lin(pairs) => pairs.iter().any(|(_, name)| name == "@goal"),
+        A::Round(name, _) | A::Scale(name, _) => name == "@goal",
+        A::Product(a, b) | A::Antisymm(a, b) => a == "@goal" || b == "@goal",
+    }
+}
+
 struct Rows<'a> {
     premises: &'a BTreeMap<String, Term>,
     applications: &'a [Option<Term>],
@@ -66,6 +75,7 @@ impl Rows<'_> {
 pub(super) struct Arithmetic {
     negated_goal: Term,
     derived: BTreeMap<String, CheckedRow>,
+    private_labels: Vec<String>,
     checker: Checker,
     nodes: usize,
     references: usize,
@@ -77,6 +87,7 @@ impl Arithmetic {
         Self {
             negated_goal: refutation_assumption(goal),
             derived: BTreeMap::new(),
+            private_labels: Vec::new(),
             checker: Checker::default(),
             nodes: super::USE_NODES,
             references: MAX_REFERENCES,
@@ -94,11 +105,13 @@ impl Arithmetic {
 
     pub(super) fn reset_goal(&mut self, goal: &Term) {
         self.negated_goal = refutation_assumption(goal);
-        for row in self.derived.values_mut() {
-            if matches!(row, CheckedRow::Private(_)) {
-                // Keep the label reserved after dropping the refutation-local term.
-                *row = CheckedRow::Retired;
-            }
+        // Keep the labels reserved. Only visit rows checked in this refutation.
+        for name in self.private_labels.drain(..) {
+            let row = self
+                .derived
+                .get_mut(&name)
+                .expect("a private label has a checked row");
+            *row = CheckedRow::Retired;
         }
     }
 
@@ -147,6 +160,7 @@ impl Arithmetic {
             UseError::Limit => UseError::Limit,
         })?;
         let row = if depends_on_goal {
+            self.private_labels.push(step.name.clone());
             CheckedRow::Private(value.clone())
         } else {
             CheckedRow::Ordinary(value.clone())
