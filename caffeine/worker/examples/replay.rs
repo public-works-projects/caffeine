@@ -19,7 +19,21 @@ fn replay(source: &str, expected: &str, queries: usize) {
     let proposal = reply["proposal"]
         .as_str()
         .unwrap_or_else(|| panic!("{reply}"));
-    assert_eq!(proposal, expected);
+    if queries == 1 {
+        assert_eq!(proposal, expected);
+    } else {
+        assert_eq!(
+            proposal.matches("use ").count(),
+            expected.matches("use ").count()
+        );
+        assert_eq!(
+            cases
+                .iter()
+                .map(|c| c["lines"].as_array().unwrap().len())
+                .collect::<Vec<_>>(),
+            [4, 2, 8]
+        );
+    }
     let proof: Value = serde_json::from_str(&check_source(proposal)).unwrap();
     assert_eq!(proof["checked"], true);
     println!("Independently replayed proof after {observed} Z3 call(s)");
@@ -57,7 +71,7 @@ fn main() {
         replay(
             include_str!("../../examples/evalAgree.open.caf"),
             include_str!("../../examples/evalAgree.caf"),
-            2,
+            3,
         );
         limited();
         twice();

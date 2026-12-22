@@ -17,7 +17,6 @@ export class Inspection {
         this.cases = cases;
         this.copy = copy;
         this.active = "input";
-        this.view = "ordered";
         this.items = new Map();
         this.goals = [];
         this.preferred = "";
@@ -110,16 +109,6 @@ export class Inspection {
         return index;
     }
 
-    selectFormat(controls) {
-        const label = "Snapshot format";
-        const display = selector(["Ordered", "Compact"], this.view === "ordered" ? 0 : 1, label, index => {
-            this.view = index === 0 ? "ordered" : "compact";
-            this.render();
-            this.panel.querySelector('[aria-label="Snapshot format"]').focus();
-        });
-        controls.append(display);
-    }
-
     render() {
         for (const [index, [stage]] of stages.entries()) {
             const selected = this.active === stage;
@@ -137,8 +126,7 @@ export class Inspection {
         const toolbar = node("div", undefined, "stage-toolbar");
         const controls = node("div", undefined, "actions");
         const index = this.itemControls(goal, controls);
-        const payload = inspectPayload(goal, this.active, index, this.view);
-        if (this.active === "snapshots" && payload.snapshot) this.selectFormat(controls);
+        const payload = inspectPayload(goal, this.active, index);
         toolbar.append(controls);
         if (payload.text && !payload.error) {
             const caption = payload.snapshot ? "Copy as Caffeine" : "Copy";

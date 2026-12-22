@@ -1,12 +1,15 @@
 //! Parser for the source and snapshot notation used by `close`.
 mod declarations;
+mod defined;
 mod edits;
 mod expressions;
 mod facts;
 mod lexer;
+mod measure;
 mod proofs;
 mod scalar;
 mod snapshots;
+mod specs;
 #[cfg(test)]
 mod tests;
 
@@ -41,6 +44,7 @@ pub struct Slot {
     pub body_start: usize,
     /// Ends immediately after `close`, or before the enclosing `}` if it is absent.
     pub body_end: usize,
+    pub allows: Vec<(Pos, String)>,
 }
 
 #[derive(Clone, Debug)]
@@ -63,17 +67,21 @@ pub fn parse(source: &str) -> Result<Document, Error> {
         index: 0,
         depth: 0,
         parens: 0,
+        snapshot_preamble: lossless_snapshot,
         document: Document::default(),
         scalars: scalar::Scalars::default(),
     };
-    while !parser.at(Kind::End) {
-        let decl = parser.declaration()?;
-        parser.document.decls.push(decl);
-    }
+    specs::read_file(&mut parser)?;
     if lossless_snapshot {
         snapshots::attach(&mut parser.document, source);
+        if parser.document.snapshot.is_none() {
+            return Err(parser
+                .pos()
+                .error("snapshot requires an anonymous open theorem"));
+        }
     }
     parser.document.synthetic_decls = parser.scalars.declare(&mut parser.document.decls);
+    crate::elaborate::prepare(&mut parser.document)?;
     Ok(parser.document)
 }
 
@@ -83,6 +91,7 @@ struct Parser<'a> {
     index: usize,
     depth: usize,
     parens: usize,
+    snapshot_preamble: bool,
     document: Document,
     scalars: scalar::Scalars,
 }
@@ -258,10 +267,20 @@ pub fn reserved(word: &str) -> bool {
             | "def"
             | "rule"
             | "theorem"
+            | "spec"
+            | "proof"
+            | "postulate"
+            | "todo"
+            | "defined"
+            | "by"
+            | "allow"
             | "show"
             | "trigger"
             | "no_pattern"
             | "induction"
+            | "cases"
+            | "decreases"
+            | "rank"
             | "with"
             | "use"
             | "close"
@@ -274,7 +293,6 @@ pub fn reserved(word: &str) -> bool {
             | "if"
             | "then"
             | "else"
-            | "unless"
             | "false"
             | "true"
     )

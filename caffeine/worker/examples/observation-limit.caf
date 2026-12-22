@@ -11,6 +11,7 @@ rule pair(x: A, y: A) {
 theorem never(a: A) {
     h: P(a)
     show Q(a)
+    allow pair
 
     close
 }

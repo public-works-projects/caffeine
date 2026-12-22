@@ -10,14 +10,8 @@ theorem {
     rule reflM(z: M) {
         leM(z, z)
     }
-    rule transL(x_: L, y: L, z: L) {
-        leL(x_, y) implies (leL(y, z) implies leL(x_, z))
-    }
     rule toRight(x_: L, z: M) {
         leM(alpha(x_), z) implies leL(x_, gamma(z))
-    }
-    rule toLeft(x_: L, z: M) {
-        leL(x_, gamma(z)) implies leM(alpha(x_), z)
     }
     not leL(x, gamma(alpha(x)))
 

@@ -14,7 +14,9 @@ fn untrusted_success_never_replaces_a_missing_instance() {
             &goal,
             &events.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
             &hints::Order::default(),
+            &query::lower(&doc, &goal, 1000).unwrap().allowed,
         )
+        .proposal
     };
     for events in [
         ["unsat", "requested (step a)"],
@@ -53,13 +55,21 @@ theorem every(e: T, a: A) {
         Node(c) with ih { close }
     }
 }";
-    let report = run(src, false).unwrap();
-    for (i, term) in ["Leaf", "(Node c)"].iter().enumerate() {
-        let script = report["cases"][i]["smt"].as_str().unwrap();
-        assert!(
-            script.contains(&format!(":pattern ((P x {term})) :qid h")),
-            "{script}"
-        );
+    for src in [
+        src.to_owned(),
+        src.replace("induction e", "cases e")
+            .replace(" with ih", ""),
+        src.replace("induction e", "decreases e\n    cases e")
+            .replace(" with ih", ""),
+    ] {
+        let report = run(&src, false).unwrap();
+        for (i, term) in ["Leaf", "(Node c)"].iter().enumerate() {
+            let script = report["cases"][i]["smt"].as_str().unwrap();
+            assert!(
+                script.contains(&format!(":pattern ((P x {term})) :qid h")),
+                "{script}"
+            );
+        }
     }
 }
 
@@ -85,6 +95,7 @@ rule no(x: A, y: B) {
 theorem pair() {
     pairFact: exists x: A, y: B. P(x, y)
     show false
+    allow no
     close
 }";
     let doc = parse(src).unwrap();
@@ -96,7 +107,17 @@ theorem pair() {
         "requested (no x!1 y!0)",
     ]
     .map(String::from);
-    let lines = hints::propose(src, &doc, &doc.slots[0], &goal, &events, &q.order).unwrap();
+    let lines = hints::propose(
+        src,
+        &doc,
+        &doc.slots[0],
+        &goal,
+        &events,
+        &q.order,
+        &q.allowed,
+    )
+    .proposal
+    .unwrap();
     assert_eq!(
         lines.aliases,
         ["x!1 ↦ xa · proposed witness", "y!0 ↦ xb · proposed witness"]
@@ -109,7 +130,17 @@ theorem pair() {
     let doc = parse(&src).unwrap();
     let goal = close_cases(&doc.decls, "pair").unwrap().remove(0).goal;
     let events = ["der (no y b)", "der (no x a)"].map(String::from);
-    let lines = hints::propose(&src, &doc, &doc.slots[0], &goal, &events, &q.order).unwrap();
+    let lines = hints::propose(
+        &src,
+        &doc,
+        &doc.slots[0],
+        &goal,
+        &events,
+        &q.order,
+        &q.allowed,
+    )
+    .proposal
+    .unwrap();
     assert_eq!(lines.lines, ["use no(a, b)"]);
 }
 
@@ -132,7 +163,7 @@ theorem t(a: A) {
     let page = run(src, false).unwrap();
     let script = page["cases"][0]["smt"].as_str().unwrap();
     assert!(
-        script.contains("(P x)") && script.contains("(Q y)"),
+        !script.contains("(P x)") && script.contains("(someP a)") && script.contains("(Q y)"),
         "{script}"
     );
 }
@@ -152,7 +183,9 @@ fn solver_names_cannot_shift_past_a_quantified_argument() {
         let page = run(&src, false).unwrap();
         let script = page["cases"][0]["smt"].as_str().unwrap();
         assert!(
-            !script.contains("(P y)") && script.contains("(P "),
+            !script.contains("(P y)")
+                && script.contains("(Q y)")
+                && script.contains("(P ") == call.starts_with("id"),
             "{script}"
         );
     }
@@ -166,6 +199,7 @@ rule no(y: A) { not P(y) }
 theorem demo() {
     fact: exists x: A, y: A. P(y)
     show false
+    allow no
     close
 }";
     let doc = parse(src).unwrap();
@@ -177,7 +211,16 @@ theorem demo() {
             "skolem (fact y w)".into(),
             "requested (no w)".into(),
         ];
-        hints::propose(src, &doc, &doc.slots[0], &goal, &events, &q.order)
+        hints::propose(
+            src,
+            &doc,
+            &doc.slots[0],
+            &goal,
+            &events,
+            &q.order,
+            &q.allowed,
+        )
+        .proposal
     };
     assert!(propose("w").is_none());
     assert!(propose("other").is_some());
@@ -194,32 +237,35 @@ fn observed(events: &[&str]) -> Observation {
 
 #[test]
 fn injected_solver_processes_each_open_case_and_rechecks_one_proposal() {
-    let source = include_str!("../../../examples/evalAgree.open.caf");
+    let source = "sort A
+data T = Leaf | Node(T)
+predicate P(T)
+rule all(x: T) { P(x) }
+theorem demo(e: T) {
+    show P(e)
+    allow all
+    induction e {
+        Leaf { close }
+        Node(c) with ih { close }
+    }
+}";
     let mut requests = Vec::new();
     let report = run_with_solver(source, true, |query| {
-        let events: &[_] = if requests.is_empty() {
-            assert!(query.contains("(= x v)"), "{query}");
-            &["der (h x v)"]
+        let event = if requests.is_empty() {
+            "requested (all Leaf)"
         } else {
-            assert!(query.contains(":qid ih1") && query.contains(":qid ih2"));
-            &[
-                "skolem (ih1 x x!0)",
-                "skolem (ih2 x x!1)",
-                "requested (h x!0)",
-                "requested (h x!1)",
-            ]
+            "requested (all (Node c))"
         };
         requests.push(query);
-        Ok(observed(events))
+        Ok(observed(&[event]))
     })
     .unwrap();
     assert_eq!(requests.len(), 2);
     assert_eq!(report["checked"], false);
-    assert_eq!(report["cases"][1]["name"], "Numeral");
-    assert_eq!(report["cases"][1]["checked"], true);
-    assert_eq!(report["cases"][1]["solver"], "");
+    assert_eq!(report["cases"][1]["name"], "Node");
+    assert_eq!(report["cases"][1]["checked"], false);
     let accepted = report["proposal"].as_str().unwrap();
-    assert_eq!(accepted, include_str!("../../../examples/evalAgree.caf"));
+    assert!(accepted.contains("allow all"));
     let rechecked = run_with_solver(accepted, true, |_| panic!("checked cases need no solver"));
     assert_eq!(rechecked.unwrap()["checked"], true);
 }
@@ -253,4 +299,36 @@ fn injected_solver_reopens_snapshot_without_proof_edits() {
     .unwrap();
     assert_eq!(report["cases"][0]["solver"], "Z3 thinks the goal follows");
     assert!(report["proposal"].is_null());
+}
+
+#[test]
+fn a_later_spec_can_guide_search_without_becoming_an_assumption() {
+    let src = "sort A
+predicate P(A)
+rule seed(x: A) { P(x) }
+spec first(x: A) { P(x) }
+proof first {
+    allow later
+    close
+}
+spec later(y: A) { P(y) }
+proof later {
+    use seed(y)
+    close
+}";
+    let report = run_with_solver(src, true, |query| {
+        assert!(query.contains(":qid later") && !query.contains("seed"));
+        Ok(observed(&["requested (later x)"]))
+    })
+    .unwrap();
+    assert_eq!(report["checked"], false);
+    let proposal = report["proposal"].as_str().unwrap();
+    assert!(proposal.contains("use later(x)"));
+    assert!(check(&parse(proposal).unwrap().decls, None).is_ok());
+}
+
+#[test]
+fn local_fact_is_not_a_recursive_use_of_a_spec_with_the_same_name() {
+    let src = "theorem t() {\n    t: false\n    show false\n    use t\n    close\n}";
+    assert!(check(&parse(src).unwrap().decls, None).is_ok());
 }

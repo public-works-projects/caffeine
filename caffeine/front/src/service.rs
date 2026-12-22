@@ -10,14 +10,16 @@ use serde_json::{Value, json};
 
 /// A JSON document check. Locations are one-based, as in kernel diagnostics.
 pub fn check_source(source: &str) -> String {
-    let outcome = parser::parse(source)
-        .map_err(CheckFailure::Rejected)
-        .and_then(|doc| check_detailed(&doc.decls, None));
-    match outcome {
+    let doc = match parser::parse(source) {
+        Ok(doc) => doc,
+        Err(error) => return rejected(CheckFailure::Rejected(error)).to_string(),
+    };
+    let mut result = match check_detailed(&doc.decls, None) {
         Ok(reports) => checked(&reports),
         Err(failure) => rejected(failure),
-    }
-    .to_string()
+    };
+    crate::assumptions::attach(&doc, &mut result);
+    result.to_string()
 }
 
 fn checked(reports: &[Report]) -> Value {
@@ -86,4 +88,18 @@ pub fn suggest_source(
     // unknown result or an insufficient set of hints is not a host failure.
     reply["solver_failed"] = json!(failed);
     reply.to_string()
+}
+
+/// Return typed call comparisons and editable decrease proposals. This
+/// operation never runs discovery or certifies a proposed proof.
+pub fn termination_source(source: &str) -> String {
+    match parser::parse(source) {
+        Err(e) => json!({"error":{"line":e.pos.line,"column":e.pos.column,"message":e.message}}),
+        Ok(doc) => {
+            let mut value = json!({"error":null});
+            crate::termination::attach(&doc, &mut value, true);
+            value
+        }
+    }
+    .to_string()
 }

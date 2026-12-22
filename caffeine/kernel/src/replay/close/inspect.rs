@@ -1,10 +1,10 @@
 use super::notes::Notes;
 use super::{Context, Outcome};
 use crate::core::Term;
-use crate::replay::{Prepared, prepare};
+use crate::groups::Group;
+use crate::replay::{Prepared, prepare, prepare_group};
 use crate::syntax::{Decl, DeclKind, Proof};
 use crate::{CloseCase, Result, Theory};
-use std::collections::BTreeMap;
 
 pub(crate) fn collect_cases(theory: &Theory, decl: &Decl) -> Result<Vec<CloseCase>> {
     let DeclKind::Theorem {
@@ -16,26 +16,25 @@ pub(crate) fn collect_cases(theory: &Theory, decl: &Decl) -> Result<Vec<CloseCas
     else {
         return Err(decl.pos.error(format!("'{}' is not a theorem", decl.name)));
     };
+    collect_prepared(prepare(theory, decl, params, requires, goal)?, decl, proof)
+}
+
+pub(crate) fn collect_group_cases(
+    theory: &Theory,
+    decl: &Decl,
+    group: &Group<'_>,
+) -> Result<Vec<CloseCase>> {
+    let (prepared, proof) = prepare_group(theory, decl, group)?;
+    collect_prepared(prepared, decl, proof)
+}
+
+fn collect_prepared(prepared: Prepared<'_>, decl: &Decl, proof: &Proof) -> Result<Vec<CloseCase>> {
     let Prepared {
         cx, goal, mut log, ..
-    } = prepare(theory, decl, params, requires, goal)?;
-    // Global facts are a separate export budget. Their display does not decide
-    // whether any case is checked. A failed unfolding keeps the original fact.
-    let globals = theory
-        .facts
-        .iter()
-        .map(|(name, fact)| {
-            let reduced = theory
-                .env
-                .unfolder()
-                .reduce(&fact.statement, |_| {})
-                .unwrap_or_else(|_| fact.statement.clone());
-            (name.clone(), reduced)
-        })
-        .collect();
+    } = prepared;
     let mut cases = Vec::new();
     cx.visit_cases(proof, &goal, &mut log, |cx, case, proof, goal, _| {
-        cases.push(cx.inspect_close(&decl.name, case, proof, goal, &globals)?);
+        cases.push(cx.inspect_close(&decl.name, case, proof, goal)?);
         Ok(())
     })?;
     Ok(cases)
@@ -48,32 +47,35 @@ impl Context<'_> {
         case: Option<&str>,
         proof: &Proof,
         goal: &Term,
-        globals: &BTreeMap<String, Term>,
     ) -> Result<CloseCase> {
         let mut notes = Notes::default();
         let reserved = self.reserved_names(theorem);
-        let (base, outcome) = self.evaluate_close(proof, goal, |detail| {
-            notes.observe(detail, &reserved);
-        })?;
-        let exported = self.export(theorem, case, goal, globals, |label, term| match &base {
-            Some(base) => {
-                label.map_or_else(|| base.goal.clone(), |name| base.hypotheses[name].clone())
+        let mut locals = self.locals.clone();
+        let mut instances = Vec::new();
+        let outcome = self.evaluate_close(proof, goal, |item, instance, scope| {
+            for witness in &item.witnesses {
+                locals.insert(witness.clone(), scope[witness].clone());
             }
-            None => term.clone(),
-        });
+            let facts = instance
+                .facts
+                .iter()
+                .map(|fact| fact.to_expr(&reserved))
+                .collect();
+            instances.push((item.pos, item.name.clone(), facts));
+            notes.observe(item, instance, scope, &reserved);
+        })?;
+        let exported = self.export(theorem, case, goal, locals, instances);
         let open = match outcome {
             Outcome::Checked(_) => None,
             Outcome::Open(open) => Some(open.message),
         };
-        let omitted = base
-            .as_ref()
-            .map_or_else(Vec::new, |base| base.omitted_notes(&reserved));
-        let (steps, effects) = notes.finish();
+        let omitted = self.omitted_notes(&exported.reserved);
         Ok(CloseCase {
             goal: exported,
+            needs_search: open.is_some(),
             open,
-            steps,
-            effects,
+            steps: Vec::new(),
+            effects: notes.finish(),
             omitted,
         })
     }

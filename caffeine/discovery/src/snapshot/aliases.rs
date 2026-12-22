@@ -1,25 +1,10 @@
-use super::{
-    ALIAS_PREFIX, Expr, Head, original_symbol,
-    parse::{Fact, Read},
-};
+use super::{ALIAS_PREFIX, Expr, Head, original_symbol, parse::Read};
 use std::collections::BTreeSet;
 
 pub(super) fn report(read: Read) -> Result<Vec<String>, String> {
     let mut names = read.signature.names();
-    for fact in read.facts {
-        match fact {
-            Fact::Clause(clause) => expression(&clause.expand(), &mut names),
-            Fact::Rule(head, clause) => {
-                binders(&head, &mut names);
-                expression(&clause.expand(), &mut names);
-            }
-            Fact::Group { guard, members, .. } => {
-                expression(&guard, &mut names);
-                for member in members {
-                    expression(&member, &mut names);
-                }
-            }
-        }
+    for fact in &read.facts {
+        expression(fact, &mut names);
     }
     names
         .into_iter()

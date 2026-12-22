@@ -25,23 +25,36 @@ def agree(e: AExp, s: State, t: State) -> Bool {
     agree(e, s, t) = forall x: Var. free(x, e) implies read(s, x) = read(t, x)
 }
 
-theorem evalAgree(e: AExp, s: State, t: State) {
+spec evalAgree(e: AExp, s: State, t: State) {
     h: agree(e, s, t)
     show eval(e, s) = eval(e, t)
-
+}
+proof evalAgree {
+    allow eval
+    allow agree
+    allow free
     induction e {
         VarRef(v) {
-            use h(v)
+            use eval(VarRef(v), s)
+            use eval(VarRef(v), t)
+            use agree_forward(VarRef(v), s, t, v)
+            use free(v, VarRef(v))
             close
         }
         Numeral(n) {
+            use eval(Numeral(n), s)
+            use eval(Numeral(n), t)
             close
         }
         Binary(o, a, b) with ih1, ih2 {
-            use ih1 with xa
-            use ih2 with xb
-            use h(xa)
-            use h(xb)
+            use eval(Binary(o, a, b), s)
+            use eval(Binary(o, a, b), t)
+            use agree_backward(a, s, t) with xa
+            use agree_backward(b, s, t) with xb
+            use agree_forward(Binary(o, a, b), s, t, xa)
+            use agree_forward(Binary(o, a, b), s, t, xb)
+            use free(xa, Binary(o, a, b))
+            use free(xb, Binary(o, a, b))
             close
         }
     }

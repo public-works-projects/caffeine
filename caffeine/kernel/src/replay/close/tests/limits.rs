@@ -19,7 +19,7 @@ fn generated_statement_limits_are_shared_by_replay_and_inspection() {
 }
 
 #[test]
-fn a_use_argument_remains_invalid_when_a_definition_erases_its_quantifier() {
+fn quantified_use_arguments_inside_opaque_calls_are_rejected() {
     let erase = decl(
         "erase",
         DeclKind::Def(

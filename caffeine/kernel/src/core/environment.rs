@@ -1,8 +1,6 @@
+mod datatypes;
 mod definitions;
 mod lowering;
-mod unfolding;
-
-pub(crate) use unfolding::Unfolder;
 
 use super::printing::{int_literal, int_operator};
 use super::{BOOL, Term};
@@ -15,33 +13,11 @@ struct Signature {
     output: String,
 }
 
-#[derive(Clone)]
-enum Definition {
-    Plain(Clause),
-    Structural {
-        argument: usize,
-        clauses: BTreeMap<String, Clause>,
-    },
-}
-
-#[derive(Clone)]
-struct Clause {
-    arguments: Vec<Pattern>,
-    rhs: Term,
-}
-
-#[derive(Clone)]
-enum Pattern {
-    Variable(String),
-    Constructor { name: String, fields: Vec<String> },
-}
-
 #[derive(Clone, Default)]
 pub struct Env {
     sorts: BTreeSet<String>,
     signatures: BTreeMap<String, Signature>,
     datatypes: BTreeMap<String, Vec<Constructor>>,
-    definitions: BTreeMap<String, Definition>,
 }
 
 impl Env {
@@ -83,7 +59,11 @@ impl Env {
         Ok(())
     }
 
-    pub fn declare(&mut self, decl: &Decl) -> Result<(), Error> {
+    pub fn declare(
+        &mut self,
+        decl: &Decl,
+        fact_exists: impl Fn(&str) -> bool,
+    ) -> Result<Vec<(String, Term)>, Error> {
         let Decl { name, kind, pos } = decl;
         self.require_fresh(name, *pos)?;
         validate_reserved_rank(name, kind, *pos)?;
@@ -103,68 +83,14 @@ impl Env {
                     },
                 );
             }
-            DeclKind::Data(constructors) => self.declare_data(name, constructors, *pos)?,
-            DeclKind::Def(params, output, equations) => {
-                self.declare_def(name, params, output, equations, *pos)?;
+            DeclKind::Data(_) => self.declare_datatypes(std::slice::from_ref(decl), fact_exists)?,
+            DeclKind::Def(..) => {
+                let mut definitions = self.declare_defs(std::slice::from_ref(decl), fact_exists)?;
+                return Ok(definitions.pop().expect("one admitted definition"));
             }
             _ => return Err(pos.error("expected a sort, function, datatype, or definition")),
         }
-        Ok(())
-    }
-
-    fn declare_data(
-        &mut self,
-        name: &str,
-        constructors: &[Constructor],
-        pos: Pos,
-    ) -> Result<(), Error> {
-        self.validate_constructors(name, constructors, pos)?;
-        self.sorts.insert(name.into());
-        self.datatypes.insert(name.into(), constructors.to_vec());
-        for constructor in constructors {
-            self.signatures.insert(
-                constructor.name.clone(),
-                Signature {
-                    inputs: constructor.fields.clone(),
-                    output: name.into(),
-                },
-            );
-        }
-        Ok(())
-    }
-
-    fn validate_constructors(
-        &self,
-        name: &str,
-        constructors: &[Constructor],
-        pos: Pos,
-    ) -> Result<(), Error> {
-        let mut names = BTreeSet::new();
-        let mut has_base = false;
-        for constructor in constructors {
-            if reserved_rank_name(&constructor.name) {
-                return Err(pos.error("reserved builtin symbol cannot be a constructor"));
-            }
-            self.require_fresh(&constructor.name, pos)?;
-            if constructor.name == name || !names.insert(&constructor.name) {
-                return Err(pos.error(format!("duplicate constructor `{}`", constructor.name)));
-            }
-            let mut recursive = false;
-            for field in &constructor.fields {
-                if field == name {
-                    recursive = true;
-                } else {
-                    self.require_sort(field, pos)?;
-                }
-            }
-            has_base |= !recursive;
-        }
-        if !has_base {
-            return Err(pos.error(format!(
-                "datatype `{name}` needs a constructor with no recursive fields"
-            )));
-        }
-        Ok(())
+        Ok(Vec::new())
     }
 }
 

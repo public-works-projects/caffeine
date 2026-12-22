@@ -115,6 +115,9 @@ void record(ast_manager* expected, Read&& read) noexcept {
     try {
         read(*active);
     }
+    catch (caffeine::unsupported_snapshot_sort const&) {
+        on_fault("snapshot cannot yet preserve sort parameters");
+    }
     catch (...) {
         on_fault("exception while recording solver observation");
     }

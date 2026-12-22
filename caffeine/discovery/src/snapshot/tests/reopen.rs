@@ -9,7 +9,7 @@ fn reachable_ranks_include_generated_functions_and_pattern_only_sorts() {
         { "qid":"h", "skid":null, "weight":1,
           "patterns":[[node("tag", "OnlyPattern", vec![x])]], "no_patterns":[] }
     ]]);
-    let surface = run(raw, false);
+    let surface = run(raw);
     assert!(surface.contains("sort OnlyPattern\n"));
     assert!(surface.contains("function w!0(A) -> A\n"));
     assert!(surface.contains("function tag(A) -> OnlyPattern\n"));
@@ -24,7 +24,7 @@ fn reachable_ranks_include_generated_functions_and_pattern_only_sorts() {
 #[test]
 fn stock_4_13_3_uninterpreted_kind_supplies_its_rank() {
     let raw = json!([["app", "P", 45102, "Bool", [["app", "x", 45102, "A", []]]]]);
-    let text = run(raw, false);
+    let text = run(raw);
     assert!(text.starts_with("sort A\npredicate P(A)\nconstant x: A\n"));
 }
 
@@ -40,7 +40,7 @@ fn reopen_preserves_nested_metadata_and_lexical_shadowing() {
          { "qid":"root", "skid":null, "weight":1,
            "patterns":[[pred("P", x)]], "no_patterns":[] }]
     ]);
-    let surface = run(raw, false);
+    let surface = run(raw);
     assert!(surface.contains("constant x: A"));
     assert!(surface.contains("exists x: A @qid(\"nested // identity\")"));
     let smt = reopen(&surface).unwrap();
@@ -55,7 +55,7 @@ fn generated_symbols_are_reserved_and_reversible() {
         pred("P", node("generated.$", "A", vec![constant("a")])),
         pred("P", constant("__z3_symbol_67656e6572617465642e24")),
     ]);
-    let surface = run(raw, false);
+    let surface = run(raw);
     let names = aliases(&surface).unwrap();
     assert_eq!(names.len(), 2);
     assert!(
@@ -76,11 +76,29 @@ fn interpreted_multiply_reopens_with_original_association() {
         "Int",
         vec![n("-1"), node("+", "Int", vec![n("2"), n("3")])],
     );
-    let surface = run(json!([logic("<", vec![n("17"), mult])]), false);
+    let surface = run(json!([logic("<", vec![n("17"), mult])]));
     assert!(surface.contains("17 < -1 * (2 + 3)"));
     assert_eq!(
         reopen(&surface).unwrap(),
         "(assert (< 17 (* -1 (+ 2 3))))\n"
+    );
+}
+
+#[test]
+fn guarded_fact_spellings_no_longer_reopen() {
+    for facts in [
+        "true if true",
+        "if true {\n        true\n        false\n    }",
+        "unless false {\n        true\n        false\n    }",
+        "rule h(x: Bool) {\n        x if false\n    }",
+    ] {
+        let snapshot = format!("theorem {{\n    {facts}\n    show false\n}}\n");
+        assert!(reopen(&snapshot).is_err(), "{snapshot}");
+    }
+    let conditional = "theorem {\n    if true then true else false\n    show false\n}\n";
+    assert_eq!(
+        reopen(conditional).unwrap(),
+        "(assert (ite true true false))\n"
     );
 }
 

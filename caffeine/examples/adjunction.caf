@@ -18,6 +18,8 @@ rule toLeft(x: L, z: M) {
 
 theorem unit(x: L) {
     show leL(x, gamma(alpha(x)))
+    allow reflM
+    allow toRight
     use reflM(alpha(x))
     use toRight(x, alpha(x))
     close
@@ -26,6 +28,9 @@ theorem unit(x: L) {
 theorem alphaMonotone(x: L, y: L) {
     h: leL(x, y)
     show leM(alpha(x), alpha(y))
+    allow unit
+    allow transL
+    allow toLeft
     use unit(y)
     use transL(x, y, gamma(alpha(y)))
     use toLeft(x, alpha(y))

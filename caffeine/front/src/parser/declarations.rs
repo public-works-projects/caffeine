@@ -36,7 +36,7 @@ impl Parser<'_> {
             "def" => self.definition(indent)?,
             "rule" => {
                 let rule = self.rule_body(pos, indent)?;
-                self.add_triggers(name.clone(), &rule)?;
+                self.add_triggers(name.clone(), &rule.params, &rule.annotations)?;
                 DeclKind::Axiom(rule.params, rule.body.expr)
             }
             _ => unreachable!("declaration keyword checked"),
@@ -65,7 +65,7 @@ impl Parser<'_> {
             self.require_continuation(indent)?;
             let name = self.name("a constructor name")?;
             let fields = if self.at(Kind::Symbol("(")) && self.continuing(indent) {
-                self.arguments(Self::sort)?
+                self.arguments(Self::datatype_field)?
             } else {
                 Vec::new()
             };
@@ -75,6 +75,21 @@ impl Parser<'_> {
             }
         }
         Ok(DeclKind::Data(constructors))
+    }
+
+    fn datatype_field(&mut self) -> Result<String, Error> {
+        // The verified snapshot keeps selector spellings in its source text.
+        // The ordinary declaration still supplies the constructor field sorts.
+        if self.snapshot_preamble
+            && self
+                .tokens
+                .get(self.index + 1)
+                .is_some_and(|next| next.kind == Kind::Symbol(":"))
+        {
+            self.name("a snapshot selector name")?;
+            self.bump();
+        }
+        self.sort()
     }
 
     fn definition(&mut self, header: usize) -> Result<DeclKind, Error> {
@@ -138,7 +153,7 @@ impl Parser<'_> {
         })
     }
 
-    fn local_constants(&mut self, params: &mut Vec<Param>) -> Result<(), Error> {
+    pub(super) fn local_constants(&mut self, params: &mut Vec<Param>) -> Result<(), Error> {
         while self.at(Kind::Word("constant")) {
             let indent = self.bump().indent;
             params.push(self.param_on(indent)?);

@@ -1,148 +1,56 @@
-//! Advisory matches only. No event text is interpolated as a source edit.
+//! Advisory matches only. Reparse and replay every proposed source edit.
 use crate::parser::{self, Document, Slot};
 use caffeine_discovery::SExpr;
 use caffeine_kernel::{
     Obligation, close_cases,
-    syntax::{DeclKind, ProofKind, Use},
+    syntax::{DeclKind, Pos, ProofKind, Use},
 };
 use std::collections::{BTreeMap, BTreeSet};
 
 mod bindings;
-use bindings::{ordered, symbol};
+mod candidates;
+mod partial;
+mod terms;
+#[cfg(test)]
+mod tests;
+
+use bindings::{Evidence, Kind, decode, ordered};
+use candidates::{Candidate, Candidates};
 
 pub type Order = BTreeMap<String, Vec<String>>;
+/// Exact global fact IDs sent to Z3, grouped by their source allow name.
+pub type Allowed = BTreeMap<String, Vec<String>>;
 
-struct Candidates<'a> {
-    goal: &'a Obligation,
-    witnesses: BTreeMap<String, String>,
-    lines: Vec<String>,
+#[derive(Debug, PartialEq, Eq)]
+pub struct EventDrop {
+    pub index: usize,
+    pub reason: &'static str,
 }
 
-impl Candidates<'_> {
-    fn term(&self, node: &SExpr<'_>) -> Option<String> {
-        if let Some(n) = symbol(node) {
-            if n.bytes().all(|c| c.is_ascii_digit())
-                && self.goal.signatures.contains_key(&format!("$int.{n}"))
-            {
-                return Some(n.into());
-            }
-            if let Some(w) = self.witnesses.get(n) {
-                return Some(w.clone());
-            }
-            if self.goal.locals.contains_key(n)
-                || self
-                    .goal
-                    .signatures
-                    .get(n)
-                    .is_some_and(|(args, _)| args.is_empty())
-            {
-                return Some(n.into());
-            }
-            return None;
-        }
-        let (head, args) = node.list()?.split_first()?;
-        let name = symbol(head)?;
-        if name == "-"
-            && args.len() == 1
-            && let Some(n) = symbol(&args[0])
-            && n.bytes().all(|b| b.is_ascii_digit())
-            && self.goal.signatures.contains_key(&format!("$int.-{n}"))
-        {
-            return Some(format!("-{n}"));
-        }
-        let (domain, _) = self.goal.signatures.get(name)?;
-        if args.len() != domain.len() || name.starts_with('$') {
-            return None;
-        }
-        Some(format!("{name}({})", self.arguments(args)?))
-    }
-
-    fn arguments(&self, args: &[SExpr<'_>]) -> Option<String> {
-        Some(
-            args.iter()
-                .map(|a| self.term(a))
-                .collect::<Option<Vec<_>>>()?
-                .join(", "),
-        )
-    }
-
-    fn instance(&self, event: &str, payload: &SExpr<'_>) -> Option<String> {
-        let (name, args) = payload.list()?.split_first()?;
-        let n = symbol(name)?;
-        if !self.goal.hypotheses.contains_key(n) && !self.goal.globals.contains_key(n) {
-            return None;
-        }
-        let args = match (event, args) {
-            ("requested", [_, ..]) => self.arguments(args)?,
-            _ => return None,
-        };
-        Some(format!("use {n}({args})"))
-    }
-
-    fn link(&mut self, events: &[String], uses: &[Use], order: &Order) {
-        let mut taken = self.goal.reserved.clone();
-        taken.extend(uses.iter().flat_map(|u| u.witnesses.iter().cloned()));
-        let groups = ordered(events, "skolem ", order);
-        // Solver names alone cannot distinguish reused or colliding witnesses.
-        let mut seen = BTreeSet::new();
-        let mut ambiguous = BTreeSet::new();
-        for id in groups.iter().flat_map(|(_, ts)| ts).filter_map(symbol) {
-            if !seen.insert(id) || self.goal.reserved.contains(id) {
-                ambiguous.insert(id);
-            }
-        }
-        for (n, terms) in groups {
-            let mut submitted = uses
-                .iter()
-                .filter(|u| u.name == n && u.args.is_empty() && !u.witnesses.is_empty());
-            let existing = submitted.next();
-            if !self.goal.hypotheses.contains_key(n)
-                || terms
-                    .iter()
-                    .any(|t| symbol(t).is_none_or(|id| ambiguous.contains(id)))
-                || submitted.next().is_some()
-                || existing.is_some_and(|u| u.witnesses.len() != terms.len())
-            {
-                continue;
-            }
-            let mut names = Vec::new();
-            for term in terms {
-                let name = existing
-                    .and_then(|u| u.witnesses.get(names.len()))
-                    .cloned()
-                    .unwrap_or_else(|| fresh_witness(&mut taken));
-                self.witnesses
-                    .insert(symbol(&term).unwrap().into(), name.clone());
-                names.push(name);
-            }
-            if existing.is_none() {
-                self.lines
-                    .push(format!("use {n} with {}", names.join(", ")));
-            }
-        }
-        for (n, terms) in ordered(events, "der ", order) {
-            if self.lines.len() >= 96 {
-                break;
-            }
-            if let Some(args) = self.arguments(&terms) {
-                self.lines.push(format!("use {n}({args})"));
-            }
-        }
-    }
+#[derive(Debug, PartialEq, Eq)]
+pub struct Proposal {
+    pub lines: Vec<String>,
+    pub aliases: Vec<String>,
 }
 
-fn fresh_witness(taken: &mut BTreeSet<String>) -> String {
-    for i in 0.. {
-        let name = if i < 26 {
-            format!("x{}", char::from(b'a' + i as u8))
-        } else {
-            format!("w{i}")
-        };
-        if taken.insert(name.clone()) {
-            return name;
-        }
+#[derive(Debug, Default)]
+pub struct Search {
+    pub proposal: Option<Proposal>,
+    pub unused_allows: Option<Vec<(Pos, String)>>,
+    pub unused_events: Vec<EventDrop>,
+    pub untranslatable_events: Vec<EventDrop>,
+}
+
+impl Search {
+    fn unused(&mut self, indices: impl IntoIterator<Item = usize>, reason: &'static str) {
+        self.unused_events
+            .extend(indices.into_iter().map(|index| EventDrop { index, reason }));
     }
-    unreachable!()
+
+    fn untranslatable(&mut self, indices: impl IntoIterator<Item = usize>, reason: &'static str) {
+        self.untranslatable_events
+            .extend(indices.into_iter().map(|index| EventDrop { index, reason }));
+    }
 }
 
 fn existing<'a>(doc: &'a Document, goal: &Obligation) -> Option<&'a [Use]> {
@@ -150,14 +58,16 @@ fn existing<'a>(doc: &'a Document, goal: &Obligation) -> Option<&'a [Use]> {
     let DeclKind::Theorem { proof, .. } = &d.kind else {
         return None;
     };
-    let proof = if let ProofKind::Induction { cases, .. } = &proof.kind {
-        &cases
-            .iter()
-            .find(|c| Some(&c.constructor) == goal.case.as_ref())?
-            .proof
-    } else {
-        proof
-    };
+    let proof = proof.body();
+    let proof =
+        if let ProofKind::Induction { cases, .. } | ProofKind::Cases { cases, .. } = &proof.kind {
+            &cases
+                .iter()
+                .find(|c| Some(&c.constructor) == goal.case.as_ref())?
+                .proof
+        } else {
+            proof
+        };
     if let ProofKind::Close { uses, .. } = &proof.kind {
         Some(uses)
     } else {
@@ -165,23 +75,39 @@ fn existing<'a>(doc: &'a Document, goal: &Obligation) -> Option<&'a [Use]> {
     }
 }
 
-fn replay(source: &str, slot: &Slot, lines: &[String]) -> Option<bool> {
-    let text = parser::insert(source, slot, lines);
+fn replay(source: &str, slot: &Slot, candidates: &[Candidate]) -> Option<bool> {
+    let lines = candidates
+        .iter()
+        .map(|item| item.line.clone())
+        .collect::<Vec<_>>();
+    let text = parser::insert(source, slot, &lines);
     let doc = parser::parse(&text).ok()?;
     let cases = close_cases(&doc.decls, &slot.theorem).ok()?;
     let case = cases.iter().find(|c| c.goal.case == slot.case)?;
-    Some(case.open.is_none())
+    Some(!case.needs_search)
 }
 
-#[derive(Debug, PartialEq)]
-pub struct Proposal {
-    pub lines: Vec<String>,
-    pub aliases: Vec<String>,
+pub fn complete_without_search(source: &str, slot: &Slot) -> bool {
+    replay(source, slot, &[]) == Some(true)
 }
 
-// Local heuristic. Try the empty edit first, then the observed bindings.
-// Remove instantiations before their binders. Reparse each trial, so a use
-// referencing a deleted witness cannot validate the remaining proposal.
+fn reachable<'a>(
+    events: &'a [String],
+    hints: &Candidates<'_>,
+    search: &mut Search,
+) -> Vec<Evidence<'a>> {
+    let mut reachable = Vec::new();
+    for (index, raw) in events.iter().enumerate() {
+        match decode(index, raw) {
+            Ok(Some(item)) if hints.fact(item.fact).is_some() => reachable.push(item),
+            Ok(Some(_)) => search.untranslatable([index], "fact_not_offered"),
+            Ok(None) => {}
+            Err(reason) => search.untranslatable([index], reason),
+        }
+    }
+    reachable
+}
+
 pub fn propose(
     source: &str,
     doc: &Document,
@@ -189,79 +115,106 @@ pub fn propose(
     goal: &Obligation,
     events: &[String],
     order: &Order,
-) -> Option<Proposal> {
-    if replay(source, slot, &[]) == Some(true) {
-        return Some(Proposal {
-            lines: vec![],
-            aliases: vec![],
-        });
-    }
-    let mut hints = Candidates {
+    allowed: &Allowed,
+) -> Search {
+    let mut search = Search::default();
+    let mut hints = Candidates::new(
         goal,
-        witnesses: BTreeMap::new(),
-        lines: vec![],
-    };
-    let uses = existing(doc, goal)?;
-    hints.link(events, uses, order);
-    for event in events {
-        if hints.lines.len() >= 96 {
-            break;
-        }
-        if let Some((kind, data)) = event.split_once(' ')
-            && kind == "requested"
-            && let Ok(payload) = SExpr::parse(data)
-            && let Some(line) = hints.instance(kind, &payload)
-            && !hints.lines.contains(&line)
-        {
-            hints.lines.push(line);
-            if hints.lines.len() >= 96 {
-                break;
-            }
-        }
+        doc,
+        slot,
+        allowed,
+        existing(doc, goal).unwrap_or_default(),
+    );
+    let trace = reachable(events, &hints, &mut search);
+    hints.skolems(
+        ordered(&trace, Kind::Skolem, order, &mut search),
+        &mut search,
+    );
+    hints.substitutions(ordered(&trace, Kind::Der, order, &mut search), &mut search);
+    partial::requested(&mut hints, &trace, &mut search);
+    hints.ground_facts(&mut search);
+    if let Some(retained) = minimize(source, slot, std::mem::take(&mut hints.lines), &mut search) {
+        let kept = retained
+            .iter()
+            .map(|item| item.fact.as_str())
+            .collect::<BTreeSet<_>>();
+        search.unused_allows = Some(unused_allows(slot, allowed, &kept));
+        let aliases = hints.aliases(&retained);
+        let lines = retained.into_iter().map(|item| item.line).collect();
+        search.proposal = Some(Proposal { lines, aliases });
     }
-    let lines = minimize(source, slot, hints.lines)?;
-    // Match witnesses against the retained edit, not the full candidate set.
-    let edited = parser::parse(&parser::insert(source, slot, &lines)).ok()?;
-    let retained = existing(&edited, goal)?;
-    let aliases = hints
-        .witnesses
-        .into_iter()
-        .filter_map(|(solver, proof)| {
-            let index = retained.iter().position(|u| u.witnesses.contains(&proof))?;
-            let role = if index < uses.len() {
-                "source witness"
-            } else {
-                "proposed witness"
-            };
-            Some(format!("{solver} ↦ {proof} · {role}"))
-        })
-        .collect();
-    Some(Proposal { lines, aliases })
+    search.unused_events.sort_by_key(|event| event.index);
+    search
+        .untranslatable_events
+        .sort_by_key(|event| event.index);
+    search
 }
 
-fn minimize(source: &str, slot: &Slot, mut lines: Vec<String>) -> Option<Vec<String>> {
-    if replay(source, slot, &lines) != Some(true) {
-        let mut possible = vec![];
-        for line in lines {
-            possible.push(line);
-            match replay(source, slot, &possible) {
-                Some(true) => break,
-                None => {
-                    possible.pop();
-                }
-                Some(false) => {}
-            }
-        }
-        if replay(source, slot, &possible) != Some(true) {
-            return None;
-        }
-        lines = possible;
-    }
+fn unused_allows(slot: &Slot, allowed: &Allowed, kept: &BTreeSet<&str>) -> Vec<(Pos, String)> {
+    slot.allows
+        .iter()
+        .filter(|(_, name)| {
+            allowed
+                .get(name)
+                .is_none_or(|ids| !ids.iter().any(|id| kept.contains(id.as_str())))
+        })
+        .cloned()
+        .collect()
+}
+
+// Remove instances before their binders. A trial with an out-of-scope
+// witness fails replay, so it cannot justify deleting its introduction.
+fn minimize(
+    source: &str,
+    slot: &Slot,
+    lines: Vec<Candidate>,
+    search: &mut Search,
+) -> Option<Vec<Candidate>> {
+    let mut lines = if replay(source, slot, &lines) == Some(true) {
+        lines
+    } else {
+        recover(source, slot, lines, search)?
+    };
     for i in (0..lines.len()).rev() {
         let removed = lines.remove(i);
-        if replay(source, slot, &lines) != Some(true) {
+        if replay(source, slot, &lines) == Some(true) {
+            search.unused(removed.events, "unneeded_for_replay");
+        } else {
             lines.insert(i, removed);
         }
     }
     Some(lines)
+}
+
+fn recover(
+    source: &str,
+    slot: &Slot,
+    lines: Vec<Candidate>,
+    search: &mut Search,
+) -> Option<Vec<Candidate>> {
+    let mut possible = Vec::new();
+    let mut remaining = lines.into_iter();
+    for line in remaining.by_ref() {
+        possible.push(line);
+        match replay(source, slot, &possible) {
+            Some(true) => {
+                for skipped in remaining {
+                    search.unused(skipped.events, "unneeded_for_replay");
+                }
+                return Some(possible);
+            }
+            Some(false) => {}
+            None => {
+                let rejected = possible.pop().expect("the candidate was just inserted");
+                search.untranslatable(rejected.events, "use_rejected");
+            }
+        }
+    }
+    if possible.is_empty() && complete_without_search(source, slot) {
+        return Some(possible);
+    }
+    for item in possible {
+        search.unused(item.events, "no_checked_proposal");
+    }
+    None
 }

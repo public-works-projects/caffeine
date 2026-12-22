@@ -3,7 +3,7 @@ mod view;
 
 use self::view::Text;
 use super::pattern::Prepared;
-use caffeine_kernel::syntax::{Decl, DeclKind, Expr, Param};
+use caffeine_kernel::syntax::{Expr, Param};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) fn symbol(s: &str) -> String {
@@ -22,40 +22,24 @@ pub(super) fn symbol(s: &str) -> String {
     }
 }
 
-pub fn binders(decls: &[Decl], formula: &Expr) -> Vec<Param> {
+pub fn binders(formula: &Expr) -> Vec<Param> {
     let mut names = Vec::new();
-    // This is a naming hint, independent of the kernel's normalization.
-    // Follow ordinary definition bodies through the earlier declaration
-    // prefix. Bound the work even for a chain that duplicates its inputs.
-    let mut pending = vec![(decls, formula)];
-    for _ in 0..4096 {
-        let Some((prefix, body)) = pending.pop() else {
-            return names;
-        };
+    let mut pending = vec![formula];
+    while let Some(body) = pending.pop() {
         match body {
             Expr::Forall(p, b) => {
                 names.push(p.clone());
-                pending.push((prefix, b));
+                pending.push(b);
             }
-            Expr::Imp(a, b) | Expr::Or(a, b) | Expr::Eq(a, b) => {
-                pending.push((prefix, b));
-                pending.push((prefix, a));
+            Expr::Imp(a, b) | Expr::Eq(a, b) | Expr::Or(a, b) => {
+                pending.push(b);
+                pending.push(a);
             }
-            Expr::Name(f) | Expr::App(f, _) => {
-                if let Some((i, d)) = prefix.iter().enumerate().find(|(_, d)| d.name == *f)
-                    && let DeclKind::Def(_, _, eq) = &d.kind
-                    && eq.len() == 1
-                    && matches!(&eq[0].lhs,Expr::App(_,ps) if ps.iter().all(|p|matches!(p,Expr::Name(_))))
-                {
-                    pending.push((&prefix[..i], &eq[0].rhs));
-                } else if let Expr::App(_, args) = body {
-                    pending.extend(args.iter().rev().map(|a| (prefix, a)));
-                }
-            }
-            _ => {}
+            Expr::App(_, args) => pending.extend(args.iter().rev()),
+            _ => (),
         }
     }
-    Vec::new()
+    names
 }
 
 pub(super) struct Formula<'a> {

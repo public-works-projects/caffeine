@@ -2,6 +2,9 @@ use super::{insert, parse};
 use caffeine_kernel::syntax::{DeclKind, Expr, ProofKind};
 
 mod copies;
+mod defined;
+mod native_snapshots;
+mod redesign;
 
 fn named(name: &str) -> Expr {
     Expr::Name(name.into())
@@ -61,15 +64,13 @@ theorem twice(a: A) {
 }
 
 #[test]
-fn guarded_snapshot_preserves_each_clause_and_quantifier_annotation() {
+fn ordered_snapshot_preserves_each_clause_and_quantifier_annotation() {
     let source = "
 sort A
 predicate P(A)
 constant x!0: A
-unless (forall x: A @qid(#22) @skid(k) @weight(3) @trigger(P(x)). P(x)) {
-    h: P(x!0)
-    not P(x!0)
-}
+h: (forall x: A @qid(#22) @skid(k) @weight(3) @trigger(P(x)). P(x)) or P(x!0)
+(forall x: A. P(x)) or not P(x!0)
 show false
 ";
     let document = parse(source).unwrap();

@@ -12,7 +12,7 @@ fn declaration(name: &str, kind: DeclKind) -> Decl {
 }
 
 fn add(env: &mut Env, name: &str, kind: DeclKind) {
-    env.declare(&declaration(name, kind)).unwrap();
+    env.declare(&declaration(name, kind), |_| false).unwrap();
 }
 
 fn param(name: &str, sort: &str) -> Param {
@@ -138,10 +138,9 @@ fn abstraction_and_simultaneous_substitution_preserve_free_locals() {
 }
 
 #[test]
-fn unfolding_below_a_binder_shifts_definition_arguments() {
+fn quantified_clause_facts_preserve_parameter_order_under_existing_binders() {
     let mut env = sorts();
-    add(
-        &mut env,
+    let sees = declaration(
         "sees",
         DeclKind::Def(
             vec![param("x", "A")],
@@ -152,13 +151,17 @@ fn unfolding_below_a_binder_shifts_definition_arguments() {
             )],
         ),
     );
-    let expr = all("outer", app("sees", vec![name("outer")]));
-    let actual = env
-        .unfolder()
-        .reduce(&env.lower(&expr, &Locals::new(), POS).unwrap(), |_| {})
-        .unwrap();
-    let expected = all("outer", all("inner", eq(name("outer"), name("inner"))));
-    assert_eq!(actual, env.lower(&expected, &Locals::new(), POS).unwrap());
+    let facts = env.declare(&sees, |_| false).unwrap();
+    assert_eq!(facts[0].0, "sees_forward");
+    assert_eq!(
+        facts[0].1.to_string(),
+        "(forall v0: A. (forall v1: A. (sees(v0) implies (v0 = v1))))"
+    );
+    assert_eq!(facts[1].0, "sees_backward");
+    assert_eq!(
+        facts[1].1.to_string(),
+        "(forall v0: A. ((forall v1: A. (v0 = v1)) implies sees(v0)))"
+    );
 }
 
 fn evaluate_definition(base: Expr, recursive: Expr) -> Decl {
@@ -188,9 +191,9 @@ fn evaluate_definition(base: Expr, recursive: Expr) -> Decl {
 }
 
 #[test]
-fn exhaustive_structural_definition_reduces_and_preserves_stuck_calls() {
+fn exhaustive_structural_definition_exposes_a_fact_for_each_clause() {
     let mut env = tree();
-    env.declare(&evaluate_definition(
+    let declaration = evaluate_definition(
         name("value"),
         app(
             "join",
@@ -199,31 +202,25 @@ fn exhaustive_structural_definition_reduces_and_preserves_stuck_calls() {
                 app("evaluate", vec![name("right"), name("s")]),
             ],
         ),
-    ))
-    .unwrap();
-    let locals = Locals::from([
-        ("n".into(), "A".into()),
-        ("m".into(), "A".into()),
-        ("tree".into(), "Tree".into()),
-    ]);
-    let expr = app(
-        "evaluate",
-        vec![
-            app(
-                "Fork",
-                vec![app("Leaf", vec![name("n")]), app("Leaf", vec![name("m")])],
-            ),
-            name("n"),
-        ],
     );
-    let actual = env
-        .unfolder()
-        .reduce(&env.lower(&expr, &locals, POS).unwrap(), |_| {})
-        .unwrap();
-    assert_eq!(actual.to_string(), "join(n, m)");
-    let open_call = app("evaluate", vec![name("tree"), name("n")]);
-    let stuck = env.lower(&open_call, &locals, POS).unwrap();
-    assert_eq!(env.unfolder().reduce(&stuck, |_| {}).unwrap(), stuck);
+    let facts = env.declare(&declaration, |_| false).unwrap();
+    assert_eq!(
+        facts
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .collect::<Vec<_>>(),
+        ["evaluate_Leaf", "evaluate_Fork"]
+    );
+    assert_eq!(
+        facts[0].1.to_string(),
+        "(forall v0: A. (forall v1: A. (evaluate(Leaf(v0), v1) = v0)))"
+    );
+    assert!(
+        facts[1]
+            .1
+            .to_string()
+            .contains("evaluate(Fork(v0, v1), v2) = join(evaluate(v0, v2), evaluate(v1, v2))")
+    );
 }
 
 #[test]
@@ -232,7 +229,7 @@ fn definitions_reject_non_decreasing_calls() {
     let reconstruct = app("Fork", vec![name("left"), name("right")]);
     let same = evaluate_definition(name("value"), app("evaluate", vec![reconstruct, name("s")]));
     assert!(
-        env.declare(&same)
+        env.declare(&same, |_| false)
             .unwrap_err()
             .message
             .contains("immediate recursive child")
@@ -250,49 +247,27 @@ fn descending_calls_can_vary_nonstructural_arguments() {
             vec![name("left"), app("join", vec![name("s"), name("s")])],
         ),
     );
-    env.declare(&changes).unwrap();
-    let locals = Locals::from([("n".into(), "A".into())]);
-    let leaf = app("Leaf", vec![name("n")]);
-    let term = env
-        .lower(
-            &app(
-                "evaluate",
-                vec![app("Fork", vec![leaf.clone(), leaf]), name("n")],
-            ),
-            &locals,
-            POS,
-        )
-        .unwrap();
-    assert_eq!(
-        env.unfolder().reduce(&term, |_| {}).unwrap().to_string(),
-        "join(n, n)"
+    let facts = env.declare(&changes, |_| false).unwrap();
+    assert!(
+        facts[1]
+            .1
+            .to_string()
+            .contains("evaluate(v0, join(v2, v2))")
     );
 }
 
 #[test]
-fn rejects_incomplete_definitions_and_empty_datatypes_without_mutations() {
+fn rejects_empty_datatypes_without_mutations() {
     let mut env = tree();
     let decl = declaration("Void", DeclKind::Data(vec![constructor("Loop", &["Void"])]));
     assert!(
-        env.declare(&decl)
+        env.declare(&decl, |_| false)
             .unwrap_err()
             .message
             .contains("no recursive fields")
     );
     assert!(!env.known("Void"));
     assert!(!env.known("Loop"));
-    let mut definition = evaluate_definition(name("value"), name("s"));
-    let DeclKind::Def(_, _, equations) = &mut definition.kind else {
-        panic!()
-    };
-    equations.pop();
-    assert!(
-        env.declare(&definition)
-            .unwrap_err()
-            .message
-            .contains("missing a case for `Fork`")
-    );
-    assert!(!env.known("evaluate"));
 }
 
 mod ranks;

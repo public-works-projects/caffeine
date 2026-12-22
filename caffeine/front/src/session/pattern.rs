@@ -17,6 +17,7 @@ pub(super) fn prepare<'a>(
     formula: &Expr,
     goal: &Obligation,
     case: Option<(&str, &Case)>,
+    local: bool,
 ) -> Result<Prepared<'a>, String> {
     check_prefix(source, formula)?;
     let mut patterns = groups.to_owned();
@@ -27,7 +28,7 @@ pub(super) fn prepare<'a>(
                 return Err("Expected a function application in a trigger".into());
             }
             let mut names = BTreeSet::new();
-            infer(expr, source, goal, case, &mut names)?;
+            infer(expr, source, goal, case, local, &mut names)?;
             if names.is_empty() {
                 return Err("Each trigger term must mention a binder".into());
             }
@@ -63,6 +64,7 @@ fn infer(
     source: &[Param],
     goal: &Obligation,
     case: Option<(&str, &Case)>,
+    local: bool,
     names: &mut BTreeSet<String>,
 ) -> Result<String, String> {
     if let Expr::Name(n) = expr {
@@ -79,7 +81,7 @@ fn infer(
             );
             return Ok(goal.signatures[&arm.constructor].1.clone());
         }
-        if let Some(sort) = goal.locals.get(n) {
+        if local && let Some(sort) = goal.locals.get(n) {
             return Ok(sort.clone());
         }
         if let Some((args, sort)) = goal.signatures.get(n)
@@ -100,7 +102,7 @@ fn infer(
         return Err(format!("Wrong trigger arity for '{f}'"));
     }
     for (arg, expected) in args.iter_mut().zip(domain) {
-        if &infer(arg, source, goal, case, names)? != expected {
+        if &infer(arg, source, goal, case, local, names)? != expected {
             return Err(format!("Wrong argument sort in trigger '{f}'"));
         }
     }

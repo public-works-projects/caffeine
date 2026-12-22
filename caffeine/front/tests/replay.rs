@@ -20,15 +20,36 @@ fn induction_needs_a_datatype_even_for_a_true_goal() {
 }
 
 #[test]
-fn cannot_use_the_conclusion_itself_or_a_future_fact() {
-    for name in ["circular", "later"] {
-        reject(
-            &format!(
-                "theorem circular() {{\n    show false\n    use {name}\n    close\n}}\nrule later() {{ false }}"
-            ),
-            "unknown fact",
-        );
+fn forward_uses_require_a_justified_statement() {
+    let later =
+        "theorem first() {\n    show false\n    use later\n    close\n}\nrule later() { false }";
+    let doc = parse(later).unwrap();
+    assert_eq!(check(&doc.decls, None).unwrap()[0].axioms, ["later"]);
+    let cycle = later.replace("use later", "use first");
+    assert!(
+        check(&parse(&cycle).unwrap().decls, None)
+            .unwrap_err()
+            .message
+            .contains("cycle")
+    );
+}
+
+#[test]
+fn every_explicit_agreement_step_matters() {
+    let uses: Vec<_> = AGREEMENT
+        .lines()
+        .filter(|line| line.trim_start().starts_with("use "))
+        .collect();
+    assert_eq!(uses.len(), 14);
+    for line in uses {
+        let edited = replace_use(line);
+        let doc = parse(&edited).unwrap();
+        assert!(check(&doc.decls, None).is_err(), "unnecessary step {line}");
     }
+}
+
+fn replace_use(line: &str) -> String {
+    AGREEMENT.replacen(&format!("{line}\n"), "", 1)
 }
 
 #[test]
@@ -72,14 +93,20 @@ fn source_is_the_only_authority_for_each_case() {
         reject(&TWICE.replace(line, ""), "open goal");
     }
     for (from, to) in [
-        ("use h(v)", ""),
-        ("use h(xb)", "use h(xa)"),
-        ("use h(xa)", ""),
+        (
+            "use agree_forward(VarRef(v), s, t, v)",
+            "use agree_forward(VarRef(v), s, t, s)",
+        ),
+        (
+            "use free(xb, Binary(o, a, b))",
+            "use free(xa, Binary(o, a, b))",
+        ),
         ("with xb", "with xa"),
-        ("use ih1 with xa", "use h(xa)\n            use ih1 with xa"),
-        ("use h(v)", "use h(s)"),
-        ("use h(v)", "use h(xa)"),
-        ("use ih1 with xa", "use ih1 with s"),
+        (
+            "use agree_backward(a, s, t) with xa",
+            "use free(xa, Binary(o, a, b))\n            use agree_backward(a, s, t) with xa",
+        ),
+        ("with xa", "with s"),
         ("with ih1, ih2", "with ih1"),
         ("Numeral(n) {", "Numeral(n) {\n            use ih1 with xa"),
         ("Numeral(n) {", "Numeral(m) { close }\n        Numeral(n) {"),
@@ -117,8 +144,14 @@ def copy(n: Nat) -> Nat {
 theorem identity(n: Nat) {
     show copy(n) = n
     induction n {
-        Z { close }
-        S(k) with smaller { close }
+        Z {
+            use copy(Z)
+            close
+        }
+        S(k) with smaller {
+            use copy(S(k))
+            close
+        }
     }
 }",
     )

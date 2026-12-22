@@ -2,6 +2,7 @@
 mod automatic;
 mod captures;
 mod encode;
+mod forward;
 mod hints;
 mod observations;
 mod pattern;
@@ -83,7 +84,8 @@ fn initial(case: &CloseCase, q: &query::Query, doc: &Document, dependencies: &[S
         "diagnostic":case.open.as_deref().unwrap_or_default(),
         "dependencies":dependencies,"source_range":range,
         "effects":case.effects,"omitted":case.omitted,"observations":[], "notes":[],
-        "aliases":q.aliases,"query":q.display,"origins":q.origins,
+        "declaration_origins":q.declaration_origins, "unused_allows":null,
+        "untranslatable_events":[], "unused_events":[], "aliases":q.aliases,"query":q.display,"origins":q.origins,
         "input":g.original,"steps":case.steps,"solver":"", "solver_result":null,
         "events":[], "event_kinds":[],
         "snapshots":[],"smt":q.script,"lines":[], "warnings":q.warnings
@@ -113,16 +115,30 @@ fn suggest_case(
             "Inspecting a captured state. Add proof lines to check it as a theorem.".into(),
         );
     }
-    if !slot.complete
-        && let Some(lines) = hints::propose(source, doc, slot, goal, &[], &q.order)
-    {
-        return Ok(edit(source, slot, &lines.lines, page));
+    if !slot.complete && hints::complete_without_search(source, slot) {
+        return Ok(edit(source, slot, &[], page));
     }
     if q.script.is_empty() {
         return Err("Query unavailable".into());
     }
     let obs = observe(q, page, solver)?;
-    let lines = hints::propose(source, doc, slot, goal, &obs.events, &q.order).ok_or(
+    let search = hints::propose(source, doc, slot, goal, &obs.events, &q.order, &q.allowed);
+    page["unused_allows"] = json!(search.unused_allows.map(|rows| {
+        rows.into_iter()
+            .map(|(pos, name)| json!({"line":pos.line,"name":name}))
+            .collect::<Vec<_>>()
+    }));
+    for (key, rows) in [
+        ("unused_events", search.unused_events),
+        ("untranslatable_events", search.untranslatable_events),
+    ] {
+        page[key] = json!(
+            rows.into_iter()
+                .map(|e| json!({"index":e.index,"reason":e.reason}))
+                .collect::<Vec<_>>()
+        );
+    }
+    let lines = search.proposal.ok_or(
         "The observed instances are insufficient for independent replay. The theorem remains open.",
     )?;
     page["aliases"] = json!(q.aliases.iter().chain(&lines.aliases).collect::<Vec<_>>());
@@ -180,11 +196,12 @@ impl Inspection<'_> {
             .map_err(|e| super::diagnostic("input", &self.working, e))?;
         let mut edited = false;
         let mut blocked = false;
-        for case in cases {
-            let q = query::lower(&current, &case.goal, self.limit)
+        for mut case in cases {
+            let q = forward::offers(&current, &mut case.goal)
+                .and_then(|()| query::lower(&current, &case.goal, self.limit))
                 .unwrap_or_else(query::Query::unavailable);
             let mut page = initial(&case, &q, self.doc, &self.dependencies);
-            if case.open.is_some() {
+            if case.needs_search {
                 if self.suggest {
                     let source = &self.working;
                     match suggest_case(source, &parse(source)?, &case, &q, &mut page, solver) {
@@ -238,7 +255,7 @@ fn evaluate(
     let theorems = doc
         .decls
         .iter()
-        .filter(|d| matches!(d.kind, DeclKind::Theorem { .. }));
+        .filter(|d| matches!(&d.kind, DeclKind::Theorem {proof,..} if !matches!(proof.kind,caffeine_kernel::syntax::ProofKind::Todo)));
     let last = theorems.clone().next_back().map(|d| &d.name);
     for d in theorems {
         let can_continue = inspection.theorem(&d.name, Some(&d.name) != last, solver)?;
@@ -264,5 +281,8 @@ fn evaluate(
             proposal = Some(working);
         }
     }
-    Ok(json!({"checked":status.is_ok(),"summary":summary,"cases":pages,"proposal":proposal}))
+    let mut result =
+        json!({"checked":status.is_ok(),"summary":summary,"cases":pages,"proposal":proposal});
+    crate::assumptions::attach(&doc, &mut result);
+    Ok(result)
 }

@@ -59,7 +59,7 @@ fn quantified_goal_has_its_own_reason_and_points_to_close() {
     let source = [decl("A", DeclKind::Sort), predicate("P"), t];
     let inspect = &close_cases(&source, "target").unwrap()[0];
     let open = inspect.open.as_deref().unwrap();
-    assert!(open.contains("The goal contains a quantifier after unfolding"));
+    assert!(open.contains("The goal contains a quantifier"));
     assert!(open.contains("introduce its binder as a theorem parameter"));
     assert!(!open.contains("Ground assignments"));
     assert!(inspect.effects[0].contains("Ground fact P(a)"));
@@ -86,7 +86,7 @@ fn witnessed_effects_record_all_ground_facts_and_stay_with_the_proof_body() {
         "use law(w)\n  Ground fact (P(w) implies Q(w))"
     );
     assert_eq!(inspect.omitted.len(), 1);
-    assert!(!inspect.goal.locals.contains_key("w"));
+    assert_eq!(inspect.goal.locals["w"], "A");
     assert!(!check(&source, None).unwrap()[0].statement.contains("w"));
     let again = &close_cases(&source, "target").unwrap()[0];
     assert_eq!(inspect.effects, again.effects);

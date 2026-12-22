@@ -128,22 +128,16 @@ theorem t {
 }
 
 #[test]
-fn long_disjunctions_and_guard_lists_are_bounded_and_kept() {
+fn long_disjunctions_are_bounded_and_kept() {
     let disjunction = vec!["false"; 100].join(" or ");
-    let guards = vec!["true"; 97].join(", ");
-    let source = format!(
-        "theorem t {{\n    {disjunction}\n    false if {guards}\n    show true\n    close\n}}\n"
-    );
+    let source = format!("theorem t {{\n    {disjunction}\n    show true\n    close\n}}\n");
     let document = parse(&source).unwrap();
     let DeclKind::Theorem { requires, .. } = &document.decls[0].kind else {
         unreachable!()
     };
     assert_eq!(or_leaves(&requires[0].1), 100);
-    assert_eq!(or_leaves(&requires[1].1), 98);
     let excessive = vec!["false"; 130].join(" or ");
     assert!(parse(&source.replace(&disjunction, &excessive)).is_err());
-    let excessive = vec!["true"; 129].join(", ");
-    assert!(parse(&source.replace(&guards, &excessive)).is_err());
 }
 
 fn or_leaves(expr: &Expr) -> usize {
@@ -187,20 +181,15 @@ fn shallow_wide_applications_remain_accepted() {
 }
 
 #[test]
-fn local_rule_and_guard_wrappers_share_the_expression_depth_bound() {
-    let binders = (0..260).map(|i| format!("b{i}: Bool")).collect::<Vec<_>>();
-    let wide = binders.join(", ");
-    let left = binders[..96].join(", ");
-    let right = binders[96..192].join(", ");
-    let guards = vec!["true"; 97].join(", ");
-    for fact in [
-        format!("rule local({wide}) {{ true }}"),
-        format!("false if {guards}, (forall {left}. forall {right}. true)"),
-    ] {
-        let source = format!("theorem t {{\n    {fact}\n    show true\n    close\n}}\n");
-        let err = parse(&source).unwrap_err();
-        assert!(err.message.contains("expression depth"), "{err:?}");
-    }
+fn local_rule_wrappers_share_the_expression_depth_bound() {
+    let wide = (0..260)
+        .map(|i| format!("b{i}: Bool"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let source =
+        format!("theorem t {{\n    rule local({wide}) {{ true }}\n    show true\n    close\n}}\n");
+    let err = parse(&source).unwrap_err();
+    assert!(err.message.contains("expression depth"), "{err:?}");
 }
 
 #[test]

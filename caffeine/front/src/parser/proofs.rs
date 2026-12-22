@@ -1,4 +1,4 @@
-use caffeine_kernel::syntax::{Case, DeclKind, Error, Expr, Param, Proof, ProofKind, Use};
+use caffeine_kernel::syntax::{Case, DeclKind, Error, Expr, Param, Pos, Proof, ProofKind, Use};
 use std::collections::BTreeSet;
 
 use super::{
@@ -6,22 +6,52 @@ use super::{
     edits::{indent_before, line_start},
 };
 
+struct ProofLines {
+    uses: Vec<Use>,
+    allows: Vec<(Pos, String)>,
+}
+
 impl Parser<'_> {
     pub(super) fn theorem_proof(
         &mut self,
         theorem: &str,
         params: &[Param],
         requires: &[(String, Expr)],
-        show: Token<'_>,
+        anchor: Token<'_>,
     ) -> Result<Proof, Error> {
-        if !self.at(Kind::Word("induction")) {
-            let (indent, own_line) = indent_before(self.source, show.start);
+        if !self.at(Kind::Word("decreases")) {
+            return self.proof_body(theorem, params, requires, anchor);
+        }
+        let pos = self.pos();
+        let measure = self.measure(params)?;
+        let proof = Box::new(self.proof_body(theorem, params, requires, anchor)?);
+        Ok(Proof {
+            pos,
+            kind: ProofKind::Measured { measure, proof },
+        })
+    }
+
+    fn proof_body(
+        &mut self,
+        theorem: &str,
+        params: &[Param],
+        requires: &[(String, Expr)],
+        anchor: Token<'_>,
+    ) -> Result<Proof, Error> {
+        let body = self.current();
+        let mut allows = Vec::new();
+        while self.at(Kind::Word("allow")) {
+            allows.push(self.allow_line()?);
+        }
+        let split = self.at(Kind::Word("cases"));
+        if !split && !self.at(Kind::Word("induction")) {
+            let (indent, own_line) = indent_before(self.source, anchor.start);
             let default_indent = if own_line {
                 indent.to_owned()
             } else {
                 format!("{indent}    ")
             };
-            return self.close_proof(theorem, None, default_indent);
+            return self.close_proof(theorem, None, body, default_indent, allows);
         }
 
         let start = self.bump();
@@ -33,14 +63,19 @@ impl Parser<'_> {
             .iter()
             .find(|param| param.name == var)
             .map(|param| param.sort.as_str());
+        let sort = if split { None } else { sort };
         let visible = self.proof_names(theorem, params, requires);
-        let mut cases = vec![self.arm(theorem, sort, &visible)?];
+        let mut cases = vec![self.arm(theorem, sort, &visible, &allows)?];
         while !self.eat(Kind::Symbol("}")) {
-            cases.push(self.arm(theorem, sort, &visible)?);
+            cases.push(self.arm(theorem, sort, &visible, &allows)?);
         }
         Ok(Proof {
             pos: start.pos,
-            kind: ProofKind::Induction { var, cases },
+            kind: if split {
+                ProofKind::Cases { var, cases }
+            } else {
+                ProofKind::Induction { var, cases }
+            },
         })
     }
 
@@ -67,6 +102,7 @@ impl Parser<'_> {
         theorem: &str,
         sort: Option<&str>,
         visible: &BTreeSet<String>,
+        allows: &[(Pos, String)],
     ) -> Result<Case, Error> {
         let start = self.current();
         let constructor = self.name("a constructor name in an induction arm")?;
@@ -86,8 +122,13 @@ impl Parser<'_> {
         self.require_continuation(start.indent)?;
         self.expect(Kind::Symbol("{"), "`{` before induction arm proof")?;
         let (indent, _) = indent_before(self.source, start.start);
-        let proof =
-            self.close_proof(theorem, Some(constructor.clone()), format!("{indent}    "))?;
+        let proof = self.close_proof(
+            theorem,
+            Some(constructor.clone()),
+            self.current(),
+            format!("{indent}    "),
+            allows.to_vec(),
+        )?;
         self.expect(Kind::Symbol("}"), "`}` after induction arm proof")?;
         let hypotheses = hypotheses.unwrap_or_else(|| {
             self.default_hypotheses(sort, &constructor, visible, &fields, &proof)
@@ -141,29 +182,25 @@ impl Parser<'_> {
         &mut self,
         theorem: &str,
         case: Option<String>,
+        start: Token<'_>,
         fallback_indent: String,
+        allows: Vec<(Pos, String)>,
     ) -> Result<Proof, Error> {
-        let start = self.current();
-        let mut uses = Vec::new();
-        while self.at(Kind::Word("use")) {
-            let indent = self.current().indent;
-            uses.push(self.use_line()?);
-            self.statement_break(indent)?;
-        }
+        let ProofLines { uses, allows } = self.close_lines(allows)?;
         let stop = self.current();
         let complete = self.eat(Kind::Word("close"));
         if !self.at(Kind::Symbol("}")) {
             return Err(self.expected(if complete {
                 "`}` after `close`"
             } else {
-                "`use`, `close`, or `}`"
+                "`use`, `allow`, `close`, or `}`"
             }));
         }
         let (stop_indent, own_line) = indent_before(self.source, stop.start);
         let (first_indent, first_own_line) = indent_before(self.source, start.start);
         let indent = if complete && own_line {
             stop_indent.to_owned()
-        } else if !uses.is_empty() && first_own_line {
+        } else if start.start != stop.start && first_own_line {
             first_indent.to_owned()
         } else {
             fallback_indent
@@ -181,11 +218,35 @@ impl Parser<'_> {
             complete,
             body_start: start.start,
             body_end: if complete { stop.end } else { stop.start },
+            allows,
         });
         Ok(Proof {
             pos: stop.pos,
             kind: ProofKind::Close { uses, complete },
         })
+    }
+
+    fn close_lines(&mut self, mut allows: Vec<(Pos, String)>) -> Result<ProofLines, Error> {
+        let mut uses = Vec::new();
+        loop {
+            match self.current().kind {
+                Kind::Word("allow") => allows.push(self.allow_line()?),
+                Kind::Word("use") => {
+                    let indent = self.current().indent;
+                    uses.push(self.use_line()?);
+                    self.statement_break(indent)?;
+                }
+                _ => return Ok(ProofLines { uses, allows }),
+            }
+        }
+    }
+
+    fn allow_line(&mut self) -> Result<(Pos, String), Error> {
+        let start = self.bump();
+        self.require_continuation(start.indent)?;
+        let name = self.name("a spec or definition name")?;
+        self.statement_break(start.indent)?;
+        Ok((start.pos, name))
     }
 
     fn use_line(&mut self) -> Result<Use, Error> {

@@ -1,19 +1,16 @@
-use super::{CheckedEquation, Clause, Env, Signature};
-use crate::core::environment::Pattern;
-use crate::core::{Kind, Locals, Term, expect_sort};
-use crate::syntax::{Constructor, Equation, Error, Expr, Pos};
-use std::collections::BTreeSet;
+use super::{CheckedEquation, Env, Signature};
+use crate::core::{Locals, expect_sort};
+use crate::syntax::{Constructor, Equation, Error, Expr, Param, Pos};
 
-struct MatchedConstructor<'a> {
+struct MatchedConstructor {
     index: usize,
     name: String,
-    children: BTreeSet<&'a str>,
 }
 
-struct EquationPattern<'a> {
-    arguments: Vec<Pattern>,
+struct EquationPattern {
+    parameters: Vec<Param>,
     locals: Locals,
-    matched: Option<MatchedConstructor<'a>>,
+    matched: Option<MatchedConstructor>,
 }
 
 impl Env {
@@ -26,58 +23,58 @@ impl Env {
         let pos = equation.pos;
         let actual = equation_arguments(name, signature, equation)?;
         let EquationPattern {
-            arguments,
+            parameters,
             locals,
             matched,
         } = self.equation_pattern(actual, &signature.inputs, pos)?;
         let rhs = self.lower(&equation.rhs, &locals, pos)?;
         expect_sort(&rhs, &signature.output, pos)?;
-        rhs.check_recursion(name, matched.as_ref(), pos)?;
+        let lhs = self.lower(&equation.lhs, &locals, pos)?;
         let index = matched.as_ref().map(|ctor| ctor.index);
         let constructor = matched.map(|ctor| ctor.name);
         Ok(CheckedEquation {
             pos,
             index,
             constructor,
-            clause: Clause { arguments, rhs },
+            parameters,
+            lhs,
+            rhs,
         })
     }
 
-    fn equation_pattern<'a>(
+    fn equation_pattern(
         &self,
-        actual: &'a [Expr],
+        actual: &[Expr],
         sorts: &[String],
         pos: Pos,
-    ) -> Result<EquationPattern<'a>, Error> {
+    ) -> Result<EquationPattern, Error> {
         let mut locals = Locals::new();
-        let mut arguments = Vec::new();
+        let mut parameters = Vec::new();
         let mut matched = None;
         for (index, (expr, sort)) in actual.iter().zip(sorts).enumerate() {
             if let Some((ctor, fields)) = self.constructor_pattern(expr, sort, pos)? {
                 if matched.is_some() {
                     return Err(pos.error("equations may match only one constructor argument"));
                 }
-                let (fields, children) =
-                    self.constructor_fields(ctor, fields, sort, &mut locals, pos)?;
+                let fields = self.constructor_fields(ctor, fields, &mut locals, pos)?;
                 matched = Some(MatchedConstructor {
                     index,
                     name: ctor.name.clone(),
-                    children,
                 });
-                arguments.push(Pattern::Constructor {
-                    name: ctor.name.clone(),
-                    fields,
-                });
+                parameters.extend(fields);
             } else {
                 let Expr::Name(local) = expr else {
                     unreachable!("an applied left-hand argument was checked as a constructor");
                 };
                 self.bind(&mut locals, local, sort, pos)?;
-                arguments.push(Pattern::Variable(local.clone()));
+                parameters.push(Param {
+                    name: local.clone(),
+                    sort: sort.clone(),
+                });
             }
         }
         Ok(EquationPattern {
-            arguments,
+            parameters,
             locals,
             matched,
         })
@@ -103,14 +100,13 @@ impl Env {
         }
     }
 
-    fn constructor_fields<'a>(
+    fn constructor_fields(
         &self,
         ctor: &Constructor,
-        fields: &'a [Expr],
-        sort: &str,
+        fields: &[Expr],
         locals: &mut Locals,
         pos: Pos,
-    ) -> Result<(Vec<String>, BTreeSet<&'a str>), Error> {
+    ) -> Result<Vec<Param>, Error> {
         if fields.len() != ctor.fields.len() {
             return Err(pos.error(format!(
                 "constructor `{}` expects {} fields, got {}",
@@ -119,19 +115,18 @@ impl Env {
                 fields.len()
             )));
         }
-        let mut names = Vec::new();
-        let mut children = BTreeSet::new();
+        let mut parameters = Vec::new();
         for (field, field_sort) in fields.iter().zip(&ctor.fields) {
             let Expr::Name(field) = field else {
                 return Err(pos.error("constructor patterns require named fields"));
             };
             self.bind(locals, field, field_sort, pos)?;
-            if field_sort == sort {
-                children.insert(field.as_str());
-            }
-            names.push(field.clone());
+            parameters.push(Param {
+                name: field.clone(),
+                sort: field_sort.clone(),
+            });
         }
-        Ok((names, children))
+        Ok(parameters)
     }
 }
 
@@ -154,52 +149,4 @@ fn equation_arguments<'a>(
         )));
     }
     Ok(actual)
-}
-
-impl Term {
-    fn check_recursion(
-        &self,
-        definition: &str,
-        matched: Option<&MatchedConstructor<'_>>,
-        pos: Pos,
-    ) -> Result<(), Error> {
-        match self.kind() {
-            Kind::App(name, args) => {
-                if name == definition {
-                    let ctor = matched.ok_or_else(|| {
-                        pos.error(format!(
-                            "recursive definition `{name}` must match on a datatype argument"
-                        ))
-                    })?;
-                    ctor.check_call(name, args, pos)?;
-                }
-                for arg in args {
-                    arg.check_recursion(definition, matched, pos)?;
-                }
-            }
-            Kind::Eq(a, b) | Kind::Or(a, b) | Kind::Imp(a, b) => {
-                a.check_recursion(definition, matched, pos)?;
-                b.check_recursion(definition, matched, pos)?;
-            }
-            Kind::Forall(_, body) => body.check_recursion(definition, matched, pos)?,
-            _ => (),
-        }
-        Ok(())
-    }
-}
-
-impl MatchedConstructor<'_> {
-    // CLOSE-DEF. At each tree height define the entire function of the
-    // other arguments. Every recursive read uses a smaller tree's function.
-    fn check_call(&self, name: &str, args: &[Term], pos: Pos) -> Result<(), Error> {
-        if !args[self.index]
-            .local_name()
-            .is_some_and(|child| self.children.contains(child))
-        {
-            return Err(pos.error(format!(
-                "recursive call of `{name}` must use an immediate recursive child"
-            )));
-        }
-        Ok(())
-    }
 }

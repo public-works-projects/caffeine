@@ -1,6 +1,7 @@
 //! Copyable discovery snapshots. The checker never consumes this representation.
 mod aliases;
 mod capture;
+mod datatypes;
 mod declarations;
 mod parse;
 mod print;
@@ -58,13 +59,6 @@ impl Expr {
             _ => None,
         }
     }
-
-    fn negative(&self) -> Option<&Self> {
-        match self.operands("not")? {
-            [arg] => Some(arg),
-            _ => None,
-        }
-    }
 }
 
 struct Snapshot {
@@ -82,6 +76,7 @@ impl Snapshot {
             .as_array()
             .ok_or("expected an array of snapshot facts")?;
         let mut signature = declarations::Signature::default();
+        let roots = capture::snapshot_header(roots, &mut signature)?;
         let facts = roots
             .iter()
             .map(|node| capture::fact(node, &mut signature))
@@ -91,16 +86,16 @@ impl Snapshot {
 }
 
 /// Render one captured assertion vector in the Caffeine snapshot grammar.
-pub fn render(json: &str, compact: bool) -> Result<String, String> {
-    print::snapshot(&Snapshot::read(json)?, compact)
+pub fn render(json: &str) -> Result<String, String> {
+    print::snapshot(&Snapshot::read(json)?)
 }
 
 /// Parse the emitted text and compare its typed structure with the captured
-/// assertion vector. Compact mode permits exactly the clause and group sugar.
-pub fn verify(json: &str, compact: bool) -> Result<(), String> {
+/// assertion vector in capture order.
+pub fn verify(json: &str) -> Result<(), String> {
     let snapshot = Snapshot::read(json)?;
-    let rendered = print::snapshot(&snapshot, compact)?;
-    verify::snapshot(&snapshot, &rendered, compact)
+    let rendered = print::snapshot(&snapshot)?;
+    verify::snapshot(&snapshot, &rendered)
 }
 
 /// Reopen a printed snapshot as declarations followed by assertions in SMT-LIB.
@@ -120,6 +115,7 @@ fn source_symbol(symbol: &str) -> String {
     if name(symbol)
         && !matches!(symbol, "Bool" | "Int" | "ite")
         && !symbol.starts_with(ALIAS_PREFIX)
+        && !symbol.starts_with(datatypes::TESTER_PREFIX)
     {
         return symbol.into();
     }
@@ -161,7 +157,6 @@ fn name(text: &str) -> bool {
                 | "if"
                 | "then"
                 | "else"
-                | "unless"
                 | "forall"
                 | "exists"
                 | "true"
@@ -181,5 +176,15 @@ fn name(text: &str) -> bool {
                 | "with"
                 | "close"
                 | "induction"
+                | "cases"
+                | "decreases"
+                | "rank"
+                | "defined"
+                | "by"
+                | "spec"
+                | "proof"
+                | "postulate"
+                | "todo"
+                | "allow"
         )
 }

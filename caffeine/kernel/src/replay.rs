@@ -3,10 +3,11 @@ mod close;
 mod export;
 mod induction;
 
-pub(super) use close::collect_cases;
+pub(super) use close::{collect_cases, collect_group_cases};
 
 use crate::core::{Locals, Term};
-use crate::syntax::{Decl, Expr, Param, Pos, Proof, ProofKind};
+use crate::groups::{Group, Scope};
+use crate::syntax::{Decl, DeclKind, Expr, Param, Pos, Proof, ProofKind};
 use crate::{CheckFailure, CheckResult, Names, OpenGoal, Result, Theory, close as close_statement};
 use close::Outcome;
 use std::collections::BTreeMap;
@@ -23,6 +24,7 @@ struct Context<'a> {
     locals: Locals,
     proofs: BTreeMap<String, Term>,
     premise_order: Vec<String>,
+    group: Option<Scope<'a>>,
 }
 
 struct Prepared<'a> {
@@ -40,12 +42,52 @@ pub(super) fn check(
     goal: &Expr,
     proof: &Proof,
 ) -> CheckResult<Checked> {
+    check_prepared(d, proof, prepare(theory, d, params, requires, goal)?)
+}
+
+pub(super) fn check_in_group(theory: &Theory, d: &Decl, group: &Group<'_>) -> CheckResult<Checked> {
+    let (prepared, proof) = prepare_group(theory, d, group)?;
+    check_prepared(d, proof, prepared)
+}
+
+pub(super) fn trace_group_cases(theory: &Theory, d: &Decl, group: &Group<'_>) -> Result<()> {
+    let (
+        Prepared {
+            cx, goal, mut log, ..
+        },
+        proof,
+    ) = prepare_group(theory, d, group)?;
+    cx.visit_cases(proof, &goal, &mut log, |scope, _, proof, goal, _| {
+        scope.close_outcome(proof, goal).map(|_| ())
+    })
+}
+
+fn prepare_group<'a>(
+    theory: &'a Theory,
+    d: &'a Decl,
+    group: &'a Group<'a>,
+) -> Result<(Prepared<'a>, &'a Proof)> {
+    let DeclKind::Theorem {
+        params,
+        requires,
+        goal,
+        proof,
+    } = &d.kind
+    else {
+        return Err(d.pos.error("expected a proof group member"));
+    };
+    let mut prepared = prepare(theory, d, params, requires, goal)?;
+    prepared.cx.group = Some(group.scope(theory, &d.name, &prepared.cx.locals)?);
+    Ok((prepared, proof))
+}
+
+fn check_prepared(d: &Decl, proof: &Proof, prepared: Prepared<'_>) -> CheckResult<Checked> {
     let Prepared {
         cx,
         goal,
         mut log,
         statement,
-    } = prepare(theory, d, params, requires, goal)?;
+    } = prepared;
     let mut direct = Names::new();
     let mut first_open = None;
     cx.visit_cases(
@@ -77,6 +119,16 @@ pub(super) fn check(
     })
 }
 
+pub(super) fn assumption(
+    theory: &Theory,
+    decl: &Decl,
+    params: &[Param],
+    requires: &[(String, Expr)],
+    goal: &Expr,
+) -> Result<Term> {
+    Ok(prepare(theory, decl, params, requires, goal)?.statement)
+}
+
 fn open_error(
     case: Option<&str>,
     pos: Pos,
@@ -104,6 +156,7 @@ fn prepare<'a>(
         locals: theory.context(params, d.pos)?,
         proofs: BTreeMap::new(),
         premise_order: Vec::new(),
+        group: None,
     };
     let goal = theory.formula(goal, &cx.locals, d.pos)?;
     goal.require_size(params.len() + requires.len(), d.pos)?;
@@ -144,6 +197,10 @@ impl Context<'_> {
         if self.locals.contains_key(name)
             || self.proofs.contains_key(name)
             || self.theory.known(name)
+            || self
+                .group
+                .as_ref()
+                .is_some_and(|g| g.statement(name).is_some())
         {
             return Err(pos.error(format!("'{name}' is already in scope, choose a fresh name")));
         }
@@ -157,18 +214,16 @@ impl Context<'_> {
         log: &mut Vec<String>,
         mut visit: impl FnMut(&Self, Option<&str>, &Proof, &Term, &mut Vec<String>) -> Result<()>,
     ) -> Result<()> {
+        let proof = proof.body();
         match &proof.kind {
+            ProofKind::Todo => Err(proof.pos.error("todo is not a proof")),
+            ProofKind::Measured { .. } => Err(proof.pos.error("expected a single proof measure")),
             ProofKind::Close { .. } => visit(self, None, proof, goal, log),
-            ProofKind::Induction { var, cases } => self.induction_cases(
-                var,
-                cases,
-                proof.pos,
-                goal,
-                log,
-                |cx, case, goal, branch| {
+            ProofKind::Induction { .. } | ProofKind::Cases { .. } => {
+                self.induction_cases(proof, goal, log, |cx, case, goal, branch| {
                     visit(cx, Some(&case.constructor), &case.proof, goal, branch)
-                },
-            ),
+                })
+            }
         }
     }
 }

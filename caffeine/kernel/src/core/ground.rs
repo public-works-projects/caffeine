@@ -1,4 +1,4 @@
-//! Bounded refutation of normalized, quantifier-free Core constraints.
+//! Bounded refutation of quantifier-free Core constraints.
 mod datatypes;
 mod search;
 #[cfg(test)]
@@ -67,7 +67,7 @@ impl From<&'static str> for Failure {
     }
 }
 
-/// Facts and goal have already been checked and normalized by replay.
+/// Replay supplies well-sorted ground instances and keeps calls opaque.
 /// Only exhaustion of all branches by sound conflicts proves the goal.
 pub(crate) fn refute(env: &Env, facts: &[Term], goal: &Term) -> Result<(), Failure> {
     let mut budget = Budget(1_000_000);

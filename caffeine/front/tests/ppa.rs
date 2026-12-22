@@ -152,7 +152,11 @@ fn inspect_shows_the_statement_and_induction_context() {
 
 #[test]
 fn induction_needs_every_constructor() {
-    let source = replace_once(AGREEMENT, "Numeral(n) {\n            close\n        }", "");
+    let source = replace_once(
+        AGREEMENT,
+        "Numeral(n) {\n            use eval(Numeral(n), s)\n            use eval(Numeral(n), t)\n            close\n        }",
+        "",
+    );
     let diagnostic = rejected(&source, Some("evalAgree"));
     has(&diagnostic, "missing");
     has(&diagnostic, "Numeral");

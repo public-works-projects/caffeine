@@ -1,5 +1,5 @@
 const keywords = new Set(("constant sort function predicate data def theorem rule trigger show " +
-    "use with close induction forall exists implies if then else unless and or not true false").split(" "));
+    "use with close induction forall exists implies if then else and or not true false").split(" "));
 
 function span(kind, text) {
     const element = document.createElement("span");

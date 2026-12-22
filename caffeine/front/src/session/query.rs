@@ -1,4 +1,6 @@
+mod facts;
 mod ranks;
+mod scope;
 #[cfg(test)]
 mod tests;
 
@@ -19,6 +21,8 @@ pub struct Query {
     pub script: String,
     pub display: String,
     pub aliases: Vec<String>,
+    pub allowed: super::hints::Allowed,
+    pub declaration_origins: Vec<String>,
     pub origins: Vec<String>,
     pub warnings: Vec<String>,
     definitions: BTreeSet<String>,
@@ -44,7 +48,7 @@ impl<'a> CaseScope<'a> {
             labels: requires.iter().map(|(n, _)| n).collect(),
             arm: None,
         };
-        if let ProofKind::Induction { var, cases, .. } = proof
+        if let ProofKind::Induction { var, cases, .. } | ProofKind::Cases { var, cases } = proof
             && let Some(case) = cases
                 .iter()
                 .find(|c| Some(&c.constructor) == goal.case.as_ref())
@@ -95,7 +99,6 @@ impl Query {
         &mut self,
         doc: &Document,
         goal: &Obligation,
-        prefix: &[Decl],
         requires: &[(String, Expr)],
         scope: CaseScope<'_>,
     ) -> Result<(), String> {
@@ -104,7 +107,7 @@ impl Query {
             if let Some(expr) = goal.hypotheses.get(n)
                 && seen.insert(n)
             {
-                let source = hypothesis_binders(requires, prefix, n, expr);
+                let source = hypothesis_binders(requires, n, expr);
                 let key = format!("{}/{n}", goal.theorem);
                 let label = if n.starts_with('$') { "" } else { n };
                 let origin = if label.is_empty() {
@@ -120,57 +123,17 @@ impl Query {
         }
         Ok(())
     }
-
-    fn globals(
-        &mut self,
-        doc: &Document,
-        goal: &Obligation,
-        prefix: &[Decl],
-    ) -> Result<(), String> {
-        for d in prefix {
-            if let Some(expr) = goal.globals.get(&d.name) {
-                let (kind, params, body) = match &d.kind {
-                    DeclKind::Axiom(params, body) => ("Axiom", params, binders(&[], body)),
-                    DeclKind::Theorem {
-                        params,
-                        requires,
-                        goal,
-                        ..
-                    } => {
-                        let body = requires
-                            .iter()
-                            .map(|(_, expr)| expr)
-                            .chain([goal])
-                            .flat_map(|expr| binders(&[], expr))
-                            .collect();
-                        ("Theorem", params, body)
-                    }
-                    _ => continue,
-                };
-                let src = params.iter().cloned().chain(body).collect();
-                let src = align_binders(src, expr);
-                let groups = patterns(doc, &d.name, expr, goal, None)?;
-                self.assert(format!("{kind} {}", d.name), &d.name, &src, &groups, expr);
-            }
-        }
-        Ok(())
-    }
 }
 
-fn hypothesis_binders(
-    requires: &[(String, Expr)],
-    prefix: &[Decl],
-    name: &str,
-    expr: &Expr,
-) -> Vec<Param> {
+fn hypothesis_binders(requires: &[(String, Expr)], name: &str, expr: &Expr) -> Vec<Param> {
     let source = requires
         .iter()
         .find(|(key, _)| key == name)
-        .map(|(_, expr)| binders(prefix, expr))
+        .map(|(_, expr)| binders(expr))
         .unwrap_or_else(|| {
             requires
                 .iter()
-                .flat_map(|(_, expr)| binders(prefix, expr))
+                .flat_map(|(_, expr)| binders(expr))
                 .collect()
         });
     // A normalized substitution can introduce or duplicate binders. In a
@@ -179,7 +142,7 @@ fn hypothesis_binders(
 }
 
 fn align_binders(source: Vec<Param>, expr: &Expr) -> Vec<Param> {
-    if source.len() == binders(&[], expr).len() {
+    if source.len() == binders(expr).len() {
         source
     } else {
         Vec::new()
@@ -200,12 +163,11 @@ fn patterns<'a>(
         .trigger_binders
         .get(key)
         .ok_or("Missing trigger binder scope")?;
-    pattern::prepare(groups, source, expr, goal, arm)
+    pattern::prepare(groups, source, expr, goal, arm, key.contains('/'))
 }
 
 pub fn lower(doc: &Document, goal: &Obligation, limit: u32) -> Result<Query, String> {
     let mut q = Query {
-        reserved: goal.reserved.clone(),
         script: format!("; caffeine-close\n; rlimit {limit}\n"),
         ..Query::default()
     };
@@ -234,13 +196,12 @@ pub fn lower(doc: &Document, goal: &Obligation, limit: u32) -> Result<Query, Str
 }
 
 fn ordinary(doc: &Document, goal: &Obligation, mut q: Query) -> Result<Query, String> {
-    let (idx, d) = doc
+    let d = doc
         .decls
         .iter()
-        .enumerate()
-        .find(|(_, d)| d.name == goal.theorem)
+        .find(|d| d.name == goal.theorem)
         .ok_or("missing theorem")?;
-    let prefix = &doc.decls[..idx];
+
     let DeclKind::Theorem {
         params,
         requires,
@@ -250,16 +211,19 @@ fn ordinary(doc: &Document, goal: &Obligation, mut q: Query) -> Result<Query, St
     else {
         return Err("expected theorem".into());
     };
-    let scope = CaseScope::read(goal, params, requires, &proof.kind);
-    q.declarations(prefix, goal)?;
+    let scope = CaseScope::read(goal, params, requires, &proof.body().kind);
+    let selection = q.select(doc, goal)?;
+    q.reserved = selection.reserved;
+    q.declarations(&selection.declarations, goal)?;
     q.locals(goal, &scope.order);
     if !q.display.is_empty() {
         q.display.push('\n');
     }
     q.display.push_str("theorem {\n");
-    q.globals(doc, goal, prefix)?;
-    q.hypotheses(doc, goal, prefix, requires, scope)?;
-    let source = align_binders(binders(prefix, source_goal), &goal.goal);
+    q.offered(doc, goal, &selection.offered)?;
+    q.instances(goal);
+    q.hypotheses(doc, goal, requires, scope)?;
+    let source = align_binders(binders(source_goal), &goal.goal);
     let neg = Expr::Imp(Box::new(goal.goal.clone()), Box::new(Expr::False));
     q.assert(
         "Negated goal".into(),
@@ -271,7 +235,7 @@ fn ordinary(doc: &Document, goal: &Obligation, mut q: Query) -> Result<Query, St
     q.display.push_str("\n    show false\n}\n");
     if q.uses_definition {
         q.warnings
-            .push("Unexpanded definition calls are uninterpreted in Z3.".into());
+            .push("Only explicit equations constrain definition calls in this query.".into());
     }
     Ok(q)
 }

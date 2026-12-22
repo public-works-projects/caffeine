@@ -15,9 +15,9 @@ CLI = args.cli
 EXAMPLES = Path("examples")
 
 
-def inspect(text):
+def inspect(text, *options):
     result = subprocess.run(
-        [CLI, "inspect", "-", "--stage", "json"],
+        [CLI, "inspect", "-", "--stage", "json", *options],
         input=text, capture_output=True, text=True, timeout=30,
     )
     assert result.returncode == 0, (text, result.stderr)
@@ -29,20 +29,17 @@ def check_copies(case):
     assert [s["name"] for s in captures] == ["Parsed", "Asserted", "Returned"]
     for snap in captures:
         assert "error" not in snap, snap
-        for mode in ("ordered", "compact"):
-            source = snap[mode]
-            reopened = inspect(source)
-            assert not reopened["checked"] and not reopened["proposal"], source
-            page, = reopened["cases"]
-            assert page["snapshots"], (source, page)
-            parsed = page["snapshots"][0]
-            assert "error" not in parsed, (source, parsed)
-            if mode == "ordered":
-                assert json.loads(parsed["raw"]) == json.loads(snap["raw"]), (
-                    case["name"], snap["name"], source, parsed["ordered"]
-                )
-            else:
-                assert parsed[mode] == source, (source, parsed[mode])
+        assert "compact" not in snap and "compact_error" not in snap, snap
+        source = snap["ordered"]
+        reopened = inspect(source, "--rlimit", "5000")
+        assert not reopened["checked"] and not reopened["proposal"], source
+        page, = reopened["cases"]
+        assert page["snapshots"], (source, page)
+        parsed = page["snapshots"][0]
+        assert "error" not in parsed, (source, parsed)
+        assert json.loads(parsed["raw"]) == json.loads(snap["raw"]), (
+            case["name"], snap["name"], source, parsed["ordered"]
+        )
 
 
 def example(name):
@@ -56,37 +53,35 @@ def guided():
     direct, = twice["cases"]
     var, num, binary = agreement["cases"]
     first, second = adjunction["cases"]
-    assert num["checked"] and not num["solver"] and not num["snapshots"]
-    assert num["solver_result"] is None and num["event_kinds"] == []
-    assert "der" in var["event_kinds"] and "skolem" in binary["event_kinds"]
+    assert agreement["proposal"] and not agreement["checked"]
+    assert [len(c["lines"]) for c in agreement["cases"]] == [4, 2, 8]
+    assert [len(c["preview_effects"]) for c in agreement["cases"]] == [4, 2, 8]
     assert not second["checked"] and second["dependencies"] == ["unit"]
     assert "Requested · step(f(a))" in direct["observations"]
-    assert "Equality elimination · h · x ↦ v" in var["observations"]
-    for solver, proof in [("x!0", "xa"), ("x!1", "xb")]:
-        assert f"{solver} ↦ {proof} · proposed witness" in binary["aliases"]
-    changes = binary["snapshots"][2]["changes"]
-    assert any("Quantifier h" in line and "trigger groups · 4" in line for line in changes)
-    assert any("Symbol x!0" in line and "fact 2" in line and "fact 3" in line for line in changes)
-    assert len(binary["preview_effects"]) == 4 and not binary["effects"]
-    automatic, = inspect(example("automatic"))["cases"]
-    assert automatic["solver"] == "Z3 thinks the goal can fail"
-    for case in [direct, var, binary, first, second, automatic]:
+    assert not binary["unused_allows"] and binary["untranslatable_events"]
+    assert "data AExp" in binary["query"]
+    assert "(declare-datatypes" in binary["smt"]
+    assert "(declare-sort AExp" not in binary["smt"]
+    assert all("data AExp" in snap["ordered"] for snap in binary["snapshots"])
+    automatic, = inspect(example("automatic"), "--rlimit", "3000")["cases"]
+    assert automatic["solver"] == "Z3 could not decide"
+    for case in [direct, var, num, binary, first, second, automatic]:
         assert not case["checked"] and case["solver"]
-        answer = "sat" if case is automatic else "unsat"
-        assert case["solver_result"] == {"answer": answer, "reason_unknown": None}
+        answer = "unknown" if case is automatic else "unsat"
+        assert case["solver_result"]["answer"] == answer
         assert len(case["event_kinds"]) == len(case["events"]) == len(case["observations"])
         assert case["query"] and "(assert " not in case["query"]
         check_copies(case)
     extra = example("twice").replace("sort A", "sort A\nconstant unused: A // unused")
     other, = inspect(extra)["cases"]
     for a, b in zip(direct["snapshots"], other["snapshots"], strict=True):
-        for key in ["raw", "ordered", "compact"]:
+        for key in ["raw", "ordered"]:
             assert a[key] == b[key], key
 
 
     return {
         "twice": {"Direct": direct},
-        "evalAgree": {"VarRef": var, "Binary": binary},
+        "evalAgree": {"VarRef": var, "Numeral": num, "Binary": binary},
         "automatic": {"Direct": automatic},
         "adjunction": {"unit": first, "alphaMonotone": second},
     }
@@ -98,15 +93,22 @@ def preprocessing_examples(runs):
     for name, cases in runs.items():
         directory = root / name
         source = EXAMPLES / (name + ".open.caf")
-        expected[directory / "trace.txt"] = subprocess.check_output(
-            [CLI, "inspect", source, "--stage", "preprocessing"], timeout=30
+        options = ["--rlimit", "3000"] if name == "automatic" else []
+        trace = subprocess.check_output(
+            [CLI, "inspect", source, "--stage", "preprocessing", *options], timeout=30
         )
+        if name == "evalAgree":
+            starts = [trace.index(f"{name} / {label}\n".encode()) for label in cases]
+            assert starts[0] == 0 and starts == sorted(starts)
+            for label, start, stop in zip(cases, starts, starts[1:] + [len(trace)], strict=True):
+                expected[directory / label / "trace.txt"] = trace[start:stop]
+        else:
+            expected[directory / "trace.txt"] = trace
         for label, case in cases.items():
             for index, snap in enumerate(case["snapshots"]):
                 stage = snap["name"].lower()
-                for mode in ("ordered", "compact"):
-                    path = directory / label / f"{index}-{stage}-{mode}.caf"
-                    expected[path] = snap[mode].encode()
+                path = directory / label / f"{index}-{stage}-ordered.caf"
+                expected[path] = snap["ordered"].encode()
     for path, content in expected.items():
         if args.write_examples:
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -142,4 +144,4 @@ theorem t(a: A) {
 if __name__ == "__main__":
     preprocessing_examples(guided())
     generated_symbols()
-    print("Copy checks passed for six example queries and two generated-symbol cases")
+    print("Copy checks passed for seven example queries and two generated-symbol cases")

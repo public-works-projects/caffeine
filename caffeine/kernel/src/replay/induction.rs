@@ -3,23 +3,30 @@
 //! specializations of the property at immediate fields of the same datatype.
 use super::Context;
 use crate::core::Term;
-use crate::syntax::{Case, Constructor, Expr, Pos};
+use crate::syntax::{Case, Constructor, Expr, Pos, Proof, ProofKind};
 use crate::{Names, Result};
 use std::collections::BTreeMap;
 
 impl Context<'_> {
     pub(super) fn induction_cases(
         &self,
-        var: &str,
-        cases: &[Case],
-        pos: Pos,
+        proof: &Proof,
         goal: &Term,
         log: &mut Vec<String>,
         mut visit: impl FnMut(&Self, &Case, &Term, &mut Vec<String>) -> Result<()>,
     ) -> Result<()> {
-        let (sort, constructors) = self.induction_datatype(var, pos)?;
-        let property = self.induction_property(var, goal);
-        log.push(format!("induction property on {var} : {property}"));
+        let (var, cases, property) = match &proof.kind {
+            ProofKind::Induction { var, cases } => {
+                (var, cases, Some(self.induction_property(var, goal)))
+            }
+            ProofKind::Cases { var, cases } => (var, cases, None),
+            _ => return Err(proof.pos.error("expected case analysis or induction")),
+        };
+        let (sort, constructors) = self.induction_datatype(var, proof.pos)?;
+        match &property {
+            Some(property) => log.push(format!("induction property on {var} : {property}")),
+            None => log.push(format!("cases on {var}")),
+        }
         let mut seen = Names::new();
         for case in cases {
             let label = &case.constructor;
@@ -35,7 +42,7 @@ impl Context<'_> {
             }
             let mut branch = vec![];
             let result = self
-                .case_context(case, ctor, var, goal, &property, &mut branch)
+                .case_context(case, ctor, var, goal, property.as_ref(), &mut branch)
                 .and_then(|(cx, case_goal)| visit(&cx, case, &case_goal, &mut branch));
             result.map_err(|mut e| {
                 e.message = format!("case {label}: {}\n  {}", e.message, branch.join("\n  "));
@@ -51,7 +58,7 @@ impl Context<'_> {
         }
         for ctor in constructors {
             if !seen.contains(&ctor.name) {
-                return Err(pos.error(format!(
+                return Err(proof.pos.error(format!(
                     "missing case '{}' in induction on {var}",
                     ctor.name
                 )));
@@ -92,7 +99,7 @@ impl Context<'_> {
         ctor: &Constructor,
         var: &str,
         goal: &Term,
-        property: &Term,
+        property: Option<&Term>,
         log: &mut Vec<String>,
     ) -> Result<(Self, Term)> {
         let sort = &self.locals[var];
@@ -107,18 +114,30 @@ impl Context<'_> {
         let mut cx = self.clone();
         let mut args = vec![];
         let mut children = vec![];
+        let mut case_fields = vec![];
         for (field, ty) in case.fields.iter().zip(&ctor.fields) {
             cx.fresh(field, pos)?;
             cx.locals.insert(field.clone(), ty.clone());
             let arg = Expr::Name(field.clone());
-            if ty == sort {
-                children.push(self.theory.env.lower(&arg, &cx.locals, pos)?);
+            let is_child = property.is_some() && ty == sort;
+            let is_measured = cx.group.is_some() && self.theory.env.constructors(ty).is_some();
+            if is_child || is_measured {
+                let field = self.theory.env.lower(&arg, &cx.locals, pos)?;
+                if is_child {
+                    children.push(field.clone());
+                }
+                if is_measured {
+                    case_fields.push(field);
+                }
             }
             args.push(arg);
         }
         cx.locals.remove(var);
         let pattern = Expr::App(ctor.name.clone(), args);
         let instance = self.theory.env.lower(&pattern, &cx.locals, pos)?;
+        if let Some(group) = &mut cx.group {
+            group.case(var, &case.constructor, instance.clone(), case_fields);
+        }
         let replace = BTreeMap::from([(var.to_string(), instance)]);
         let case_goal = goal.subst(&replace);
         case_goal.require_size(0, pos)?;
@@ -127,6 +146,20 @@ impl Context<'_> {
             h.require_size(0, pos)?;
             log.push(format!("assume {name} : {h}"));
         }
+        cx.case_hypotheses(case, var, property, children, log)?;
+        log.push(format!("goal {case_goal}"));
+        Ok((cx, case_goal))
+    }
+
+    fn case_hypotheses(
+        &mut self,
+        case: &Case,
+        var: &str,
+        property: Option<&Term>,
+        children: Vec<Term>,
+        log: &mut Vec<String>,
+    ) -> Result<()> {
+        let pos = case.pos;
         if children.len() != case.hypotheses.len() {
             return Err(pos.error(format!(
                 "expected {} induction hypotheses for the recursive children, found {}",
@@ -135,13 +168,17 @@ impl Context<'_> {
             )));
         }
         for (child, name) in children.into_iter().zip(&case.hypotheses) {
-            cx.fresh(name, pos)?;
-            let ih = property.subst(&BTreeMap::from([(var.to_string(), child.clone())]));
+            self.fresh(name, pos)?;
+            if let Some(group) = &self.group {
+                group.induction_child(&child, pos)?;
+            }
+            let ih = property
+                .expect("induction property for recursive children")
+                .subst(&BTreeMap::from([(var.to_string(), child.clone())]));
             ih.require_size(0, pos)?;
             log.push(format!("{name} for child {child} : {ih}"));
-            cx.proofs.insert(name.clone(), ih);
+            self.proofs.insert(name.clone(), ih);
         }
-        log.push(format!("goal {case_goal}"));
-        Ok((cx, case_goal))
+        Ok(())
     }
 }

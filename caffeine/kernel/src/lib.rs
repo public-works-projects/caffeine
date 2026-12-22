@@ -1,15 +1,27 @@
 //! Independent checking of a closed, ordered sequence of Caffeine declarations.
 #![forbid(unsafe_code)]
 
+mod admission;
+mod checking;
+mod components;
 mod core;
+mod declaration_groups;
 mod diagnostics;
+mod groups;
+mod obligation;
 mod replay;
 pub mod syntax;
+pub mod termination;
 
+pub use checking::{check, check_detailed, close_cases, termination_rows};
+pub use components::components;
+pub(crate) use declaration_groups::declaration_groups;
 pub use diagnostics::{CheckFailure, GroundAssignment, GroundValue, OpenGoal};
+pub use groups::CallRow;
+pub use obligation::{CloseCase, Obligation};
 
 use crate::core::{Env, Locals, Term};
-use crate::syntax::{Decl, DeclKind, Error, Expr, Param, Pos};
+use crate::syntax::{Error, Expr, Param, Pos};
 use std::collections::{BTreeMap, BTreeSet};
 
 type Result<T> = std::result::Result<T, Error>;
@@ -27,34 +39,6 @@ pub struct Report {
     pub obligations: Vec<String>,
 }
 
-/// An open sequent for untrusted discovery. It never counts as a proof.
-#[derive(Clone, Debug)]
-pub struct Obligation {
-    pub theorem: String,
-    pub case: Option<String>,
-    pub locals: BTreeMap<String, String>,
-    pub globals: BTreeMap<String, Expr>,
-    pub hypotheses: BTreeMap<String, Expr>,
-    pub goal: Expr,
-    pub original: String,
-    pub signatures: BTreeMap<String, (Vec<String>, String)>,
-    /// Visible names that a generated binder or proof label must avoid.
-    pub reserved: BTreeSet<String>,
-}
-
-/// Inspection of the original case and its submitted ground proof.
-/// These reports are display artifacts and carry no authority during replay.
-#[derive(Clone, Debug)]
-pub struct CloseCase {
-    pub goal: Obligation,
-    pub open: Option<String>,
-    pub steps: Vec<String>,
-    /// Ground facts and local witnesses contributed by each validated use.
-    pub effects: Vec<String>,
-    /// Local premises that the ground checker skips because they contain quantifiers.
-    pub omitted: Vec<String>,
-}
-
 struct Fact {
     statement: Term,
     // None marks an axiom. A theorem may have an empty set of premises.
@@ -65,6 +49,7 @@ struct Fact {
 struct Theory {
     env: Env,
     facts: BTreeMap<String, Fact>,
+    definitions: BTreeMap<String, Vec<String>>,
 }
 
 impl Theory {
@@ -139,138 +124,9 @@ impl Theory {
         }
         Ok(t)
     }
-
-    fn check_declaration_names(&self, d: &Decl) -> Result<()> {
-        if self.known(&d.name) {
-            return Err(d.pos.error(format!("duplicate declaration '{}'", d.name)));
-        }
-        if let DeclKind::Data(constructors) = &d.kind {
-            for c in constructors {
-                if self.facts.contains_key(&c.name) {
-                    return Err(d.pos.error(format!("duplicate declaration '{}'", c.name)));
-                }
-            }
-        }
-        Ok(())
-    }
-
-    fn declare(&mut self, d: &Decl) -> CheckResult<Option<Report>> {
-        self.check_declaration_names(d)?;
-        let fact = match &d.kind {
-            DeclKind::Axiom(params, formula) => {
-                let locals = self.context(params, d.pos)?;
-                let body = self.formula(formula, &locals, d.pos)?;
-                Fact {
-                    statement: close(params, body, d.pos)?,
-                    premises: None,
-                }
-            }
-            DeclKind::Theorem {
-                params,
-                requires,
-                goal,
-                proof,
-            } => {
-                // The current theorem is deliberately absent until its proof checks.
-                let checked = replay::check(self, d, params, requires, goal, proof)?;
-                let reserved = self.reporting_names(&d.name);
-                let (axioms, dependencies) = self.dependencies(&checked.direct, &reserved);
-                let report = Report {
-                    name: d.name.clone(),
-                    statement: checked.statement.display_in(&reserved).to_string(),
-                    direct: checked.direct.iter().cloned().collect(),
-                    axioms,
-                    dependencies,
-                    obligations: checked.obligations,
-                };
-                self.facts.insert(
-                    d.name.clone(),
-                    Fact {
-                        statement: checked.statement,
-                        premises: Some(checked.direct),
-                    },
-                );
-                return Ok(Some(report));
-            }
-            _ => {
-                self.env.declare(d)?;
-                return Ok(None);
-            }
-        };
-        self.facts.insert(d.name.clone(), fact);
-        Ok(None)
-    }
 }
 
 fn close(params: &[Param], body: Term, pos: Pos) -> Result<Term> {
     body.require_size(params.len(), pos)?;
     Ok(params.iter().rev().fold(body, |t, p| Term::forall(p, t)))
-}
-
-/// Check all declarations or the prefix ending with the selected theorem.
-/// The caller must still parse the entire document.
-pub fn check(declarations: &[Decl], selected: Option<&str>) -> Result<Vec<Report>> {
-    check_detailed(declarations, selected).map_err(CheckFailure::into_error)
-}
-
-/// Check the same prefix as [`check`], with structured failure information.
-pub fn check_detailed(declarations: &[Decl], selected: Option<&str>) -> CheckResult<Vec<Report>> {
-    let mut theory = Theory::default();
-    let mut reports = vec![];
-    for d in declarations {
-        let report = theory
-            .declare(d)
-            .map_err(|failure| failure.in_declaration(&d.name))?;
-        if selected == Some(&d.name) {
-            return match report {
-                Some(report) => Ok(vec![report]),
-                None => Err(d.pos.error(format!("'{}' is not a theorem", d.name)).into()),
-            };
-        }
-        if let Some(report) = report {
-            reports.push(report);
-        }
-    }
-    let start = Pos { line: 1, column: 1 };
-    if let Some(name) = selected {
-        return Err(start.error(format!("unknown theorem '{name}'")).into());
-    }
-    if reports.is_empty() {
-        return Err(start.error("no theorems to check").into());
-    }
-    Ok(reports)
-}
-
-/// A checked prefix and typed target cases, with independent close status.
-/// An incomplete proof is reported as open. Invalid scopes, sorts, induction
-/// cases or use lines return an error. The target theorem is never assumed.
-pub fn close_cases(declarations: &[Decl], selected: &str) -> Result<Vec<CloseCase>> {
-    with_target(declarations, selected, replay::collect_cases)
-}
-
-fn with_target<T>(
-    declarations: &[Decl],
-    selected: &str,
-    collect: impl FnOnce(&Theory, &Decl) -> Result<Vec<T>>,
-) -> Result<Vec<T>> {
-    let mut theory = Theory::default();
-    for decl in declarations {
-        let err_context = |mut err: Error| {
-            err.message = format!("in '{}': {}", decl.name, err.message);
-            err
-        };
-        if decl.name == selected {
-            if theory.known(&decl.name) {
-                return Err(decl
-                    .pos
-                    .error(format!("duplicate declaration '{}'", decl.name)));
-            }
-            return collect(&theory, decl).map_err(err_context);
-        }
-        theory
-            .declare(decl)
-            .map_err(CheckFailure::into_error)
-            .map_err(err_context)?;
-    }
-    Err(Pos { line: 1, column: 1 }.error(format!("unknown theorem '{selected}'")))
 }
