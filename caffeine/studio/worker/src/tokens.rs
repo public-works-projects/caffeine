@@ -118,7 +118,8 @@ mod tests {
 
     #[test]
     fn names_are_coloured_when_the_text_parses() {
-        let found = kinds("// 𝔸\nsort A\npredicate P(A)\nrule r(x: A) {\n    P(x)\n}\n");
+        let found =
+            kinds("// 𝔸\nsort A\npredicate P(A)\nspec r(x: A) {\n    P(x)\n}\npostulate r\n");
         let expect = [
             (0, 0, 4, "comment"),
             (1, 0, 4, "keyword"),
@@ -132,6 +133,8 @@ mod tests {
             (3, 10, 1, "sort"),
             (4, 4, 1, "function"),
             (4, 6, 1, "parameter"),
+            (6, 0, 9, "keyword"),
+            (6, 10, 1, "rule"),
         ];
         let expect: Vec<_> = expect
             .iter()
@@ -173,7 +176,7 @@ mod tests {
 
     #[test]
     fn keywords_survive_text_that_does_not_parse() {
-        let found = kinds("sort A\nrule r(x: A) {\n    P(x) implies 12\n");
+        let found = kinds("sort A\nspec r(x: A) {\n    P(x) implies 12\n");
         let kinds: Vec<&str> = found.iter().map(|t| t.3.as_str()).collect();
         assert_eq!(kinds, ["keyword", "keyword", "keyword", "number"]);
     }
