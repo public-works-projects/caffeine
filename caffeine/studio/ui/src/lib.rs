@@ -6,11 +6,14 @@
 
 mod answer;
 mod area;
+mod cases;
 mod commands;
+mod controls;
 mod document;
 mod editor;
 mod layout;
 mod module;
+mod readout;
 mod reply;
 mod skin;
 mod solver;

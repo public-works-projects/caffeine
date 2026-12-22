@@ -1,0 +1,120 @@
+//! What the views of the solver's cases share: which case a view shows, and
+//! the lines that say where the data stands. Each view keeps its own choice.
+
+use gpui_kit::{component::ActiveTheme, prelude::*, *};
+use serde_json::{Value, json};
+
+use crate::{
+    document::{CheckState, Discovery, Document},
+    suggestion::Case,
+};
+
+/// The case a view was last told to show. Empty until the user picks one.
+#[derive(Clone, Default)]
+pub struct Choice {
+    theorem: String,
+    name: String,
+}
+
+impl Choice {
+    pub fn of(case: &Case) -> Self {
+        Self {
+            theorem: case.theorem.clone(),
+            name: case.name.clone(),
+        }
+    }
+
+    pub fn restore(saved: &Value) -> Self {
+        let text = |key: &str| saved[key].as_str().unwrap_or_default().to_owned();
+        Self {
+            theorem: text("theorem"),
+            name: text("name"),
+        }
+    }
+
+    pub fn save(&self) -> Value {
+        json!({ "theorem": self.theorem, "name": self.name })
+    }
+
+    /// The chosen case if the reply still has it; otherwise the first case
+    /// that is not checked, or failing that the first case.
+    pub fn pick<'a>(&self, cases: &'a [Case]) -> Option<&'a Case> {
+        let chosen = |case: &&Case| case.theorem == self.theorem && case.name == self.name;
+        (cases.iter().find(chosen))
+            .or_else(|| cases.iter().find(|case| !case.checked))
+            .or_else(|| cases.first())
+    }
+}
+
+pub fn label(case: &Case) -> String {
+    format!("{} / {}", case.theorem, case.name)
+}
+
+#[derive(Clone, Copy)]
+pub enum Tone {
+    Plain,
+    Muted,
+    Warning,
+    Danger,
+}
+
+pub type Notes = Vec<(String, Tone)>;
+
+/// Where the solver's data stands for the current text: being asked for,
+/// failed, missing, or left over from an older text.
+pub fn standing(document: &Document) -> Notes {
+    let mut notes = Notes::new();
+    match (document.discovery(), document.state()) {
+        (Discovery::Pending, _) => notes.push(("Asking Z3…".to_owned(), Tone::Muted)),
+        (Discovery::Failed(message), _) => notes.push((format!("Z3: {message}"), Tone::Danger)),
+        (Discovery::Answered(_), _) => {}
+        (Discovery::Idle, CheckState::Pending) => notes.push(("Checking…".to_owned(), Tone::Muted)),
+        (Discovery::Idle, CheckState::Failed(message)) => {
+            notes.push((format!("Checker unavailable: {message}"), Tone::Danger));
+        }
+        (Discovery::Idle, CheckState::Answered(_)) => {
+            notes.push(("Z3 has not been asked.".to_owned(), Tone::Muted));
+        }
+    }
+    let Some(observed) = document.observed() else {
+        notes.push(("No data.".to_owned(), Tone::Muted));
+        return notes;
+    };
+    if observed.stale {
+        notes.push(("stale: from an older text".to_owned(), Tone::Warning));
+    }
+    if let Some(error) = &observed.reply.error {
+        notes.push((error.clone(), Tone::Danger));
+    } else if observed.reply.cases.is_empty() {
+        notes.push(("The reply has no cases.".to_owned(), Tone::Muted));
+    }
+    if observed.reply.solver_failed {
+        let failed = "The solver failed and was discarded.";
+        notes.push((failed.to_owned(), Tone::Danger));
+    }
+    notes
+}
+
+/// A tight block of notes, one per line.
+pub fn block(notes: Notes, cx: &App) -> Div {
+    let theme = cx.theme();
+    let lines = notes.into_iter().map(|(text, tone)| {
+        let color = match tone {
+            Tone::Plain => theme.foreground,
+            Tone::Muted => theme.muted_foreground,
+            Tone::Warning => theme.warning,
+            Tone::Danger => theme.danger,
+        };
+        div().text_color(color).child(text)
+    });
+    div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .px_2()
+        .py_1()
+        .text_xs()
+        .border_b_1()
+        .border_color(theme.border)
+        .children(lines)
+}
