@@ -7,7 +7,7 @@ function(caffeine_wasm_bridge)
     set(native "${CMAKE_CURRENT_FUNCTION_LIST_DIR}")
     add_library(caffeine_native STATIC
         "${native}/shim.cpp" "${native}/close.cpp" "${native}/snapshot.cpp"
-        "${native}/snapshot_datatypes.cpp"
+        "${native}/snapshot_datatypes.cpp" "${native}/typed_events.cpp"
         "${BRIDGE}/sources/caffeine-z3/src/lib.rs.cc")
     target_include_directories(caffeine_native PRIVATE "${BRIDGE}/include" "${BRIDGE}/crate")
     target_link_libraries(caffeine_native PRIVATE z3_common)
