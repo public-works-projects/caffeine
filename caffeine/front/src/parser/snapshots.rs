@@ -25,7 +25,7 @@ pub(super) fn candidate(tokens: &[Token<'_>]) -> bool {
         && !tokens[..theorem].iter().any(|t| {
             matches!(
                 t.kind,
-                Kind::Word("data" | "def" | "rule" | "spec" | "proof" | "postulate" | "todo")
+                Kind::Word("def" | "rule" | "spec" | "proof" | "postulate" | "todo")
             )
         })
 }
@@ -47,19 +47,25 @@ pub(super) fn attach(document: &mut Document, source: &str) {
         || !params.is_empty()
         || !matches!(goal, Expr::False)
         || !matches!(&proof.kind, ProofKind::Close { uses, complete: false } if uses.is_empty())
-        || !prefix
-            .iter()
-            .all(|decl| matches!(decl.kind, DeclKind::Sort | DeclKind::Function(..)))
+        || !prefix.iter().all(|decl| {
+            matches!(
+                decl.kind,
+                DeclKind::Sort | DeclKind::Function(..) | DeclKind::Data(_)
+            )
+        })
     {
         return;
     }
 
+    let mut forbidden = BTreeSet::from(["Bool", "Int"]);
+    for decl in prefix {
+        forbidden.insert(&decl.name);
+        if let DeclKind::Data(constructors) = &decl.kind {
+            forbidden.extend(constructors.iter().map(|ctor| ctor.name.as_str()));
+        }
+    }
     let mut renamer = Binders {
-        forbidden: prefix
-            .iter()
-            .map(|decl| decl.name.as_str())
-            .chain(["Bool", "Int"])
-            .collect(),
+        forbidden,
         active: Vec::new(),
         next: 0,
     };

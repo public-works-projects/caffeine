@@ -2,6 +2,7 @@ use super::{insert, parse};
 use caffeine_kernel::syntax::{DeclKind, Expr, ProofKind};
 
 mod copies;
+mod native_snapshots;
 mod redesign;
 
 fn named(name: &str) -> Expr {

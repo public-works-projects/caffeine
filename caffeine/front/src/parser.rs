@@ -65,12 +65,18 @@ pub fn parse(source: &str) -> Result<Document, Error> {
         index: 0,
         depth: 0,
         parens: 0,
+        snapshot_preamble: lossless_snapshot,
         document: Document::default(),
         scalars: scalar::Scalars::default(),
     };
     specs::read_file(&mut parser)?;
     if lossless_snapshot {
         snapshots::attach(&mut parser.document, source);
+        if parser.document.snapshot.is_none() {
+            return Err(parser
+                .pos()
+                .error("snapshot requires an anonymous open theorem"));
+        }
     }
     parser.document.synthetic_decls = parser.scalars.declare(&mut parser.document.decls);
     crate::elaborate::prepare(&mut parser.document)?;
@@ -83,6 +89,7 @@ struct Parser<'a> {
     index: usize,
     depth: usize,
     parens: usize,
+    snapshot_preamble: bool,
     document: Document,
     scalars: scalar::Scalars,
 }
