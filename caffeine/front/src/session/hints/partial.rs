@@ -22,7 +22,7 @@ pub(super) fn requested(hints: &mut Candidates<'_>, trace: &[Evidence<'_>], sear
         } else {
             let terms = item.terms.iter().collect::<Vec<_>>();
             if let Some(args) = hints.translate(&terms) {
-                hints.specialize(item.fact, arity, &args, vec![item.index], search);
+                hints.specialize(item.fact, &args, vec![item.index], search);
             } else {
                 unresolved.push(item);
             }
@@ -70,24 +70,21 @@ fn try_choices(
     choices: Vec<Vec<String>>,
     search: &mut Search,
 ) {
-    let arity = choices.len();
-    let mut tuples = vec![String::new()];
+    let mut tuples = vec![Vec::new()];
     for alternatives in choices {
         tuples = tuples
             .into_iter()
             .flat_map(|prefix| {
                 alternatives.iter().map(move |arg| {
-                    if prefix.is_empty() {
-                        arg.clone()
-                    } else {
-                        format!("{prefix}, {arg}")
-                    }
+                    let mut tuple = prefix.clone();
+                    tuple.push(arg.clone());
+                    tuple
                 })
             })
             .take(MAX_TUPLE_TRIALS)
             .collect();
     }
     for args in tuples {
-        hints.specialize(fact, arity, &args, vec![], search);
+        hints.specialize(fact, &args, vec![], search);
     }
 }

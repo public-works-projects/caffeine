@@ -59,9 +59,10 @@ fn empty_and_invalid_invocations_report_usage_on_stderr() {
 fn selected_proof_leaves_later_open_untouched() {
     let source = r#"
 sort A
-theorem earlier(a: A) { show a = a
-    close }
-theorem later(a: A) { show a = a }
+spec earlier(a: A) { show a = a }
+proof earlier { close }
+spec later(a: A) { show a = a }
+proof later {}
 "#;
     let output = run(&["prove", "-", "earlier"], Some(source));
     assert!(output.status.success(), "{output:?}");

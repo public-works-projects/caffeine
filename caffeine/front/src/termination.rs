@@ -1,8 +1,9 @@
 //! Diagnostics and on-demand search. Only the kernel checks certificates.
+mod edits;
 mod search;
 use crate::{elaborate, parser::Document};
 use caffeine_kernel::{
-    CallRow,
+    CallRow, check,
     syntax::{Decl, DeclKind, Expr, Level, Measure, Param, ProofKind},
     termination::Relation,
     termination_rows,
@@ -20,7 +21,17 @@ pub(crate) fn proofs(doc: &Document) -> Vec<&Decl> {
         .collect()
 }
 
-pub(crate) fn attach(doc: &Document, value: &mut Value, search: bool) {
+pub(crate) fn attach(doc: &Document, value: &mut Value) {
+    attach_groups(doc, value, None);
+}
+
+pub(crate) fn attach_source(doc: &Document, source: &str, value: &mut Value) {
+    let mut edits = edits::Proposals::new(doc, source);
+    attach_groups(doc, value, Some(&mut edits));
+    edits.finish(value);
+}
+
+fn attach_groups(doc: &Document, value: &mut Value, mut edits: Option<&mut edits::Proposals<'_>>) {
     let proofs = proofs(doc);
     let data: BTreeSet<_> = doc
         .decls
@@ -35,7 +46,7 @@ pub(crate) fn attach(doc: &Document, value: &mut Value, search: bool) {
         if members.len() == 1 && !recursive(first) {
             continue;
         }
-        groups.push(inspect(doc, &members, &data, search));
+        groups.push(inspect(doc, &members, &data, edits.as_deref_mut()));
     }
     value["groups"] = json!(groups);
     value["partial_definitions"] = json!(
@@ -52,7 +63,12 @@ fn recursive(d: &Decl) -> bool {
         || elaborate::globals(d).iter().any(|item| item.name == d.name)
 }
 
-fn inspect(doc: &Document, members: &[&Decl], data: &BTreeSet<&str>, search: bool) -> Value {
+fn inspect(
+    doc: &Document,
+    members: &[&Decl],
+    data: &BTreeSet<&str>,
+    edits: Option<&mut edits::Proposals<'_>>,
+) -> Value {
     let names: Vec<_> = members.iter().map(|d| d.name.as_str()).collect();
     let params: Vec<_> = members
         .iter()
@@ -68,14 +84,26 @@ fn inspect(doc: &Document, members: &[&Decl], data: &BTreeSet<&str>, search: boo
         .collect();
     let mut result =
         json!({"members":names,"parameters":labels,"rows":null,"error":null,"proposal":null});
+    let checked = edits
+        .as_ref()
+        .is_some_and(|p| p.all_checked || check(&doc.decls, Some(names[0])).is_ok());
+    if edits.is_some() {
+        result["checked"] = json!(checked);
+        result["proposal_source"] = Value::Null;
+    }
     match termination_rows(&doc.decls, names[0]) {
         Err(e) => {
             result["error"] = json!({"line":e.pos.line,"column":e.pos.column,"message":e.message})
         }
         Ok(rows) => {
             result["rows"] = json!(rows.iter().map(row_json).collect::<Vec<_>>());
-            if search && !rows.is_empty() {
-                result["proposal"] = json!(proposal(&names, &params, data, rows));
+            if let Some(edits) = edits
+                && !checked
+                && !rows.is_empty()
+                && let Some(lines) = proposal(&names, &params, data, rows)
+            {
+                result["proposal_source"] = json!(edits.group(doc, &lines));
+                result["proposal"] = json!(lines);
             }
         }
     }

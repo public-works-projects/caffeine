@@ -18,20 +18,20 @@ pub(super) fn read(text: &str) -> Result<Read, String> {
     }
     let text = layout::join(text)?;
     let (start, _) = text
-        .match_indices("theorem {")
+        .match_indices("spec {")
         .find(|(i, _)| *i == 0 || text.as_bytes()[i - 1] == b'\n')
-        .ok_or("expected an anonymous snapshot theorem")?;
+        .ok_or("expected an anonymous snapshot spec")?;
     let (declarations, body) = text.split_at(start);
     Ok(Read {
         signature: Signature::read(declarations)?,
-        facts: theorem(body)?,
+        facts: anonymous_spec(body)?,
     })
 }
 
-fn theorem(text: &str) -> Result<Vec<Expr>, String> {
+fn anonymous_spec(text: &str) -> Result<Vec<Expr>, String> {
     let mut lines = text.lines();
-    if lines.next() != Some("theorem {") {
-        return Err("expected an anonymous snapshot theorem".into());
+    if lines.next() != Some("spec {") {
+        return Err("expected an anonymous snapshot spec".into());
     }
     let mut facts = Vec::new();
     while let Some(line) = lines.next() {
@@ -45,8 +45,8 @@ fn theorem(text: &str) -> Result<Vec<Expr>, String> {
             }
             return Err("unexpected text after snapshot goal".into());
         }
-        let fact = if line.starts_with("rule ") {
-            rule(line, &mut lines)?
+        let fact = if line.split_whitespace().next() == Some("spec") {
+            named_spec(line, &mut lines)?
         } else {
             formula(line, &[])?
         };
@@ -62,9 +62,9 @@ fn formula(line: &str, scope: &[Binder]) -> Result<Expr, String> {
     Ok(expression)
 }
 
-fn rule(line: &str, lines: &mut Lines<'_>) -> Result<Expr, String> {
+fn named_spec(line: &str, lines: &mut Lines<'_>) -> Result<Expr, String> {
     let mut tokens = Tokens::read(line)?;
-    tokens.need("rule")?;
+    tokens.need("spec")?;
     let label = tokens.name()?.to_owned();
     tokens.need("(")?;
     let binders = tokens.binders()?;
@@ -75,7 +75,7 @@ fn rule(line: &str, lines: &mut Lines<'_>) -> Result<Expr, String> {
     tokens.metadata(&scope, &mut head)?;
     tokens.need("{")?;
     tokens.finish()?;
-    let body = formula(lines.next().ok_or("missing rule body")?, &scope)?;
+    let body = formula(lines.next().ok_or("missing spec body")?, &scope)?;
     for line in lines {
         let mut atoms = Tokens::read(line)?;
         match atoms.next()? {
@@ -92,11 +92,11 @@ fn rule(line: &str, lines: &mut Lines<'_>) -> Result<Expr, String> {
                 atoms.finish()?;
                 return Ok(Expr::Quant(Box::new(Quant { head, body })));
             }
-            _ => return Err("expected a trigger, no_pattern or rule close".into()),
+            _ => return Err("expected a trigger, no_pattern or spec close".into()),
         }
         atoms.finish()?;
     }
-    Err("unclosed snapshot rule".into())
+    Err("unclosed snapshot spec".into())
 }
 
 fn new_head(universal: bool, binders: Vec<Binder>) -> Head {

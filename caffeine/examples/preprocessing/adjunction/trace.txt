@@ -3,7 +3,7 @@ Open
 [Submitted proof]
 The ground facts still allow the goal to be false. Ground assignments include leL(x, gamma(alpha(x))) is false. The source goal remains open. Unexpanded calls are treated as opaque.
 [Names]
-allow toRight at line 22 · toRight · binder x → x_
+allow toRight at line 32 · toRight · binder x → x_
 Z3 thinks the goal follows
 [Parsed]
 sort L
@@ -14,11 +14,11 @@ predicate leL(L, L)
 predicate leM(M, M)
 constant x: L
 
-theorem {
-    rule reflM(z: M) {
+spec {
+    spec reflM(z: M) {
         leM(z, z)
     }
-    rule toRight(x_: L, z: M) {
+    spec toRight(x_: L, z: M) {
         leM(alpha(x_), z) implies leL(x_, gamma(z))
     }
     not leL(x, gamma(alpha(x)))
@@ -27,8 +27,8 @@ theorem {
 }
 
 [Ordered facts]
-Fact 1 · allow reflM at line 21 · reflM
-Fact 2 · allow toRight at line 22 · toRight
+Fact 1 · allow reflM at line 31 · reflM
+Fact 2 · allow toRight at line 32 · toRight
 Fact 3 · Negated goal
 [Asserted]
 sort L
@@ -39,11 +39,11 @@ predicate leL(L, L)
 predicate leM(M, M)
 constant x: L
 
-theorem {
-    rule reflM(z: M) {
+spec {
+    spec reflM(z: M) {
         leM(z, z)
     }
-    rule toRight(x_: L, z: M) {
+    spec toRight(x_: L, z: M) {
         not leM(alpha(x_), z) or leL(x_, gamma(z))
     }
     not leL(x, gamma(alpha(x)))
@@ -63,12 +63,12 @@ predicate leL(L, L)
 predicate leM(M, M)
 constant x: L
 
-theorem {
-    rule reflM(z: M) {
+spec {
+    spec reflM(z: M) {
         leM(z, z)
         trigger leM(z, z)
     }
-    rule toRight(x_: L, z: M) {
+    spec toRight(x_: L, z: M) {
         not leM(alpha(x_), z) or leL(x_, gamma(z))
         trigger leM(alpha(x_), z)
         trigger leL(x_, gamma(z))
@@ -99,10 +99,10 @@ unit
 [Submitted proof]
 The ground facts still allow the goal to be false. Ground assignments include leL(x, y) is true, leM(alpha(x), alpha(y)) is false. The source goal remains open. Unexpanded calls are treated as opaque.
 [Names]
-allow unit at line 31 · unit · binder x → x_
-allow transL at line 32 · transL · binder x → x_
-allow transL at line 32 · transL · binder y → y_
-allow toLeft at line 33 · toLeft · binder x → x_
+allow unit at line 43 · unit · binder x → x_
+allow transL at line 44 · transL · binder x → x_
+allow transL at line 44 · transL · binder y → y_
+allow toLeft at line 45 · toLeft · binder x → x_
 Z3 thinks the goal follows
 [Parsed]
 sort L
@@ -114,14 +114,14 @@ predicate leM(M, M)
 constant x: L
 constant y: L
 
-theorem {
-    rule unit(x_: L) {
+spec {
+    spec unit(x_: L) {
         leL(x_, gamma(alpha(x_)))
     }
-    rule transL(x_: L, y_: L, z: L) {
+    spec transL(x_: L, y_: L, z: L) {
         leL(x_, y_) implies (leL(y_, z) implies leL(x_, z))
     }
-    rule toLeft(x_: L, z: M) {
+    spec toLeft(x_: L, z: M) {
         leL(x_, gamma(z)) implies leM(alpha(x_), z)
     }
     leL(x, y)
@@ -131,9 +131,9 @@ theorem {
 }
 
 [Ordered facts]
-Fact 1 · allow unit at line 31 · unit
-Fact 2 · allow transL at line 32 · transL
-Fact 3 · allow toLeft at line 33 · toLeft
+Fact 1 · allow unit at line 43 · unit
+Fact 2 · allow transL at line 44 · transL
+Fact 3 · allow toLeft at line 45 · toLeft
 Fact 4 · Premise h
 Fact 5 · Negated goal
 [Asserted]
@@ -146,14 +146,14 @@ predicate leM(M, M)
 constant x: L
 constant y: L
 
-theorem {
-    rule unit(x_: L) {
+spec {
+    spec unit(x_: L) {
         leL(x_, gamma(alpha(x_)))
     }
-    rule transL(x_: L, y_: L, z: L) {
+    spec transL(x_: L, y_: L, z: L) {
         leL(x_, z) or not leL(y_, z) or not leL(x_, y_)
     }
-    rule toLeft(x_: L, z: M) {
+    spec toLeft(x_: L, z: M) {
         not leL(x_, gamma(z)) or leM(alpha(x_), z)
     }
     leL(x, y)
@@ -177,16 +177,16 @@ predicate leM(M, M)
 constant x: L
 constant y: L
 
-theorem {
-    rule unit(x_: L) {
+spec {
+    spec unit(x_: L) {
         leL(x_, gamma(alpha(x_)))
         trigger alpha(x_)
     }
-    rule transL(x_: L, y_: L, z: L) {
+    spec transL(x_: L, y_: L, z: L) {
         leL(x_, z) or not leL(y_, z) or not leL(x_, y_)
         trigger leL(x_, z), leL(y_, z)
     }
-    rule toLeft(x_: L, z: M) {
+    spec toLeft(x_: L, z: M) {
         not leL(x_, gamma(z)) or leM(alpha(x_), z)
         trigger leL(x_, gamma(z))
         trigger leM(alpha(x_), z)

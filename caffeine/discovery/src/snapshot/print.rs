@@ -8,7 +8,7 @@ pub(super) fn snapshot(snapshot: &Snapshot) -> Result<String, String> {
     if !output.is_empty() {
         output.push('\n');
     }
-    output.push_str("theorem {\n");
+    output.push_str("spec {\n");
     let mut names = snapshot.signature.names();
     for fact in &snapshot.facts {
         if let Expr::Quant(quant) = fact
@@ -17,7 +17,7 @@ pub(super) fn snapshot(snapshot: &Snapshot) -> Result<String, String> {
             && super::name(label)
             && names.insert(label.clone())
         {
-            rule(&mut output, label, quant)?;
+            named_spec(&mut output, label, quant)?;
         } else {
             writeln!(output, "    {}", expr::text(fact, &[])?).unwrap();
         }
@@ -26,12 +26,12 @@ pub(super) fn snapshot(snapshot: &Snapshot) -> Result<String, String> {
     Ok(output)
 }
 
-fn rule(output: &mut String, label: &str, quant: &Quant) -> Result<(), String> {
+fn named_spec(output: &mut String, label: &str, quant: &Quant) -> Result<(), String> {
     let head = &quant.head;
     let binders = expr::binders(&head.binders);
     let meta = expr::scalar_metadata(head, false);
     let scope = &head.binders;
-    writeln!(output, "    rule {label}({binders}){meta} {{").unwrap();
+    writeln!(output, "    spec {label}({binders}){meta} {{").unwrap();
     writeln!(output, "        {}", expr::text(&quant.body, scope)?).unwrap();
     for pattern in &head.patterns {
         let text = expr::sequence(pattern, scope)?;

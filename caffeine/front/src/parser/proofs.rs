@@ -22,11 +22,19 @@ impl Parser<'_> {
         requires: &[(String, Expr)],
         anchor: Token<'_>,
     ) -> Result<Proof, Error> {
+        let start = self.current().start;
         if !self.at(Kind::Word("decreases")) {
+            self.document
+                .measure_slots
+                .insert(theorem.into(), start..start);
             return self.proof_body(theorem, params, requires, anchor);
         }
         let pos = self.pos();
         let measure = self.measure(params)?;
+        let end = self.tokens[self.index - 1].end;
+        self.document
+            .measure_slots
+            .insert(theorem.into(), start..end);
         let proof = Box::new(self.proof_body(theorem, params, requires, anchor)?);
         Ok(Proof {
             pos,
@@ -185,7 +193,7 @@ impl Parser<'_> {
             .collect()
     }
 
-    fn close_proof(
+    pub(super) fn close_proof(
         &mut self,
         theorem: &str,
         case: Option<String>,

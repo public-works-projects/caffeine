@@ -26,6 +26,10 @@ fn replay(source: &str, expected: &str, queries: usize) {
             proposal.matches("use ").count(),
             expected.matches("use ").count()
         );
+        for state in ["s", "t"] {
+            let application = format!("use eval(VarRef(v), {state})");
+            assert!(proposal.contains(&application), "{proposal}");
+        }
         assert_eq!(
             cases
                 .iter()

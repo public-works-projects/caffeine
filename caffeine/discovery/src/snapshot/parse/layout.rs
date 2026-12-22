@@ -7,10 +7,10 @@ pub(super) fn join(text: &str) -> Result<String, String> {
             continue;
         }
         let line = if line
-            .strip_prefix("theorem")
+            .strip_prefix("spec")
             .is_some_and(|tail| tail.trim() == "{")
         {
-            "theorem {"
+            "spec {"
         } else if line.split_whitespace().eq(["show", "false"]) {
             "show false"
         } else {

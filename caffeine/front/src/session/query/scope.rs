@@ -155,18 +155,6 @@ impl Query {
             .filter(|d| symbols.needed(d))
             .cloned()
             .collect();
-        for d in &declarations {
-            let reason = match d.kind {
-                DeclKind::Data(_) => format!("Datatype of sort {}", d.name),
-                DeclKind::Sort => format!("Sort {}", d.name),
-                _ => format!("Signature of {}", d.name),
-            };
-            self.declaration_origins.push(reason);
-        }
-        for (name, sort) in &goal.locals {
-            self.declaration_origins
-                .push(format!("Local {name} of sort {sort}"));
-        }
         let mut reserved = symbols.heads;
         reserved.extend(symbols.sorts);
         reserved.extend(goal.locals.keys().cloned());

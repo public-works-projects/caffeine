@@ -122,8 +122,10 @@ fn adjunction_proofs_report_actual_axiom_dependencies() {
 
 #[test]
 fn removing_one_direction_only_breaks_monotonicity() {
-    let (start, rest) = ADJUNCTION.split_once("rule toLeft").expect("toLeft axiom");
-    let (_, end) = rest.split_once('}').expect("end of toLeft axiom");
+    let (start, rest) = ADJUNCTION.split_once("spec toLeft").expect("toLeft spec");
+    let (_, end) = rest
+        .split_once("postulate toLeft\n")
+        .expect("toLeft postulate");
     let without_to_left = format!("{start}{end}");
 
     accepted(&without_to_left, "check", Some("unit"));

@@ -2,31 +2,36 @@ use caffeine_kernel::syntax::{Error, Expr, Param, Pos};
 
 use super::{Kind, Parser, QuantifierAnnotations, expressions::ParsedExpr};
 
-pub(super) struct Rule {
-    pub(super) params: Vec<Param>,
-    pub(super) body: ParsedExpr,
-    pub(super) annotations: QuantifierAnnotations,
+struct LocalSpec {
+    name: String,
+    params: Vec<Param>,
+    body: ParsedExpr,
+    annotations: QuantifierAnnotations,
 }
 
 impl Parser<'_> {
-    pub(super) fn rule_body(&mut self, pos: Pos, indent: usize) -> Result<Rule, Error> {
+    fn local_spec(&mut self, pos: Pos, indent: usize) -> Result<LocalSpec, Error> {
+        self.bump();
+        self.require_continuation(indent)?;
+        let name = self.name("a local spec name")?;
         self.require_continuation(indent)?;
         let params = self.arguments(Self::param)?;
         let annotations = self.annotations(pos, indent)?;
         self.require_continuation(indent)?;
-        self.expect(Kind::Symbol("{"), "`{` before rule body")?;
+        self.expect(Kind::Symbol("{"), "`{` before local spec body")?;
         let body_indent = self.current().indent;
         let body = self.statement_expr(body_indent)?;
         self.statement_break(body_indent)?;
-        let annotations = self.rule_tail(annotations)?;
-        Ok(Rule {
+        let annotations = self.spec_tail(annotations)?;
+        Ok(LocalSpec {
+            name,
             params,
             body,
             annotations,
         })
     }
 
-    pub(super) fn rule_tail(
+    pub(super) fn spec_tail(
         &mut self,
         mut annotations: QuantifierAnnotations,
     ) -> Result<QuantifierAnnotations, Error> {
@@ -39,7 +44,7 @@ impl Parser<'_> {
             }
             self.statement_break(indent)?;
         }
-        self.expect(Kind::Symbol("}"), "`}` after rule body")?;
+        self.expect(Kind::Symbol("}"), "`}` after spec body")?;
         Ok(annotations)
     }
 
@@ -92,19 +97,25 @@ impl Parser<'_> {
         let start = self.current();
         let label = self.fact_label()?;
         match self.current().kind {
-            Kind::Word("rule") => {
-                let pos = self.bump().pos;
-                self.require_continuation(start.indent)?;
-                let name = self.name("a local rule name")?;
-                let rule = self.rule_body(pos, start.indent)?;
-                let label = label.unwrap_or(name);
+            Kind::Word("spec") => {
+                if label.is_some() {
+                    return Err(start
+                        .pos
+                        .error("a local `spec` supplies its own fact label"));
+                }
+                let spec = self.local_spec(start.pos, start.indent)?;
                 self.add_triggers(
-                    format!("{theorem}/{label}"),
-                    &rule.params,
-                    &rule.annotations,
+                    format!("{theorem}/{}", spec.name),
+                    &spec.params,
+                    &spec.annotations,
                 )?;
-                let formula = rule.body.quantify(rule.params, false, pos)?.expr;
-                facts.push((label, formula));
+                let formula = spec.body.quantify(spec.params, false, start.pos)?.expr;
+                facts.push((spec.name, formula));
+            }
+            Kind::Word("rule") => {
+                return Err(self
+                    .pos()
+                    .error("local `rule` has been removed. Write a named local `spec`"));
             }
             _ => {
                 let formula = self.fact_expr(start.indent, label.is_some())?;

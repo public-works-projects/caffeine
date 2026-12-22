@@ -21,8 +21,13 @@ fn induction_needs_a_datatype_even_for_a_true_goal() {
 
 #[test]
 fn forward_uses_require_a_justified_statement() {
-    let later =
-        "theorem first() {\n    show false\n    use later\n    close\n}\nrule later() { false }";
+    let later = "spec first() { show false }
+proof first {
+    use later
+    close
+}
+spec later() { false }
+postulate later";
     let doc = parse(later).unwrap();
     assert_eq!(check(&doc.decls, None).unwrap()[0].axioms, ["later"]);
     let cycle = later.replace("use later", "use first");
@@ -55,20 +60,22 @@ fn replace_use(line: &str) -> String {
 #[test]
 fn trust_tracks_only_used_facts_and_prints_intermediate_links() {
     let doc = parse(
-        "rule unused() { false }
-rule premise() { false }
-theorem one() {
-    show false
+        "spec unused() { false }
+postulate unused
+spec premise() { false }
+postulate premise
+spec one() { show false }
+proof one {
     use premise
     close
 }
-theorem two() {
-    show false
+spec two() { show false }
+proof two {
     use one
     close
 }
-theorem three() {
-    show false
+spec three() { show false }
+proof three {
     use two
     close
 }",
@@ -141,8 +148,10 @@ def copy(n: Nat) -> Nat {
     copy(Z) = Z
     copy(S(k)) = S(copy(k))
 }
-theorem identity(n: Nat) {
+spec identity(n: Nat) {
     show copy(n) = n
+}
+proof identity {
     induction n {
         Z {
             use copy(Z)

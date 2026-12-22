@@ -3,8 +3,10 @@ sort Tree
 function Leaf() -> Tree
 function Next(Tree) -> Tree
 
-theorem invalidInduction(t: Tree) {
+spec invalidInduction(t: Tree) {
     show t = t
+}
+proof invalidInduction {
     induction t {
         Leaf { close }
         Next(child) with ih { close }

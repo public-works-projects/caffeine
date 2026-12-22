@@ -10,8 +10,8 @@ fn reopened_snapshot_keeps_the_exact_text_and_an_open_checked_shape() {
 constant x: A
 predicate P(A)
 
-theorem {
-    rule step(x: A) {
+spec {
+    spec step(x: A) {
         P(x)
         trigger P(x)
     }
@@ -52,7 +52,7 @@ fn nested_snapshot_shadowing_resolves_the_nearest_binder() {
 constant x: A
 predicate P(A)
 
-theorem {
+spec {
     (forall x: A @qid(#17). (forall x: A. P(x)) implies P(x))
 
     show false
@@ -85,25 +85,38 @@ theorem {
 }
 
 #[test]
-fn ordinary_proofs_labels_and_multiple_theorems_have_no_snapshot_sidecar() {
+fn only_verified_anonymous_specs_are_snapshots() {
     for source in [
-        "theorem ordinary {\n    show false\n}\n",
-        "theorem() {\n    show false\n}\n",
-        "theorem {\n    show false\n    close\n}\n",
-        "theorem {\n    h: true\n\n    show false\n}\n",
-        "theorem {\n    show false or\n        false\n}\n",
-        "// theorem {\ntheorem ordinary {\n    show false\n}\n",
-        "theorem first {\n    show true\n    close\n}\ntheorem {\n    show false\n}\n",
+        "spec ordinary { show false }\nproof ordinary {}",
+        "spec t() { show false }\ntodo t",
+        "spec t {\n    h: true\n    show false\n}\nproof t { close }",
+        "// spec {\nspec t { show false }\nproof t {}",
+        "spec first { show true }\nproof first { close }\nspec last { show false }\ntodo last",
     ] {
         let document = parse(source).unwrap();
         assert!(document.snapshot.is_none(), "{source}");
         assert!(!document.decls.is_empty());
     }
+    for source in [
+        "spec {\n    show false\n    close\n}\n",
+        "spec {\n    h: true\n    show false\n}\n",
+        "spec {\n    show false or\n        false\n}\n",
+        "spec {\n    show true\n}\n",
+        "spec first { show true }\nproof first { close }\nspec {\n    show false\n}\n",
+        "spec {\n    show false\n}\nproof t {}",
+        "spec {\n    show false\n}\nconstant late: Bool",
+    ] {
+        assert!(
+            parse(source).unwrap_err().message.contains("anonymous "),
+            "{source}"
+        );
+    }
 }
 
 #[test]
 fn copied_flat_and_nested_disjunctions_reopen_distinct_smt_trees() {
-    let source = "theorem {\n    false or true or false\n    false or (true or false)\n\n    show false\n}\n";
+    let source =
+        "spec {\n    false or true or false\n    false or (true or false)\n\n    show false\n}\n";
     let document = parse(source).unwrap();
     let script =
         caffeine_discovery::snapshot::reopen(document.snapshot.as_deref().unwrap()).unwrap();
@@ -114,10 +127,8 @@ fn copied_flat_and_nested_disjunctions_reopen_distinct_smt_trees() {
 #[test]
 fn multiplication_takes_precedence_over_addition_and_replays_as_opaque_int() {
     let source = "
-theorem t {
-    show 2 + 3 * 4 = 2 + (3 * 4)
-    close
-}
+spec t { show 2 + 3 * 4 = 2 + (3 * 4) }
+proof t { close }
 ";
     let document = parse(source).unwrap();
     assert!(document.decls.iter().any(|d| d.name == "$int.mul"
@@ -130,7 +141,7 @@ theorem t {
 #[test]
 fn long_disjunctions_are_bounded_and_kept() {
     let disjunction = vec!["false"; 100].join(" or ");
-    let source = format!("theorem t {{\n    {disjunction}\n    show true\n    close\n}}\n");
+    let source = format!("spec t {{\n    {disjunction}\n    show true\n}}\nproof t {{ close }}\n");
     let document = parse(&source).unwrap();
     let DeclKind::Theorem { requires, .. } = &document.decls[0].kind else {
         unreachable!()
@@ -162,7 +173,7 @@ fn stacked_quantifiers_and_operator_spines_hit_the_expression_depth_bound() {
         conjunction,
     ];
     for goal in goals {
-        let source = format!("theorem t {{\n    show {goal}\n}}\n");
+        let source = format!("spec t {{\n    show {goal}\n}}\ntodo t\n");
         let err = parse(&source).unwrap_err();
         assert!(err.message.contains("expression depth"), "{err:?}");
     }
@@ -174,20 +185,21 @@ fn shallow_wide_applications_remain_accepted() {
     let args = vec!["w"; 1100].join(", ");
     let source = format!(
         "sort A\nfunction wide({ranks}) -> A\nfunction wrap(A) -> A\n\
-         theorem t(a: A) {{\n    h: forall w: A. wrap((wide({args}))) = a\n    show true\n    close\n}}\n"
+         spec t(a: A) {{\n    h: forall w: A. wrap((wide({args}))) = a\n    show true\n}}\nproof t {{ close }}\n"
     );
     let document = parse(&source).unwrap();
     assert!(check(&document.decls, Some("t")).is_ok());
 }
 
 #[test]
-fn local_rule_wrappers_share_the_expression_depth_bound() {
+fn local_spec_wrappers_share_the_expression_depth_bound() {
     let wide = (0..260)
         .map(|i| format!("b{i}: Bool"))
         .collect::<Vec<_>>()
         .join(", ");
-    let source =
-        format!("theorem t {{\n    rule local({wide}) {{ true }}\n    show true\n    close\n}}\n");
+    let source = format!(
+        "spec t {{\n    spec local({wide}) {{ true }}\n    show true\n}}\nproof t {{ close }}\n"
+    );
     let err = parse(&source).unwrap_err();
     assert!(err.message.contains("expression depth"), "{err:?}");
 }
@@ -195,11 +207,15 @@ fn local_rule_wrappers_share_the_expression_depth_bound() {
 #[test]
 fn omitted_induction_hypotheses_can_be_referenced_without_shadowing() {
     let source = "data Nat = Z | S(Nat)
-rule ih1() { true }
-rule witness() { exists a: Nat. a = a }
-theorem t(n: Nat, ih2: Bool) {
+spec ih1() { true }
+postulate ih1
+spec witness() { exists a: Nat. a = a }
+postulate witness
+spec t(n: Nat, ih2: Bool) {
     ih3: true
     show n = n
+}
+proof t {
     induction n {
         Z { close }
         S(ih4) {
@@ -223,7 +239,7 @@ theorem t(n: Nat, ih2: Bool) {
 
 #[test]
 fn proof_and_use_positions_point_to_their_own_tokens() {
-    let with_close = "theorem t {\n    show false\n    use r\n    close\n}\n";
+    let with_close = "spec t { show false }\nproof t {\n    use r\n    close\n}\n";
     let without_close = with_close.replace("    close\n", "");
     for (source, expected_column) in [(with_close, 5), (&without_close, 1)] {
         let document = parse(source).unwrap();

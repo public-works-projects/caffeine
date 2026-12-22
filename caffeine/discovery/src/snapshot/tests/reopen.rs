@@ -90,12 +90,12 @@ fn guarded_fact_spellings_no_longer_reopen() {
         "true if true",
         "if true {\n        true\n        false\n    }",
         "unless false {\n        true\n        false\n    }",
-        "rule h(x: Bool) {\n        x if false\n    }",
+        "spec h(x: Bool) {\n        x if false\n    }",
     ] {
-        let snapshot = format!("theorem {{\n    {facts}\n    show false\n}}\n");
+        let snapshot = format!("spec {{\n    {facts}\n    show false\n}}\n");
         assert!(reopen(&snapshot).is_err(), "{snapshot}");
     }
-    let conditional = "theorem {\n    if true then true else false\n    show false\n}\n";
+    let conditional = "spec {\n    if true then true else false\n    show false\n}\n";
     assert_eq!(
         reopen(conditional).unwrap(),
         "(assert (ite true true false))\n"
@@ -103,20 +103,50 @@ fn guarded_fact_spellings_no_longer_reopen() {
 }
 
 #[test]
+fn copied_snapshots_require_spec_spelling_for_both_scopes() {
+    let source = "spec {\n    spec h(x: Bool) {\n        x\n    }\n    show false\n}\n";
+    assert_eq!(
+        reopen(source).unwrap(),
+        "(assert (forall ((x Bool)) (! x :qid h)))\n"
+    );
+    assert!(reopen(&source.replacen("spec {", "theorem {", 1)).is_err());
+    for retired in ["rule", "axiom"] {
+        assert!(reopen(&source.replace("spec h", &format!("{retired} h"))).is_err());
+    }
+}
+
+#[test]
+fn reserved_spellings_remain_reversible_solver_symbols() {
+    let raw = json!([logic(
+        "and",
+        vec![
+            node("axiom", "Bool", vec![]),
+            node("theorem", "Bool", vec![]),
+            node("rule", "Bool", vec![]),
+            node("spec", "Bool", vec![]),
+        ]
+    )]);
+    let surface = run(raw);
+    assert_eq!(aliases(&surface).unwrap().len(), 4);
+    let smt = reopen(&surface).unwrap();
+    assert!(smt.contains("(assert (and axiom theorem rule spec))"));
+}
+
+#[test]
 fn harmless_layout_reopens_and_unsafe_edits_are_rejected() {
     let source = "// snapshot\nsort A // type\nconstant a: A\npredicate P(A)\n\
-                  theorem   {\n    P( // break\n        a\n    )\n    show   false\n} // end\n";
+                  spec   {\n    P( // break\n        a\n    )\n    show   false\n} // end\n";
     let smt = reopen(source).unwrap();
     assert!(smt.ends_with("(assert (P a))\n"));
     for bad in [
-        source.replace("theorem   {", "theorem named {"),
+        source.replace("spec   {", "spec named {"),
         source.replace("show   false", "show false\nclose"),
         source.replace("        a", "        false"),
         source.replace("        a", "        missing"),
-        format!("{source}theorem {{\nshow false\n}}"),
-        "theorem {\nforall x: Bool @qid(\"x|) (check-sat)\"). x\nshow false\n}".into(),
+        format!("{source}spec {{\nshow false\n}}"),
+        "spec {\nforall x: Bool @qid(\"x|) (check-sat)\"). x\nshow false\n}".into(),
         format!(
-            "theorem {{\n{}true{}\nshow false\n}}",
+            "spec {{\n{}true{}\nshow false\n}}",
             "(".repeat(512),
             ")".repeat(512)
         ),

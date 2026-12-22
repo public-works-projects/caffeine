@@ -130,8 +130,10 @@ expect_text "$scratch/stdout" 'checked cancel '
 
 # An unsatisfiable query with no observed instantiations does not grant a proof.
 cat >"$scratch/unsupported.caf" <<'CASE'
-theorem product() {
+spec product() {
     show forall n: Int. n + 1 > n
+}
+proof product {
     close
 }
 CASE

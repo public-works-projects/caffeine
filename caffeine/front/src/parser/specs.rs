@@ -1,7 +1,7 @@
 use caffeine_kernel::syntax::{Decl, DeclKind, Error, Expr, Pos, Proof, ProofKind};
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{Kind, Parser, defined::DefinitionGroup};
+use super::{Kind, Parser, defined::DefinitionGroup, snapshots};
 
 #[derive(Default)]
 struct Specs {
@@ -28,9 +28,23 @@ pub(super) fn read_file(parser: &mut Parser<'_>) -> Result<(), Error> {
     let mut specs = Specs::default();
     while !parser.at(Kind::End) {
         match parser.current().kind {
+            Kind::Word("spec") if parser.tokens[parser.index + 1].kind == Kind::Symbol("{") => {
+                let snapshot = snapshots::read(parser)?;
+                parser.document.decls.push(snapshot);
+            }
             Kind::Word("spec") => specs.statement(parser)?,
             Kind::Word("proof" | "postulate" | "todo") => specs.justification(parser)?,
             Kind::Word("defined") => specs.definition(parser)?,
+            Kind::Word(keyword @ ("theorem" | "rule" | "axiom")) => {
+                let replacement = if keyword == "theorem" {
+                    "proof"
+                } else {
+                    "postulate"
+                };
+                return Err(parser.pos().error(format!(
+                    "`{keyword}` declarations have been removed. Write a named `spec` with a `{replacement}`"
+                )));
+            }
             _ => {
                 if parser.at(Kind::Word("function")) {
                     specs.functions.insert(parser.document.decls.len());
@@ -53,6 +67,7 @@ impl Specs {
             return Err(decl.pos.error(format!("duplicate spec `{}`", decl.name)));
         }
         self.positions.push(index);
+        parser.document.spec_names.push(decl.name.clone());
         parser.document.decls.push(decl);
         Ok(())
     }
@@ -155,7 +170,7 @@ impl Parser<'_> {
         self.local_constants(&mut params)?;
         let mut requires = self.facts(&name)?;
         let goal = self.spec_goal(&mut requires)?;
-        let annotations = self.rule_tail(annotations)?;
+        let annotations = self.spec_tail(annotations)?;
         self.add_triggers(name.clone(), &params, &annotations)?;
         self.statement_break(start.indent)?;
         Ok(Decl {

@@ -39,7 +39,7 @@ fn examples_replay_with_no_worker_and_keep_definition_dependencies() {
         EXAMPLES.replace("1 hx, 2 hy", "-1 hx, 2 hy"),
         EXAMPLES.replace("round odd 2", "round odd 0"),
         EXAMPLES.replace("by product hx hy", "by product hx hx"),
-        EXAMPLES.replace("use double_eq(x)", ""),
+        EXAMPLES.replace("use double(x)", ""),
         EXAMPLES.replace("1 @1", "1 @2"),
         EXAMPLES.replace("arith area:", "arith hx:"),
         EXAMPLES.replace("arith area:", "arith total:"),

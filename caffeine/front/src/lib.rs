@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod assumptions;
+mod diagnostics;
 mod elaborate;
 mod termination;
 mod warnings;

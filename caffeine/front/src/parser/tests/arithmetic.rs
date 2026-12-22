@@ -85,7 +85,7 @@ fn minus_uses_existing_ranks_with_consistent_precedence_and_signed_literals() {
 }
 
 fn goal_for(operand: &str) -> Expr {
-    let input = format!("theorem t(x: Int) {{\n    show {operand} = 0\n}}\n");
+    let input = format!("spec t(x: Int) {{\n    show {operand} = 0\n}}\ntodo t\n");
     let document = parse(&input).unwrap();
     let DeclKind::Theorem {
         goal: Expr::Eq(lhs, _),
@@ -100,8 +100,8 @@ fn goal_for(operand: &str) -> Expr {
 #[test]
 fn writes_arithmetic_in_an_induction_slot_without_touching_other_arms() {
     let source = "data N = Z | S(N)
-theorem t(n: N) {
-    show n = n
+spec t(n: N) { show n = n }
+proof t {
     induction n {
         Z {
             close
@@ -162,29 +162,34 @@ fn rejects_malformed_arithmetic_and_uses_after_arithmetic() {
         "arith h: 0 = 0 by\n    norm",
         "arith h: 0 = 0 by norm\n    use r",
     ] {
-        let input = format!("theorem t {{\n    show true\n    {line}\n    close\n}}\n");
+        let input = format!("spec t {{ show true }}\nproof t {{\n    {line}\n    close\n}}\n");
         assert!(parse(&input).is_err(), "{line}");
     }
 }
 
 #[test]
 fn arithmetic_proofs_never_get_a_snapshot_sidecar() {
-    let source = "theorem {\n    show false\n}\n";
+    let source = "spec {\n    show false\n}\n";
     assert!(parse(source).unwrap().snapshot.is_some());
-    let source = source.replace("show false\n", "show false\n    arith h: 0 = 0 by norm\n");
+    let working = "    arith h: 0 = 0 by norm\n";
+    for anonymous in [
+        source.replace("show false\n", &format!("show false\n{working}")),
+        source.replace("    show false\n", &format!("{working}    show false\n")),
+    ] {
+        assert!(
+            parse(&anonymous)
+                .unwrap_err()
+                .message
+                .contains("anonymous ")
+        );
+    }
+    let source = format!("spec t {{ show false }}\nproof t {{\n{working}}}\n");
     let document = parse(&source).unwrap();
     assert!(document.snapshot.is_none());
     let DeclKind::Theorem { proof, .. } = &document.decls.last().unwrap().kind else {
         panic!("expected ordinary theorem");
     };
     assert!(matches!(&proof.kind, ProofKind::Close { arithmetic, .. } if arithmetic.len() == 1));
-    assert!(
-        parse(&source.replace(
-            "show false\n    arith h: 0 = 0 by norm",
-            "arith h: 0 = 0 by norm\n    show false"
-        ))
-        .is_err()
-    );
 }
 
 #[test]
@@ -195,5 +200,5 @@ fn int_is_reserved_for_the_builtin_sort() {
             "`Int` is a built-in sort"
         );
     }
-    assert!(parse("constant x: Int\ntheorem t { show x = 0 }").is_ok());
+    assert!(parse("constant x: Int\nspec t { show x = 0 }\ntodo t").is_ok());
 }

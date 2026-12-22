@@ -1,6 +1,4 @@
-use caffeine_kernel::syntax::{
-    Constructor, Decl, DeclKind, Equation, Error, Param, Proof, ProofKind,
-};
+use caffeine_kernel::syntax::{Constructor, Decl, DeclKind, Equation, Error, Param};
 
 use super::{Kind, Parser};
 
@@ -8,15 +6,10 @@ impl Parser<'_> {
     pub(super) fn declaration(&mut self) -> Result<Decl, Error> {
         let pos = self.pos();
         let indent = self.current().indent;
-        let kind = self.current().kind;
-        if kind == Kind::Word("theorem") {
-            return self.theorem();
-        }
-        let Kind::Word(
-            keyword @ ("sort" | "constant" | "function" | "predicate" | "data" | "def" | "rule"),
-        ) = kind
+        let Kind::Word(keyword @ ("sort" | "constant" | "function" | "predicate" | "data" | "def")) =
+            self.current().kind
         else {
-            return self.snapshot();
+            return Err(self.expected("a declaration or named `spec`"));
         };
         self.bump();
         self.require_continuation(indent)?;
@@ -34,11 +27,6 @@ impl Parser<'_> {
             "function" | "predicate" => self.signature(keyword, indent)?,
             "data" => self.datatype(indent)?,
             "def" => self.definition(indent)?,
-            "rule" => {
-                let rule = self.rule_body(pos, indent)?;
-                self.add_triggers(name.clone(), &rule.params, &rule.annotations)?;
-                DeclKind::Axiom(rule.params, rule.body.expr)
-            }
             _ => unreachable!("declaration keyword checked"),
         };
         self.statement_break(indent)?;
@@ -117,42 +105,6 @@ impl Parser<'_> {
         Ok(DeclKind::Def(params, output, equations))
     }
 
-    fn theorem(&mut self) -> Result<Decl, Error> {
-        let start = self.bump();
-        self.require_continuation(start.indent)?;
-        let name = if matches!(self.current().kind, Kind::Symbol("{" | "(")) {
-            self.anonymous()
-        } else {
-            self.name("a theorem name or `{`")?
-        };
-        self.require_continuation(start.indent)?;
-        let mut params = if self.at(Kind::Symbol("(")) {
-            self.arguments(Self::param)?
-        } else {
-            Vec::new()
-        };
-        self.require_continuation(start.indent)?;
-        self.expect(Kind::Symbol("{"), "`{` before theorem contents")?;
-        self.local_constants(&mut params)?;
-        let requires = self.facts(&name)?;
-        let show = self.current();
-        self.expect(Kind::Word("show"), "`show` before the theorem goal")?;
-        let goal = self.expr(show.indent)?;
-        let proof = self.theorem_proof(&name, &params, &requires, show)?;
-        self.expect(Kind::Symbol("}"), "`}` after theorem proof")?;
-        self.statement_break(start.indent)?;
-        Ok(Decl {
-            pos: start.pos,
-            name,
-            kind: DeclKind::Theorem {
-                params,
-                requires,
-                goal,
-                proof,
-            },
-        })
-    }
-
     pub(super) fn local_constants(&mut self, params: &mut Vec<Param>) -> Result<(), Error> {
         while self.at(Kind::Word("constant")) {
             let indent = self.bump().indent;
@@ -160,39 +112,5 @@ impl Parser<'_> {
             self.statement_break(indent)?;
         }
         Ok(())
-    }
-
-    fn snapshot(&mut self) -> Result<Decl, Error> {
-        // The replay archive also supplies flat snapshots ending in `show false`.
-        let pos = self.pos();
-        let name = self.anonymous();
-        let requires = self.facts(&name)?;
-        let indent = self.current().indent;
-        self.expect(Kind::Word("show"), "`show` to end the snapshot")?;
-        let goal = self.expr(indent)?;
-        if !self.at(Kind::End) {
-            return Err(self.expected("end of snapshot"));
-        }
-        Ok(Decl {
-            pos,
-            name,
-            kind: DeclKind::Theorem {
-                params: Vec::new(),
-                requires,
-                goal,
-                proof: Proof {
-                    pos: self.pos(),
-                    kind: ProofKind::Close {
-                        arithmetic: vec![],
-                        uses: Vec::new(),
-                        complete: false,
-                    },
-                },
-            },
-        })
-    }
-
-    fn anonymous(&self) -> String {
-        format!("$theorem.{}", self.document.decls.len())
     }
 }

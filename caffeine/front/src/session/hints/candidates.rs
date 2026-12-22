@@ -5,6 +5,7 @@ use super::{
 };
 use caffeine_kernel::syntax::{DeclKind, Expr};
 
+mod equations;
 mod witnesses;
 use witnesses::Witness;
 
@@ -24,7 +25,7 @@ pub(super) struct Candidates<'a> {
     taken: BTreeSet<String>,
     witnesses: BTreeMap<String, Witness>,
     witness_pool: BTreeMap<String, Vec<String>>,
-    instances: BTreeSet<(String, String)>,
+    instances: BTreeSet<(String, Vec<String>)>,
     pub lines: Vec<Candidate>,
 }
 
@@ -101,7 +102,7 @@ impl<'a> Candidates<'a> {
             search.untranslatable(events, "untranslatable_arguments");
             return;
         };
-        self.specialize(fact, terms.len(), &args, events, search);
+        self.specialize(fact, &args, events, search);
     }
 
     fn terms<'t>(&'t self) -> Terms<'t, impl Fn(&str) -> Option<&'t str> + 't> {
@@ -110,21 +111,20 @@ impl<'a> Candidates<'a> {
         })
     }
 
-    pub fn translate(&self, terms: &[&SExpr<'_>]) -> Option<String> {
+    pub fn translate(&self, terms: &[&SExpr<'_>]) -> Option<Vec<String>> {
         self.terms().arguments(terms)
     }
 
     pub fn specialize(
         &mut self,
         fact: &str,
-        arity: usize,
-        args: &str,
+        args: &[String],
         events: Vec<usize>,
         search: &mut Search,
     ) {
         let Some(sorts) = self
             .fact(fact)
-            .and_then(|formula| witness_sorts_after(formula, arity))
+            .and_then(|formula| witness_sorts_after(formula, args.len()))
         else {
             search.untranslatable(events, "unsupported_specialization");
             return;
@@ -189,14 +189,20 @@ impl<'a> Candidates<'a> {
                 && self
                     .fact(fact)
                     .is_some_and(|formula| witnesses_after(formula, 0) == Some(0))
-                && self.reserve(fact, "", &[], search)
+                && self.reserve(fact, &[], &[], search)
             {
-                self.add(fact, "", &[], vec![]);
+                self.add(fact, &[], &[], vec![]);
             }
         }
     }
 
-    fn reserve(&mut self, fact: &str, args: &str, events: &[usize], search: &mut Search) -> bool {
+    fn reserve(
+        &mut self,
+        fact: &str,
+        args: &[String],
+        events: &[usize],
+        search: &mut Search,
+    ) -> bool {
         let key = (fact.to_owned(), args.to_owned());
         let reason = if self.instances.contains(&key) {
             "duplicate"
@@ -210,11 +216,9 @@ impl<'a> Candidates<'a> {
         false
     }
 
-    fn add(&mut self, fact: &str, args: &str, names: &[String], events: Vec<usize>) {
-        let mut line = format!("use {fact}");
-        if !args.is_empty() {
-            line.push_str(&format!("({args})"));
-        }
+    fn add(&mut self, fact: &str, args: &[String], names: &[String], events: Vec<usize>) {
+        let mut line = equations::canonical(self.goal, &self.constructors, fact, args)
+            .unwrap_or_else(|| equations::application(fact, args));
         if !names.is_empty() {
             line.push_str(&format!(" with {}", names.join(", ")));
         }

@@ -22,6 +22,7 @@ pub struct Query {
     pub display: String,
     pub aliases: Vec<String>,
     pub allowed: super::hints::Allowed,
+    /// One reason per declaration in the displayed Caffeine preamble.
     pub declaration_origins: Vec<String>,
     pub origins: Vec<String>,
     pub warnings: Vec<String>,
@@ -173,6 +174,7 @@ pub fn lower(doc: &Document, goal: &Obligation, limit: u32) -> Result<Query, Str
     };
     if let Some(text) = &doc.snapshot {
         let body = snapshot::reopen(text)?;
+        q.copied_declarations(&doc.decls);
         q.origins = body
             .lines()
             .filter(|line| line.starts_with("(assert "))
@@ -219,7 +221,7 @@ fn ordinary(doc: &Document, goal: &Obligation, mut q: Query) -> Result<Query, St
     if !q.display.is_empty() {
         q.display.push('\n');
     }
-    q.display.push_str("theorem {\n");
+    q.display.push_str("spec {\n");
     q.offered(doc, goal, &selection.offered)?;
     q.instances(goal);
     q.hypotheses(doc, goal, requires, scope)?;

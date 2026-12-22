@@ -41,7 +41,7 @@ proof size {{
 
 #[test]
 fn direct_equation_has_the_same_rank_and_body_as_shorthand() {
-    let explicit = parse("function double(Int) -> Int\ndefined double by double_eq\nspec double_eq(a: Int) { double(a) = a + a }\ntheorem admitted { show true close }").unwrap();
+    let explicit = parse("function double(Int) -> Int\ndefined double by double_eq\nspec double_eq(a: Int) { double(a) = a + a }\nspec admitted { show true }\nproof admitted { close }").unwrap();
     let shorthand = parse("def double(n: Int) -> Int { double(a) = a + a }").unwrap();
     let shape = |doc: super::super::Document| {
         let d = doc.decls.into_iter().find(|d| d.name == "double").unwrap();
@@ -71,7 +71,10 @@ defined sum by sum_Nil, sum_Pick
 
 #[test]
 fn parameter_order_matches_the_traversal_of_each_lhs() {
-    let document = parse(&format!("{MIXED}theorem admitted {{ show true close }}")).unwrap();
+    let document = parse(&format!(
+        "{MIXED}spec admitted {{ show true }}\nproof admitted {{ close }}"
+    ))
+    .unwrap();
     check(&document.decls, None).unwrap();
     for (header, message) in [
         (

@@ -4,6 +4,7 @@ use caffeine_kernel::syntax::{DeclKind, Expr, ProofKind};
 mod arithmetic;
 mod copies;
 mod defined;
+mod forms;
 mod native_snapshots;
 mod redesign;
 
@@ -16,23 +17,26 @@ fn app(name: &str, args: Vec<Expr>) -> Expr {
 }
 
 #[test]
-fn labelled_rules_and_instances_keep_names_and_trigger_groups() {
+fn local_specs_and_instances_keep_names_and_trigger_groups() {
     let source = "
 sort A
 function f(A) -> A
 predicate P(A)
-rule step(x: A) {
+spec step(x: A) {
     P(x) implies P(f(x))
     trigger P(x), f(x)
     trigger P(f(x))
 }
-theorem twice(a: A) {
+postulate step
+spec twice(a: A) {
     h: P(a)
-    rule local(b: A) {
+    spec local(b: A) {
         P(b)
         trigger P(b)
     }
     show P(f(f(a)))
+}
+proof twice {
     use step(a)
     use step(f(a))
     close
@@ -66,14 +70,17 @@ theorem twice(a: A) {
 }
 
 #[test]
-fn ordered_snapshot_preserves_each_clause_and_quantifier_annotation() {
+fn named_spec_preserves_each_clause_and_quantifier_annotation() {
     let source = "
 sort A
 predicate P(A)
 constant x!0: A
-h: (forall x: A @qid(#22) @skid(k) @weight(3) @trigger(P(x)). P(x)) or P(x!0)
-(forall x: A. P(x)) or not P(x!0)
-show false
+spec facts {
+    h: (forall x: A @qid(#22) @skid(k) @weight(3) @trigger(P(x)). P(x)) or P(x!0)
+    (forall x: A. P(x)) or not P(x!0)
+    show false
+}
+todo facts
 ";
     let document = parse(source).unwrap();
     assert!(document.slots.is_empty());
@@ -83,7 +90,7 @@ show false
     assert_eq!(annotations.weight, Some(3));
     assert_eq!(annotations.triggers, [vec![app("P", vec![named("x")])]]);
     let DeclKind::Theorem { requires, goal, .. } = &document.decls[3].kind else {
-        panic!("expected anonymous snapshot");
+        panic!("expected a named spec");
     };
     assert_eq!(*goal, Expr::False);
     assert_eq!(requires[0].0, "h");
@@ -97,7 +104,7 @@ show false
 fn indentation_and_parentheses_continue_expressions() {
     let document = parse(
         "
-theorem {
+spec check {
     constant a: Bool
     not a =
         false
@@ -105,8 +112,8 @@ theorem {
 a =
 a
     )
-    close
 }
+proof check { close }
 ",
     )
     .unwrap();
@@ -119,18 +126,20 @@ a
     assert_eq!(params[0].name, "a");
     assert!(matches!(&requires[0].1, Expr::Imp(lhs, rhs)
         if matches!(**lhs, Expr::Eq(..)) && **rhs == Expr::False));
-    assert!(parse("theorem {\n    show a =\n    a\n}\n").is_err());
-    assert!(parse("theorem { show a = b = c }").is_err());
+    assert!(parse("spec b {\n    show a =\n    a\n}\ntodo b\n").is_err());
+    assert!(parse("spec t { show a = b = c }\ntodo t").is_err());
 }
 
 #[test]
 fn induction_scopes_arm_proofs_and_edits() {
     let source = "
 data Nat = Z | S(Nat)
-theorem check(n: Nat, q: Bool) {
+spec check(n: Nat, q: Bool) {
     h: n = n
     j: q
     show n = n
+}
+proof check {
     induction n {
         Z {
             close
@@ -175,15 +184,14 @@ theorem check(n: Nat, q: Bool) {
 
 #[test]
 fn edits_preserve_line_endings_indentation_and_comments() {
-    let source =
-        "theorem t {\r\n\tshow true\r\n\t// Preserve 🙂\r\n\tclose // close comment\r\n}\r\n";
+    let source = "spec t { show true }\r\nproof t {\r\n\t// Preserve 🙂\r\n\tclose // close comment\r\n}\r\n";
     let parsed = parse(source).unwrap();
     let slot = &parsed.slots[0];
     assert_eq!(&source[slot.body_start..slot.body_end], "close");
     let updated = insert(source, slot, &["use x".into()]);
     assert_eq!(updated, source.replace("\tclose", "\tuse x\r\n\tclose"));
     assert_eq!(insert(source, slot, &["use x\n}\n".into()]), source);
-    let inline = "theorem t { show true }\n";
+    let inline = "spec t { show true }\nproof t { }\n";
     let slot = &parse(inline).unwrap().slots[0];
     let updated = insert(inline, slot, &[]);
     assert!(updated.contains("\n    close\n}"));
@@ -196,9 +204,10 @@ fn display_operators_produce_scoped_ranks() {
 sort A
 constant a: A
 constant b: A
-theorem {
+spec t {
     show (if -007 + 0 <= 2 then a else b) = a
 }
+todo t
 ";
     let document = parse(source).unwrap();
     let names: Vec<_> = document
@@ -223,27 +232,27 @@ fn malformed_proofs_and_trailing_source_fail_closed() {
     for text in [
         "sort\nA",
         "data A = Int",
-        "theorem {\n  show if true\nthen true\nelse false\n  close\n}",
-        "theorem {\n  show false\n  use\n  step\n  close\n}",
-        "theorem {\n  show false\n  use step with Int\n  close\n}",
-        "theorem { show false use }",
-        "theorem { show false close not false }",
-        "theorem { show false induction n {} }",
+        "spec t {\n  show if true\nthen true\nelse false\n}\nproof t { close }",
+        "spec t { show false }\nproof t {\n  use\n  step\n  close\n}",
+        "spec t { show false }\nproof t {\n  use step with Int\n  close\n}",
+        "spec t { show false use }\nproof t {}",
+        "spec t { show false }\nproof t { close not false }",
+        "spec t { show false }\nproof t { induction n {} }",
         "show false\nsort A\n",
-        "rule r(x: A) {\n   P(x)\n   trigger\n}\n",
-        "rule r() {\n   false if true\n   , false\n}\n",
-        "theorem {\n   show false\n   use h with x\n   , y\n   close\n}\n",
-        "theorem t {\n  unless true { }\n  show false\n}\n",
-        "theorem t {\n   show forall x: A @qid(q) @qid(r). false\n}\n",
+        "spec r(x: A) {\n   P(x)\n   trigger\n}\npostulate r",
+        "spec r() {\n   false if true\n   , false\n}\npostulate r",
+        "spec t { show false }\nproof t {\n   use h with x\n   , y\n   close\n}",
+        "spec t {\n  unless true { }\n  show false\n}\ntodo t",
+        "spec t {\n   show forall x: A @qid(q) @qid(r). false\n}\ntodo t",
     ] {
         assert!(parse(text).is_err(), "{text}");
     }
 }
 
 #[test]
-fn snapshot_keeps_explicit_empty_trigger_groups() {
+fn keeps_explicit_empty_trigger_groups() {
     let parsed =
-        parse("rule r() {\n    false\n    trigger ()\n}\nshow forall b: Bool @trigger(). b\n")
+        parse("spec r() {\n    false\n    trigger ()\n}\npostulate r\nspec t { show forall b: Bool @trigger(). b }\ntodo t\n")
             .unwrap();
     assert_eq!(parsed.triggers["r"], [Vec::<Expr>::new()]);
     assert_eq!(parsed.annotations[1].triggers, [Vec::<Expr>::new()]);
@@ -253,14 +262,14 @@ fn snapshot_keeps_explicit_empty_trigger_groups() {
 fn kernel_statement_reads_back_with_global_names_ints_and_conditionals() {
     let prefix = "sort A\nconstant v0: A\n";
     let goal = "(if true then x else y) = x and (1 + 2) = (1 + 2)";
-    let input = format!("{prefix}theorem t(x: A, y: A) {{\n    show {goal}\n    close\n}}");
+    let input = format!("{prefix}spec t(x: A, y: A) {{ show {goal} }}\nproof t {{ close }}");
     let document = parse(&input).unwrap();
     let statement = &caffeine_kernel::check(&document.decls, Some("t")).unwrap()[0].statement;
     assert!(!statement.contains("forall v0:"));
     assert!(statement.contains("if ") && statement.contains("(1 + 2)"));
     let source = format!(
-        "{prefix}rule copy() {{\n    {statement}\n}}\n\
-        theorem echo(x: A, y: A) {{\n    show {goal}\n    use copy(x, y)\n    close\n}}"
+        "{prefix}spec copy() {{\n    {statement}\n}}\npostulate copy\n\
+        spec echo(x: A, y: A) {{ show {goal} }}\nproof echo {{\n    use copy(x, y)\n    close\n}}"
     );
     let document = parse(&source).unwrap();
     let report = &caffeine_kernel::check(&document.decls, Some("echo")).unwrap()[0];

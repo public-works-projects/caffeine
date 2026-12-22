@@ -21,6 +21,7 @@ fn observed_overloads_keep_their_full_concrete_ranks() {
         "scheme constant seed: Box[?A]",
         "constant seed: Box[U]",
         "constant seed: Box[V]",
+        "\nspec {\n",
         "p[(Box[U]) -> Bool]((seed: Box[U]))",
         "not p[(Box[V]) -> Bool]((seed: Box[V]))",
     ] {

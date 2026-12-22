@@ -191,10 +191,10 @@ fn replay_source(text: &str, events: &[String]) -> Option<(Vec<String>, Option<u
 #[test]
 fn generated_working_replays_as_source_for_each_supported_rule_family() {
     for text in [
-        "theorem demo(x: Int) {\n    show x - 1 < x\n    close\n}",
-        "theorem demo(x: Int) {\n    h: 2 * x = -3\n    show false\n    close\n}",
-        "theorem demo(x: Int) {\n    show x * x >= 0\n    close\n}",
-        "theorem demo(x: Int, y: Int) {\n    hx: x >= 2\n    hy: y >= 3\n    show x * y >= 6\n    close\n}",
+        "spec demo(x: Int) {\n    show x - 1 < x\n}\nproof demo {\n    close\n}",
+        "spec demo(x: Int) {\n    h: 2 * x = -3\n    show false\n}\nproof demo {\n    close\n}",
+        "spec demo(x: Int) {\n    show x * x >= 0\n}\nproof demo {\n    close\n}",
+        "spec demo(x: Int, y: Int) {\n    hx: x >= 2\n    hy: y >= 3\n    show x * y >= 6\n}\nproof demo {\n    close\n}",
     ] {
         let (lines, index) = replay_source(text, &[]).unwrap_or_else(|| panic!("{text}"));
         assert_eq!(index, None);
@@ -206,9 +206,11 @@ fn generated_working_replays_as_source_for_each_supported_rule_family() {
 fn observed_working_replays_with_a_concrete_use_and_the_negated_goal() {
     let text = "spec hy(y: Int, z: Int) { y >= z + 2 }
 postulate hy
-theorem demo(x: Int, y: Int, z: Int) {
+spec demo(x: Int, y: Int, z: Int) {
     hx: x >= y + 2
     show x >= z + 4
+}
+proof demo {
     use hy(y, z)
     close
 }";

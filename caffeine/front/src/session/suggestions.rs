@@ -21,7 +21,7 @@ pub(super) fn suggest_case(
         }
         observe(q, page, solver)?;
         return Err(
-            "Inspecting a captured state. Add proof lines to check it as a theorem.".into(),
+            "This solver snapshot is for inspection. Edit the proof in the original source.".into(),
         );
     }
     if !slot.complete && hints::complete_without_search(source, slot) {
@@ -42,11 +42,7 @@ pub(super) fn suggest_case(
         ("unused_events", search.unused_events),
         ("untranslatable_events", search.untranslatable_events),
     ] {
-        page[key] = json!(
-            rows.into_iter()
-                .map(|e| json!({"index":e.index,"reason":e.reason}))
-                .collect::<Vec<_>>()
-        );
+        page[key] = json!(rows.into_iter().map(event_note).collect::<Vec<_>>());
     }
     let lines = search.proposal.ok_or(
         "The observed instances are insufficient for independent replay. The theorem remains open.",
@@ -108,4 +104,43 @@ fn arithmetic_working(
     }
     search.unused_events.sort_by_key(|row| row.index);
     search.untranslatable_events.sort_by_key(|row| row.index);
+}
+
+// Preserve the stable code and original trace index for editors and tests.
+fn event_note(event: hints::EventDrop) -> Value {
+    let message = match event.reason {
+        "partial_instantiation" => "Z3 supplied only some of the arguments this fact needs.",
+        "unlinked_solver_term" => "A solver term has no confirmed match in this proof.",
+        "untranslatable_arguments" => {
+            "These arguments cannot be written using names in scope here."
+        }
+        "unsupported_specialization" => {
+            "The supplied arguments do not match a supported use of this fact."
+        }
+        "sort_application_not_yet_supported" => {
+            "Caffeine cannot yet turn this sort specialization into a proof line."
+        }
+        "fact_not_offered" => "The referenced fact was unavailable for this query.",
+        "binder_order_unavailable" => {
+            "The query does not identify the order of this fact’s parameters."
+        }
+        "ambiguous_bindings" => "Z3 supplied conflicting values for the same parameter.",
+        "incomplete_bindings" => {
+            "The recorded values do not cover exactly the parameters of this fact."
+        }
+        "ambiguous_witness" => {
+            "The solver’s witness cannot be matched to a unique name in this proof."
+        }
+        "witness_instance_unavailable" => "This use cannot introduce the witnesses shown by Z3.",
+        "invalid_event" => "The worker returned an event that Caffeine could not read.",
+        "no_replayed_arithmetic_step" => "This event did not yield a checked arithmetic step.",
+        "use_rejected" => "Caffeine could not replay the proposed use in this proof.",
+        "already_submitted" => "This use is already present in the submitted proof.",
+        "duplicate" => "This event repeats a binding or use already considered.",
+        "unneeded_for_replay" => "This case replayed without this event.",
+        "no_checked_proposal" => "The proposed uses did not produce a checked proof.",
+        "candidate_limit" => "The search reached its limit on proposed proof lines.",
+        _ => "Caffeine could not use this event in the proposed proof.",
+    };
+    json!({"index":event.index,"reason":event.reason,"message":message})
 }
