@@ -1,0 +1,190 @@
+//! The studio window: a thin strip over a tiling of areas. The tiling,
+//! resizing, maximising and the saved shape come from the kit's dock engine;
+//! the rule (one editor per area, no tabs) and the look are the studio's.
+
+use std::{rc::Rc, sync::Arc, time::Duration};
+
+use gpui_kit::{
+    base::dock::{DockArea, DockEvent, DockLayout, DockPlacement, PanelInfo, register_panel},
+    component::ActiveTheme,
+    prelude::*,
+    *,
+};
+use serde_json::Value;
+use web_sys::console;
+
+use crate::{
+    answer::AnswerEditor,
+    area::{Area, AreaEnv, HEADER_HEIGHT},
+    checker::Checker,
+    document::Document,
+    editor::{Editor as _, EditorCtx, EditorTypes},
+    skin::Skin,
+    source::SourceEditor,
+    storage,
+};
+
+/// A layout change is written to storage once it has been quiet this long.
+const SAVE_DELAY: Duration = Duration::from_millis(300);
+
+/// The least an area can be dragged to: narrow, and its header alone in height.
+const MIN_AREA: Size<Pixels> = size(px(48.), HEADER_HEIGHT);
+
+pub struct Workspace {
+    pub(crate) dock: Entity<DockArea>,
+    pub(crate) env: AreaEnv,
+    _layout: Subscription,
+    _save: Option<Task<()>>,
+}
+
+/// Teach the dock engine to rebuild an area from a saved layout.
+fn register_areas(env: AreaEnv, cx: &mut App) {
+    register_panel(cx, Area::PANEL, move |build, window, cx| {
+        let saved = match &build.state().info {
+            PanelInfo::Panel(saved) => saved.clone(),
+            _ => Value::Null,
+        };
+        Arc::new(cx.new(|cx| Area::restore(env.clone(), &saved, window, cx)))
+    });
+}
+
+impl Workspace {
+    pub fn new(name: &str, source: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let checker = Checker::start().map(Rc::new).ok();
+        let document = cx.new(|cx| Document::new(name, source, checker.clone(), cx));
+        let types = EditorTypes::default()
+            .with::<SourceEditor>()
+            .with::<AnswerEditor>();
+        let this = cx.weak_entity();
+        let env = AreaEnv {
+            ctx: EditorCtx { document, checker },
+            types: Rc::new(types),
+            // Deferred: an area may change while the workspace is being updated.
+            changed: Rc::new(move |cx| {
+                let this = this.clone();
+                cx.defer(move |cx| {
+                    let _ = this.update(cx, |this, cx| this.save_soon(cx));
+                });
+            }),
+        };
+        register_areas(env.clone(), cx);
+        let dock = cx.new(|cx| {
+            let mut dock = DockArea::new("studio", None, window, cx).with_renderer(Rc::new(Skin));
+            dock.set_min_panel_size(MIN_AREA, cx);
+            // No tabs: an area dropped on the middle of another changes places with it.
+            dock.set_single_panel_groups(true);
+            dock
+        });
+        let layout = cx.subscribe(&dock, |this, _, event: &DockEvent, cx| {
+            if matches!(event, DockEvent::LayoutChanged) {
+                this.save_soon(cx);
+            }
+        });
+        let mut this = Self {
+            dock,
+            env,
+            _layout: layout,
+            _save: None,
+        };
+        this.restore(window, cx);
+        this
+    }
+
+    /// Every area, in the engine's layout order.
+    pub(crate) fn areas(&self, cx: &App) -> Vec<Entity<Area>> {
+        let dock = self.dock.read(cx);
+        let Some(tree) = dock.layout(DockPlacement::Center) else {
+            return Vec::new();
+        };
+        tree.panels()
+            .filter_map(|id| {
+                dock.panel(id)?
+                    .as_any()
+                    .downcast_ref::<Entity<Area>>()
+                    .cloned()
+            })
+            .collect()
+    }
+
+    fn restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let restored = storage::load().is_some_and(|saved| {
+            let loaded = self
+                .dock
+                .update(cx, |dock, cx| dock.load(saved, window, cx));
+            loaded.is_ok() && !self.areas(cx).is_empty()
+        });
+        if restored {
+            let kinds: Vec<_> = self
+                .areas(cx)
+                .iter()
+                .map(|area| area.read(cx).kind())
+                .collect();
+            console::log_1(&format!("studio-ui: layout restored: {}", kinds.join(", ")).into());
+        } else {
+            self.default_layout(window, cx);
+        }
+    }
+
+    /// Source on the left, answer on the right.
+    pub(crate) fn default_layout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut area = |kind| {
+            let env = self.env.clone();
+            cx.new(|cx| Area::new(env, kind, &Value::Null, window, cx))
+        };
+        let (source, answer) = (area(SourceEditor::KIND), area(AnswerEditor::KIND));
+        let layout = DockLayout::h_split()
+            .child(DockLayout::tabs().panel(source), Some(px(800.)))
+            .child(DockLayout::tabs().panel(answer), Some(px(480.)));
+        self.dock
+            .update(cx, |dock, cx| dock.set_center(layout, window, cx));
+        console::log_1(&"studio-ui: default layout: source, answer".into());
+    }
+
+    pub(crate) fn save_soon(&mut self, cx: &mut Context<Self>) {
+        self._save = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SAVE_DELAY).await;
+            let _ = this.update(cx, |this, cx| this.save(cx));
+        }));
+    }
+
+    fn save(&mut self, cx: &mut Context<Self>) {
+        storage::save(&self.dock.read(cx).dump(cx));
+        let areas: Vec<String> = (self.areas(cx).iter())
+            .map(|area| {
+                let (area, at) = (area.read(cx), area.read(cx).bounds());
+                let (x, y) = (at.origin.x.as_f32(), at.origin.y.as_f32());
+                let (w, h) = (at.size.width.as_f32(), at.size.height.as_f32());
+                format!("{} {x:.0},{y:.0} {w:.0}x{h:.0}", area.kind())
+            })
+            .collect();
+        console::log_1(&format!("studio-ui: layout saved: {}", areas.join(" | ")).into());
+    }
+
+    fn strip(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .h(px(22.))
+            .px_2()
+            .text_xs()
+            .bg(cx.theme().title_bar)
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .child("Caffeine studio")
+    }
+}
+
+impl Render for Workspace {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let root = div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(cx.theme().background)
+            .text_color(cx.theme().foreground);
+        self.on_commands(root, cx)
+            .child(self.strip(cx))
+            .child(div().flex_1().min_h_0().child(self.dock.clone()))
+    }
+}
