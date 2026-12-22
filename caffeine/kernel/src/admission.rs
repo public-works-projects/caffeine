@@ -63,6 +63,16 @@ impl Theory {
     }
 
     pub(crate) fn declare_group(&mut self, group: &[Decl]) -> CheckResult<Option<Report>> {
+        if matches!(group[0].kind, DeclKind::Def(..)) {
+            let definitions = self
+                .env
+                .declare_defs(group, |name| self.facts.contains_key(name))?;
+            debug_assert_eq!(definitions.len(), group.len());
+            for (decl, facts) in group.iter().zip(definitions) {
+                self.remember_definition(decl.name.clone(), facts);
+            }
+            return Ok(None);
+        }
         if let [decl] = group {
             return self.declare(decl);
         }
