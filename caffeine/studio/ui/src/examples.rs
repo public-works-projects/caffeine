@@ -1,5 +1,6 @@
 //! The language's own examples, bundled from its `examples` directory when
-//! the interface is built. Studio keeps no copy of them.
+//! the interface is built. Studio keeps no copy of them. It has one text of
+//! its own, for forms the language's examples do not show yet.
 
 use gpui_kit::{App, Entity};
 use web_sys::console;
@@ -20,7 +21,7 @@ macro_rules! example {
 }
 
 /// Name, file name and text, in the order of the menu.
-pub const ALL: [(&str, &str, &str); 8] = [
+pub const ALL: [(&str, &str, &str); 9] = [
     example!("twice", "twice.caf"),
     example!("mutual", "mutual.caf"),
     example!("evalAgree", "evalAgree.caf"),
@@ -29,6 +30,11 @@ pub const ALL: [(&str, &str, &str); 8] = [
     example!("arithmetic (open)", "arithmetic.open.caf"),
     example!("swap", "swap.caf"),
     example!("swap (open)", "swap.open.caf"),
+    (
+        "segments (close P and a dot)",
+        "segments.caf",
+        include_str!("../examples/segments.caf"),
+    ),
 ];
 
 /// The text of the example kept in `file`, as it is bundled.
