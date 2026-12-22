@@ -124,12 +124,14 @@ fn reserved_spellings_remain_reversible_solver_symbols() {
             node("theorem", "Bool", vec![]),
             node("rule", "Bool", vec![]),
             node("spec", "Bool", vec![]),
+            node("match", "Bool", vec![]),
+            node("cases", "Bool", vec![]),
         ]
     )]);
     let surface = run(raw);
-    assert_eq!(aliases(&surface).unwrap().len(), 4);
+    assert_eq!(aliases(&surface).unwrap().len(), 6);
     let smt = reopen(&surface).unwrap();
-    assert!(smt.contains("(assert (and axiom theorem rule spec))"));
+    assert!(smt.contains("(assert (and axiom theorem rule spec |match| cases))"));
 }
 
 #[test]

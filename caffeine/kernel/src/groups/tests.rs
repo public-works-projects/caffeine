@@ -106,7 +106,7 @@ fn predicate(name: &str, sort: &str) -> Decl {
 }
 
 fn phase_pair(base: Expr, rank: u32, child: Expr) -> Vec<Decl> {
-    let a = proof(ProofKind::Cases {
+    let a = proof(ProofKind::Match {
         var: "a".into(),
         cases: vec![
             case("Z", &[], vec![use_("base", vec![])]),
@@ -225,14 +225,14 @@ fn mutual_datatype_fields_can_decrease_across_sorts() {
         "Forest",
         DeclKind::Data(vec![ctor("Nil", &[]), ctor("Cons", &["Tree", "Forest"])]),
     );
-    let trees = proof(ProofKind::Cases {
+    let trees = proof(ProofKind::Match {
         var: "t".into(),
         cases: vec![
             case("Leaf", &[], vec![]),
             case("Node", &["xs"], vec![use_("forests", vec![n("xs")])]),
         ],
     });
-    let forests = proof(ProofKind::Cases {
+    let forests = proof(ProofKind::Match {
         var: "f".into(),
         cases: vec![
             case("Nil", &[], vec![]),
@@ -333,7 +333,7 @@ fn advisory_extraction_reports_budget_exhaustion_instead_of_returning_partial_ro
         line: 12,
         column: 4,
     };
-    let body = proof(ProofKind::Cases {
+    let body = proof(ProofKind::Match {
         var: "value".into(),
         cases: vec![
             case("Z", &[], vec![]),

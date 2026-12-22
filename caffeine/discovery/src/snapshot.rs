@@ -181,6 +181,7 @@ fn name(text: &str) -> bool {
                 | "with"
                 | "close"
                 | "induction"
+                | "match"
                 | "cases"
                 | "decreases"
                 | "arith"

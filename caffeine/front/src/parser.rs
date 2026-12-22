@@ -283,6 +283,7 @@ pub fn reserved(word: &str) -> bool {
             | "trigger"
             | "no_pattern"
             | "induction"
+            | "match"
             | "cases"
             | "decreases"
             | "rank"

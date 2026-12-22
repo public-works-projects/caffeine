@@ -13,7 +13,7 @@ proof countdown {
     decreases multiset(n, m)
     allow stop
     allow turn
-    cases n {
+    match n {
         Z {
             use stop(m)
             close

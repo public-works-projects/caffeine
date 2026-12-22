@@ -60,7 +60,7 @@ fn existing<'a>(doc: &'a Document, goal: &Obligation) -> Option<&'a [Use]> {
     };
     let proof = proof.body();
     let proof =
-        if let ProofKind::Induction { cases, .. } | ProofKind::Cases { cases, .. } = &proof.kind {
+        if let ProofKind::Induction { cases, .. } | ProofKind::Match { cases, .. } = &proof.kind {
             &cases
                 .iter()
                 .find(|c| Some(&c.constructor) == goal.case.as_ref())?

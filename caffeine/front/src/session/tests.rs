@@ -59,9 +59,9 @@ proof every {
 }";
     for src in [
         src.to_owned(),
-        src.replace("induction e", "cases e")
+        src.replace("induction e", "match e")
             .replace(" with ih", ""),
-        src.replace("induction e", "decreases e\n    cases e")
+        src.replace("induction e", "decreases e\n    match e")
             .replace(" with ih", ""),
     ] {
         let report = run(&src, false).unwrap();

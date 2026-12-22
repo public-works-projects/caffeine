@@ -219,7 +219,7 @@ impl Context<'_> {
             ProofKind::Todo => Err(proof.pos.error("todo is not a proof")),
             ProofKind::Measured { .. } => Err(proof.pos.error("expected a single proof measure")),
             ProofKind::Close { .. } => visit(self, None, proof, goal, log),
-            ProofKind::Induction { .. } | ProofKind::Cases { .. } => {
+            ProofKind::Induction { .. } | ProofKind::Match { .. } => {
                 self.induction_cases(proof, goal, log, |cx, case, goal, branch| {
                     visit(cx, Some(&case.constructor), &case.proof, goal, branch)
                 })

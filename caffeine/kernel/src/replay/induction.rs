@@ -19,13 +19,18 @@ impl Context<'_> {
             ProofKind::Induction { var, cases } => {
                 (var, cases, Some(self.induction_property(var, goal)))
             }
-            ProofKind::Cases { var, cases } => (var, cases, None),
-            _ => return Err(proof.pos.error("expected case analysis or induction")),
+            ProofKind::Match { var, cases } => (var, cases, None),
+            _ => return Err(proof.pos.error("expected match or induction")),
         };
-        let (sort, constructors) = self.induction_datatype(var, proof.pos)?;
+        let operation = if property.is_some() {
+            "induction"
+        } else {
+            "match"
+        };
+        let (sort, constructors) = self.split_datatype(var, proof.pos, operation)?;
         match &property {
             Some(property) => log.push(format!("induction property on {var} : {property}")),
-            None => log.push(format!("cases on {var}")),
+            None => log.push(format!("match {var}")),
         }
         let mut seen = Names::new();
         for case in cases {
@@ -59,7 +64,7 @@ impl Context<'_> {
         for ctor in constructors {
             if !seen.contains(&ctor.name) {
                 return Err(proof.pos.error(format!(
-                    "missing case '{}' in induction on {var}",
+                    "missing case '{}' in {operation} on {var}",
                     ctor.name
                 )));
             }
@@ -67,14 +72,19 @@ impl Context<'_> {
         Ok(())
     }
 
-    fn induction_datatype(&self, var: &str, pos: Pos) -> Result<(&str, &[Constructor])> {
+    fn split_datatype(
+        &self,
+        var: &str,
+        pos: Pos,
+        operation: &str,
+    ) -> Result<(&str, &[Constructor])> {
         let sort = self
             .locals
             .get(var)
-            .ok_or_else(|| pos.error(format!("unknown induction parameter '{var}'")))?;
+            .ok_or_else(|| pos.error(format!("unknown {operation} parameter '{var}'")))?;
         let constructors = self.theory.env.constructors(sort).ok_or_else(|| {
             pos.error(format!(
-                "induction requires a finite-tree datatype, '{sort}' has no checked constructors"
+                "{operation} requires a finite-tree datatype, '{sort}' has no checked constructors"
             ))
         })?;
         Ok((sort, constructors))

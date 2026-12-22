@@ -65,7 +65,7 @@ proof f {
 }
 spec g(n: N) { n = n }
 proof g {
-    cases n {
+    match n {
         Z { close }
         S(k) {
             use fact(k)

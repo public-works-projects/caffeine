@@ -102,7 +102,7 @@ proof a {
 spec b(n: N) { P(n) }
 proof b {
     decreases n
-    cases n {
+    match n {
         Z {
             use base
             close
@@ -140,7 +140,7 @@ predicate Q(N)
 spec a(n: N) { Q(n) implies P(n) }
 proof a {
     decreases n
-    cases n {
+    match n {
         Z { close }
         S(k) { close }
     }
@@ -169,7 +169,7 @@ predicate P(N,N,N,N)
 spec a(n: N, j: N, k: N, l: N) { P(n,j,k,l) }
 proof a {
     decreases n
-    cases n {
+    match n {
         Z { close }
         S(i) { close }
     }
@@ -207,7 +207,7 @@ fn a_local_premise_is_never_reported_as_a_recursive_candidate() {
 #[test]
 fn measured_induction_can_recover_a_missing_peer_call() {
     let source = TREES
-        .replace("cases t {", "allow forestIdentity\n    induction t {")
+        .replace("match t {", "allow forestIdentity\n    induction t {")
         .replace("use forestIdentity(f)", "");
     let reply = inspect(&source, &[]);
     let page = &reply["cases"][1];

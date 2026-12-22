@@ -56,7 +56,7 @@ spec f(n: N) { n = n }
 spec g(n: N) { n = n }
 proof g {
     decreases n rank 1 // retain λ
-    cases n {
+    match n {
         Z { close }
         S(k) {
             use f(k)

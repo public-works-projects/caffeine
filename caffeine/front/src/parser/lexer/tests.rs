@@ -102,6 +102,8 @@ fn strict_tokens_share_the_same_boundaries_and_keep_layout() {
 #[test]
 fn public_reserved_words_match_source_names() {
     assert!(reserved("close"));
+    assert!(reserved("match"));
+    assert!(reserved("cases"));
     assert!(reserved("false"));
     assert!(!reserved("Close"));
     assert!(!reserved("x!0"));
