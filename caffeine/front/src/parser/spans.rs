@@ -30,7 +30,14 @@ pub(super) struct SourceIndex {
     proofs: Vec<(String, ScopeSpans)>,
     by_name: BTreeMap<String, usize>,
     premises: BTreeMap<String, BTreeMap<String, Range<usize>>>,
+    uses: BTreeMap<usize, UseSite>,
     continuation_bytes: Vec<usize>,
+}
+
+#[derive(Debug)]
+struct UseSite {
+    head: String,
+    args: Vec<Range<usize>>,
 }
 
 #[derive(Debug, Default)]
@@ -91,6 +98,15 @@ impl SourceIndex {
 
     pub fn premise(&self, theorem: &str, label: &str) -> Option<Range<usize>> {
         self.premises.get(theorem)?.get(label).cloned()
+    }
+
+    pub fn add_use(&mut self, start: usize, head: String, args: Vec<Range<usize>>) {
+        self.uses.insert(start, UseSite { head, args });
+    }
+
+    pub fn use_site(&self, start: usize) -> Option<(&str, &[Range<usize>])> {
+        let site = self.uses.get(&start)?;
+        Some((&site.head, &site.args))
     }
 
     pub fn scope(&self, theorem: &str, path: &[usize]) -> Option<&ScopeSpans> {

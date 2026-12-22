@@ -68,6 +68,7 @@ expect_text "$scratch/stderr" 'open goal'
 # Solve an intermediate statement, reset permissions, then solve the
 # remaining goal with a fresh search. Recheck both without a worker.
 sed '/^    close$/i\    close P(f(a))\n    .\n    allow step' "$examples/twice.open.caf" >"$scratch/segments.caf"
+expect_success env -i PATH='' "$standalone" check --independent examples/segments.caf
 expect_success "$caffeine_bin" prove "$scratch/segments.caf"
 expect_text "$scratch/stdout" 'use step(a)'
 expect_text "$scratch/stdout" 'use step(f(a))'

@@ -135,6 +135,11 @@ impl<'a, 'p> Replay<'a, 'p> {
                 let mut open = Open::message(message);
                 // A use can exhaust the budget after introducing only
                 // part of its working. Never lower a target in that state.
+                open.interrupted_at = Some(match line {
+                    ProofLine::Use(item) => item.pos,
+                    ProofLine::Arithmetic(step) => step.pos,
+                    ProofLine::Check { pos, .. } => *pos,
+                });
                 open.checkpoint = self.pending().map(|(i, pos)| (i, pos, None));
                 Ok(Some(open))
             }

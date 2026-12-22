@@ -31,15 +31,23 @@ pub(super) struct Open {
     // The statement address survives a blocked prefix even when no
     // well-typed statement can be exported from that prefix.
     pub checkpoint: Option<(usize, crate::syntax::Pos, Option<Term>)>,
+    // Resource exhaustion can stop before the pending check's location.
+    interrupted_at: Option<Pos>,
     pub assignment: Option<GroundAssignment>,
 }
 
 impl Open {
+    fn stopped_at(&self) -> Option<Pos> {
+        self.interrupted_at
+            .or_else(|| self.checkpoint.as_ref().map(|(_, pos, _)| *pos))
+    }
+
     fn message(message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
             assignment: None,
             checkpoint: None,
+            interrupted_at: None,
         }
     }
 
@@ -59,6 +67,7 @@ impl Open {
             message,
             assignment,
             checkpoint: None,
+            interrupted_at: None,
         }
     }
 }

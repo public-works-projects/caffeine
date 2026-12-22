@@ -121,6 +121,8 @@ fn an_exhausted_prefix_cannot_skip_a_pending_statement() {
         closed: false,
     };
     let scope = caffeine_kernel::proof_scope(&source, "result", point).unwrap();
+    // The goal identifies the pending check. The stopped step is earlier.
+    assert_eq!(scope.error_pos, Some(POS));
     assert_eq!(scope.check, Some(0));
     assert!(scope.goals[0].contains("unavailable"));
     assert!(scope.error.unwrap().contains("budget"));

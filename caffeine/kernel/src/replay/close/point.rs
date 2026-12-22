@@ -6,7 +6,7 @@ mod guarded;
 use super::{Context, Evidence, Leaf, Outcome, Replay, Term};
 use crate::groups::Group;
 use crate::replay::{prepare, prepare_group};
-use crate::syntax::{Decl, DeclKind, Proof, ProofKind};
+use crate::syntax::{Decl, DeclKind, Error, Pos, Proof, ProofKind};
 use crate::{FactOrigin, Names, ProgramPoint, ProofScope, Result, Theory, VisibleFact};
 
 pub(crate) fn scope_at(
@@ -71,7 +71,7 @@ fn inspect_block(
                 target,
                 lines,
                 point.lines,
-                point.closed,
+                point.closed.then_some(block.pos),
                 reserved,
             );
         }
@@ -100,7 +100,7 @@ fn prefix<'a, 'p>(
     target: &Term,
     lines: &'p [crate::syntax::ProofLine],
     count: usize,
-    closed: bool,
+    close: Option<Pos>,
     reserved: &Names,
 ) -> Option<Replay<'a, 'p>> {
     for (i, line) in lines[..count].iter().enumerate() {
@@ -108,12 +108,14 @@ fn prefix<'a, 'p>(
         scope.error = match replay.advance(line, &mut record) {
             Ok(None) => continue,
             Ok(Some(open)) => {
+                scope.error_pos = open.stopped_at();
                 if let Some((index, _, claim)) = open.checkpoint {
                     show_statement(scope, index, claim, reserved);
                 }
                 Some(open.message)
             }
             Err(e) => {
+                scope.error_pos = Some(e.pos);
                 if let Some((index, _)) = replay.pending() {
                     show_statement(scope, index, None, reserved);
                 }
@@ -125,10 +127,10 @@ fn prefix<'a, 'p>(
     if let Some((index, claim)) = replay.next_statement() {
         show_statement(scope, index, claim, reserved);
     }
-    if closed {
+    if let Some(pos) = close {
         match replay.finish(target, true) {
             Outcome::Checked(_) => scope.goals.clear(),
-            Outcome::Open(open) => scope.error = Some(open.message),
+            Outcome::Open(open) => scope.fail(pos.error(open.message)),
         }
         None
     } else {
@@ -178,6 +180,7 @@ fn initial(cx: &Context<'_>, goal: &Term, path: Vec<String>, reserved: &Names) -
         facts,
         goals: vec![goal.display_in(reserved).to_string()],
         error: None,
+        error_pos: None,
     }
 }
 
@@ -215,6 +218,13 @@ fn append(scope: &mut ProofScope, reserved: &Names, index: usize, event: Evidenc
     }
 }
 
+impl ProofScope {
+    fn fail(&mut self, error: Error) {
+        self.error = Some(error.message);
+        self.error_pos = Some(error.pos);
+    }
+}
+
 enum Outer {
     Absent,
     Pending,
@@ -238,28 +248,45 @@ fn after_split(
             matches!(outer, Outer::Passed).then_some(case.pos),
         )?;
         let name = &case.constructor;
-        let error = match inspect_arm(branch, leaf, goal, matches!(outer, Outer::Pending)) {
-            Ok(Some(Outcome::Checked(_))) => return Ok(()),
-            Ok(Some(Outcome::Open(open))) => {
-                if let Some((_, _, Some(claim))) = open.checkpoint {
-                    goals.push(format!("{name}: close {}", claim.display_in(reserved)));
-                }
-                Some(open.message)
-            }
-            Ok(None) => None,
-            Err(error) => Some(error.message),
-        };
-        goals.push(format!("{name}: {}", goal.display_in(reserved)));
-        if let Some(error) = error {
-            scope
-                .error
-                .get_or_insert_with(|| format!("{name}: {error}"));
-        }
+        let pos = leaf.pos;
+        let outcome = inspect_arm(branch, leaf, goal, matches!(outer, Outer::Pending));
+        note_arm(scope, &mut goals, name, goal, reserved, pos, outcome);
         Ok(())
     });
     match result {
         Ok(()) => scope.goals = goals,
-        Err(e) => scope.error = Some(e.message),
+        Err(e) => scope.fail(e),
+    }
+}
+
+// Keep the first failing transition together with its arm and position
+// while retaining every outstanding sibling goal in source order.
+fn note_arm(
+    scope: &mut ProofScope,
+    goals: &mut Vec<String>,
+    name: &str,
+    goal: &Term,
+    reserved: &Names,
+    pos: Pos,
+    outcome: Result<Option<Outcome>>,
+) {
+    let error = match outcome {
+        Ok(Some(Outcome::Checked(_))) => return,
+        Ok(Some(Outcome::Open(open))) => {
+            let pos = open.stopped_at().unwrap_or(pos);
+            if let Some((_, _, Some(claim))) = open.checkpoint {
+                goals.push(format!("{name}: close {}", claim.display_in(reserved)));
+            }
+            Some(pos.error(open.message))
+        }
+        Ok(None) => None,
+        Err(error) => Some(error),
+    };
+    goals.push(format!("{name}: {}", goal.display_in(reserved)));
+    if scope.error.is_none()
+        && let Some(error) = error
+    {
+        scope.fail(error.pos.error(format!("{name}: {}", error.message)));
     }
 }
 

@@ -26,6 +26,7 @@ use caffeine_kernel::{
 use std::{collections::BTreeMap, ops::Range};
 
 pub use edits::insert;
+pub(crate) use lexer::token_range;
 use lexer::{Kind, Token, lex};
 pub use lexer::{Lexeme, LexemeKind, tokenize};
 pub use offers::Offers;
@@ -68,6 +69,12 @@ impl Document {
             .lines
             .get(index)
             .cloned()
+    }
+
+    /// Returns the authored head and UTF-8 byte ranges of its arguments.
+    /// Supply the offset of the step's `use` keyword.
+    pub fn use_site(&self, start: usize) -> Option<(&str, &[Range<usize>])> {
+        self.source_index.use_site(start)
     }
 
     pub(crate) fn arm_span(&self, theorem: &str, path: &[usize]) -> Option<Range<usize>> {

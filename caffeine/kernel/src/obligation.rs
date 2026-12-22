@@ -80,4 +80,6 @@ pub struct ProofScope {
     pub check: Option<usize>,
     /// A failed transition leaves the last successful prefix visible.
     pub error: Option<String>,
+    /// The failed transition, independent of the current cursor.
+    pub error_pos: Option<Pos>,
 }

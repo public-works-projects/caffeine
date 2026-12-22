@@ -3,7 +3,7 @@
 use super::super::guards::{Arm, resolve};
 use super::{
     Context, FactOrigin, Leaf, Names, Outcome, Outer, ProgramPoint, Proof, ProofKind, ProofScope,
-    Replay, Result, Term, VisibleFact, initial, prefix,
+    Replay, Result, Term, VisibleFact, initial, note_arm, prefix,
 };
 
 pub(super) fn at(
@@ -43,7 +43,7 @@ pub(super) fn at(
         return Err(block.pos.error("invalid split boundary"));
     }
     let replay = Replay::new(cx, target, lines);
-    let Some(start) = prefix(&mut scope, replay, target, lines, count, false, reserved) else {
+    let Some(start) = prefix(&mut scope, replay, target, lines, count, None, reserved) else {
         mark_inherited(&mut scope);
         return Ok(scope);
     };
@@ -54,7 +54,7 @@ pub(super) fn at(
         Ok(arms) => arms,
         Err(e) => {
             mark_inherited(&mut scope);
-            scope.error = Some(e.message);
+            scope.fail(e);
             return Ok(scope);
         }
     };
@@ -94,7 +94,7 @@ fn inside<'p>(
         target,
         leaf.lines,
         point.lines,
-        point.closed,
+        point.closed.then_some(leaf.pos),
         reserved,
     );
     if scope.check.is_some() {
@@ -134,36 +134,22 @@ fn joined<'p>(
     reserved: &Names,
     outer: Outer,
 ) -> Result<ProofScope> {
-    scope.goals.clear();
+    let mut goals = Vec::new();
     for arm in arms {
         let name = &arm.name;
-        let leaf = Leaf::new(&arm.source.proof, None)?;
+        let covered = matches!(outer, Outer::Passed).then_some(arm.source.pos);
+        let leaf = Leaf::new(&arm.source.proof, covered)?;
         let mut child = start.branch(leaf.lines, name, &arm.guards, arm.source.pos)?;
-        let error = match child.run(leaf.lines, |_| {}) {
-            Err(error) => Some(error.message),
-            Ok(Some(open)) => {
-                if let Some((_, _, Some(claim))) = open.checkpoint {
-                    scope
-                        .goals
-                        .push(format!("{name}: close {}", claim.display_in(reserved)));
-                }
-                Some(open.message)
-            }
-            Ok(None) if !leaf.complete && matches!(outer, Outer::Pending) => None,
-            Ok(None) => match child.finish(target, leaf.complete || matches!(outer, Outer::Passed))
-            {
-                Outcome::Checked(_) => continue,
-                Outcome::Open(open) => Some(open.message),
-            },
+        let outcome = match child.run(leaf.lines, |_| {}) {
+            Err(error) => Err(error),
+            Ok(Some(open)) => Ok(Some(Outcome::Open(open))),
+            Ok(None) if !leaf.complete && matches!(outer, Outer::Pending) => Ok(None),
+            Ok(None) => Ok(Some(child.finish(target, leaf.complete))),
         };
-        scope
-            .goals
-            .push(format!("{name}: {}", target.display_in(reserved)));
-        if let Some(error) = error {
-            scope
-                .error
-                .get_or_insert_with(|| format!("{name}: {error}"));
-        }
+        note_arm(
+            &mut scope, &mut goals, name, target, reserved, leaf.pos, outcome,
+        );
     }
+    scope.goals = goals;
     Ok(scope)
 }
