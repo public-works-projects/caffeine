@@ -3,12 +3,23 @@
 
 use gpui_kit::{component::ActiveTheme, prelude::*, *};
 
-use crate::recursion::{Group, Row};
+use crate::{
+    cases,
+    focus::Focus,
+    recursion::{Group, Row},
+};
 
 const NONE: &str = "No proposal: no certificate was found within this search.";
 const CHECKED: &str = "Checked as it stands: no edit is offered.";
 
-pub fn group(group: &Group, cx: &App) -> Div {
+/// With a focus, its calls are marked and the groups it is no member of
+/// are dimmed.
+pub fn group(group: &Group, focus: Option<&Focus>, cx: &App) -> Div {
+    let member = focus.map(|focus| group.members.contains(&focus.spec));
+    let held = |row: &Row| {
+        let held = focus.map(|focus| focus.holds(&row.caller, row.case.as_deref()));
+        held.filter(|held| *held)
+    };
     let theme = cx.theme();
     let error = group.error.as_ref().map(|error| {
         let text = format!(
@@ -19,7 +30,9 @@ pub fn group(group: &Group, cx: &App) -> Div {
     });
     let rows = match &group.rows {
         Some(rows) if rows.is_empty() => vec![dim("No call within the group.", cx)],
-        Some(rows) => rows.iter().map(|row| call(group, row, cx)).collect(),
+        Some(rows) => (rows.iter())
+            .map(|row| cases::marked(call(group, row, cx), held(row), cx))
+            .collect(),
         None => vec![dim("The call table is unavailable.", cx)],
     };
     let proposal = match &group.proposal {
@@ -45,6 +58,7 @@ pub fn group(group: &Group, cx: &App) -> Div {
     div()
         .flex()
         .flex_col()
+        .when(member == Some(false), |group| group.opacity(0.55))
         .child(format!("Group · {}", group.members.join(", ")))
         .children(error)
         .child(div().flex().flex_col().pl_2().children(rows))

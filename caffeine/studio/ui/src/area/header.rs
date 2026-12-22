@@ -108,10 +108,12 @@ impl Area {
     fn handle(
         &self,
         title: SharedString,
+        subject: Option<SharedString>,
         color: Hsla,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let label = format!("{} {title}", self.env.types.get(self.kind()).label);
+        let foreground = cx.theme().foreground;
         div()
             .id("handle")
             .flex_1()
@@ -120,8 +122,10 @@ impl Area {
             .flex()
             .items_center()
             .truncate()
+            .gap_2()
             .text_color(color)
             .child(title)
+            .children(subject.map(|subject| div().text_color(foreground).child(subject)))
             .when_some(self.drag(cx), |handle, drag| {
                 handle.cursor_grab().on_drag(drag, move |_, _, _, cx| {
                     cx.new(|_| Ghost(label.clone().into()))
@@ -216,6 +220,7 @@ impl Area {
         };
         let collapsed = if inline { Vec::new() } else { controls };
         let title = self.editor.title(cx);
+        let subject = self.editor.subject(cx);
         let theme = cx.theme();
         let (marker, text) = match active {
             true => (theme.primary, theme.foreground),
@@ -238,7 +243,7 @@ impl Area {
             .border_color(theme.border)
             .child(div().w(px(3.)).h_full().flex_none().bg(marker))
             .when(types, |header| header.child(self.type_menu(cx)))
-            .child(self.handle(title, text, cx))
+            .child(self.handle(title, subject, text, cx))
             .children(drawn)
             .child(self.area_menu(collapsed, !types, cx))
     }

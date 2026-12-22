@@ -32,6 +32,10 @@ impl Editor for FactsEditor {
     fn title(&self, cx: &App) -> SharedString {
         self.document.read(cx).title()
     }
+
+    fn subject(&self, cx: &App) -> Option<SharedString> {
+        cases::subject(self.document.read(cx))
+    }
 }
 
 impl Focusable for FactsEditor {
@@ -43,6 +47,16 @@ impl Focusable for FactsEditor {
 /// The diagnostic of an open goal, which is the one that names a theorem.
 fn open_goal(reply: &Reply) -> Option<&Diagnostic> {
     reply.error.as_ref().filter(|error| error.theorem.is_some())
+}
+
+/// Said when the one open goal the checker reports is not in the focus.
+fn away(goal: &Diagnostic, focus: &str) -> (String, Tone) {
+    let mut place = format!("spec {}", goal.theorem.as_deref().unwrap_or_default());
+    if let Some(case) = &goal.case {
+        place.push_str(&format!(", case {case}"));
+    }
+    let line = format!("No open goal is reported in {focus}. The reported one is in {place}.");
+    (line, Tone::Muted)
 }
 
 /// The header strip: which goal, how many rows, and the reply's qualifiers.
@@ -111,8 +125,19 @@ impl Render for FactsEditor {
         let goal = answered
             .as_ref()
             .and_then(|answered| open_goal(answered.reply));
+        // A goal outside the focus is said to be elsewhere, not shown.
+        let elsewhere = goal.zip(document.focus()).filter(|(goal, focus)| {
+            !focus.holds(
+                goal.theorem.as_deref().unwrap_or_default(),
+                goal.case.as_deref(),
+            )
+        });
+        let goal = goal.filter(|_| elsewhere.is_none());
         match (goal, &answered) {
             (Some(goal), _) => strip(goal, &mut notes),
+            (None, Some(_)) if elsewhere.is_some() => {
+                notes.extend(elsewhere.map(|(goal, focus)| away(goal, &focus.label())));
+            }
             (None, Some(_)) => notes.push(("No open goal.".to_owned(), Tone::Muted)),
             (None, None) => {}
         }

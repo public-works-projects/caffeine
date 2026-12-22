@@ -39,6 +39,10 @@ impl Editor for SuggestionsEditor {
     fn title(&self, cx: &App) -> SharedString {
         self.document.read(cx).title()
     }
+
+    fn subject(&self, cx: &App) -> Option<SharedString> {
+        cases::subject(self.document.read(cx))
+    }
 }
 
 impl Focusable for SuggestionsEditor {
@@ -218,7 +222,13 @@ impl Render for SuggestionsEditor {
         if observed.is_some() && open.is_empty() && !failed {
             notes.push(("No case is open.".to_owned(), Tone::Muted));
         }
-        let blocks: Vec<Div> = open.iter().map(|case| case_block(case, cx)).collect();
+        let focus = document.focus();
+        let blocks: Vec<Div> = (open.iter())
+            .map(|case| {
+                let held = focus.map(|focus| focus.holds(&case.theorem, Some(&case.name)));
+                cases::marked(case_block(case, cx), held, cx)
+            })
+            .collect();
         let stale = observed.as_ref().is_some_and(|observed| observed.stale);
         let reply = observed
             .map(|observed| observed.reply.clone())

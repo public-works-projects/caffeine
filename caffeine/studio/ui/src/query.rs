@@ -60,6 +60,10 @@ impl Editor for QueryEditor {
         self.document.read(cx).title()
     }
 
+    fn subject(&self, cx: &App) -> Option<SharedString> {
+        cases::subject(self.document.read(cx))
+    }
+
     fn controls(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Vec<Control> {
         let document = self.document.read(cx);
         let cases = document
@@ -79,7 +83,7 @@ impl Editor for QueryEditor {
 
 impl QueryEditor {
     fn pick(&mut self, choice: Choice, window: &mut Window, cx: &mut Context<Self>) {
-        self.choice = choice;
+        self.choice.choose(choice);
         self.chose(window, cx);
     }
 
@@ -96,6 +100,7 @@ impl QueryEditor {
 
     /// Put the text of the shown case, in the shown form, into the readout.
     fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.choice.follow(self.document.read(cx).focus());
         let text = {
             let observed = self.document.read(cx).observed();
             let case = observed.and_then(|observed| self.choice.pick(&observed.reply.cases));

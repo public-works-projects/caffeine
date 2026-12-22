@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 
 use crate::{
     document::{CheckState, Discovery, Document},
+    focus::Focus,
     reply::headline,
     suggestion::{Case, Suggestion},
 };
@@ -14,11 +15,16 @@ use crate::{
 const INSPECTION: &str = "Inspection example, read-only: this is the language's own solver query, \
                           not the Source text. It stays until the text is next put to Z3.";
 
-/// The case a view was last told to show. Empty until the user picks one.
+/// The case a view was last told to show: by the focus, or by the user,
+/// whose choice holds until the focus moves to another proof or arm. Empty
+/// until either has spoken.
 #[derive(Clone, Default)]
 pub struct Choice {
     theorem: String,
+    /// Empty for a whole proof: any of its cases will do.
     name: String,
+    /// The focus this choice last gave way to.
+    followed: Option<Focus>,
 }
 
 impl Choice {
@@ -26,6 +32,7 @@ impl Choice {
         Self {
             theorem: case.theorem.clone(),
             name: case.name.clone(),
+            followed: None,
         }
     }
 
@@ -34,6 +41,7 @@ impl Choice {
         Self {
             theorem: text("theorem"),
             name: text("name"),
+            followed: None,
         }
     }
 
@@ -41,14 +49,53 @@ impl Choice {
         json!({ "theorem": self.theorem, "name": self.name })
     }
 
-    /// The chosen case if the reply still has it; otherwise the first case
-    /// that is not checked, or failing that the first case.
+    /// Give way to the focus when it has moved to another proof or arm.
+    pub fn follow(&mut self, focus: Option<&Focus>) {
+        let Some(focus) = focus else {
+            return;
+        };
+        let moved = (self.followed.as_ref()).is_none_or(|before| !before.same_place(focus));
+        if moved {
+            self.theorem = focus.spec.clone();
+            self.name = focus.case().unwrap_or_default().to_owned();
+        }
+        self.followed = Some(focus.clone());
+    }
+
+    /// Take the user's choice, which holds until the focus next moves.
+    pub fn choose(&mut self, choice: Self) {
+        (self.theorem, self.name) = (choice.theorem, choice.name);
+    }
+
+    /// The chosen case if the reply still has it, or for a whole proof its
+    /// first case that is not checked; otherwise the first case that is not
+    /// checked, or failing that the first case.
     pub fn pick<'a>(&self, cases: &'a [Case]) -> Option<&'a Case> {
         let chosen = |case: &&Case| case.theorem == self.theorem && case.name == self.name;
+        let within = |case: &&Case| case.theorem == self.theorem && self.name.is_empty();
         (cases.iter().find(chosen))
+            .or_else(|| cases.iter().find(|case| within(case) && !case.checked))
+            .or_else(|| cases.iter().find(within))
             .or_else(|| cases.iter().find(|case| !case.checked))
             .or_else(|| cases.first())
     }
+}
+
+/// The focus as a header says it, for the views that follow it.
+pub fn subject(document: &Document) -> Option<SharedString> {
+    document.focus().map(|focus| focus.label().into())
+}
+
+/// A bar beside what belongs to the focus; what does not is dimmed. With no
+/// focus nothing is marked.
+pub fn marked(block: Div, focus: Option<bool>, cx: &App) -> Div {
+    let theme = cx.theme();
+    let bar = match focus {
+        Some(true) => theme.primary,
+        _ => theme.transparent,
+    };
+    (block.border_l_2().border_color(bar).pl_1())
+        .when(focus == Some(false), |block| block.opacity(0.55))
 }
 
 pub fn label(case: &Case) -> String {

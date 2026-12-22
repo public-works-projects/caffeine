@@ -64,6 +64,10 @@ impl Editor for TerminationEditor {
     fn title(&self, cx: &App) -> SharedString {
         self.document.read(cx).title()
     }
+
+    fn subject(&self, cx: &App) -> Option<SharedString> {
+        cases::subject(self.document.read(cx))
+    }
 }
 
 impl Focusable for TerminationEditor {
@@ -200,7 +204,8 @@ impl Render for TerminationEditor {
             (div().flex().flex_col().gap_2().px_2().py_1()).when(stale, |body| body.opacity(0.5));
         if let Search::Answered(reply) = &self.search {
             let reply = reply.clone();
-            let groups = reply.groups.iter().map(|group| table::group(group, cx));
+            let focus = self.document.read(cx).focus();
+            let groups = (reply.groups.iter()).map(|group| table::group(group, focus, cx));
             body = body.children(groups.collect::<Vec<_>>());
             body = body.children(self.outcome(&reply, cx));
         }

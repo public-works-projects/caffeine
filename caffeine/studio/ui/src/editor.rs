@@ -47,6 +47,12 @@ pub trait Editor: Render + Focusable + Sized + 'static {
 
     fn title(&self, cx: &App) -> SharedString;
 
+    /// The part of the document the view is about, when it is about less
+    /// than all of it: said in the header after the title.
+    fn subject(&self, _: &App) -> Option<SharedString> {
+        None
+    }
+
     /// The view's own choices, which its area offers in its header or,
     /// when that is too narrow, in its menu.
     fn controls(&mut self, _: &mut Window, _: &mut Context<Self>) -> Vec<Control> {
@@ -66,13 +72,15 @@ pub struct AnyEditor {
     view: AnyView,
     focus: Rc<dyn Fn(&App) -> FocusHandle>,
     title: Rc<dyn Fn(&App) -> SharedString>,
+    subject: Rc<dyn Fn(&App) -> Option<SharedString>>,
     controls: Rc<dyn Fn(&mut Window, &mut App) -> Vec<Control>>,
     save: Rc<dyn Fn(&App) -> Value>,
 }
 
 impl AnyEditor {
     fn of<E: Editor>(editor: Entity<E>) -> Self {
-        let (focus, title, controls, save) = (
+        let (focus, title, subject, controls, save) = (
+            editor.clone(),
             editor.clone(),
             editor.clone(),
             editor.clone(),
@@ -83,6 +91,7 @@ impl AnyEditor {
             view: editor.into(),
             focus: Rc::new(move |cx| focus.read(cx).focus_handle(cx)),
             title: Rc::new(move |cx| title.read(cx).title(cx)),
+            subject: Rc::new(move |cx| subject.read(cx).subject(cx)),
             controls: Rc::new(move |window, cx| {
                 controls.update(cx, |editor, cx| editor.controls(window, cx))
             }),
@@ -104,6 +113,10 @@ impl AnyEditor {
 
     pub fn title(&self, cx: &App) -> SharedString {
         (self.title)(cx)
+    }
+
+    pub fn subject(&self, cx: &App) -> Option<SharedString> {
+        (self.subject)(cx)
     }
 
     pub fn controls(&self, window: &mut Window, cx: &mut App) -> Vec<Control> {
