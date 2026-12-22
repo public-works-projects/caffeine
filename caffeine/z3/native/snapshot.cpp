@@ -183,10 +183,12 @@ void snapshot_writer::append_pair(sort* from, sort* to) {
     text("]");
 }
 
-void snapshot_writer::append(expr const& term) {
+snapshot_writer::range snapshot_writer::append(expr const& term) {
     separator(!m_empty);
     m_empty = false;
+    const auto start = m_text.size();
     expression(term, 0);
+    return {start, m_text.size() - start};
 }
 
 std::string snapshot_writer::finish_pairs() {

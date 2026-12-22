@@ -45,8 +45,13 @@ class snapshot_writer {
     void datatype(sort* type);
 
 public:
+    struct range { std::size_t start, size; };
+
     snapshot_writer(Z3_context context, std::size_t limit);
-    void append(expr const& term);
+    range append(expr const& term);
+    std::string_view view(range bytes) const {
+        return std::string_view(m_text).substr(bytes.start, bytes.size);
+    }
     void append_pair(sort* from, sort* to);
     std::string finish_pairs();
     bool polymorphic() const { return m_polymorphic; }

@@ -16,6 +16,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace {
 using caffeine::outcome;
@@ -52,6 +53,7 @@ struct capture {
     bool recording = false;
     bool truncated = false;
     bool polymorphic = false;
+    std::vector<caffeine::snapshot_writer::range> parsed_ranges{};
 
     caffeine::typed_events typed() const {
         return {context, max_bytes - snapshot_bytes - event_bytes};
@@ -121,18 +123,21 @@ void record_event(ast_manager* expected, Read&& read) noexcept {
 }
 
 template <typename Item>
-void record_snapshot(ast_manager& owner, unsigned count, Item&& item) noexcept {
+void record_snapshot(ast_manager& owner, unsigned count, Item&& item, bool parsed = false) noexcept {
     record(&owner, [&](capture& state) {
         caffeine::snapshot_writer writer(state.context, max_bytes - state.snapshot_bytes);
-        for (unsigned i = 0; i < count; ++i)
-            writer.append(*item(i));
+        for (unsigned i = 0; i < count; ++i) {
+            auto range = writer.append(*item(i));
+            if (parsed && i < max_items)
+                state.parsed_ranges.push_back(range);
+        }
         state.snapshot(writer.finish());
         state.polymorphic |= writer.polymorphic();
     });
 }
 
 void on_parsed(ast_manager& owner, unsigned count, expr* const* formulas) noexcept {
-    record_snapshot(owner, count, [&](unsigned i) { return formulas[i]; });
+    record_snapshot(owner, count, [&](unsigned i) { return formulas[i]; }, true);
 }
 
 void on_solver_snapshot(solver const& solver) noexcept {
@@ -167,6 +172,23 @@ void on_specialize(ast_manager& owner, expr const& original, expr const& instanc
     record_event(&owner, [&](capture& state) {
         state.polymorphic = true;
         state.event(state.typed().specialize(original, instance, substitution));
+    });
+}
+
+void on_arithmetic_conflict(ast_manager& owner, std::span<caffeine::arithmetic_row const> rows) noexcept {
+    record_event(&owner, [&](capture& state) {
+        if (rows.empty() || state.assertions.empty()) {
+            state.truncated = true;
+            return;
+        }
+        const auto& parsed = state.assertions[0];
+        const std::string_view source(parsed.data(), parsed.size());
+        try {
+            state.event(state.typed().linear_conflict(rows, source, state.parsed_ranges));
+        }
+        catch (caffeine::unsupported_snapshot_sort const&) {
+            state.truncated = true;
+        }
     });
 }
 
@@ -236,7 +258,7 @@ struct observing {
     explicit observing(capture& state) {
         active = &state;
         caffeine::audit = &report;
-        caffeine::observe = {on_instance, on_batch, on_specialize};
+        caffeine::observe = {on_instance, on_batch, on_specialize, on_arithmetic_conflict};
         caffeine::preprocess = {on_parsed, on_der, on_skolem};
     }
 

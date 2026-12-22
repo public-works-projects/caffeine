@@ -1,5 +1,6 @@
 #pragma once
 
+#include <span>
 #include "ast/caffeine_preprocess.h"
 
 class ast_manager;
@@ -9,6 +10,8 @@ class fingerprint;
 }
 
 namespace caffeine {
+struct arithmetic_row;
+
 struct hooks {
     // qi.queued, qi_queue::insert. qi.deferred and qi.disposition,
     // qi_queue::instantiate. Dispositions cover both queue overloads.
@@ -20,6 +23,9 @@ struct hooks {
     // until the callback returns, including the original substitution map.
     void (*specialize)(ast_manager&, expr const&, expr const&,
                        polymorphism::substitution const&) noexcept = nullptr;
+    // arith.linear_conflict, theory_lra's LP infeasibility path. Rows hold
+    // either a SAT atom and its polarity, or the two sides of an equality.
+    void (*arithmetic_conflict)(ast_manager&, std::span<arithmetic_row const>) noexcept = nullptr;
 };
 
 inline thread_local hooks observe;

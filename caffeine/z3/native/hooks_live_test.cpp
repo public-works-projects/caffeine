@@ -28,6 +28,7 @@ struct run {
     unsigned functions = 0;
     Z3_context context = nullptr;
     std::vector<std::string> specializations;
+    std::vector<std::string> linear_conflicts;
     std::size_t deferred_in_batches = 0;
 
     std::size_t count(site s, outcome o) const {
@@ -63,6 +64,16 @@ void on_specialize(ast_manager&, expr const& original, expr const& instance,
     }
 }
 
+void on_arithmetic_conflict(ast_manager&, std::span<caffeine::arithmetic_row const> rows) noexcept {
+    try {
+        caffeine::typed_events writer(current->context, 65536);
+        current->linear_conflicts.push_back(writer.linear_conflict(rows, {}, {}));
+    }
+    catch (...) {
+        ++current->audit.failures;
+    }
+}
+
 void on_batch(outcome reason, unsigned, unsigned, unsigned deferred, unsigned) noexcept {
     ++current->batches[static_cast<std::size_t>(reason)];
     current->deferred_in_batches += deferred;
@@ -86,7 +97,7 @@ struct scope {
             caffeine::audit = &r.audit;
             caffeine::preprocess.der = on_der;
             caffeine::preprocess.skolem = on_skolem;
-            caffeine::observe = {on_instance, on_batch, on_specialize};
+            caffeine::observe = {on_instance, on_batch, on_specialize, on_arithmetic_conflict};
         }
     }
     ~scope() {
@@ -158,6 +169,21 @@ void specialization_paths() {
     for (auto const& e : r.specializations)
         require(e.starts_with("specialize {\"substitution\":[[{\"var\":\"A\"},"), "missing sort binding");
     require(r.specializations[0] != r.specializations[1], "distinct substitutions collapsed");
+}
+
+void arithmetic_paths() {
+    const auto r = compare(R"(
+(declare-const x Int)
+(declare-const y Int)
+(declare-const z Int)
+(assert (>= x (+ (* 2 y) 2)))
+(assert (>= y (+ (* 3 z) 2)))
+(assert (>= (* 6 z) (- x 5)))
+)", "unsat\n");
+    require(r.count(site::arith_linear_conflict, outcome::complete) > 0, "missing linear conflict exit");
+    require(r.linear_conflicts.size() == 1, "expected one observed linear conflict");
+    require(r.linear_conflicts[0].find("\"coefficient\":\"2\"") != std::string::npos,
+            "missing the non-unit multiplier from the LP row");
 }
 
 void der_paths() {
@@ -283,6 +309,7 @@ int main() {
         queue_paths();
         queue_veto();
         specialization_paths();
+        arithmetic_paths();
     }
     catch (std::exception const& e) {
         std::cerr << e.what() << '\n';

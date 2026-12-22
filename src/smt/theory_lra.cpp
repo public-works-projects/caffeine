@@ -39,6 +39,8 @@
 #include "model/numeral_factory.h"
 #include "smt/smt_theory.h"
 #include "smt/smt_context.h"
+#include "smt/caffeine_arithmetic.h"
+#include "smt/caffeine_hooks.h"
 #include "smt/smt_conflict_resolution.h"
 #include "smt/theory_lra.h"
 #include "smt/smt_model_generator.h"
@@ -4152,10 +4154,64 @@ public:
         UNREACHABLE();
     }
 
+    void observe_linear_conflict() noexcept {
+        try {
+            collect_linear_conflict();
+        }
+        catch (...) {
+            caffeine::observe.arithmetic_conflict(m, {});
+        }
+    }
+
+    void collect_linear_conflict() {
+        // Non-proof LP explanations can flatten derived bounds. These are
+        // candidate weights on the original literals, subject to replay.
+        constexpr unsigned max_rows = 256;
+        if (m_explanation.size() > max_rows) {
+            caffeine::observe.arithmetic_conflict(m, {});
+            return;
+        }
+        vector<caffeine::arithmetic_row> rows;
+        for (auto ev : m_explanation) {
+            auto index = ev.ci();
+            if (ev.coeff().is_zero())
+                continue;
+            switch (m_constraint_sources.get(index, null_source)) {
+            case inequality_source: {
+                const auto lit = m_inequalities[index];
+                auto const* atom = ctx().bool_var2expr(lit.var());
+                if (!a.is_le(atom) && !a.is_lt(atom) && !a.is_ge(atom) && !a.is_gt(atom))
+                    return;
+                if (!lp().constraints()[index].bound_eps().is_zero())
+                    return;
+                rows.push_back({atom, nullptr, abs(ev.coeff()), lit.sign()});
+                break;
+            }
+            case equality_source: {
+                const auto [lhs, rhs] = m_equalities[index];
+                rows.push_back({lhs->get_expr(), rhs->get_expr(), ev.coeff(), false});
+                break;
+            }
+            case definition_source:
+                // A tableau definition has no independent SAT antecedent.
+                break;
+            case null_source:
+                return;
+            }
+        }
+        if (!rows.empty())
+            caffeine::observe.arithmetic_conflict(m, {rows.data(), rows.size()});
+    }
+
     void get_infeasibility_explanation_and_set_conflict() {
+        caffeine::exit_guard report(caffeine::site::arith_linear_conflict);
         m_explanation.clear();
         lp().get_infeasibility_explanation(m_explanation);
+        // CAFFEINE-HOOK: arith.linear_conflict
+        if (caffeine::observe.arithmetic_conflict)
+            observe_linear_conflict();
         set_conflict();
+        report.finish(caffeine::outcome::complete);
     }
 
     void set_conflict() {
