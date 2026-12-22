@@ -18,7 +18,7 @@ fn old_split_points_to_the_keyword_even_after_a_measure_and_allows() {
 #[test]
 fn statement_arms_do_not_get_the_datatype_migration() {
     let error = parse("spec p { true }\nproof p { cases { _ { close } } }").unwrap_err();
-    assert!(error.message.contains("ordered statement"), "{error:?}");
+    assert!(error.message.contains("at least one guard"), "{error:?}");
     assert!(!error.message.contains("match"));
 }
 

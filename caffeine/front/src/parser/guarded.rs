@@ -1,4 +1,4 @@
-//! Proof-level conditional arms. Expressions in the guard use the term parser.
+//! Proof-level guarded arms. Guard expressions use the term parser.
 use std::ops::Range;
 
 use caffeine_kernel::syntax::{BranchTest, Error, GuardArm, Proof, ProofKind};
@@ -12,6 +12,12 @@ use super::{
     spans::ScopeSpans,
 };
 
+struct GuardedArms {
+    test: BranchTest,
+    arms: Vec<(GuardArm, ScopeSpans)>,
+    guards: Vec<Range<usize>>,
+}
+
 impl Parser<'_> {
     pub(super) fn guarded_proof(
         &mut self,
@@ -21,9 +27,6 @@ impl Parser<'_> {
         prefix: ProofLines,
     ) -> Result<ParsedProof, Error> {
         let start = self.bump();
-        let guard_start = self.current().start;
-        let guard = self.expr(start.indent)?;
-        let guard_span = guard_start..self.last_end();
         let (indent, own_line) = indent_before(self.source, start.start);
         let indent = if own_line { indent } else { fallback_indent };
         let inherited = prefix.search.inherit();
@@ -35,15 +38,12 @@ impl Parser<'_> {
             &mut prefix.search.slots(None),
         );
         let first_arm_slot = self.document.slots.len();
-        let (positive, positive_scope) = self.guard_arm(
-            theorem,
-            "if",
-            start,
-            start.start..guard_span.end,
-            indent,
-            inherited.clone(),
-        )?;
-        let (negative, negative_scope) = self.negative_arm(theorem, start, indent, inherited)?;
+        let GuardedArms { test, arms, guards } = if start.kind == Kind::Word("cases") {
+            self.ordered_arms(theorem, start, indent, inherited)?
+        } else {
+            self.if_arms(theorem, start, indent, inherited)?
+        };
+        let (arms, scopes) = arms.into_iter().unzip();
         let split_end = self.last_end();
         let close = self.split_close(first_arm_slot)?;
         Ok(ParsedProof {
@@ -51,8 +51,8 @@ impl Parser<'_> {
                 pos: start.pos,
                 kind: ProofKind::Guarded {
                     prefix: prefix.lines,
-                    test: BranchTest::If(guard),
-                    arms: vec![positive, negative],
+                    test,
+                    arms,
                     close: close.is_some(),
                 },
             },
@@ -61,12 +61,131 @@ impl Parser<'_> {
                 search: prefix.search,
                 lines: prefix.spans,
                 close,
-                arms: vec![positive_scope, negative_scope],
-                guards: vec![guard_span],
+                arms: scopes,
+                guards,
                 split_end: Some(split_end),
                 ..ScopeSpans::default()
             },
         })
+    }
+
+    fn if_arms(
+        &mut self,
+        theorem: &str,
+        start: Token<'_>,
+        indent: &str,
+        inherited: Option<SharedOffers>,
+    ) -> Result<GuardedArms, Error> {
+        let guard_start = self.current().start;
+        let guard = self.expr(start.indent)?;
+        let guard_span = guard_start..self.last_end();
+        let positive = self.guard_arm(
+            theorem,
+            "if",
+            start,
+            start.start..guard_span.end,
+            indent,
+            inherited.clone(),
+        )?;
+        let negative = self.negative_arm(theorem, start, indent, inherited)?;
+        Ok(GuardedArms {
+            test: BranchTest::If(guard),
+            arms: vec![positive, negative],
+            guards: vec![guard_span],
+        })
+    }
+
+    fn ordered_arms(
+        &mut self,
+        theorem: &str,
+        start: Token<'_>,
+        indent: &str,
+        inherited: Option<SharedOffers>,
+    ) -> Result<GuardedArms, Error> {
+        if let Kind::Word(var) = self.current().kind {
+            return Err(start.pos.error(format!(
+                "Datatype splits now use `match`. Replace `cases {var}` with `match {var}`."
+            )));
+        }
+        self.require_continuation(start.indent)?;
+        self.expect(Kind::Symbol("{"), "`{` before ordered cases")?;
+        let default_indent = format!("{indent}    ");
+        let mut tests = Vec::new();
+        let mut arms = Vec::new();
+        let mut guards = Vec::new();
+        while !self.at(Kind::Word("_")) {
+            if self.at(Kind::Symbol("}")) {
+                return Err(if tests.is_empty() {
+                    self.pos()
+                        .error("ordered `cases` requires at least one guard and a final `_` arm")
+                } else {
+                    self.pos()
+                        .error("ordered `cases` requires a final `_` default arm")
+                });
+            }
+            let header = self.current();
+            let test = self.statement_expr(header.indent)?.expr;
+            let guard = header.start..self.last_end();
+            let name = BranchTest::case_name(tests.len());
+            let arm = self.ordered_arm(
+                theorem,
+                &name,
+                header,
+                guard.clone(),
+                &default_indent,
+                inherited.clone(),
+            )?;
+            tests.push(test);
+            guards.push(guard);
+            arms.push(arm);
+        }
+        let default = self.bump();
+        if tests.is_empty() {
+            return Err(default
+                .pos
+                .error("ordered `cases` requires at least one guard before `_`"));
+        }
+        arms.push(self.ordered_arm(
+            theorem,
+            "_",
+            default,
+            default.start..default.end,
+            &default_indent,
+            inherited,
+        )?);
+        if !self.eat(Kind::Symbol("}")) {
+            let message = if self.at(Kind::Word("_")) {
+                "repeated `_` default arm in ordered `cases`"
+            } else {
+                "the `_` default arm must be last in ordered `cases`"
+            };
+            return Err(self.pos().error(message));
+        }
+        Ok(GuardedArms {
+            test: BranchTest::Cases(tests),
+            arms,
+            guards,
+        })
+    }
+
+    fn ordered_arm(
+        &mut self,
+        theorem: &str,
+        case: &str,
+        start: Token<'_>,
+        header: Range<usize>,
+        fallback: &str,
+        inherited: Option<SharedOffers>,
+    ) -> Result<(GuardArm, ScopeSpans), Error> {
+        let (indent, own_line) = indent_before(self.source, start.start);
+        self.guard_arm(
+            theorem,
+            case,
+            start,
+            header,
+            if own_line { indent } else { fallback },
+            inherited,
+        )
     }
 
     fn negative_arm(
@@ -101,7 +220,7 @@ impl Parser<'_> {
         inherited: Option<SharedOffers>,
     ) -> Result<(GuardArm, ScopeSpans), Error> {
         self.require_continuation(start.indent)?;
-        self.expect(Kind::Symbol("{"), "`{` before the conditional arm")?;
+        self.expect(Kind::Symbol("{"), "`{` before the guarded arm")?;
         let ParsedProof { proof, mut scope } = self.close_proof(
             theorem,
             Some(case.to_owned()),
@@ -109,7 +228,7 @@ impl Parser<'_> {
             format!("{indent}    "),
             inherited,
         )?;
-        self.expect(Kind::Symbol("}"), "`}` after conditional arm proof")?;
+        self.expect(Kind::Symbol("}"), "`}` after guarded arm proof")?;
         scope.range.start = start.start;
         scope.header = Some(header);
         Ok((

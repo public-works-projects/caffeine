@@ -54,16 +54,6 @@ impl Parser<'_> {
     ) -> Result<ParsedProof, Error> {
         let body = self.current();
         let prefix = self.close_lines()?;
-        if prefix.lines.is_empty() && self.at(Kind::Word("cases")) {
-            let start = self.bump();
-            return Err(start.pos.error(match self.current().kind {
-                Kind::Word(var) => format!(
-                    "Datatype splits now use `match`. Replace `cases {var}` with `match {var}`."
-                ),
-                _ => "`cases` is reserved for ordered statement arms, which are not available yet."
-                    .into(),
-            }));
-        }
         if prefix.lines.is_empty()
             && matches!(self.current().kind, Kind::Word("match" | "induction"))
         {
@@ -75,7 +65,7 @@ impl Parser<'_> {
         } else {
             format!("{indent}    ")
         };
-        if self.at(Kind::Word("if")) {
+        if matches!(self.current().kind, Kind::Word("if" | "cases")) {
             return self.guarded_proof(theorem, anchor, &default_indent, prefix);
         }
         self.finish_close_proof(theorem, None, body, default_indent, None, prefix)

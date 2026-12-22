@@ -8,6 +8,7 @@ mod defined;
 mod forms;
 mod guarded;
 mod native_snapshots;
+mod ordered_cases;
 mod redesign;
 mod spans;
 mod split_close;
