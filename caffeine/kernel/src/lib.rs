@@ -9,6 +9,7 @@ mod diagnostics;
 mod obligation;
 mod replay;
 pub mod syntax;
+pub mod termination;
 
 pub use components::components;
 pub(crate) use declaration_groups::declaration_groups;
