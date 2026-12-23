@@ -70,7 +70,7 @@ impl Parser<'_> {
         };
         self.bump();
         self.require_continuation(indent)?;
-        self.parenthesized(|p| {
+        let mut step = self.parenthesized(|p| {
             let dividend = p.expr(indent)?;
             p.expect(Kind::Symbol(","), "`,` before the divisor")?;
             let divisor = p.expr(indent)?;
@@ -90,12 +90,17 @@ impl Parser<'_> {
                     }
                 }
             };
-            Ok(ArithmeticRule::Euclid(Box::new(EuclideanStep {
+            Ok(EuclideanStep {
                 law,
                 dividend,
                 divisor,
-            })))
-        })
+                guard: None,
+            })
+        })?;
+        if self.continuing(indent) && self.eat(Kind::Word("from")) {
+            step.guard = Some(self.arithmetic_reference(indent)?);
+        }
+        Ok(ArithmeticRule::Euclid(Box::new(step)))
     }
 
     fn arithmetic_reference(&mut self, indent: usize) -> Result<String, Error> {

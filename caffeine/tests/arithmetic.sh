@@ -97,3 +97,8 @@ done
 sed 's/quotient(-17, -5, 4, 3)/quotient(-17, -5, 4, 2)/' examples/euclidean.caf >"$scratch/wrong.caf"
 expect_rejection env -i PATH='' "$standalone" check --independent "$scratch/wrong.caf"
 expect_text "$scratch/stderr" 'quotient and remainder do not match'
+expect_success env -i PATH='' "$standalone" check --independent examples/signed_divisor.caf
+expect_text "$scratch/stdout" 'checked negativeBound '
+sed 's/neg: d < 0/neg: d <= 0/' examples/signed_divisor.caf >"$scratch/weak.caf"
+expect_rejection env -i PATH='' "$standalone" check --independent "$scratch/weak.caf"
+expect_text "$scratch/stderr" 'strict sign guard'

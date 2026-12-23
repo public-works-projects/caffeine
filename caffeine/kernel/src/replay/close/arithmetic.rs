@@ -7,6 +7,8 @@ use crate::syntax::{ArithmeticRule as A, ArithmeticStep, Expr, Pos};
 use std::collections::BTreeMap;
 
 mod operands;
+mod rows;
+use rows::Rows;
 
 #[cfg(test)]
 mod tests;
@@ -22,49 +24,12 @@ pub(super) fn whole_fact(instance: &Instance) -> Option<Term> {
     }
 }
 
-struct Rows<'a> {
-    premises: &'a BTreeMap<String, Term>,
-    applications: &'a [Option<Term>],
-    negated_goal: &'a Term,
-    derived: &'a BTreeMap<String, CheckedRow>,
-}
-
 #[derive(Clone)]
 enum CheckedRow {
     Ordinary(Term),
     Private(Term),
     Suspended(Term),
     Retired,
-}
-
-impl Rows<'_> {
-    fn lookup(&self, reference: &str, pos: Pos) -> Result<(&Term, bool), UseError> {
-        let row = if reference == "@goal" {
-            Some((self.negated_goal, true))
-        } else if let Some(index) = reference.strip_prefix('@') {
-            index
-                .parse::<usize>()
-                .ok()
-                .and_then(|i| i.checked_sub(1))
-                .and_then(|i| self.applications.get(i))
-                .and_then(Option::as_ref)
-                .map(|term| (term, false))
-        } else {
-            match self.derived.get(reference) {
-                Some(CheckedRow::Ordinary(term)) => Some((term, false)),
-                Some(CheckedRow::Private(term)) => Some((term, true)),
-                Some(CheckedRow::Suspended(_) | CheckedRow::Retired) => None,
-                None => self.premises.get(reference).map(|term| (term, false)),
-            }
-        };
-        // The budgeted normalizer checks groundness. Never traverse a whole premise per reference.
-        row.ok_or_else(|| {
-            pos.error(format!(
-                "'{reference}' does not name one earlier ground fact in this case"
-            ))
-            .into()
-        })
-    }
 }
 
 #[derive(Clone)]
@@ -273,7 +238,12 @@ fn verify(
         A::Euclid(e) => {
             dividend = factor(&e.dividend)?;
             divisor = factor(&e.divisor)?;
-            Rule::Euclid(&e.law, &dividend, &divisor)
+            let guard = e
+                .guard
+                .as_deref()
+                .map(|name| rows.guard(name, pos))
+                .transpose()?;
+            Rule::Euclid(&e.law, &dividend, &divisor, guard)
         }
         A::Lin(inputs) => {
             let mut sum = Vec::with_capacity(inputs.len());

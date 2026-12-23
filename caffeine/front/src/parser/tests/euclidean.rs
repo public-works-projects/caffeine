@@ -127,6 +127,7 @@ proof t {
             panic!("expected Euclidean working")
         };
         assert_eq!(working.law, law);
+        assert_eq!(working.guard, None);
         assert_eq!(working.dividend, named(dividend));
         assert_eq!(working.divisor, named(divisor));
         assert!(!step.references_goal());
@@ -157,7 +158,7 @@ fn euclidean_working_tracks_its_entire_multiline_byte_span() {
 }
 
 #[test]
-fn malformed_and_symbolic_guard_certificates_are_rejected_by_the_reader() {
+fn malformed_certificates_are_rejected_by_the_reader() {
     for working in [
         "unknown(17,5)",
         "identity 17,5",
@@ -168,7 +169,8 @@ fn malformed_and_symbolic_guard_certificates_are_rejected_by_the_reader() {
         "remainder(17,5,3,2,1)",
         "quotient(17,5,x,2)",
         "remainder(17,5,3,-)",
-        "identity(17,5) from evidence",
+        "identity(17,5) from",
+        "lower(17,5) from @0",
         "lower(17,5)\n    from evidence",
     ] {
         let source = format!(

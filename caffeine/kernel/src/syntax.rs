@@ -272,6 +272,8 @@ pub struct EuclideanStep {
     pub law: EuclideanLaw,
     pub dividend: Expr,
     pub divisor: Expr,
+    /// An earlier public fact establishing the divisor's sign or nonzero status.
+    pub guard: Option<String>,
 }
 
 /// Both value selectors carry the same ordered (quotient, remainder) witness.
@@ -289,7 +291,8 @@ impl ArithmeticStep {
     pub fn references_goal(&self) -> bool {
         use ArithmeticRule as A;
         match &self.rule {
-            A::Norm | A::Square(_) | A::Euclid(_) => false,
+            A::Norm | A::Square(_) => false,
+            A::Euclid(e) => e.guard.as_deref() == Some("@goal"),
             A::Lin(pairs) => pairs.iter().any(|(_, name)| name == "@goal"),
             A::Round(name, _) | A::Scale(name, _) => name == "@goal",
             A::Product(a, b) | A::Antisymm(a, b) => a == "@goal" || b == "@goal",

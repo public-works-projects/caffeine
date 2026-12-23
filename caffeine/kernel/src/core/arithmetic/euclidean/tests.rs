@@ -1,5 +1,7 @@
 use super::*;
 
+mod guarded;
+
 fn apply(conclusion: &Term, law: EuclideanLaw, n: &Term, d: &Term) -> Result<()> {
     let mut work = Budget::new();
     let mut normal = Normalizer::new(&mut work);

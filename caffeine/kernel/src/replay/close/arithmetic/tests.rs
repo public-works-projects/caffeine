@@ -403,6 +403,7 @@ fn euclid_checks_both_operands_before_lowering_or_publishing() {
         law: EuclideanLaw::Lower,
         dividend: small,
         divisor: wide,
+        guard: None,
     }));
     let item = step("huge", name("unknown"), rule);
     assert!(matches!(
