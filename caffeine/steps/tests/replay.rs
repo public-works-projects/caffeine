@@ -122,10 +122,6 @@ fn rule_must_have_a_completed_earlier_justification() {
         "Expected a Steps",
     );
     rejected(
-        &TWICE.replace("P(x) implies ", ""),
-        "requires a rule with one premise",
-    );
-    rejected(
         "predicate P()\npostulate spec p { P() }",
         "No proof submitted",
     );

@@ -1,0 +1,17 @@
+sort A
+function f(A) -> A
+function g(A) -> A
+
+postulate spec undo(x: A) { g(f(x)) = x }
+
+spec oneToOne(a: A, b: A) { f(a) = f(b) implies a = b }
+proof oneToOne {
+    assume f(a) = f(b)
+    g(f(a)) = g(f(a)) by refl
+    g(f(a)) = g(f(b)) by f(a) = f(b)
+    g(f(a)) = a by undo(a)
+    g(f(b)) = b by undo(b)
+    a = g(f(b)) by g(f(a)) = a
+    a = b by g(f(b)) = b
+    close
+}

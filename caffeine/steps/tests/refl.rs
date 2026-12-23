@@ -1,0 +1,181 @@
+#![forbid(unsafe_code)]
+
+use caffeine_steps::{check_source, tokens_json};
+use serde_json::{Value, json};
+
+const REFL: &str = include_str!("../../examples/steps/refl.caf");
+const INVERSE: &str = include_str!("../../examples/steps/oneToOne.caf");
+const ID: &str = "sort A
+spec identity(x: A) { x = x }
+proof identity {
+    x = x by refl
+    close
+}";
+
+fn check(source: &str) -> Value {
+    serde_json::from_str(&check_source(source, source.rfind("close").unwrap())).unwrap()
+}
+
+fn slice<'a>(source: &'a str, range: &Value) -> &'a str {
+    let n = |key: &str| range[key].as_u64().unwrap() as usize;
+    &source[n("start")..n("end")]
+}
+
+#[test]
+fn explicit_reflexivity_supports_both_derived_rules() {
+    let doc = check(REFL);
+    assert_eq!(doc["checked"], true, "{doc}");
+    assert_eq!(doc["specs"][0]["postulates"], json!([]));
+    assert_eq!(doc["specs"][1]["postulates"], json!([]));
+    let facts = &doc["scope"]["facts"];
+    assert_eq!(facts[1]["reason_kind"], "reflexivity");
+    assert_eq!(facts[1]["reason"], "refl");
+    assert_eq!(facts[1]["inputs"], json!([]));
+    assert_eq!(slice(REFL, &facts[2]["inputs"][0]), "x = x by refl");
+    assert_eq!(slice(REFL, &facts[2]["inputs"][1]), "assume x = y");
+    for line in ["f(f(x)) = f(f(x)) by refl", "x = x by refl"] {
+        let broken = check(&REFL.replace(line, ""));
+        assert_eq!(broken["status"], "open");
+        assert!(
+            broken["error"]["message"]
+                .as_str()
+                .unwrap()
+                .starts_with("No earlier fact")
+        );
+    }
+}
+
+#[test]
+fn only_identical_sorted_terms_and_no_implicit_close() {
+    assert_eq!(check(ID)["checked"], true);
+    assert_eq!(check(&ID.replace("x = x by refl", ""))["status"], "open");
+    for src in [
+        REFL.replace("x = x by refl", "x = y by refl"),
+        REFL.replace("x = x by refl", "f(x) = x by refl"),
+        ID.replace("x = x by refl", "z = z by refl"),
+        ID.replace("by refl", "by refl()"),
+        ID.replace("sort A", "sort A\npredicate P(A)")
+            .replace("x = x by refl", "P(x) by refl"),
+        ID.replace("sort A", "sort A\npredicate P(A)")
+            .replace("x = x by refl", "P(x) = P(x) by refl"),
+    ] {
+        let doc = check(&src);
+        assert_eq!(doc["status"], "invalid", "{doc}");
+    }
+}
+
+#[test]
+fn one_to_one_uses_the_written_rule_and_equations() {
+    let doc = check(INVERSE);
+    assert_eq!(doc["checked"], true, "{doc}");
+    assert_eq!(doc["specs"][0]["postulates"], json!(["undo"]));
+    let facts = &doc["scope"]["facts"];
+    for i in [3, 4] {
+        assert_eq!(facts[i]["reason_kind"], "application");
+        let inputs = facts[i]["inputs"].as_array().unwrap();
+        assert_eq!(inputs.len(), 1);
+        assert_eq!(inputs[0]["kind"], "rule");
+        assert_eq!(
+            slice(INVERSE, &inputs[0]),
+            "postulate spec undo(x: A) { g(f(x)) = x }"
+        );
+    }
+    for (i, prior, eq) in [(2, 1, 0), (5, 2, 3), (6, 5, 4)] {
+        let inputs = &facts[i]["inputs"];
+        assert_eq!(
+            slice(INVERSE, &inputs[0]),
+            slice(INVERSE, &facts[prior]["span"])
+        );
+        assert_eq!(
+            slice(INVERSE, &inputs[1]),
+            slice(INVERSE, &facts[eq]["span"])
+        );
+    }
+    for line in INVERSE.lines().filter(|line| line.contains(" by ")) {
+        assert_eq!(
+            check(&INVERSE.replace(line, ""))["status"],
+            "open",
+            "{line}"
+        );
+    }
+}
+
+#[test]
+fn unconditional_specialization_requires_earlier_admission_and_exact_arguments() {
+    for src in [
+        INVERSE.replace("postulate spec", "spec"),
+        INVERSE.replace("by undo(a)", "by undo(b)"),
+        INVERSE.replace("by undo(a)", "by undo()"),
+        INVERSE.replace("by undo(a)", "by undo(a, b)"),
+        ID.replace("by refl", "by identity(x)"),
+        ID.replace(
+            "sort A",
+            "sort A\nsort B\npostulate spec r(x: A, y: B) { x = x }",
+        )
+        .replace("by refl", "by r(x, x)"),
+    ] {
+        assert_eq!(check(&src)["status"], "invalid", "{src}");
+    }
+    let conditional = INVERSE.replace("{ g(f(x)) = x }", "{ x = x implies g(f(x)) = x }");
+    assert_eq!(
+        check(&conditional)["error"]["message"],
+        "undo(a) needs a = a"
+    );
+}
+
+#[test]
+fn unconditional_predicate_proofs_propagate_postulates() {
+    let src = "sort A
+predicate R(A, A)
+postulate spec pair(x: A, y: A) { R(x, y) }
+spec swap(x: A, y: A) { R(y, x) }
+proof swap {
+    R(y, x) by pair(y, x)
+    close
+}
+spec again(x: A, y: A) { R(x, y) }
+proof again {
+    R(x, y) by swap(y, x)
+    close
+}";
+    let doc = check(src);
+    assert_eq!(doc["checked"], true, "{doc}");
+    assert_eq!(doc["specs"][1]["postulates"], json!(["pair"]));
+    assert_eq!(
+        check(&src.replace("by swap(y, x)", "by swap(x, y)"))["status"],
+        "invalid"
+    );
+}
+
+#[test]
+fn refl_is_special_only_as_a_bare_reason() {
+    let src = "sort A
+function k() -> A
+spec refl { k() = k() }
+proof refl {
+    k() = k() by refl
+    close
+}
+spec another { k() = k() }
+proof another {
+    k() = k() by refl()
+    close
+}";
+    let doc = check(src);
+    assert_eq!(doc["checked"], true, "{doc}");
+    assert_eq!(doc["scope"]["facts"][0]["reason_kind"], "application");
+    let tokens: Value = serde_json::from_str(&tokens_json(src)).unwrap();
+    assert_eq!(tokens["resolved"], true);
+    let kinds: Vec<_> = tokens["tokens"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|t| {
+            let n = |key: &str| t[key].as_u64().unwrap() as usize;
+            let line = src.lines().nth(n("line")).unwrap();
+            let start = n("start");
+            (&line[start..start + n("length")] == "refl").then(|| t["kind"].as_str().unwrap())
+        })
+        .collect();
+    assert_eq!(kinds, ["spec", "spec", "keyword", "spec"]);
+}

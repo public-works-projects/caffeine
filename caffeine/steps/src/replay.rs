@@ -22,8 +22,15 @@ pub(crate) struct Fact<'a> {
 
 pub(crate) enum Origin<'a> {
     Assume,
-    Application { reason: Term<'a>, input: usize },
-    Substitution { input: usize, equation: usize },
+    Refl,
+    Application {
+        reason: Term<'a>,
+        premise: Option<usize>,
+    },
+    Substitution {
+        input: usize,
+        equation: usize,
+    },
 }
 
 pub(crate) struct Proof<'a> {
@@ -84,16 +91,7 @@ impl<'a> Proof<'a> {
         }
         match line {
             Line::Assume(_) => fail("invalid", span, "There is no implication to open here"),
-            Line::By(atom, reason) => {
-                book.signature.atom(&atom, &spec.params, &span)?;
-                match reason {
-                    Atom::Predicate(rule) => self.apply(book, atom, rule, span, fuel),
-                    Atom::Equal(..) => {
-                        book.signature.atom(&reason, &spec.params, &span)?;
-                        self.replace(atom, &reason, span)
-                    }
-                }
-            }
+            Line::By(atom, reason) => self.derive(book, atom, reason, span, fuel),
             Line::Close => {
                 if self.find(&spec.conclusion).is_none() {
                     return fail(
@@ -104,6 +102,45 @@ impl<'a> Proof<'a> {
                 }
                 self.close = Some(span);
                 Ok(())
+            }
+        }
+    }
+
+    fn derive(
+        &mut self,
+        book: &Book<'a>,
+        atom: Atom<'a>,
+        reason: Atom<'a>,
+        span: Span,
+        fuel: &mut usize,
+    ) -> Result<()> {
+        let locals = &book.specs[self.name].params;
+        book.signature.atom(&atom, locals, &span)?;
+        match reason {
+            // R-STEPS-03. [PopescuRosu2015] Term-Generic Logic, §2.4.
+            // Identity relates the value of each sorted term to itself.
+            Atom::Predicate(Term {
+                name: "refl",
+                args: None,
+            }) => {
+                if !matches!(&atom, Atom::Equal(s, t) if s == t) {
+                    return fail(
+                        "invalid",
+                        span,
+                        format!("refl requires the same term on both sides of `=`, found {atom}"),
+                    );
+                }
+                self.facts.push(Fact {
+                    atom,
+                    span,
+                    origin: Origin::Refl,
+                });
+                Ok(())
+            }
+            Atom::Predicate(rule) => self.apply(book, atom, rule, span, fuel),
+            Atom::Equal(..) => {
+                book.signature.atom(&reason, locals, &span)?;
+                self.replace(atom, &reason, span)
             }
         }
     }
@@ -150,13 +187,6 @@ impl<'a> Proof<'a> {
             );
         };
         let rule = &book.specs[reason.name];
-        let Some(premise) = &rule.premise else {
-            return fail(
-                "unsupported",
-                span,
-                "Steps requires a rule with one premise",
-            );
-        };
         let Some(args) = &reason.args else {
             return fail("invalid", span, "Write the rule arguments in parentheses");
         };
@@ -174,15 +204,22 @@ impl<'a> Proof<'a> {
                 format!("{reason} concludes {expected}, not {atom}"),
             );
         }
-        let required = premise.instantiate(&substitution, fuel, &span)?;
-        let Some(input) = self.find(&required) else {
-            return fail("open", span, format!("{reason} needs {required}"));
+        // R-STEPS-03. [PopescuRosu2015] §2.3, Lemma 2.7(2). For an
+        // unconditional statement the instance itself is the conclusion.
+        let premise = if let Some(h) = &rule.premise {
+            let required = h.instantiate(&substitution, fuel, &span)?;
+            let Some(input) = self.find(&required) else {
+                return fail("open", span, format!("{reason} needs {required}"));
+            };
+            Some(input)
+        } else {
+            None
         };
         self.dependencies.extend(deps);
         self.facts.push(Fact {
             atom,
             span,
-            origin: Origin::Application { reason, input },
+            origin: Origin::Application { reason, premise },
         });
         Ok(())
     }
