@@ -138,10 +138,14 @@ fn case_instance(arm: Arm<'_>, goal: &Obligation, ranks: &Ranks) -> Result<(Expr
             "Invalid specialization of case constructor '{head}'"
         ));
     }
-    Ok((
-        Expr::App(head, fields.iter().cloned().map(Expr::Name).collect()),
-        range,
-    ))
+    // The query declares each case field as a constant. Use a nullary
+    // application so the encoder keeps it free when a trigger binder
+    // has the same source spelling.
+    let fields = fields
+        .iter()
+        .map(|field| Expr::App(field.clone(), Vec::new()))
+        .collect();
+    Ok((Expr::App(head, fields), range))
 }
 
 fn rank(

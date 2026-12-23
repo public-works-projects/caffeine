@@ -89,9 +89,9 @@ fn matched_generic_scrutinee_specializes_the_constructor_in_trigger() {
     let source = "data List[A] = Nil | Cons(A, List[A])
 predicate P[A](List[A])
 spec matched[A](xs: List[A]) {
-    spec h(y: A) {
-        P[A](Cons[A](y, xs))
-        trigger P[A](Cons[A](y, xs))
+    spec h(x: A) {
+        P[A](Cons[A](x, xs))
+        trigger P[A](Cons[A](x, xs))
     }
     show false
 }
@@ -105,20 +105,60 @@ proof matched {
     let doc = parser::parse(source).unwrap();
     let cases = close_cases(&doc.decls, "matched").unwrap();
     let expected = [
-        (
-            "Nil",
-            ":pattern ((P (Cons y (as Nil (List $caffeine.rigid.0)))))",
-        ),
-        ("Cons", ":pattern ((P (Cons y (Cons x tail))))"),
+        ("Nil", "(P (Cons x (as Nil (List $caffeine.rigid.0))))"),
+        ("Cons", "(P (Cons x_ (Cons x tail)))"),
     ];
-    for (name, pattern) in expected {
+    for (name, term) in expected {
         let case = cases
             .iter()
             .find(|case| case.goal.case.as_deref() == Some(name))
             .unwrap();
         let query = lower(&doc, &case.goal, 1500).unwrap();
-        assert!(query.script.contains(pattern), "{}\n{}", name, query.script);
+        assert!(
+            query
+                .script
+                .contains(&format!("(! {term} :pattern ({term})")),
+            "{}\n{}",
+            name,
+            query.script
+        );
     }
+}
+
+#[test]
+fn matched_monomorphic_scrutinee_keeps_shadowed_arm_field_free_in_trigger() {
+    let source = "sort Item
+data List = Nil | Cons(Item, List)
+predicate P(List)
+spec matched(xs: List) {
+    spec h(x: Item) {
+        P(Cons(x, xs))
+        trigger P(Cons(x, xs))
+    }
+    show false
+}
+proof matched {
+    match xs {
+        Nil {}
+        Cons(x, tail) {}
+    }
+    close
+}";
+    let doc = parser::parse(source).unwrap();
+    let cases = close_cases(&doc.decls, "matched").unwrap();
+    let case = cases
+        .iter()
+        .find(|case| case.goal.case.as_deref() == Some("Cons"))
+        .unwrap();
+    let query = lower(&doc, &case.goal, 1500).unwrap();
+    let term = "(P (Cons x_ (Cons x tail)))";
+    assert!(
+        query
+            .script
+            .contains(&format!("(! {term} :pattern ({term})")),
+        "{}",
+        query.script
+    );
 }
 
 #[test]
