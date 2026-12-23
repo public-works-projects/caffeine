@@ -212,3 +212,5 @@ mod structured;
 mod equations;
 
 mod schemes;
+
+mod scope_bindings;

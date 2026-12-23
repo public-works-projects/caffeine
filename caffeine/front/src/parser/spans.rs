@@ -30,6 +30,7 @@ pub(super) struct SourceIndex {
     proofs: Vec<(String, ScopeSpans)>,
     by_name: BTreeMap<String, usize>,
     premises: BTreeMap<String, BTreeMap<String, Range<usize>>>,
+    parameters: BTreeMap<String, Vec<Range<usize>>>,
     uses: BTreeMap<usize, UseSite>,
     continuation_bytes: Vec<usize>,
 }
@@ -38,12 +39,14 @@ pub(super) struct SourceIndex {
 struct UseSite {
     head: String,
     args: Vec<Range<usize>>,
+    witnesses: Vec<Range<usize>>,
 }
 
 #[derive(Debug, Default)]
 pub(super) struct ScopeSpans {
     pub range: Range<usize>,
     pub header: Option<Range<usize>>,
+    pub fields: Vec<Range<usize>>,
     pub case: Option<String>,
     pub search: SearchHistory,
     pub lines: Vec<Range<usize>>,
@@ -100,8 +103,25 @@ impl SourceIndex {
         self.premises.get(theorem)?.get(label).cloned()
     }
 
-    pub fn add_use(&mut self, start: usize, head: String, args: Vec<Range<usize>>) {
-        self.uses.insert(start, UseSite { head, args });
+    pub fn add_parameter(&mut self, spec: &str, name: Range<usize>) {
+        self.parameters.entry(spec.into()).or_default().push(name);
+    }
+
+    pub fn add_use(
+        &mut self,
+        start: usize,
+        head: String,
+        args: Vec<Range<usize>>,
+        witnesses: Vec<Range<usize>>,
+    ) {
+        self.uses.insert(
+            start,
+            UseSite {
+                head,
+                args,
+                witnesses,
+            },
+        );
     }
 
     pub fn use_site(&self, start: usize) -> Option<(&str, &[Range<usize>])> {
@@ -192,5 +212,38 @@ impl ScopeSpans {
             .find(|span| span.contains(&offset))
             .cloned()
             .unwrap_or(offset..offset)
+    }
+}
+
+impl super::Document {
+    /// Only the kernel decides which names are visible. Associate its locals
+    /// with the authored binders on this path, including successful use lines.
+    pub(crate) fn binding_spans<'s>(
+        &self,
+        source: &'s str,
+        point: &SourcePoint,
+        uses: impl Iterator<Item = usize>,
+    ) -> BTreeMap<&'s str, Range<usize>> {
+        let index = &self.source_index;
+        let mut spans = BTreeMap::new();
+        let mut collect = |names: &[Range<usize>]| {
+            for name in names {
+                spans.insert(&source[name.clone()], name.clone());
+            }
+        };
+        if let Some(names) = index.parameters.get(&point.theorem) {
+            collect(names);
+        }
+        for depth in 1..=point.path.len() {
+            if let Some(arm) = index.scope(&point.theorem, &point.path[..depth]) {
+                collect(&arm.fields);
+            }
+        }
+        for start in uses {
+            if let Some(site) = index.uses.get(&start) {
+                collect(&site.witnesses);
+            }
+        }
+        spans
     }
 }

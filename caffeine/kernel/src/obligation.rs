@@ -89,6 +89,8 @@ pub struct VisibleDecrease {
 #[derive(Debug)]
 pub struct ProofScope {
     pub path: Vec<String>,
+    /// Active proof-local term names and their source sorts, from committed replay.
+    pub bindings: BTreeMap<String, String>,
     pub facts: Vec<VisibleFact>,
     pub goals: Vec<String>,
     pub decreases: Vec<VisibleDecrease>,

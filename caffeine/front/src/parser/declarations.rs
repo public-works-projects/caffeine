@@ -1,4 +1,4 @@
-use caffeine_kernel::syntax::{Constructor, Decl, DeclKind, Equation, Error, Expr, Param};
+use caffeine_kernel::syntax::{Constructor, Decl, DeclKind, Equation, Error, Expr};
 
 use super::{Kind, Parser};
 
@@ -122,14 +122,5 @@ impl Parser<'_> {
             }
         }
         Ok(DeclKind::Def(params, output, equations))
-    }
-
-    pub(super) fn local_constants(&mut self, params: &mut Vec<Param>) -> Result<(), Error> {
-        while self.at(Kind::Word("constant")) {
-            let indent = self.bump().indent;
-            params.push(self.param_on(indent)?);
-            self.statement_break(indent)?;
-        }
-        Ok(())
     }
 }

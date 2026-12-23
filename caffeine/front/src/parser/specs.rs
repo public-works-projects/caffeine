@@ -170,14 +170,18 @@ impl Parser<'_> {
         let sort_params = self.sort_binders(start.indent)?;
         self.require_continuation(start.indent)?;
         let mut params = if self.at(Kind::Symbol("(")) {
-            self.arguments(Self::param)?
+            self.arguments(|p| p.spec_parameter(&name, p.current().indent))?
         } else {
             Vec::new()
         };
         let annotations = self.annotations(start.pos, start.indent)?;
         self.require_continuation(start.indent)?;
         self.expect(Kind::Symbol("{"), "`{` before the spec statement")?;
-        self.local_constants(&mut params)?;
+        while self.at(Kind::Word("constant")) {
+            let indent = self.bump().indent;
+            params.push(self.spec_parameter(&name, indent)?);
+            self.statement_break(indent)?;
+        }
         let mut requires = self.facts(&name)?;
         let goal = self.spec_goal(&name, &mut requires)?;
         let annotations = self.spec_tail(annotations)?;
@@ -197,6 +201,15 @@ impl Parser<'_> {
                 },
             },
         })
+    }
+
+    fn spec_parameter(&mut self, spec: &str, indent: usize) -> Result<super::Param, Error> {
+        let token = self.current();
+        let param = self.param_on(indent)?;
+        self.document
+            .source_index
+            .add_parameter(spec, token.start..token.end);
+        Ok(param)
     }
 
     fn spec_goal(

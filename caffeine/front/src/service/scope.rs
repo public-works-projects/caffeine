@@ -42,6 +42,7 @@ fn inspect(source: &str, offset: usize) -> Result<Option<Value>, Error> {
             closed: point.closed,
         },
     )?;
+    let bindings = bindings_json(source, &doc, &point, &scope);
     let facts = facts_json(source, &doc, &point, scope.facts);
     let decreases = scope.decreases.into_iter().filter_map(|goal| {
         let use_span = stopped(source, &doc, goal.pos)?;
@@ -67,7 +68,7 @@ fn inspect(source: &str, offset: usize) -> Result<Option<Value>, Error> {
     Ok(Some(json!({
         "status": "scope", "spec": point.theorem, "path": scope.path,
         "span": range(point.span), "scope_span": range(point.scope_span),
-        "facts": facts, "goals": goals, "allows": allows,
+        "bindings": bindings, "facts": facts, "goals": goals, "allows": allows,
         "error": scope.error,
         "error_span": scope.error_pos.and_then(|pos| stopped(source, &doc, pos)).map(range),
     })))
@@ -83,6 +84,39 @@ fn stopped(source: &str, doc: &parser::Document, pos: Pos) -> Option<Range<usize
         .filter(|s| !s.is_empty())
         .unwrap_or(token);
     Some(span)
+}
+
+fn bindings_json(
+    source: &str,
+    doc: &parser::Document,
+    point: &parser::SourcePoint,
+    scope: &caffeine_kernel::ProofScope,
+) -> Vec<Value> {
+    // A rejected use can repeat a visible name. Only a successful application
+    // can supply a new witness span, even if the cursor is past the failure.
+    let uses = scope
+        .facts
+        .iter()
+        .filter(|fact| fact.kind == "use")
+        .filter_map(|fact| {
+            let (path, index) = match fact.origin {
+                FactOrigin::Line(i) => (point.path.as_slice(), i),
+                FactOrigin::Prefix(i) => (&[][..], i),
+                _ => return None,
+            };
+            Some(doc.step_span(&point.theorem, path, index)?.start)
+        });
+    let mut spans = doc.binding_spans(source, point, uses);
+    let mut bindings: Vec<_> = scope
+        .bindings
+        .iter()
+        .map(|(name, sort)| (name, sort, spans.remove(name.as_str())))
+        .collect();
+    bindings.sort_by_key(|(_, _, span)| span.as_ref().map_or(usize::MAX, |s| s.start));
+    bindings
+        .into_iter()
+        .map(|(name, sort, span)| json!({"name": name, "sort": sort, "span": span.map(range)}))
+        .collect()
 }
 
 fn facts_json(

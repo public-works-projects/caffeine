@@ -189,8 +189,13 @@ impl Parser<'_> {
         if self.at_sort_tuple(start.indent) {
             return Err(self.pos().error("write a bare constructor name in an arm; its sort comes from the matched parameter"));
         }
+        let mut field_spans = Vec::new();
         let fields = if self.continuing(start.indent) && self.at(Kind::Symbol("(")) {
-            self.arguments(|p| p.name("a field name"))?
+            self.arguments(|p| {
+                let token = p.current();
+                field_spans.push(token.start..token.end);
+                p.name("a field name")
+            })?
         } else {
             Vec::new()
         };
@@ -216,6 +221,7 @@ impl Parser<'_> {
         self.expect(Kind::Symbol("}"), "`}` after constructor arm proof")?;
         scope.range.start = start.start;
         scope.header = Some(header);
+        scope.fields = field_spans;
         let hypotheses = hypotheses.unwrap_or_else(|| {
             self.default_hypotheses(sort, &constructor, visible, &fields, &proof)
         });

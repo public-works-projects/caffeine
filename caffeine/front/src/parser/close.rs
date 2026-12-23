@@ -201,9 +201,12 @@ impl Parser<'_> {
         } else {
             Vec::new()
         };
+        let mut witness_spans = Vec::new();
         let witnesses = if self.continuing(start.indent) && self.eat(Kind::Word("with")) {
             self.comma_list(start.indent, |p| {
                 p.require_continuation(start.indent)?;
+                let token = p.current();
+                witness_spans.push(token.start..token.end);
                 p.name("a witness name")
             })?
         } else {
@@ -211,7 +214,7 @@ impl Parser<'_> {
         };
         self.document
             .source_index
-            .add_use(start.start, name.clone(), arg_spans);
+            .add_use(start.start, name.clone(), arg_spans, witness_spans);
         Ok(Use {
             pos: start.pos,
             name,
