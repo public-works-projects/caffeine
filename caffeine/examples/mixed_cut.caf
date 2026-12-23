@@ -4,8 +4,6 @@ spec adjustment(n: Int, x: Real) {
     show real(n) + 2.0 * x >= 1.0
 }
 proof adjustment {
-    arith cut: real(n) + 2.0 * x >= 1.0 by split(n, 0)
-        left 2 amount, 1 @guard
-        right 1 @guard, 2 extra
+    arith working1: ((real(n) + (2.0 * x)) >= 1.0) by split(n, 0) left 2 amount, 1 @guard right 1 @guard, 2 extra
     close
 }

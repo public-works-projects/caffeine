@@ -6,7 +6,10 @@ use super::{
     source::{ambient_facts, rendered},
 };
 use caffeine_kernel::{Obligation, syntax::Expr};
-use num_bigint::Sign;
+use num_bigint::{BigInt, Sign};
+
+mod integral;
+mod split;
 
 const SCAN_PER_KIND: usize = 32;
 const MAX_NODES: usize = 128;
@@ -35,7 +38,11 @@ pub(super) fn propose(
     accept: &mut impl FnMut(&[String]) -> bool,
 ) -> Option<Proof> {
     let mixed = bounded(&goal.goal)?;
-    let target = Comparison::read(&goal.goal)?;
+    let predicate = integral::Claim::read(&goal.goal);
+    let target = Comparison::read(&goal.goal);
+    if predicate.is_none() && target.is_none() {
+        return None;
+    }
     let text = match &goal.goal {
         Expr::Imp(body, end) if **end == Expr::False => format!("not ({})", rendered(goal, body)?),
         expr => rendered(goal, expr)?,
@@ -45,26 +52,47 @@ pub(super) fn propose(
         accept(&lines).then_some(lines)
     };
 
-    if mixed && let Some(lines) = try_rule("norm") {
+    if predicate.is_some_and(integral::Claim::literal)
+        && let Some(lines) = try_rule("integral")
+    {
+        return Some(lines);
+    }
+    if mixed
+        && target.is_some()
+        && let Some(lines) = try_rule("norm")
+    {
         return Some(lines);
     }
     if target
-        .interval()
+        .and_then(Comparison::interval)
         .is_some_and(|(x, n)| unary(n, "$mixed.floor") == Some(x))
         && let Some(lines) = try_rule("floor_bounds")
     {
         return Some(lines);
     }
-    let rule = from_facts(goal, target)?;
-    try_rule(&rule)
+    let facts: Vec<_> = ambient_facts(goal, SCAN_PER_KIND)
+        .filter(|(name, _, expr)| name.len() <= MAX_LABEL_BYTES && bounded(expr).is_some())
+        .map(|(name, _, expr)| (name, expr))
+        .collect();
+    if let Some(rule) = predicate.and_then(|claim| claim.reference(&facts))
+        && let Some(lines) = try_rule(&rule)
+    {
+        return Some(lines);
+    }
+    let target = target?;
+    if let Some(rule) = from_facts(&facts, target)
+        && let Some(lines) = try_rule(&rule)
+    {
+        return Some(lines);
+    }
+    split::propose(goal, target, &facts, &mut try_rule)
 }
 
-fn from_facts(goal: &Obligation, target: Comparison<'_>) -> Option<String> {
+type Fact<'a> = (String, &'a Expr);
+
+fn from_facts(facts: &[Fact<'_>], target: Comparison<'_>) -> Option<String> {
     let mut intervals = target.floor_intervals();
-    for (name, _, expr) in ambient_facts(goal, SCAN_PER_KIND) {
-        if name.len() > MAX_LABEL_BYTES || bounded(expr).is_none() {
-            continue;
-        }
+    for (name, expr) in facts {
         let Some(fact) = Comparison::read(expr) else {
             continue;
         };
@@ -186,30 +214,36 @@ fn tighten(goal: Comparison<'_>, fact: Comparison<'_>) -> Option<bool> {
     if operand != expected {
         return None;
     }
-    let Expr::Name(threshold) = threshold else {
-        return None;
-    };
     let Expr::Name(endpoint) = endpoint else {
         return None;
     };
     let endpoint = number(endpoint.strip_prefix("$int.")?)?;
-    let (n, d) = threshold.strip_prefix("$real.")?.split_once('/')?;
-    let (n, d) = (number(n)?, number(d)?);
-    if d.sign() != Sign::Plus {
-        return None;
-    }
-    let mut bound = &n / &d;
-    let remainder = n - &bound * d;
-    let fractional = remainder.sign() != Sign::NoSign;
-    if remainder.sign() == Sign::Minus {
-        bound -= 1;
-    }
+    let (mut bound, residue, _) = floor_fraction(threshold)?;
+    let fractional = residue.sign() != Sign::NoSign;
     if lower && (fact.relation == Strict || fractional) {
         bound += 1;
     } else if !lower && fact.relation == Strict && !fractional {
         bound -= 1;
     }
     Some(bound == endpoint)
+}
+
+fn fraction(expr: &Expr) -> Option<(BigInt, BigInt)> {
+    let Expr::Name(name) = expr else { return None };
+    let (n, d) = name.strip_prefix("$real.")?.split_once('/')?;
+    let (n, d) = (number(n)?, number(d)?);
+    (d.sign() == Sign::Plus).then_some((n, d))
+}
+
+fn floor_fraction(expr: &Expr) -> Option<(BigInt, BigInt, BigInt)> {
+    let (n, d) = fraction(expr)?;
+    let mut whole = &n / &d;
+    let mut residue = n - &whole * &d;
+    if residue.sign() == Sign::Minus {
+        whole -= 1;
+        residue += &d;
+    }
+    Some((whole, residue, d))
 }
 
 fn unary<'a>(expr: &'a Expr, expected: &str) -> Option<&'a Expr> {
