@@ -783,6 +783,8 @@ version = "0.1.0"
 dependencies = [
  "caffeine-evidence",
  "caffeine-kernel",
+ "caffeine-rational",
+ "num-bigint",
  "serde_json",
 ]
 
@@ -800,6 +802,7 @@ version = "0.1.0"
 dependencies = [
  "caffeine-discovery",
  "caffeine-kernel",
+ "caffeine-rational",
  "num-bigint",
  "serde_json",
 ]
@@ -810,6 +813,7 @@ version = "0.1.0"
 dependencies = [
  "caffeine-limbs",
  "caffeine-ordered",
+ "caffeine-rational",
  "num-bigint",
  "num-traits",
 ]
@@ -821,6 +825,15 @@ version = "0.1.0"
 [[package]]
 name = "caffeine-ordered"
 version = "0.1.0"
+
+[[package]]
+name = "caffeine-rational"
+version = "0.1.0"
+dependencies = [
+ "caffeine-limbs",
+ "num-bigint",
+ "num-traits",
+]
 
 [[package]]
 name = "caffeine-studio-ui"

@@ -9,13 +9,10 @@
 use std::collections::HashMap;
 
 use caffeine_front::parser::{Document, LexemeKind, reserved, tokenize};
-use caffeine_kernel::syntax::{DeclKind, Param};
+use caffeine_kernel::syntax::{DeclKind, Param, division};
 use serde_json::{Value, json};
 
 type Names = HashMap<String, &'static str>;
-
-/// Words whose spelling the language has yet to settle.
-const UNSETTLED: [&str; 2] = ["div", "mod"];
 
 /// `{"unit": "scalar", "tokens": [{"line", "start", "length", "kind"}]}`,
 /// zero-based, in source order.
@@ -29,13 +26,7 @@ pub fn tokens_json(source: &str) -> String {
         .into_iter()
         .filter_map(|lexeme| {
             let kind = match lexeme.kind {
-                // The words of integer division are being respelled and are
-                // not coloured as the parser takes them at present.
-                _ if !UNSETTLED.contains(&lexeme.text)
-                    && parsed(Document::contextual_keyword, lexeme.start) =>
-                {
-                    "keyword"
-                }
+                _ if parsed(Document::contextual_keyword, lexeme.start) => "keyword",
                 LexemeKind::Name if parsed(Document::builtin_sort, lexeme.start) => "sort",
                 LexemeKind::Comment => "comment",
                 LexemeKind::Number => "number",
@@ -59,6 +50,8 @@ pub fn tokens_json(source: &str) -> String {
 fn word_kind(word: &str, names: Option<&Names>) -> Option<&'static str> {
     match word {
         "true" | "false" => Some("boolean"),
+        // The language's own division calls are reserved, and are functions.
+        word if division::reserved(word) => Some("function"),
         word if reserved(word) => Some("keyword"),
         word => names?.get(word).copied(),
     }
@@ -159,15 +152,21 @@ mod tests {
         assert_eq!(kind_at(rose, "Nil[Tree]").as_deref(), Some("constructor"));
     }
 
-    /// The words of integer division are left as the names they are
-    /// elsewhere until the language settles how they are spelled.
+    /// The language's division calls are functions, by its own list of
+    /// them; exact Real values are numbers and `Real` is a sort.
     #[test]
-    fn the_words_of_integer_division_are_not_coloured() {
-        let text = include_str!("../../../examples/euclidean.caf");
-        assert!(text.contains(" div ") && text.contains(" mod "));
-        for word in [" div ", " mod "] {
-            assert_eq!(kind_at(text, word.trim_start()), None, "{word}");
+    fn division_calls_are_functions_and_real_values_are_numbers() {
+        let text = include_str!("../../../examples/conventions.caf");
+        for word in ["divTrunc(", "remTrunc(", "divFloor(", "modFloor("] {
+            assert_eq!(kind_at(text, word).as_deref(), Some("function"), "{word}");
         }
+        let real = include_str!("../../../examples/real.caf");
+        assert_eq!(kind_at(real, "Real").as_deref(), Some("sort"));
+        assert_eq!(kind_at(real, "1.0").as_deref(), Some("number"));
+        let third =
+            "spec third(x: Real) {\n    h: x >= 1/3\n    show x >= 0.125\n}\npostulate third\n";
+        assert_eq!(kind_at(third, "1/3").as_deref(), Some("number"));
+        assert_eq!(kind_at(third, "0.125").as_deref(), Some("number"));
     }
 
     fn kinds(source: &str) -> Vec<(u64, u64, u64, String)> {

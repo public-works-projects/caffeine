@@ -40,7 +40,7 @@ impl Topic {
 }
 
 /// Topic, name, file name and text, in the order of the menu.
-pub const ALL: [(Topic, &str, &str, &str); 21] = [
+pub const ALL: [(Topic, &str, &str, &str); 29] = [
     example!(Basics, "twice", "twice.caf"),
     example!(Recursion, "mutual", "mutual.caf"),
     example!(Basics, "evalAgree", "evalAgree.caf"),
@@ -60,6 +60,22 @@ pub const ALL: [(Topic, &str, &str, &str); 21] = [
     example!(Arithmetic, "parity (open)", "parity.open.caf"),
     example!(Arithmetic, "polynomial", "polynomial.caf"),
     example!(Arithmetic, "polynomial (open)", "polynomial.open.caf"),
+    example!(Arithmetic, "conventions", "conventions.caf"),
+    example!(Arithmetic, "conventions (open)", "conventions.open.caf"),
+    example!(Arithmetic, "euclidean", "euclidean.caf"),
+    example!(Arithmetic, "euclidean (open)", "euclidean.open.caf"),
+    example!(Arithmetic, "signed divisor", "signed_divisor.caf"),
+    example!(
+        Arithmetic,
+        "signed divisor (open)",
+        "signed_divisor.open.caf"
+    ),
+    example!(Arithmetic, "real (provisional spelling)", "real.caf"),
+    example!(
+        Arithmetic,
+        "real (open) (provisional spelling)",
+        "real.open.caf"
+    ),
     example!(Data, "sort parameters", "polymorphic.caf"),
     example!(Data, "rose tree", "rose.caf"),
 ];

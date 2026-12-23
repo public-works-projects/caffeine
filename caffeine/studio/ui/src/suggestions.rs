@@ -172,6 +172,11 @@ fn case_block(
     });
     let evidence = arithmetic::block(case, at, accepted, document, window, cx);
     let notes = case.notes.iter().map(|note| div().child(note.clone()));
+    // Why Z3 was not asked, when the language says: the query's warnings,
+    // as given. The Query view has them for a page that was asked.
+    let unasked = case.solver.is_empty().then_some(&case.warnings);
+    let warnings = (unasked.into_iter().flatten())
+        .map(|warning| div().text_color(theme.warning).child(warning.clone()));
     div()
         .flex()
         .flex_col()
@@ -206,6 +211,7 @@ fn case_block(
                 .text_color(theme.muted_foreground)
                 .children(notes),
         )
+        .child(div().flex().flex_col().children(warnings))
         .child(leftovers(case, cx))
 }
 

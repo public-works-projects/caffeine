@@ -26,6 +26,44 @@ fn a_cut_has_its_conclusion_and_the_rows_it_rests_on() {
     // Words the reply leaves out are unavailable, not made up.
     assert_eq!((rows[1].text.as_deref(), rows[1].assertion), (None, None));
     assert!(rows.iter().all(|row| row.coefficient.is_none()));
+    // No derivation was captured: none is supplied.
+    assert!(matches!(
+        cut,
+        Evidence::Cut {
+            derivation: None,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn a_cut_has_the_derivation_z3_reported_whole_or_not_at_all() {
+    let rows = json!([{ "text": "2 * x + y <= 1" }, { "text": "x + 2 * y <= 1" }]);
+    let cut = |hnf: serde_json::Value| {
+        let data = json!({ "kind": "integer_cut", "conclusion": { "text": "x + y <= 0" },
+            "rows": rows, "hnf": hnf });
+        match read(&data) {
+            Some(Evidence::Cut { derivation, .. }) => derivation,
+            _ => panic!("not read"),
+        }
+    };
+    let whole = cut(json!({ "pre_floor": "2/3", "floor": "0", "premises": [
+        { "row": 0, "direction": "upper", "coefficient": "1/3" },
+        { "row": 1, "direction": "lower", "coefficient": "1/3" }] }))
+    .unwrap();
+    assert_eq!(
+        (whole.pre_floor.as_str(), whole.floor.as_str()),
+        ("2/3", "0")
+    );
+    assert_eq!(whole.premises[0].coefficient, "1/3");
+    assert!(!whole.premises[0].lower && whole.premises[1].lower);
+    // A premise without its number, or of a row that is not there.
+    let numberless = json!({ "pre_floor": "2/3", "floor": "0",
+        "premises": [{ "row": 0, "direction": "upper" }] });
+    assert_eq!(cut(numberless), None);
+    let astray = json!({ "pre_floor": "2/3", "floor": "0",
+        "premises": [{ "row": 5, "direction": "upper", "coefficient": "1" }] });
+    assert_eq!(cut(astray), None);
 }
 
 #[test]

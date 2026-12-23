@@ -42,7 +42,54 @@ pub enum Evidence {
     Cut {
         conclusion: Option<String>,
         rows: Vec<Row>,
+        /// How Z3 itself combined the rows, when its report was captured.
+        derivation: Option<Derivation>,
     },
+}
+
+/// Z3's own derivation of a cut: the rows it added up, each with its
+/// number, what the sum is bounded by, and that bound rounded down.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Derivation {
+    pub premises: Vec<Premise>,
+    pub pre_floor: String,
+    pub floor: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Premise {
+    /// Into the rows of the event, zero-based.
+    pub row: usize,
+    /// A lower bound is turned about, both sides negated, before it is
+    /// multiplied.
+    pub lower: bool,
+    pub coefficient: String,
+}
+
+/// The derivation as the reply gives it, whole or not at all: a number is
+/// never supplied for a row the reply gives none for.
+fn derivation(hnf: &Value, rows: usize) -> Option<Derivation> {
+    let premise = |record: &Value| {
+        let lower = match record.get("direction")?.as_str()? {
+            "upper" => false,
+            "lower" => true,
+            _ => return None,
+        };
+        Some(Premise {
+            row: record
+                .get("row")
+                .and_then(place)
+                .filter(|row| *row < rows)?,
+            lower,
+            coefficient: words(record.get("coefficient"))?,
+        })
+    };
+    let premises = hnf.get("premises")?.as_array()?.iter().map(premise);
+    Some(Derivation {
+        premises: premises.collect::<Option<_>>()?,
+        pre_floor: words(hnf.get("pre_floor"))?,
+        floor: words(hnf.get("floor"))?,
+    })
 }
 
 fn place(value: &Value) -> Option<usize> {
@@ -78,10 +125,15 @@ pub fn read(data: &Value) -> Option<Evidence> {
             conclusion: conclusion(),
             rows: rows(data, true)?,
         }),
-        "integer_cut" => Some(Evidence::Cut {
-            conclusion: conclusion(),
-            rows: rows(data, false)?,
-        }),
+        "integer_cut" => {
+            let rows = rows(data, false)?;
+            let derivation = (data.get("hnf")).and_then(|hnf| derivation(hnf, rows.len()));
+            Some(Evidence::Cut {
+                conclusion: conclusion(),
+                rows,
+                derivation,
+            })
+        }
         _ => None,
     }
 }
@@ -107,9 +159,7 @@ impl Evidence {
             Evidence::Bound { .. } => {
                 Some("It may follow from these, each multiplied by its number and added up.")
             }
-            Evidence::Cut { .. } => {
-                Some("It follows from these only because nothing is a fraction.")
-            }
+            Evidence::Cut { .. } => None,
         }
     }
 

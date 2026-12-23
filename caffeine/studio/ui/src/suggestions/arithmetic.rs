@@ -7,7 +7,7 @@ use gpui_kit::{component::ActiveTheme, prelude::*, *};
 
 use crate::{
     document::Document,
-    evidence::{self, By, Evidence, Row, Working},
+    evidence::{self, By, Evidence, Premise, Row, Working},
     icons::{self, Kind},
     suggestion::Case,
 };
@@ -16,6 +16,13 @@ use crate::{
 const NORMALIZED: &str = "matches, once both are normalized,";
 /// Said before a tie to an equality one of whose sides the row is.
 const EQUALITY_SIDE: &str = "matches one side of the equality";
+/// Over the rows of a cut whose derivation Z3 reported.
+const COMBINED: &str = "Z3 multiplied each by its number and added them:";
+/// Over the rows of a cut it reported no derivation for.
+const WHOLE: &str = "It follows from these only because nothing is a fraction.";
+const NOT_REPORTED: &str = "Z3 did not report how it combined these.";
+/// Beside a row Z3 used as a lower bound.
+const TURNED: &str = "(a lower bound: both sides negated first)";
 /// In place of words the reply does not give.
 const UNAVAILABLE: &str = "unavailable";
 /// Said on the event the proposed lines were made from.
@@ -78,7 +85,9 @@ fn reconstruction(case: &Case, accepted: bool, window: &Window, cx: &App) -> Opt
         false => "Caffeine's reconstruction",
     };
     Some(
-        (div().flex().flex_col().pl_4().pt_1())
+        (div().flex().flex_col().ml_4().mt_1().pl_2())
+            .border_l_2()
+            .border_color(theme.border)
             .child(
                 (div().flex().gap_x_2())
                     .child(icons::icon("rebuilt", Kind::ByCaffeine, window))
@@ -110,7 +119,9 @@ pub fn block(
     let (dim, mono) = (theme.muted_foreground, theme.mono_font_family.clone());
     // Words the reply does not give are said to be unavailable.
     let fact = |text: Option<&str>| match text {
-        Some(text) => div().font_family(mono.clone()).child(text.to_owned()),
+        Some(text) => (div().min_w_0().max_w_full())
+            .font_family(mono.clone())
+            .child(text.to_owned()),
         None => div().text_color(dim).child(UNAVAILABLE),
     };
     let lead = |words: &str| {
@@ -137,7 +148,7 @@ pub fn block(
         let Some(read) = read else {
             return Some(div().child(heading));
         };
-        let row = |(place, row): (usize, &Row)| {
+        let row = |(place, row): (usize, &Row), weight: Option<&Premise>| {
             let id = (at, event.index, place + 1);
             let tied = row.assertion.map(|assertion| {
                 // How the reply matched the row to the assertion: an aid
@@ -152,7 +163,12 @@ pub fn block(
                     .children(note.map(|note| div().text_color(dim).child(note)))
                     .child(tie(id, (case, at), assertion, document, cx))
             });
-            let number = row.coefficient.as_ref().map(|number| {
+            // A number Z3 reported for the row in its own derivation.
+            let number = weight.map(|weight| &weight.coefficient);
+            let turned = weight
+                .filter(|weight| weight.lower)
+                .map(|_| div().text_color(dim).child(TURNED));
+            let number = number.or(row.coefficient.as_ref()).map(|number| {
                 (div().w(LEAD).flex_none().text_right())
                     .font_family(mono.clone())
                     .child(format!("{number} ×"))
@@ -160,6 +176,7 @@ pub fn block(
             (div().flex().flex_wrap().gap_x_2().pl_4())
                 .child(number.unwrap_or_else(|| lead("")))
                 .child(fact(row.text.as_deref()))
+                .children(turned)
                 .children(tied)
         };
         let body = match &read {
@@ -184,6 +201,36 @@ pub fn block(
                             .child(fact(after.as_deref())),
                     )
             }
+            Evidence::Cut {
+                rows, derivation, ..
+            } => {
+                // Z3's own account of the cut when its report has one; a
+                // row it gives no number for is shown with none.
+                let weight = |place: usize| {
+                    let premises = derivation.iter().flat_map(|found| &found.premises);
+                    premises.into_iter().find(|premise| premise.row == place)
+                };
+                let (how, then) = match derivation {
+                    Some(found) => (
+                        COMBINED,
+                        format!(
+                            "That gives a bound of {}; because the values are whole numbers, {}.",
+                            found.pre_floor, found.floor
+                        ),
+                    ),
+                    None => (WHOLE, NOT_REPORTED.to_owned()),
+                };
+                let rows = rows.iter().enumerate();
+                (div().flex().flex_col())
+                    .child(div().pl_4().text_color(dim).child(how))
+                    .children(rows.map(|(place, found)| row((place, found), weight(place))))
+                    .child(div().pl_4().text_color(dim).child(then))
+                    .child(
+                        (div().flex().flex_wrap().gap_x_2().pl_4())
+                            .child(lead("so"))
+                            .child(fact(read.conclusion().flatten())),
+                    )
+            }
             _ => {
                 let conclusion = read.conclusion().map(|conclusion| {
                     (div().flex().flex_wrap().gap_x_2().pl_4())
@@ -192,7 +239,7 @@ pub fn block(
                 });
                 (div().flex().flex_col())
                     .children((read.reading()).map(|how| div().pl_4().text_color(dim).child(how)))
-                    .children(read.rows().iter().enumerate().map(row))
+                    .children(read.rows().iter().enumerate().map(|found| row(found, None)))
                     .children(conclusion)
             }
         };
