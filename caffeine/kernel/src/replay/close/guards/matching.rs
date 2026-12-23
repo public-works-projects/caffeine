@@ -5,7 +5,7 @@
 use super::{Arm, Replay, Result, Term};
 use crate::core::{EXPRESSION_NODES, Env, Locals};
 use crate::syntax::{Applied, BranchTest, Constructor, Expr, GuardArm, Pos};
-use std::collections::{BTreeMap, BTreeSet};
+mod coverage;
 
 pub(super) fn resolve<'p>(
     start: &Replay<'_, '_>,
@@ -36,25 +36,31 @@ pub(super) fn resolve<'p>(
     if constructors.len() > BranchTest::MAX_TESTS + 1 {
         return Err(pos.error("datatype exceeds the match arm limit"));
     }
-    let mut unvisited: BTreeMap<_, _> = constructors
+    // Admission forbids duplicate constructor names. Specialization preserves
+    // their owners. Sorting keeps the first missing name deterministic.
+    let mut ranked: Vec<_> = constructors
         .iter()
-        .map(|c| (Applied::owner(&c.name), c))
+        .map(|ctor| (Applied::owner(&ctor.name), ctor))
         .collect();
-    let mut seen = BTreeSet::new();
+    ranked.sort_unstable_by_key(|(name, _)| *name);
+    let mut seen = vec![false; ranked.len()];
     let mut result = Vec::with_capacity(arms.len());
     for ((name, fields), source) in patterns.iter().zip(arms) {
-        if !seen.insert(name.as_str()) {
+        let index = ranked
+            .binary_search_by_key(&name.as_str(), |(owner, _)| *owner)
+            .map_err(|_| {
+                source
+                    .pos
+                    .error(format!("'{name}' is not a constructor of {sort}"))
+            })?;
+        // Successful binary search picks a position in ranked and seen.
+        if !coverage::claim(&mut seen, index) {
             return Err(source.pos.error(format!("duplicate case '{name}'")));
         }
-        let ctor = unvisited.remove(name.as_str()).ok_or_else(|| {
-            source
-                .pos
-                .error(format!("'{name}' is not a constructor of {sort}"))
-        })?;
-        let arm = case_arm(start, &value, ctor, fields, source)?;
+        let arm = case_arm(start, &value, ranked[index].1, fields, source)?;
         result.push(arm.bounded(remaining)?);
     }
-    if let Some((name, _)) = unvisited.first_key_value() {
+    if let Some((name, _)) = ranked.get(coverage::first_missing(&seen)) {
         return Err(pos.error(format!("missing case '{name}' in match on {sort}")));
     }
     Ok(result)

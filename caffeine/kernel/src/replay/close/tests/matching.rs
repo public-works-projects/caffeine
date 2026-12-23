@@ -294,3 +294,45 @@ fn expression_match_cannot_license_structural_recursion() {
         [vec![crate::termination::Relation::Unknown]]
     );
 }
+
+#[test]
+fn match_checks_coverage_without_reordering_arm_diagnostics() {
+    let mut source = fixture();
+    let ProofKind::Guarded {
+        test: BranchTest::Match { patterns, .. },
+        arms,
+        ..
+    } = &mut proof(&mut source).kind
+    else {
+        unreachable!();
+    };
+    // A repeated constructor stays an error even if all original slots occur.
+    patterns.push(pattern("Cell", &["head", "tail"]));
+    arms.push(arm(4, vec![use_with("cellGood", &["head", "tail"], &[])]));
+    rejected(&source, "duplicate case 'Cell'");
+    assert_eq!(check(&source, Some("target")).unwrap_err().pos.line, 4);
+
+    let ProofKind::Guarded {
+        test: BranchTest::Match { patterns, .. },
+        ..
+    } = &mut proof(&mut source).kind
+    else {
+        unreachable!();
+    };
+    patterns[0] = pattern("Cell", &["head"]);
+    rejected(&source, "expected 2 fields");
+    assert_eq!(check(&source, Some("target")).unwrap_err().pos.line, 2);
+
+    let ProofKind::Guarded {
+        test: BranchTest::Match { patterns, .. },
+        arms,
+        ..
+    } = &mut proof(&mut source).kind
+    else {
+        unreachable!();
+    };
+    patterns.clear();
+    arms.clear();
+    // Declaration order is Empty, Cell, but missing diagnostics are alphabetical.
+    rejected(&source, "missing case 'Cell'");
+}
