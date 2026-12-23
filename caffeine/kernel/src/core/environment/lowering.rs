@@ -1,4 +1,5 @@
 use super::Env;
+use super::ranks::bare_name;
 use crate::core::{BOOL, EXPRESSION_DEPTH, Kind, Locals, Term, expect_sort};
 use crate::syntax::{Error, Expr, Param, Pos};
 
@@ -58,6 +59,9 @@ impl Env {
             return Ok(Term::new(param.sort.as_str(), Kind::Bound(index)));
         }
         if let Some(sort) = locals.get(name) {
+            if !bare_name(name) {
+                return Err(pos.error(format!("invalid local name `{name}`")));
+            }
             self.require_sort(sort, pos)?;
             return Ok(Term::new(sort.as_str(), Kind::Local(name.into())));
         }
@@ -73,6 +77,9 @@ impl Env {
         pos: Pos,
         child_depth: usize,
     ) -> Result<Term, Error> {
+        if !bare_name(&param.name) {
+            return Err(pos.error(format!("invalid binder name `{}`", param.name)));
+        }
         self.require_fresh(&param.name, pos)?;
         self.require_sort(&param.sort, pos)?;
         if locals.contains_key(&param.name) || bound.iter().any(|p| p.name == param.name) {
@@ -110,10 +117,7 @@ impl Env {
         if name == "$ite" {
             return self.lower_conditional(args, pos);
         }
-        let signature = self
-            .signatures
-            .get(name)
-            .ok_or_else(|| pos.error(format!("unknown term or function `{name}`")))?;
+        let signature = self.rank(name, pos)?;
         if args.len() != signature.inputs.len() {
             return Err(pos.error(format!(
                 "`{name}` expects {} arguments, got {}",
@@ -130,7 +134,7 @@ impl Env {
         ))
     }
 
-    fn lower_conditional(&self, args: Vec<Term>, pos: Pos) -> Result<Term, Error> {
+    pub(crate) fn lower_conditional(&self, args: Vec<Term>, pos: Pos) -> Result<Term, Error> {
         let [guard, yes, no] = args.as_slice() else {
             return Err(pos.error("a conditional needs a guard and two branches"));
         };

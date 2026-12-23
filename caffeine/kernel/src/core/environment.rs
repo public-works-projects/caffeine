@@ -1,6 +1,7 @@
 mod datatypes;
 mod definitions;
 mod lowering;
+mod ranks;
 
 use super::printing::{int_literal, int_operator};
 use super::{BOOL, Term};
@@ -17,7 +18,9 @@ struct Signature {
 pub struct Env {
     sorts: BTreeSet<String>,
     signatures: BTreeMap<String, Signature>,
+    rank_params: BTreeMap<String, Vec<String>>,
     datatypes: BTreeMap<String, Vec<Constructor>>,
+    rigids: Vec<String>,
 }
 
 impl Env {
@@ -26,7 +29,19 @@ impl Env {
     }
 
     pub fn is_sort(&self, name: &str) -> bool {
+        self.is_declared_sort(name) || self.rigids.iter().any(|sort| sort == name)
+    }
+
+    fn is_declared_sort(&self, name: &str) -> bool {
         name == BOOL || self.sorts.contains(name)
+    }
+
+    pub(crate) fn set_rigids(&mut self, params: &[String]) {
+        self.rigids = params.to_vec();
+    }
+
+    pub(crate) fn rigids(&self) -> &[String] {
+        &self.rigids
     }
 
     pub fn constructors(&self, sort: &str) -> Option<&[Constructor]> {
@@ -41,7 +56,10 @@ impl Env {
     }
 
     pub(crate) fn names(&self) -> impl Iterator<Item = &String> {
-        self.signatures.keys().chain(&self.sorts)
+        self.signatures
+            .keys()
+            .chain(&self.sorts)
+            .chain(&self.rigids)
     }
 
     fn require_fresh(&self, name: &str, pos: Pos) -> Result<(), Error> {
@@ -64,24 +82,23 @@ impl Env {
         decl: &Decl,
         fact_exists: impl Fn(&str) -> bool,
     ) -> Result<Vec<(String, Term)>, Error> {
-        let Decl { name, kind, pos } = decl;
+        let Decl {
+            name,
+            kind,
+            pos,
+            sort_params,
+        } = decl;
         self.require_fresh(name, *pos)?;
         validate_reserved_rank(name, kind, *pos)?;
+        if !sort_params.is_empty() && !matches!(kind, DeclKind::Function(..)) {
+            return Err(pos.error("sort parameters are not supported for this declaration"));
+        }
         match kind {
             DeclKind::Sort => {
                 self.sorts.insert(name.clone());
             }
             DeclKind::Function(inputs, output) => {
-                for sort in inputs.iter().chain([output]) {
-                    self.require_sort(sort, *pos)?;
-                }
-                self.signatures.insert(
-                    name.clone(),
-                    Signature {
-                        inputs: inputs.clone(),
-                        output: output.clone(),
-                    },
-                );
+                self.declare_rank(decl, inputs, output, fact_exists)?;
             }
             DeclKind::Data(_) => self.declare_datatypes(std::slice::from_ref(decl), fact_exists)?,
             DeclKind::Def(..) => {
