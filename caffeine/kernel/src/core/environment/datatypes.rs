@@ -97,6 +97,11 @@ impl<'e, 'd> Group<'e, 'd> {
                     .pos
                     .error("Int denotes the mathematical integers and cannot be a datatype"));
             }
+            if name == "Real" {
+                return Err(decl
+                    .pos
+                    .error("`Real` is a built-in sort and cannot be a datatype"));
+            }
             if reserved_rank_name(name) {
                 return Err(decl
                     .pos
@@ -135,7 +140,7 @@ impl<'e, 'd> Group<'e, 'd> {
             let mut params = BTreeSet::new();
             for param in datatype.params {
                 if !bare_name(param)
-                    || param == "Int"
+                    || matches!(param.as_str(), "Int" | "Real")
                     || self.env.known(param)
                     || self.members.contains_key(param.as_str())
                     || labels.contains(param.as_str())
@@ -176,7 +181,10 @@ impl<'e, 'd> Group<'e, 'd> {
         if self.members.contains_key(name) || !labels.insert(name) {
             return Err(pos.error(format!("duplicate constructor `{name}`")));
         }
-        if !bare_name(name) || name == "Int" || sorts::key(name, datatype.params).is_none() {
+        if !bare_name(name)
+            || matches!(name, "Int" | "Real")
+            || sorts::key(name, datatype.params).is_none()
+        {
             return Err(pos.error(format!("invalid constructor name or rank `{name}`")));
         }
         Ok(())

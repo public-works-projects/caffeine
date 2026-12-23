@@ -4,6 +4,7 @@
 //! Why3 in Coq (2024), §§3–4 and Thm 6.1. In addition to monomorphic
 //! refutation we require freshness under any valuation of the parameters.
 use super::{Theory, Unit};
+use crate::core::Env;
 use crate::syntax::{Applied, Decl, DeclKind};
 use crate::{Names, Result};
 
@@ -35,6 +36,20 @@ impl Theory {
     }
 
     fn validate_parameters(&self, d: &Decl) -> Result<()> {
+        let name = d.name.as_str();
+        if Env::reserved_real_name(name)
+            && !(name == "Real" && matches!(d.kind, DeclKind::Sort))
+            && !(name.starts_with("$real.") && matches!(d.kind, DeclKind::Function(..)))
+        {
+            return Err(d.pos.error(format!("reserved declaration name `{name}`")));
+        }
+        if let DeclKind::Theorem { params, .. } | DeclKind::Axiom(params, _) = &d.kind
+            && let Some(param) = params.iter().find(|p| Env::reserved_real_name(&p.name))
+        {
+            return Err(d
+                .pos
+                .error(format!("reserved parameter name `{}`", param.name)));
+        }
         if d.name.contains(['[', ']', ','])
             || matches!(&d.kind, DeclKind::Data(cs) if cs.iter().any(|c| c.name.contains(['[', ']', ','])))
         {
@@ -60,7 +75,7 @@ impl Theory {
         let mut seen = Names::new();
         for formal in &d.sort_params {
             if Applied::parse(formal).is_none_or(|p| !p.args.is_empty())
-                || formal == "Int"
+                || matches!(formal.as_str(), "Int" | "Real")
                 || formal == &d.name
                 || self.known(formal)
                 || !seen.insert(formal.clone())
