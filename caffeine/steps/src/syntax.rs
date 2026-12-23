@@ -1,7 +1,11 @@
 use crate::Span;
 use std::fmt::{self, Display};
 
-pub(crate) type Params<'a> = Vec<(&'a str, &'a str)>;
+pub(crate) struct Parameter<'a> {
+    pub name: &'a str,
+    pub sort: &'a str,
+    pub span: Span,
+}
 
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub(crate) struct Term<'a> {
@@ -29,10 +33,12 @@ impl Display for Term<'_> {
 
 pub(crate) struct Spec<'a> {
     pub name: &'a str,
-    pub params: Params<'a>,
+    pub params: Vec<Parameter<'a>>,
     pub premise: Option<Term<'a>>,
     pub conclusion: Term<'a>,
     pub span: Span,
+    pub statement_span: Span,
+    pub conclusion_span: Span,
 }
 
 impl Display for Spec<'_> {
