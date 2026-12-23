@@ -1,0 +1,223 @@
+#![forbid(unsafe_code)]
+use caffeine_discovery::Observation;
+use caffeine_front::service::suggest_steps_source;
+use caffeine_steps::check_source;
+use serde_json::{Value, json};
+
+const OPEN: &str = include_str!("../../examples/steps/twice.open.caf");
+const TWICE: &str = include_str!("../../examples/steps/twice.caf");
+const BOTH: &str = include_str!("../../examples/steps/both.caf");
+const FIRST: &str = "requested (r0 v0)";
+const NEXT: &str = "requested (r0 (s1 v0))";
+
+fn run(source: &str, events: &[&str]) -> Value {
+    let raw = suggest_steps_source(source, |query| {
+        assert!(query.starts_with("; caffeine-close\n"));
+        Ok(Observation {
+            output: "unsat\n(:rlimit-count 80)".into(),
+            events: events.iter().map(|e| e.to_string()).collect(),
+            ..Default::default()
+        })
+    });
+    let reply: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(reply["checked"], false);
+    if let Some(proposal) = reply["proposal"].as_str() {
+        let edit = &reply["edit"];
+        assert_eq!(edit["start"], edit["end"]);
+        let mut edited = source.to_string();
+        edited.insert_str(
+            edit["start"].as_u64().unwrap() as usize,
+            edit["text"].as_str().unwrap(),
+        );
+        assert_eq!(edited, proposal);
+        let replay: Value = serde_json::from_str(&check_source(proposal, 0)).unwrap();
+        assert_eq!(replay["checked"], true, "{reply}");
+    } else {
+        assert!(reply["edit"].is_null());
+        assert_eq!(reply["lines"], json!([]));
+        assert_eq!(reply["trace"]["edits"], json!([]));
+    }
+    reply
+}
+
+#[test]
+fn orders_and_slices_instances_without_moving_the_observations() {
+    let reply = run(OPEN, &[NEXT, FIRST, FIRST, "requested (r0 (s1 (s1 v0)))"]);
+    assert_eq!(reply["proposal"], TWICE);
+    assert_eq!(reply["status"], "open");
+    assert_eq!(
+        reply["diagnostic"]["span"]["start"],
+        OPEN.find("close").unwrap()
+    );
+    let case = &reply["cases"][0];
+    assert_eq!(case["events"][0], NEXT);
+    assert_eq!(case["observations"][0], "Requested · step(f(a))");
+    assert_eq!(case["theorem"], "twice");
+    let lines = &reply["lines"];
+    assert_eq!(
+        lines[0]["observed"],
+        json!({"rule":"step","arguments":["a"],"event":1})
+    );
+    assert_eq!(lines[1]["observed"]["event"], 0);
+    assert_eq!(lines[1]["constructed"]["premises"], json!(["P(f(a))"]));
+    let steps = reply["trace"]["steps"].as_array().unwrap();
+    let solver = steps.iter().find(|s| s["kind"] == "solver").unwrap();
+    assert_eq!(solver["cost"]["work"]["rlimit_count"], 80);
+    assert!(steps.iter().any(|s| s["outcome"] == "deferred"));
+    assert_eq!(steps.last().unwrap()["outcome"], "checked");
+    assert_eq!(
+        reply["trace"]["edits"][0]["lines"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+}
+
+#[test]
+fn insufficient_or_malformed_events_never_supply_a_proposal_even_with_unsat() {
+    for fake in [
+        "queued (r0 v0)",
+        "satisfied (r0 v0)",
+        "requested (r0 s0)",
+        "requested (r0 v0 v0)",
+        "requested (r0 v00)",
+        "requested (r1 v0)",
+        "requested (r0 (s1))",
+        "requested (r0 (s1 s0))",
+        "requested (r0 v0) close",
+        "requested (r0 skolem!0)",
+        "requested (r0 (s0 v0))",
+    ] {
+        let reply = run(OPEN, &[NEXT, fake]);
+        assert!(reply["proposal"].is_null(), "{fake}");
+        assert_eq!(reply["solver_failed"], false);
+    }
+}
+
+#[test]
+fn final_recheck_rejects_the_entire_edit_if_a_later_proof_fails() {
+    let reply = run(
+        &format!("{OPEN}\nspec another(a:A) {{ P(a) }}"),
+        &[FIRST, NEXT],
+    );
+    assert!(reply["proposal"].is_null());
+    assert_eq!(reply["cases"][0]["lines"], json!([]));
+    assert!(
+        reply["trace"]["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["kind"] == "steps_replay" && s["outcome"] == "rejected")
+    );
+}
+
+#[test]
+fn solver_failure_is_separate_and_invalid_or_complete_text_skips_discovery() {
+    let failed: Value =
+        serde_json::from_str(&suggest_steps_source(OPEN, |_| Err("stopped".into()))).unwrap();
+    assert_eq!(failed["solver_failed"], true);
+    assert_eq!(failed["error"], "stopped");
+    assert!(failed["proposal"].is_null());
+    for source in [
+        TWICE,
+        "?",
+        &OPEN.replace("close", "P(f(f(a))) by step(f(a))\nclose"),
+    ] {
+        let reply: Value = serde_json::from_str(&suggest_steps_source(source, |_| {
+            panic!("unexpected solver call")
+        }))
+        .unwrap();
+        assert_eq!(reply["cases"], json!([]));
+        assert!(reply["proposal"].is_null());
+    }
+}
+
+#[test]
+fn keeps_unicode_crlf_comments_and_completes_a_partial_proof() {
+    let prefix = OPEN
+        .replace("close", "P(f(a)) by step(a) // café\n    close")
+        .replace("step", "β")
+        .replace('\n', "\r\n");
+    let reply = run(&prefix, &[NEXT]);
+    assert_eq!(reply["lines"].as_array().unwrap().len(), 1);
+    assert_eq!(reply["lines"][0]["text"], "P(f(f(a))) by β(f(a))");
+    assert_eq!(reply["edit"]["text"], "P(f(f(a))) by β(f(a))\r\n    ");
+    assert_eq!(reply["edit"]["start"], prefix.find("close").unwrap());
+    assert_eq!(reply["diagnostic"]["column"], 5);
+}
+
+#[test]
+fn supplies_missing_framing_without_attributing_it_to_solver() {
+    let (pre, _) = OPEN.split_once("proof twice").unwrap();
+    for body in [
+        "{}",
+        "{ close }",
+        "{ assume P(a) }",
+        "{ assume P(a)}",
+        "{\n}",
+    ] {
+        let source = format!("{pre}proof twice {body}");
+        let reply = run(&source, &[FIRST, NEXT]);
+        assert!(reply["proposal"].is_string(), "{reply}");
+        for line in reply["lines"].as_array().unwrap() {
+            if line["constructed"]["kind"] != "application" {
+                assert!(line["observed"].is_null());
+            }
+        }
+    }
+}
+
+#[test]
+fn multi_condition_schedules_supply_first_and_can_keep_a_suffix() {
+    let (pre, _) = BOTH.split_once("proof trial").unwrap();
+    let source = format!("{pre}proof trial {{ assume P(a)\nclose }}");
+    let reply = run(&source, &[FIRST, "requested (r1 v0)"]);
+    assert_eq!(
+        reply["cases"][0]["lines"],
+        json!(["Q(a) by supply(a)", "R(a) by both(a)"])
+    );
+    assert_eq!(
+        reply["lines"][1]["constructed"]["premises"],
+        json!(["P(a)", "Q(a)"])
+    );
+    let partial = source.replace("implies R(a)", "implies (Q(a) implies R(a))");
+    let reply = run(&partial, &[FIRST]);
+    assert_eq!(reply["lines"][0]["text"], "Q(a) implies R(a) by both(a)");
+}
+
+#[test]
+fn local_implication_and_parameterless_rules_need_no_invented_request() {
+    let source = "sort T predicate A() predicate B(T) postulate spec a { A() }
+        postulate spec ab(x:T) { A() implies B(x) }
+        spec b(t:T) { B(t) } proof b { A() implies B(t) by ab(t)\nclose }";
+    let reply = run(source, &[]);
+    assert_eq!(
+        reply["cases"][0]["lines"],
+        json!(["A() by a()", "B(t) by A() implies B(t)"])
+    );
+    assert_eq!(reply["lines"][0]["constructed"]["kind"], "ground_rule");
+    assert_eq!(reply["lines"][1]["constructed"]["kind"], "local");
+    assert!(reply["lines"][1]["observed"].is_null());
+}
+
+#[test]
+fn only_earlier_admissions_are_available_and_cyclic_requests_stall() {
+    let source = "sort T predicate A(T) predicate B(T) predicate C(T)
+      postulate spec first(x:T) { A(x) implies B(x) }
+      spec lemma(x:T) { A(x) implies B(x) }
+      proof lemma { assume A(x)
+        B(x) by first(x)
+        close }
+      spec trial(t:T) { A(t) implies B(t) }
+      proof trial { close }
+      postulate spec late(x:T) { B(x) }";
+    let reply = run(source, &["requested (r1 v0)"]);
+    assert_eq!(reply["lines"][1]["text"], "B(t) by lemma(t)");
+    assert!(run(source, &["requested (r2 v0)"])["proposal"].is_null());
+    let cycle = "sort T predicate A(T) predicate B(T)
+      postulate spec ab(x:T) { A(x) implies B(x) }
+      postulate spec ba(x:T) { B(x) implies A(x) }
+      spec trial(t:T) { A(t) } proof trial { close }";
+    assert!(run(cycle, &[FIRST, "requested (r1 v0)"])["proposal"].is_null());
+}

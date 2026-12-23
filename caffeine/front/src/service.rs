@@ -2,6 +2,8 @@
 //! document's kernel result sets `checked`. A proposal is separate source.
 mod definedness;
 mod scope;
+mod steps;
+pub use steps::suggest_steps_source;
 #[cfg(test)]
 mod tests;
 

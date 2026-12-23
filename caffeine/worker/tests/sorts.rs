@@ -223,3 +223,51 @@ proof finite { close }";
     round_trip(script, "unsat");
     round_trip(&leaf, "sat");
 }
+
+#[test]
+#[ignore = "requires native discovery build ID"]
+fn steps_writer_uses_fresh_processes_and_keeps_observed_argument_order() {
+    let run = |source: &str| -> Value {
+        let raw = caffeine_front::service::suggest_steps_source(source, |script| {
+            Ok(observe(script.strip_prefix("; caffeine-close\n").unwrap()))
+        });
+        serde_json::from_str(&raw).unwrap()
+    };
+    let open = include_str!("../../examples/steps/twice.open.caf");
+    let reply = run(open);
+    assert_eq!(
+        reply["proposal"],
+        include_str!("../../examples/steps/twice.caf"),
+        "{reply}"
+    );
+    let partial = open.replace("    close", "    P(f(a)) by step(a)\n    close");
+    let reply = run(&partial);
+    assert_eq!(reply["lines"].as_array().unwrap().len(), 1, "{reply}");
+    assert_eq!(reply["lines"][0]["text"], "P(f(f(a))) by step(f(a))");
+
+    let multi = "sort A sort B predicate P(A,B) predicate Q(B,A)
+        postulate spec swap(x:A,y:B) { P(x,y) implies Q(y,x) }
+        spec trial(a:A,b:B) { P(a,b) implies Q(b,a) } proof trial { close }";
+    let reply = run(multi);
+    assert_eq!(
+        reply["lines"][1]["observed"]["arguments"],
+        json!(["a", "b"]),
+        "{reply}"
+    );
+    let both = include_str!("../../examples/steps/both.caf");
+    let empty = format!(
+        "{}proof trial {{}}",
+        both.split_once("proof trial").unwrap().0
+    );
+    let reply = run(&empty);
+    assert_eq!(
+        reply["cases"][0]["lines"],
+        json!([
+            "assume P(a)",
+            "Q(a) by supply(a)",
+            "R(a) by both(a)",
+            "close"
+        ]),
+        "{reply}"
+    );
+}

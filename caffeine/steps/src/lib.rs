@@ -2,6 +2,7 @@
 
 mod check;
 mod highlight;
+pub mod inspection;
 mod lex;
 mod program;
 mod read;

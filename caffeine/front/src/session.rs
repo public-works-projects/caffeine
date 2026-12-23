@@ -9,6 +9,7 @@ mod encode;
 mod forward;
 mod hints;
 mod observations;
+pub(crate) use observations::{queue_label, render as render_events};
 mod pattern;
 mod progress;
 mod query;
@@ -60,12 +61,31 @@ fn observe(
     solver: &mut Solver<'_>,
     trace: &Trace,
 ) -> Result<Observation, String> {
-    let limit = q
-        .script
+    let obs = call_solver(q.script.clone(), page, solver, trace)?;
+    let step = trace.start(
+        "observation",
+        json!({"events":obs.events.len(),"snapshots":obs.assertions.len()}),
+    );
+    let result = describe(&obs, page, &q.origins);
+    step.finish(
+        if result.is_ok() { "ok" } else { "rejected" },
+        json!({"error":result.as_ref().err()}),
+    );
+    result?;
+    Ok(obs)
+}
+
+pub(crate) fn call_solver(
+    script: String,
+    page: &mut Value,
+    solver: &mut Solver<'_>,
+    trace: &Trace,
+) -> Result<Observation, String> {
+    let limit = script
         .lines()
         .find_map(|s| s.strip_prefix("; rlimit ")?.parse::<u32>().ok());
     let step = trace.start("solver", json!({"limit":limit}));
-    let obs = solver(q.script.clone());
+    let obs = solver(script);
     let count = obs.as_ref().ok().and_then(|o| {
         o.output.lines().find_map(|s| {
             s.strip_prefix("(:rlimit-count ")?
@@ -87,16 +107,6 @@ fn observe(
         return Err(error);
     }
     step.finish("ok", page["solver_result"].clone());
-    let step = trace.start(
-        "observation",
-        json!({"events":obs.events.len(),"snapshots":obs.assertions.len()}),
-    );
-    let result = describe(&obs, page, &q.origins);
-    step.finish(
-        if result.is_ok() { "ok" } else { "rejected" },
-        json!({"error":result.as_ref().err()}),
-    );
-    result?;
     Ok(obs)
 }
 

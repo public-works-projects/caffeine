@@ -100,7 +100,7 @@ pub(super) fn typed_events(events: &[String]) -> Vec<Value> {
         .collect()
 }
 
-fn queue_label(kind: &str) -> Option<&'static str> {
+pub(crate) fn queue_label(kind: &str) -> Option<&'static str> {
     Some(match kind {
         "queued" => "Queued",
         "requested" => "Requested",
@@ -152,7 +152,7 @@ fn describe(kind: &str, event: &SExpr<'_>) -> Option<String> {
 }
 
 // Retain one slot per raw event, including events with unprintable binding terms.
-pub(super) fn render(events: &[String]) -> (Vec<Option<&str>>, Vec<String>) {
+pub(crate) fn render(events: &[String]) -> (Vec<Option<&str>>, Vec<String>) {
     events
         .iter()
         .map(|raw| {

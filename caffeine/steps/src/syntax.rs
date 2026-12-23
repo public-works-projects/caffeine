@@ -1,14 +1,14 @@
 use crate::Span;
 use std::fmt::{self, Display};
 
-pub(crate) struct Parameter<'a> {
+pub struct Parameter<'a> {
     pub name: &'a str,
     pub sort: &'a str,
     pub span: Span,
 }
 
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd)]
-pub(crate) struct Term<'a> {
+pub struct Term<'a> {
     pub name: &'a str,
     // None is a local. Even a nullary symbol has an argument list.
     pub args: Option<Vec<Self>>,
@@ -32,7 +32,7 @@ impl Display for Term<'_> {
 }
 
 #[derive(Eq, PartialEq)]
-pub(crate) enum Atom<'a> {
+pub enum Atom<'a> {
     Predicate(Term<'a>),
     Equal(Term<'a>, Term<'a>),
 }
@@ -47,7 +47,7 @@ impl Display for Atom<'_> {
 }
 
 #[derive(Eq, PartialEq)]
-pub(crate) enum Formula<'a> {
+pub enum Formula<'a> {
     Atomic(Atom<'a>),
     Implies(Atom<'a>, Box<Self>),
 }
@@ -71,7 +71,7 @@ impl Display for Formula<'_> {
     }
 }
 
-pub(crate) struct Spec<'a> {
+pub struct Spec<'a> {
     pub name: &'a str,
     pub params: Vec<Parameter<'a>>,
     pub statement: Formula<'a>,

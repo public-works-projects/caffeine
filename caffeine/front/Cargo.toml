@@ -5,6 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+caffeine-steps = { path = "../steps" }
 caffeine-rational = { path = "../rational" }
 num-bigint = "0.4"
 serde_json = "1"
