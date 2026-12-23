@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 mod decrease;
 pub(super) use decrease::decrease;
+mod mixed;
 mod observed;
 pub(super) use observed::link_assertions;
 mod polynomial;
@@ -47,6 +48,9 @@ pub(super) fn suggest(
             observed::rewrites(goal, &rows, origins, capture, hints.rewrites, &mut accept)
     {
         return Some(found);
+    }
+    if let Some(lines) = mixed::propose(goal, &label, &mut accept) {
+        return Some((lines, None));
     }
     if let Some(lines) = real::propose(goal, &reals, &label)
         && accept(&lines)

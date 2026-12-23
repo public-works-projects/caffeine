@@ -231,6 +231,17 @@ fn application(
         .collect::<Option<Vec<_>>>()?
         .into_iter()
         .unzip();
+    if let Some(conversion) = crate::parser::mixed::rank(name) {
+        let [argument] = texts.as_slice() else {
+            return None;
+        };
+        return (sorts == [conversion.input]).then(|| {
+            (
+                format!("{}({argument})", conversion.source),
+                conversion.output.into(),
+            )
+        });
+    }
     let call = caffeine_kernel::syntax::division::name(name);
     // Integer measure expressions can come from the pre-elaboration
     // syntax. Resolve neutral operators only when both inputs are Int.

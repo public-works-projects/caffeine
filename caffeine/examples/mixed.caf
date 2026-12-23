@@ -3,6 +3,6 @@ spec wholeUnits(n: Int) {
     show n >= -1
 }
 proof wholeUnits {
-    arith units: n >= -1 by tighten bound
+    arith working1: (n >= -1) by tighten bound
     close
 }
