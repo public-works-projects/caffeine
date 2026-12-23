@@ -71,7 +71,7 @@ fn the_facts_grow_line_by_line() {
     // An application leads first to its premise, then to the rule.
     let last = &scope.facts[2];
     assert_eq!(text(TWICE, last.span), "P(f(f(a))) by step(f(a))");
-    assert!(last.applied() && !last.assumed());
+    assert!(!last.assumed() && last.how() == "got by a rule");
     assert_eq!(text(TWICE, last.inputs()[0]), "P(f(a)) by step(a)");
     assert!(text(TWICE, last.rule().unwrap()).starts_with("postulate spec step"));
     assert_eq!(text(TWICE, scope.goal_span.unwrap()), "P(f(f(a)))");
@@ -153,4 +153,41 @@ fn a_reply_of_another_checker_is_not_read_as_steps() {
     let other = r#"{"checker":"default","checked":true,"status":"checked","error":null}"#;
     assert!(Reply::parse(other).is_err());
     assert!(Reply::parse(r#"{"checked":true,"status":"checked"}"#).is_err());
+}
+
+/// A fact got by putting equals for equals leads to the fact it was made
+/// from and to the equation, both lines of the proof, and to no rule.
+#[test]
+fn a_substitution_leads_to_the_fact_and_the_equation() {
+    let replace = include_str!("../../../examples/steps/replace.caf");
+    let scope = after(replace, "R(y, x) by x = y").scope.unwrap();
+    let last = scope.facts.last().unwrap();
+    assert_eq!(
+        (last.formula.as_str(), last.reason.as_str()),
+        ("R(y, x)", "x = y")
+    );
+    assert_eq!(last.how(), "got by putting equals for equals");
+    assert!(!last.assumed() && last.rule().is_none());
+    let inputs: Vec<&str> = last
+        .inputs()
+        .into_iter()
+        .map(|span| text(replace, span))
+        .collect();
+    assert_eq!(inputs.len(), 2, "{inputs:?}");
+    assert_eq!(inputs[1], "x = y by equal(x, y)");
+}
+
+/// A kind of step added later is still a step the checker accepted.
+#[test]
+fn a_reason_of_a_kind_not_met_before_is_read() {
+    let reply = caffeine_steps::check_source(TWICE, TWICE.find("close").unwrap());
+    let later = reply.replace(
+        r#""reason_kind":"application""#,
+        r#""reason_kind":"rewriting""#,
+    );
+    let later = later.replace(r#""kind":"rule""#, r#""kind":"lemma""#);
+    let scope = Reply::parse(&later).unwrap().scope.unwrap();
+    let last = scope.facts.last().unwrap();
+    assert_eq!(last.how(), "got by rewriting");
+    assert!(!last.assumed() && last.rule().is_none() && last.inputs().len() == 2);
 }

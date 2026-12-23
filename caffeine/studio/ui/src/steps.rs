@@ -82,7 +82,7 @@ pub struct Fact {
     pub formula: String,
     /// `assume`, or the rule applied as the line has it.
     pub reason: String,
-    /// `assume` or `application`.
+    /// `assume`, `application`, `substitution`, or a kind added since.
     reason_kind: String,
     /// The line that gave the fact.
     pub span: Span,
@@ -96,7 +96,8 @@ pub struct Fact {
 struct Input {
     #[serde(flatten)]
     span: Span,
-    /// `premise`, a line of the proof, or `rule`, a declaration.
+    /// `premise` or `equality`, lines of the proof; `rule`, a
+    /// declaration; or a kind added since.
     kind: String,
 }
 
@@ -178,9 +179,14 @@ impl Fact {
         self.reason_kind == "assume"
     }
 
-    /// Whether the checker says the fact was got by applying a rule.
-    pub fn applied(&self) -> bool {
-        self.reason_kind == "application"
+    /// How a fact that was not assumed was got, in plain words. A kind
+    /// this reader has not met is said as the checker names it.
+    pub fn how(&self) -> String {
+        match self.reason_kind.as_str() {
+            "application" => "got by a rule".to_owned(),
+            "substitution" => "got by putting equals for equals".to_owned(),
+            other => format!("got by {other}"),
+        }
     }
 
     /// Everything the fact was got from.

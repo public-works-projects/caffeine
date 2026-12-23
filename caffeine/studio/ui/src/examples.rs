@@ -45,7 +45,7 @@ impl Topic {
 }
 
 /// Topic, name, file name and text, in the order of the menu.
-pub const ALL: [(Topic, &str, &str, &str); 41] = [
+pub const ALL: [(Topic, &str, &str, &str); 42] = [
     example!(Basics, "twice", "twice.caf"),
     example!(Basics, "twice (open)", "twice.open.caf"),
     example!(Recursion, "mutual", "mutual.caf"),
@@ -91,6 +91,7 @@ pub const ALL: [(Topic, &str, &str, &str); 41] = [
     example!(Data, "sort parameters", "polymorphic.caf"),
     example!(Data, "rose tree", "rose.caf"),
     example!(Steps, "twice", "steps/twice.caf"),
+    example!(Steps, "replace", "steps/replace.caf"),
 ];
 
 /// Whether `file` is an example written for the Steps checker.

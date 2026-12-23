@@ -43,8 +43,10 @@ impl FactsEditor {
             .on_click(keep)
     }
 
-    /// Where a fact came from, as the line has it. An application leads to
-    /// the declaration of its rule.
+    /// Where a fact came from, as the line has it: `assume`, or `by` and
+    /// what the line gives after it, whatever kind of step that is. Where
+    /// the checker names a rule among the inputs, the reason leads to its
+    /// declaration.
     fn reason(
         &self,
         at: usize,
@@ -53,7 +55,7 @@ impl FactsEditor {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let reason = div().id(("reason", at));
-        if !fact.applied() {
+        if fact.assumed() {
             return reason.child(fact.reason.clone());
         }
         let rule: Option<Span> = fact.rule().filter(|_| current);
@@ -117,11 +119,11 @@ impl FactsEditor {
         });
         let variables: Vec<_> = variables.collect();
         let facts = scope.facts.iter().enumerate().map(|(at, fact)| {
-            // The checker says which; a kind it may add later has no drawing.
-            let icon = match (fact.assumed(), fact.applied()) {
-                (true, _) => icons::named("kind", Kind::Premise, "assumed".to_owned()),
-                (_, true) => icons::named("kind", Kind::Use, "got by a rule".to_owned()),
-                _ => icons::named("kind", Kind::Unknown, fact.reason.clone()),
+            // Whatever was not assumed was got from earlier lines by a
+            // step the checker accepted, of a kind it names and may add to.
+            let icon = match fact.assumed() {
+                true => icons::named("kind", Kind::Premise, "assumed".to_owned()),
+                false => icons::named("kind", Kind::Use, fact.how()),
             };
             let reason = (self.reason(at, fact, current, cx).font_family(mono.clone()))
                 .min_w_0()
