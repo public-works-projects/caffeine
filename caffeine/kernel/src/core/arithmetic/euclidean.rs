@@ -1,5 +1,6 @@
-//! R-ARITH-06. Exact Euclidean laws for nonzero literal divisors.
+//! R-ARITH-06. Exact Euclidean laws for nonzero divisors.
 //! [Boute1992], §2.4 gives the signed identity and nonnegative remainder.
+//! [SMTLIBInts27], div/mod definition and notes, require a nonzero divisor.
 //! The value rules use the signed limb evaluator proved by E-06 / Euclidean.lean.
 use super::{
     Budget, Failure, Goal, Normalizer, Result, Row, budget::words, invalid, normalize::INT,
@@ -9,6 +10,30 @@ use crate::syntax::EuclideanLaw;
 use caffeine_limbs::{canonical, euclidean};
 use num_bigint::{BigInt, Sign};
 
+mod guard;
+
+enum Nonzero<'a> {
+    Literal(BigInt, &'a str),
+    Guarded(guard::Sign),
+}
+
+impl Nonzero<'_> {
+    fn magnitude(&self, divisor: &Term) -> Result<Term> {
+        match self {
+            Self::Literal(_, spelling) => {
+                Ok(literal(spelling.strip_prefix('-').unwrap_or(spelling)))
+            }
+            Self::Guarded(guard::Sign::Positive) => Ok(divisor.clone()),
+            Self::Guarded(guard::Sign::Negative) => {
+                Ok(binary(INT, "$int.mul", literal("-1"), divisor.clone()))
+            }
+            Self::Guarded(guard::Sign::Nonzero) => Err(invalid(
+                "the Euclidean upper bound requires a strict sign guard",
+            )),
+        }
+    }
+}
+
 pub(super) fn check(
     normal: &mut Normalizer<'_>,
     goal: &Goal,
@@ -16,13 +41,42 @@ pub(super) fn check(
     n: &Term,
     d: &Term,
 ) -> Result<()> {
+    require_integer_dividend(n)?;
+    let (value, spelling) = operand_literal(d, normal.work)?;
+    if value.sign() == Sign::NoSign {
+        return Err(invalid("Euclidean working requires a nonzero divisor"));
+    }
+    check_row(normal, goal, law, n, d, Nonzero::Literal(value, spelling))
+}
+
+pub(super) fn check_guarded(
+    normal: &mut Normalizer<'_>,
+    goal: &Goal,
+    law: &EuclideanLaw,
+    n: &Term,
+    d: &Term,
+    premise: &Term,
+) -> Result<()> {
+    require_integer_dividend(n)?;
+    let sign = guard::check(premise, d, normal.work)?;
+    check_row(normal, goal, law, n, d, Nonzero::Guarded(sign))
+}
+
+fn require_integer_dividend(n: &Term) -> Result<()> {
     if n.sort() != INT {
         return Err(invalid("Euclidean division requires an integer dividend"));
     }
-    let (divisor, divisor_spelling) = operand_literal(d, normal.work)?;
-    if divisor.sign() == Sign::NoSign {
-        return Err(invalid("Euclidean working requires a nonzero divisor"));
-    }
+    Ok(())
+}
+
+fn check_row(
+    normal: &mut Normalizer<'_>,
+    goal: &Goal,
+    law: &EuclideanLaw,
+    n: &Term,
+    d: &Term,
+    divisor: Nonzero<'_>,
+) -> Result<()> {
     let quotient = || binary(INT, "$int.div", n.clone(), d.clone());
     let remainder = || binary(INT, "$int.mod", n.clone(), d.clone());
     // Normalizing the selected row checks the groundness of n, including
@@ -33,13 +87,13 @@ pub(super) fn check(
             Term::eq(n.clone(), binary(INT, "$int.add", product, remainder()))
         }
         EuclideanLaw::Lower => binary(BOOL, "$int.le", literal("0"), remainder()),
-        EuclideanLaw::Upper => {
-            let magnitude = divisor_spelling
-                .strip_prefix('-')
-                .unwrap_or(divisor_spelling);
-            binary(BOOL, "$int.lt", remainder(), literal(magnitude))
-        }
+        EuclideanLaw::Upper => binary(BOOL, "$int.lt", remainder(), divisor.magnitude(d)?),
         EuclideanLaw::Quotient(q, r) | EuclideanLaw::Remainder(q, r) => {
+            let Nonzero::Literal(divisor, _) = divisor else {
+                return Err(invalid(
+                    "Euclidean value laws require literal operands without a guard",
+                ));
+            };
             let (dividend, _) = operand_literal(n, normal.work)?;
             let proposed_q = number(q, normal.work)?;
             let proposed_r = number(r, normal.work)?;
