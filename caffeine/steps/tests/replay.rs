@@ -1,0 +1,178 @@
+#![forbid(unsafe_code)]
+
+use caffeine_steps::{MAX_SOURCE_BYTES, check_source};
+use serde_json::{Value, json};
+
+const TWICE: &str = include_str!("../../examples/steps/twice.caf");
+
+fn check(text: &str) -> Value {
+    serde_json::from_str(&check_source(text, 0)).unwrap()
+}
+
+fn rejected(text: &str, why: &str) {
+    let reply = check(text);
+    assert_eq!(reply["checked"], false, "{text}");
+    assert!(
+        reply["error"]["message"].as_str().unwrap().contains(why),
+        "{reply}"
+    );
+}
+
+#[test]
+fn assumption_must_be_exact_and_local() {
+    rejected(&TWICE.replace("P(a) implies ", ""), "no implication");
+    rejected(
+        &TWICE.replace("assume P(a)", "assume P(f(a))"),
+        "assume P(a)",
+    );
+    rejected(&TWICE.replace("assume P(a)", ""), "assume P(a)");
+    rejected(
+        &TWICE.replace("assume P(a)", "assume P(a)\n    assume P(a)"),
+        "no implication",
+    );
+    let leak = format!(
+        "{TWICE}\nspec leak(a: A) {{ P(a) implies P(f(a)) }}\nproof leak {{\nassume P(a)\nclose\n}}"
+    );
+    rejected(&leak, "Still need P(f(a))");
+    let identity = "sort A\npredicate P(A)\nspec id(a: A) { P(a) implies P(a) }\nproof id {\nassume P(a)\nclose\n}";
+    assert_eq!(check(identity)["specs"][0]["postulates"], json!([]));
+}
+
+#[test]
+fn exact_rank_and_sort_checks_precede_application() {
+    for (src, why) in [
+        (
+            TWICE.replace("function f(A)", "function f(B)"),
+            "Unknown sort",
+        ),
+        (
+            TWICE.replace("sort A", "sort A\nsort A"),
+            "Duplicate declaration",
+        ),
+        (
+            TWICE.replace("predicate P(A)", "function P(A) -> A"),
+            "Expected a predicate",
+        ),
+        (
+            TWICE.replace("by step(a)", "by step(P(a))"),
+            "found a predicate",
+        ),
+        (
+            TWICE.replace("by step(a)", "by step(a, a)"),
+            "Expected 1 argument",
+        ),
+        (
+            TWICE.replace("by step(a)", "by step()"),
+            "Expected 1 argument",
+        ),
+        (
+            TWICE.replace("by step(a)", "by step(x)"),
+            "Unknown parameter",
+        ),
+        (TWICE.replace("a: A", "a: A, a: A"), "already in use"),
+        (TWICE.replace("a: A", "a: A, P: A"), "already in use"),
+        (
+            TWICE
+                .replace("by step(a)", "by step(k())")
+                .replace("sort A", "sort A\nsort B\nfunction k() -> B"),
+            "Expected A, found B",
+        ),
+    ] {
+        rejected(&src, why);
+    }
+}
+
+#[test]
+fn actual_arguments_are_substituted_simultaneously_in_order() {
+    let src = "sort A
+predicate R(A, A)
+postulate spec flip(x: A, y: A) { R(x, y) implies R(y, x) }
+spec other(x: A, y: A) { R(y, x) implies R(x, y) }
+proof other {
+    assume R(y, x)
+    R(x, y) by flip(y, x)
+    close
+}";
+    assert_eq!(check(src)["checked"], true);
+    rejected(
+        &src.replace("by flip(y, x)", "by flip(x, y)"),
+        "concludes R(y, x)",
+    );
+    rejected(
+        &src.replace("R(x, y) by", "R(x, x) by"),
+        "concludes R(x, y)",
+    );
+}
+
+#[test]
+fn rule_must_have_a_completed_earlier_justification() {
+    let src = TWICE.replace("postulate spec", "spec");
+    rejected(&format!("{src}\npostulate step"), "No earlier");
+    rejected(&TWICE.replace("by step(a)", "by twice(a)"), "No earlier");
+    rejected(
+        &format!("{TWICE}\npostulate twice"),
+        "already has a justification",
+    );
+    rejected(
+        &TWICE.replace("postulate spec", "postulate\nspec"),
+        "on one line",
+    );
+    rejected(
+        &TWICE.replace("postulate spec", "todo spec"),
+        "Expected a Steps",
+    );
+    rejected(
+        &TWICE.replace("P(x) implies ", ""),
+        "requires a rule with one premise",
+    );
+    rejected(
+        "predicate P()\npostulate spec p { P() }",
+        "No proof submitted",
+    );
+}
+
+#[test]
+fn a_proof_can_be_an_earlier_rule_and_preserves_its_postulates() {
+    let src = format!(
+        "{TWICE}
+spec four(y: A) {{ P(y) implies P(f(f(f(f(y))))) }}
+proof four {{
+    assume P(y)
+    P(f(f(y))) by twice(y)
+    P(f(f(f(f(y))))) by twice(f(f(y)))
+    close
+}}"
+    );
+    let reply = check(&src);
+    assert_eq!(reply["checked"], true, "{reply}");
+    assert_eq!(reply["specs"][1]["postulates"], json!(["step"]));
+}
+
+#[test]
+fn nullary_rules_require_an_explicit_argument_list() {
+    let src = "predicate A()\npredicate B()\npostulate spec r { A() implies B() }
+spec s { A() implies B() }\nproof s {\nassume A()\nB() by r()\nclose\n}";
+    assert_eq!(check(src)["checked"], true);
+    rejected(&src.replace("by r()", "by r"), "parentheses");
+}
+
+#[test]
+fn bounded_reader_and_instance_limits_fail_without_acceptance() {
+    rejected(&" ".repeat(MAX_SOURCE_BYTES + 1), "65536");
+    rejected(&"sort S ".repeat(4100), "token");
+    let nested = |n| format!("{}x{}", "f(".repeat(n), ")".repeat(n));
+    rejected(
+        &TWICE.replace("P(x)", &format!("P({})", nested(39))),
+        "nesting",
+    );
+    let actual = "f(".repeat(35) + "a" + &")".repeat(35);
+    let expensive = format!(
+        "sort A\nfunction f(A) -> A\npredicate Q(A)\npredicate R({})
+postulate spec repeat(x: A) {{ Q(x) implies R({}) }}
+spec test(a: A) {{ Q(a) implies Q(a) }}
+proof test {{\nassume Q(a)\nQ(a) by repeat({actual})\nclose\n}}",
+        vec!["A"; 1850].join(","),
+        vec!["x"; 1850].join(",")
+    );
+    rejected(&expensive, "instantiation limit");
+}

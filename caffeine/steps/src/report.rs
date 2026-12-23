@@ -1,0 +1,84 @@
+//! R-POINT-01. Display the successful prefix at a source position. Only the
+//! completed replay decides status. Cursor selection cannot change a proof.
+use crate::program::Program;
+use crate::replay::{Fact, Proof};
+use crate::{Diagnostic, Span, syntax::Spec};
+use serde_json::{Value, json};
+
+fn range(span: &Span) -> Value {
+    json!({"start":span.start, "end":span.end})
+}
+
+fn parameters(spec: &Spec) -> Vec<Value> {
+    spec.params
+        .iter()
+        .map(|(name, sort)| json!({"name":name,"sort":sort}))
+        .collect()
+}
+
+impl Program<'_> {
+    fn fact(&self, proof: &Proof, fact: &Fact) -> Value {
+        let (reason, inputs) = match &fact.application {
+            None => ("assume".to_owned(), vec![]),
+            Some(step) => (
+                step.reason.to_string(),
+                vec![
+                    range(&proof.facts[step.input].span),
+                    range(&self.book.specs[step.reason.name].span),
+                ],
+            ),
+        };
+        json!({"formula":fact.atom.to_string(), "span":range(&fact.span), "reason":reason, "inputs":inputs})
+    }
+
+    fn scope(&self, source: &str, offset: usize) -> Option<Value> {
+        let proof = self.proofs.iter().find(|p| {
+            p.span.contains(&offset)
+                || (offset == source.len()
+                    && p.span.end == offset
+                    && !self.book.admitted.contains_key(p.name))
+        })?;
+        let spec = &self.book.specs[proof.name];
+        let facts = proof
+            .facts
+            .iter()
+            .take_while(|f| f.span.end <= offset)
+            .map(|f| self.fact(proof, f))
+            .collect::<Vec<_>>();
+        let closed = self.book.admitted.contains_key(proof.name)
+            && proof.close.as_ref().is_some_and(|s| s.end <= offset);
+        let goal = if closed {
+            None
+        } else if facts.is_empty() {
+            Some(spec.to_string())
+        } else {
+            Some(spec.conclusion.to_string())
+        };
+        Some(
+            json!({"spec":proof.name,"span":range(&proof.span),"parameters":parameters(spec),
+            "goal":goal,"facts":facts}),
+        )
+    }
+
+    pub fn report(&self, source: &str, offset: usize, error: Option<Diagnostic>) -> Value {
+        let mut proved = Vec::new();
+        for proof in &self.proofs {
+            if let Some(deps) = self.book.admitted.get(proof.name) {
+                proved.push(json!({
+                    "name":proof.name,
+                    "parameters":parameters(&self.book.specs[proof.name]),
+                    "statement":self.book.specs[proof.name].to_string(),
+                    "postulates":deps,
+                }));
+            }
+        }
+        let status = error.as_ref().map_or("checked", |e| e.status);
+        let diagnostic = error.map(|e| json!({"message":e.message,"span":range(&e.span)}));
+        json!({
+            "checker":"steps", "status":status, "checked":status == "checked",
+            "specs":proved, "postulates":self.postulates.keys().collect::<Vec<_>>(),
+            "postulate_forms":self.postulates, "error": diagnostic,
+            "scope":self.scope(source, offset),
+        })
+    }
+}
