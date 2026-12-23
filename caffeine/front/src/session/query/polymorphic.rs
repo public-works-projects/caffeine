@@ -152,11 +152,15 @@ impl Query {
             .map(|formal| written[formal].clone())
             .collect::<Vec<_>>();
         let signature = Applied::key(id, &parameters);
-        writeln!(
-            self.display,
-            "spec {signature}() {{\n    {body}\n}}\npostulate {id}\n"
-        )
-        .unwrap();
+        let inline = doc.inline_postulates.contains(id);
+        if inline {
+            self.display.push_str("postulate ");
+        }
+        writeln!(self.display, "spec {signature}() {{\n    {body}\n}}").unwrap();
+        if !inline {
+            writeln!(self.display, "postulate {id}").unwrap();
+        }
+        self.display.push('\n');
         Ok(())
     }
 

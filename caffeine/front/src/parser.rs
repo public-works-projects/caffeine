@@ -49,6 +49,8 @@ pub struct Document {
     pub decls: Vec<Decl>,
     /// Named top-level specs in source order, including equations consumed by `defined`.
     pub spec_names: Vec<String>,
+    /// Names written as `postulate spec`. Both spellings lower to the same axiom.
+    pub inline_postulates: BTreeSet<String>,
     pub slots: Vec<Slot>,
     pub(crate) measure_slots: BTreeMap<String, std::ops::Range<usize>>,
     source_index: spans::SourceIndex,
