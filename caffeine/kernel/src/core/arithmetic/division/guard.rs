@@ -9,13 +9,12 @@ pub(super) enum Sign {
 
 pub(super) fn check(premise: &Term, divisor: &Term, work: &mut Budget) -> Result<Sign> {
     if divisor.sort() != INT {
-        return Err(invalid("Euclidean division requires an integer divisor"));
+        return Err(invalid("division requires an integer divisor"));
     }
     if zero(divisor) {
-        return Err(invalid("Euclidean working requires a nonzero divisor"));
+        return Err(invalid("division working requires a nonzero divisor"));
     }
-    let mismatch =
-        || invalid("expected a whole nonzero or strict sign guard for the Euclidean divisor");
+    let mismatch = || invalid("expected a whole nonzero or strict sign guard for the divisor");
     let (a, b, a_sign, b_sign) = operands(premise).ok_or_else(mismatch)?;
     let (actual, sign) = if zero(b) {
         (a, a_sign)

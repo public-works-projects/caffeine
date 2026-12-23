@@ -81,6 +81,7 @@ fn application<'a>(
             catalog.datatypes.application(kind, head, inputs, output)
         }
         _ => {
+            let head = crate::snapshot::interpreted_head(head, kind)?;
             let expected = match kind {
                 256 => "true",
                 257 => "false",

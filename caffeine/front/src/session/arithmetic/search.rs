@@ -8,7 +8,7 @@ use num_bigint::{BigInt, Sign};
 
 mod chain;
 mod derived;
-mod euclidean;
+mod division;
 mod linear;
 mod multiple;
 mod squares;
@@ -36,7 +36,7 @@ pub(super) fn from_source(
     {
         return Some(lines);
     }
-    if let Some(lines) = euclidean::prove(goal, source, accept) {
+    if let Some(lines) = division::prove(goal, source, accept) {
         return Some(lines);
     }
     if let Some(lines) = multiple::prove(goal, source, label, accept) {

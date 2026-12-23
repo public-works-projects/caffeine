@@ -67,12 +67,13 @@ impl Scalars {
                 decls.push(function(literal.clone(), Vec::new(), "Int"));
             }
             for &operator in &self.operators {
-                let output =
-                    if matches!(operator, "$int.add" | "$int.mul" | "$int.div" | "$int.mod") {
-                        "Int"
-                    } else {
-                        "Bool"
-                    };
+                let output = if matches!(operator, "$int.add" | "$int.mul")
+                    || caffeine_kernel::syntax::division::name(operator).is_some()
+                {
+                    "Int"
+                } else {
+                    "Bool"
+                };
                 decls.push(function(
                     operator.into(),
                     vec!["Int".into(), "Int".into()],

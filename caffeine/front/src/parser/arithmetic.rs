@@ -1,4 +1,6 @@
-use caffeine_kernel::syntax::{ArithmeticRule, ArithmeticStep, Error, EuclideanLaw, EuclideanStep};
+use caffeine_kernel::syntax::{
+    ArithmeticRule, ArithmeticStep, DivisionLaw, DivisionStep, Error, division::Convention,
+};
 
 use super::{Kind, Parser};
 
@@ -54,18 +56,24 @@ impl Parser<'_> {
                 self.arithmetic_reference(indent)?,
                 self.arithmetic_reference(indent)?,
             ),
-            "euclid" => self.euclidean_rule(indent)?,
+            "euclid" => self.division_rule(indent, Convention::Euclid)?,
+            "trunc" => self.division_rule(indent, Convention::Trunc)?,
+            "floor" => self.division_rule(indent, Convention::Floor)?,
             _ => return Err(token.pos.error(format!("unknown arithmetic rule `{rule}`"))),
         })
     }
 
-    fn euclidean_rule(&mut self, indent: usize) -> Result<ArithmeticRule, Error> {
+    fn division_rule(
+        &mut self,
+        indent: usize,
+        convention: Convention,
+    ) -> Result<ArithmeticRule, Error> {
         self.require_continuation(indent)?;
         let Kind::Word(selector @ ("identity" | "lower" | "upper" | "quotient" | "remainder")) =
             self.current().kind
         else {
             return Err(self.expected(
-                "`identity`, `lower`, `upper`, `quotient`, or `remainder` after `euclid`",
+                "`identity`, `lower`, `upper`, `quotient`, or `remainder` after the division convention",
             ));
         };
         self.bump();
@@ -75,22 +83,23 @@ impl Parser<'_> {
             p.expect(Kind::Symbol(","), "`,` before the divisor")?;
             let divisor = p.expr(indent)?;
             let law = match selector {
-                "identity" => EuclideanLaw::Identity,
-                "lower" => EuclideanLaw::Lower,
-                "upper" => EuclideanLaw::Upper,
+                "identity" => DivisionLaw::Identity,
+                "lower" => DivisionLaw::Lower,
+                "upper" => DivisionLaw::Upper,
                 _ => {
                     p.expect(Kind::Symbol(","), "`,` before the quotient witness")?;
                     let q = p.certificate_number(indent)?;
                     p.expect(Kind::Symbol(","), "`,` before the remainder witness")?;
                     let r = p.certificate_number(indent)?;
                     if selector == "quotient" {
-                        EuclideanLaw::Quotient(q, r)
+                        DivisionLaw::Quotient(q, r)
                     } else {
-                        EuclideanLaw::Remainder(q, r)
+                        DivisionLaw::Remainder(q, r)
                     }
                 }
             };
-            Ok(EuclideanStep {
+            Ok(DivisionStep {
+                convention,
                 law,
                 dividend,
                 divisor,
@@ -100,7 +109,7 @@ impl Parser<'_> {
         if self.continuing(indent) && self.eat(Kind::Word("from")) {
             step.guard = Some(self.arithmetic_reference(indent)?);
         }
-        Ok(ArithmeticRule::Euclid(Box::new(step)))
+        Ok(ArithmeticRule::Division(Box::new(step)))
     }
 
     fn arithmetic_reference(&mut self, indent: usize) -> Result<String, Error> {

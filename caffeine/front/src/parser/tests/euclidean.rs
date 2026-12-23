@@ -1,6 +1,6 @@
 use super::{app, named, parse};
 use caffeine_kernel::syntax::{
-    ArithmeticRule, DeclKind, EuclideanLaw, Expr, Pos, ProofKind, ProofLine,
+    ArithmeticRule, DeclKind, DivisionLaw, Expr, Pos, ProofKind, ProofLine,
 };
 
 fn operand(source: &str) -> Expr {
@@ -105,7 +105,7 @@ proof t {
     else {
         panic!("expected a complete proof");
     };
-    use EuclideanLaw::*;
+    use DivisionLaw::*;
     let expected = [
         (Identity, "n", "$int.-5"),
         (Lower, "n", "$int.-5"),
@@ -118,7 +118,7 @@ proof t {
         let ProofLine::Arithmetic(step) = line else {
             panic!("expected arithmetic")
         };
-        let ArithmeticRule::Euclid(working) = &step.rule else {
+        let ArithmeticRule::Division(working) = &step.rule else {
             panic!("expected Euclidean working")
         };
         assert_eq!(working.law, law);

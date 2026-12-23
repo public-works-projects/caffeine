@@ -128,8 +128,10 @@ fn validate_reserved_rank(name: &str, kind: &DeclKind, pos: Pos) -> Result<(), E
         result == sort && args.as_slice() == [BOOL, sort, sort]
     } else if int_literal(name).is_some() {
         result == "Int" && args.is_empty()
+    } else if crate::syntax::division::name(name).is_some() {
+        result == "Int" && args.as_slice() == ["Int", "Int"]
     } else if let Some(operator) = int_operator(name) {
-        let expected = if matches!(operator, "+" | "*" | "div" | "mod") {
+        let expected = if matches!(operator, "+" | "*") {
             "Int"
         } else {
             BOOL

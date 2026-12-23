@@ -201,8 +201,6 @@ pub(super) fn int_operator(name: &str) -> Option<&'static str> {
     match name {
         "$int.add" => Some("+"),
         "$int.mul" => Some("*"),
-        "$int.div" => Some("div"),
-        "$int.mod" => Some("mod"),
         "$int.lt" => Some("<"),
         "$int.le" => Some("<="),
         "$int.gt" => Some(">"),

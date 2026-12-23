@@ -1,10 +1,15 @@
-//! R-ARITH-06. Bounded, untrusted proposals from authored terms and visible rows.
+//! R-ARITH-06/06b. Bounded, untrusted proposals from authored terms and visible rows.
 //! Each pair contributes at most five rows, for a total of at most forty.
+mod laws;
+
 use crate::session::arithmetic::{
     polynomial::number,
     source::{identifier, rendered, sort},
 };
-use caffeine_kernel::{Obligation, syntax::Expr};
+use caffeine_kernel::{
+    Obligation,
+    syntax::{Expr, division::Convention},
+};
 use num_bigint::{BigInt, Sign};
 
 const MAX_PAIRS: usize = 8;
@@ -24,6 +29,25 @@ pub(super) struct Candidate {
 struct Fact<'a> {
     reference: String,
     expression: &'a Expr,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Pair<'a> {
+    convention: Convention,
+    n: &'a Expr,
+    d: &'a Expr,
+}
+
+fn operation(name: &str) -> Option<(Convention, bool)> {
+    for convention in [Convention::Euclid, Convention::Trunc, Convention::Floor] {
+        if name == convention.quotient() {
+            return Some((convention, true));
+        }
+        if name == convention.remainder() {
+            return Some((convention, false));
+        }
+    }
+    None
 }
 
 pub(super) fn candidates(goal: &Obligation) -> Vec<Candidate> {
@@ -73,7 +97,7 @@ pub(super) fn candidates(goal: &Obligation) -> Vec<Candidate> {
 struct Search<'a> {
     goal: &'a Obligation,
     facts: &'a [Fact<'a>],
-    seen: Vec<(&'a Expr, &'a Expr)>,
+    seen: Vec<Pair<'a>>,
     rows: Vec<Candidate>,
     visits: usize,
     pair_checks: usize,
@@ -92,9 +116,9 @@ impl<'a> Search<'a> {
         match expr {
             Expr::App(name, args) => {
                 if let [n, d] = args.as_slice()
-                    && matches!(name.as_str(), "$int.div" | "$int.mod")
+                    && let Some((convention, quotient_first)) = operation(name)
                 {
-                    self.pair(n, d, name == "$int.div");
+                    self.pair(Pair { convention, n, d }, quotient_first);
                 }
                 for arg in args.iter().take(self.visits) {
                     if self.full() {
@@ -111,8 +135,9 @@ impl<'a> Search<'a> {
         }
     }
 
-    fn pair(&mut self, n: &'a Expr, d: &'a Expr, quotient_first: bool) {
-        if !small_operand(n) || !small_operand(d) || self.seen.contains(&(n, d)) {
+    fn pair(&mut self, pair: Pair<'a>, quotient_first: bool) {
+        let Pair { n, d, .. } = pair;
+        if !small_operand(n) || !small_operand(d) || self.seen.contains(&pair) {
             return;
         }
         self.pair_checks -= 1;
@@ -131,8 +156,8 @@ impl<'a> Search<'a> {
             return;
         }
         let operand_text = format!("{n_text}, {d_text}");
-        self.seen.push((n, d));
-        emit(&mut self.rows, n, d, divisor, quotient_first, &operand_text);
+        self.seen.push(pair);
+        laws::emit(&mut self.rows, pair, divisor, quotient_first, &operand_text);
     }
 }
 
@@ -212,100 +237,6 @@ fn direction(divisor: &Expr, formula: &Expr) -> Option<Direction> {
         },
         _ => None,
     }
-}
-
-fn emit(
-    rows: &mut Vec<Candidate>,
-    n: &Expr,
-    d: &Expr,
-    evidence: Evidence<'_>,
-    quotient_first: bool,
-    operands: &str,
-) {
-    let quotient = binary("$int.div", n.clone(), d.clone());
-    let remainder = binary("$int.mod", n.clone(), d.clone());
-    if let Evidence::Literal(divisor) = &evidence
-        && let Some(dividend) = integer(n)
-    {
-        let [q, r] = value_rows(&dividend, divisor, &quotient, &remainder, operands);
-        rows.extend(if quotient_first { [q, r] } else { [r, q] });
-    }
-    let (upper, suffix) = bound(d, evidence);
-    let identity = equal(
-        n.clone(),
-        binary(
-            "$int.add",
-            binary("$int.mul", quotient, d.clone()),
-            remainder.clone(),
-        ),
-    );
-    let lower = binary("$int.le", literal("0"), remainder.clone());
-    let identity = Some(("identity", identity));
-    let lower = Some(("lower", lower));
-    let upper = upper.map(|bound| ("upper", binary("$int.lt", remainder, bound)));
-    let laws = if quotient_first {
-        [identity, lower, upper]
-    } else {
-        [lower, upper, identity]
-    };
-    rows.extend(
-        laws.into_iter()
-            .flatten()
-            .map(|(selector, conclusion)| Candidate {
-                conclusion,
-                working: format!("euclid {selector}({operands}){suffix}"),
-            }),
-    );
-}
-
-fn bound(divisor: &Expr, evidence: Evidence<'_>) -> (Option<Expr>, String) {
-    match evidence {
-        Evidence::Literal(value) => (Some(literal(&value.magnitude().to_string())), String::new()),
-        Evidence::Earlier(reference, sign) => {
-            let upper = match sign {
-                Direction::Positive => Some(divisor.clone()),
-                Direction::Negative => Some(binary("$int.mul", literal("-1"), divisor.clone())),
-                Direction::Nonzero => None,
-            };
-            (upper, format!(" from {reference}"))
-        }
-    }
-}
-
-fn value_rows(
-    n: &BigInt,
-    d: &BigInt,
-    quotient: &Expr,
-    remainder: &Expr,
-    operands: &str,
-) -> [Candidate; 2] {
-    let (q, r) = signed_pair(n, d);
-    let q = q.to_string();
-    let r = r.to_string();
-    [("quotient", quotient, &q), ("remainder", remainder, &r)].map(
-        |(selector, application, result)| Candidate {
-            conclusion: equal(application.clone(), literal(result)),
-            working: format!("euclid {selector}({operands}, {q}, {r})"),
-        },
-    )
-}
-
-// [Boute1992] Raymond T. Boute, The Euclidean Definition of the Functions
-// div and mod (1992), §2.4. Correct the truncating pair when its remainder is
-// negative. The signed divisor determines the direction of the quotient shift.
-fn signed_pair(n: &BigInt, d: &BigInt) -> (BigInt, BigInt) {
-    let mut q = n / d;
-    let mut r = n - &q * d;
-    if r.sign() == Sign::Minus {
-        if d.sign() == Sign::Minus {
-            q += 1;
-            r -= d;
-        } else {
-            q -= 1;
-            r += d;
-        }
-    }
-    (q, r)
 }
 
 fn integer(expr: &Expr) -> Option<BigInt> {

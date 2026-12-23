@@ -138,6 +138,13 @@ sed 's/neg: d < 0/neg: d <= 0/' examples/signed_divisor.caf >"$scratch/weak.caf"
 expect_rejection env -i PATH='' "$standalone" check --independent "$scratch/weak.caf"
 expect_text "$scratch/stderr" 'strict sign guard'
 
+expect_success "$caffeine_bin" prove "$examples/conventions.open.caf"
+cmp "$scratch/stdout" examples/conventions.caf
+replay floorRange
+sed 's/by trunc quotient/by floor quotient/' examples/conventions.caf >"$scratch/wrong.caf"
+expect_rejection env -i PATH='' "$standalone" check --independent "$scratch/wrong.caf"
+expect_text "$scratch/stderr" 'quotient and remainder do not match'
+
 for example in euclidean signed_divisor; do
     expect_success "$caffeine_bin" prove "$examples/$example.open.caf"
     cmp "$scratch/stdout" "examples/$example.caf"

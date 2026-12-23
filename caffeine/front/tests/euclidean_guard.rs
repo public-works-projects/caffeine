@@ -296,7 +296,7 @@ proof claim {{
             let name = match &mut lines[0] {
                 ProofLine::Use(item) => &mut item.name,
                 ProofLine::Arithmetic(step) => match &mut step.rule {
-                    ArithmeticRule::Euclid(e) => e.guard.as_mut().unwrap(),
+                    ArithmeticRule::Division(e) => e.guard.as_mut().unwrap(),
                     ArithmeticRule::Lin(pairs) => &mut pairs[0].1,
                     _ => unreachable!(),
                 },

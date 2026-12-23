@@ -1,6 +1,8 @@
 use super::*;
 use caffeine_kernel::syntax::{Param, Pos};
 
+mod conventions;
+
 fn local(name: &str) -> Expr {
     Expr::Name(name.into())
 }

@@ -43,7 +43,7 @@ fn visit(
             visit(a, nodes, bytes, depth + 1, pos)?;
             visit(b, nodes, bytes, depth + 1, pos)?;
         }
-        Expr::Forall(..) => return Err(pos.error("Euclidean working must be ground").into()),
+        Expr::Forall(..) => return Err(pos.error("Division working must be ground").into()),
         Expr::False | Expr::Name(_) => {}
     }
     Ok(())

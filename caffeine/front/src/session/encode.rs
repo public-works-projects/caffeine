@@ -1,4 +1,5 @@
 //! Encode a checked obligation, retaining source binders where capture permits.
+mod signed;
 mod sorts;
 mod view;
 
@@ -74,6 +75,7 @@ pub(super) struct Formula<'a> {
     source: &'a [Param],
     patterns: &'a Prepared<'a>,
     ranks: &'a Ranks,
+    signed_bytes: &'a mut usize,
     pub order: Vec<String>,
     pub aliases: Vec<String>,
     pub uses_definition: bool,
@@ -99,6 +101,7 @@ impl Formula<'_> {
         source: &'a [Param],
         patterns: &'a Prepared<'a>,
         ranks: &'a Ranks,
+        signed_bytes: &'a mut usize,
     ) -> Formula<'a> {
         Formula {
             reserved,
@@ -107,6 +110,7 @@ impl Formula<'_> {
             source,
             patterns,
             ranks,
+            signed_bytes,
             order: Vec::new(),
             aliases: Vec::new(),
             uses_definition: false,
@@ -137,13 +141,20 @@ impl Formula<'_> {
                 }
             }
             Expr::App(f, args) => {
+                // Only trigger subtrees are encoded with labelling disabled.
+                if !labelled && let Some(division) = signed::Division::parse(f) {
+                    return Err(format!(
+                        "Trigger contains {}. Its conditional expansion is unsupported in Z3 patterns",
+                        division.source()
+                    ));
+                }
                 let args = args.iter().map(child).collect::<Result<Vec<_>, _>>()?;
                 self.application(f, &args, view)?
             }
-            Expr::Eq(a, b) => Text::infix("=", "=", child(a)?, child(b)?),
+            Expr::Eq(a, b) => Text::infix("=", "=", &child(a)?, &child(b)?),
             Expr::Imp(a, b) if **b == Expr::False => child(a)?.negate(),
-            Expr::Imp(a, b) => Text::infix("=>", "implies", child(a)?, child(b)?),
-            Expr::Or(a, b) => Text::infix("or", "or", child(a)?, child(b)?),
+            Expr::Imp(a, b) => Text::infix("=>", "implies", &child(a)?, &child(b)?),
+            Expr::Or(a, b) => Text::infix("or", "or", &child(a)?, &child(b)?),
             Expr::Forall(..) => self.quantifier(expr, scope, labelled, root, view)?,
         })
     }
@@ -154,7 +165,9 @@ impl Formula<'_> {
         args: &[Text],
         view: &SortView<'_>,
     ) -> Result<Text, String> {
-        if let Some((head, source)) = self.ranks.application(name, view, args.len())? {
+        if let Some(division) = signed::Division::parse(name) {
+            division.expand(args, self.signed_bytes)
+        } else if let Some((head, source)) = self.ranks.application(name, view, args.len())? {
             Ok(Text::specialized(&source, &head, args))
         } else {
             self.uses_definition |= self.definitions.contains(name);

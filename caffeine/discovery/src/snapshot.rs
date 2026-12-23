@@ -17,6 +17,16 @@ pub use typed_smt::replay as replay_parametric;
 
 use serde_json::Value;
 
+// The pinned fork reports Z3_OP_ITE as "if" in the AST. SMT-LIB
+// spells it "ite". Only interpret this alias at the built-in kind.
+fn interpreted_head(head: &str, kind: u64) -> Result<&str, String> {
+    match (head, kind) {
+        ("if" | "ite", 260) => Ok("ite"),
+        ("if" | "ite", _) | (_, 260) => Err("invalid conditional symbol or kind".into()),
+        _ => Ok(head),
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Expr {
     App(String, Vec<Expr>),

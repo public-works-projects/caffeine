@@ -100,16 +100,20 @@ def guided():
     }
 
 
-def euclidean():
+def division_examples(name):
     # Before any suggestions a multi-spec run may stop at the first open proof.
     pages = {}
-    for text in example("euclidean").strip().split("\n\n"):
+    for text in example(name).strip().split("\n\n"):
         label = text.split()[1].split("(")[0]
         page, = inspect(text)["cases"]
         assert page["solver_result"]["answer"] == "unsat", page
         assert not page["checked"] and "(mod " in page["smt"]
         check_copies(page)
         pages[label] = page
+    if name == "conventions":
+        assert set(pages) == {"signs", "floorRange"}
+        assert "(ite " in pages["floorRange"]["smt"]
+        return pages
     assert set(pages) == {"recompose", "signedPair", "range", "sumBound"}
     assert "(div n -5)" in pages["recompose"]["smt"]
     assert "(div -17 -5)" in pages["signedPair"]["smt"]
@@ -210,7 +214,13 @@ if __name__ == "__main__":
     watched, = inspect(example("derived_bound"))["cases"]
     assert watched["solver_result"]["answer"] == "sat"
     check_copies(watched)
-    preprocessing_examples({**guided(), "derived_bound": {"Direct":watched}, "euclidean": euclidean(), "signed_divisor": {"Direct": signed}})
+    preprocessing_examples({
+        **guided(),
+        "derived_bound": {"Direct": watched},
+        "euclidean": division_examples("euclidean"),
+        "signed_divisor": {"Direct": signed},
+        "conventions": division_examples("conventions"),
+    })
     division_names_and_zero()
     generated_symbols()
-    print("Copy checks passed for sixteen example queries, five division controls and two generated-symbol cases")
+    print("Copy checks passed for eighteen example queries, five division controls and two generated-symbol cases")

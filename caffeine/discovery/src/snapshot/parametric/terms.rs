@@ -171,6 +171,7 @@ fn logical<'a>(
     args: &[String],
     result: Sort<'a>,
 ) -> Result<Term<'a>, String> {
+    let head = crate::snapshot::interpreted_head(head, kind)?;
     let division = division::captured(head, kind)?.and_then(division::surface);
     let inputs = inputs.iter().map(ToString::to_string).collect::<Vec<_>>();
     if !logical_rank(head, &inputs, &result.to_string())? {

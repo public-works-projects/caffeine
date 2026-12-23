@@ -117,6 +117,7 @@ fn application(
             return Ok(tester);
         }
         _ => {
+            let symbol = super::interpreted_head(symbol, kind)?;
             let division = division::captured(symbol, kind)?;
             if logical_rank(symbol, inputs, sort)? {
                 return Ok(division.unwrap_or(symbol).into());
