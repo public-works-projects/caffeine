@@ -1,4 +1,5 @@
 //! Resolve arithmetic evidence against the exact replay prefix.
+use super::checked_row::{self, Lookup};
 use super::{BTreeMap, CheckedRow, Pos, Term, UseError};
 
 pub(super) struct Rows<'a> {
@@ -46,11 +47,10 @@ impl Rows<'_> {
                 .and_then(Option::as_ref)
                 .map(|term| (term, false))
         } else {
-            match self.derived.get(reference) {
-                Some(CheckedRow::Ordinary(term)) => Some((term, false)),
-                Some(CheckedRow::Private(term)) => Some((term, true)),
-                Some(CheckedRow::Suspended(_) | CheckedRow::Retired) => None,
-                None => self.premises.get(reference).map(|term| (term, false)),
+            match checked_row::lookup(self.derived.get(reference)) {
+                Lookup::Visible(term, private) => Some((term, private)),
+                Lookup::Hidden => None,
+                Lookup::Missing => self.premises.get(reference).map(|term| (term, false)),
             }
         };
         // The budgeted normalizer checks groundness. Never traverse a whole premise per reference.
@@ -68,6 +68,42 @@ mod tests {
     use super::*;
 
     const POS: Pos = Pos { line: 1, column: 1 };
+
+    #[test]
+    fn derived_rows_control_visibility_and_shadow_premises() {
+        let premise = crate::core::Env::default()
+            .lower(&crate::syntax::Expr::False, &BTreeMap::new(), POS)
+            .unwrap();
+        let derived_term = Term::negate(premise.clone());
+        let premises = ["missing", "public", "private", "suspended", "retired"]
+            .map(|name| (name.to_owned(), premise.clone()))
+            .into();
+        let derived = BTreeMap::from([
+            ("public".into(), CheckedRow::Ordinary(derived_term.clone())),
+            ("private".into(), CheckedRow::Private(derived_term.clone())),
+            (
+                "suspended".into(),
+                CheckedRow::Suspended(derived_term.clone()),
+            ),
+            ("retired".into(), CheckedRow::Retired),
+        ]);
+        let rows = Rows {
+            premises: &premises,
+            applications: &[],
+            negated_goal: &premise,
+            derived: &derived,
+        };
+        for (name, expected) in [
+            ("missing", (&premise, false)),
+            ("public", (&derived_term, false)),
+            ("private", (&derived_term, true)),
+        ] {
+            assert!(matches!(rows.lookup(name, POS), Ok(found) if found == expected));
+        }
+        for name in ["suspended", "retired", "unknown"] {
+            assert!(rows.lookup(name, POS).is_err(), "{name}");
+        }
+    }
 
     #[test]
     fn only_explicit_public_whole_guards_can_enter_the_rule() {
