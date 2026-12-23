@@ -23,6 +23,11 @@ pub struct Trace {
     /// Nested steps past the limit on detail, which are counted only.
     #[serde(default)]
     pub omitted_steps: usize,
+    /// The step that was the first solver call the worker made since it
+    /// started, when it is in this run. The studio's own worker adds it:
+    /// the solver starts up inside that call.
+    #[serde(default, rename = "studio_first_solver_call")]
+    pub first_solver_call: Option<usize>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -50,6 +55,9 @@ pub struct Step {
 pub struct Cost {
     /// Microseconds, with everything nested in the step.
     pub elapsed_us: Option<u64>,
+    /// Microseconds from the start of the run, when the reply has them.
+    #[serde(default)]
+    pub start_us: Option<u64>,
     /// Local to the kind. A solver step has its limit and its count here.
     #[serde(default)]
     pub work: Value,

@@ -176,7 +176,10 @@ impl Fact {
 impl Scope {
     /// Where the spec a use names is declared, if it names a spec.
     pub fn declared(&self, name: &str) -> Option<&Declaration> {
-        self.declarations.iter().find(|spec| spec.name == name)
+        // A use of a spec with sort parameters names it with its tuple of
+        // sorts, as in `id[Int]`; the text declares it by the bare name.
+        let bare = name.split_once('[').map_or(name, |(bare, _)| bare);
+        self.declarations.iter().find(|spec| spec.name == bare)
     }
 }
 

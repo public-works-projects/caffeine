@@ -12,13 +12,16 @@ use crate::{
     cases::{self, Notes, Tone},
     document::{CheckState, Document, Standing},
     editor::{Editor, EditorCtx},
-    focus::Focus,
+    focus::{Focus, Span},
     reply::{Assignment, Diagnostic, Reply},
 };
 
 pub struct FactsEditor {
     document: Entity<Document>,
     focus: FocusHandle,
+    /// The places of the row and of the link in it that the pointer is
+    /// over. The link's is the one pointed out while it is over both.
+    over: (Option<Span>, Option<Span>),
     _changes: Subscription,
 }
 
@@ -30,6 +33,7 @@ impl Editor for FactsEditor {
         Self {
             document: ctx.document.clone(),
             focus: cx.focus_handle(),
+            over: (None, None),
             _changes: cx.observe(&ctx.document, |_, _, cx| cx.notify()),
         }
     }

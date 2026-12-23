@@ -48,14 +48,14 @@ pub fn tokens_json(source: &str) -> String {
 fn word_kind(word: &str, names: Option<&Names>) -> Option<&'static str> {
     match word {
         "true" | "false" => Some("boolean"),
-        "Int" => Some("sort"),
+        "Int" | "Bool" => Some("sort"),
         word if reserved(word) => Some("keyword"),
         word => names?.get(word).copied(),
     }
 }
 
-/// Every declared spelling and its kind. Declarations win over parameters and
-/// premise labels of the same spelling.
+/// Every declared spelling and its kind. Declarations win over parameters,
+/// sort parameters and premise labels of the same spelling.
 fn names(document: &Document) -> Names {
     let mut names = Names::new();
     let params = |params: &[Param], names: &mut Names| {
@@ -64,6 +64,10 @@ fn names(document: &Document) -> Names {
         }
     };
     for decl in &document.decls {
+        // The sorts a declaration is written over, as in `f[A, B]`.
+        for sort in &decl.sort_params {
+            names.entry(sort.clone()).or_insert("sort");
+        }
         match &decl.kind {
             DeclKind::Def(list, _, _) | DeclKind::Axiom(list, _) => params(list, &mut names),
             DeclKind::Theorem {
@@ -126,6 +130,23 @@ mod tests {
         assert_eq!(kind_at(ordered, "_ {").as_deref(), Some("keyword"));
         let broken = compare.replacen("Less", "Less Less", 1);
         assert_eq!(kind_at(&broken, "Less"), None);
+    }
+
+    /// Sort parameters and the sorts they are given are sorts wherever
+    /// they stand; the brackets about them are symbols and have no token.
+    #[test]
+    fn the_sorts_in_brackets_are_sorts() {
+        let text = include_str!("../../../examples/polymorphic.caf");
+        for word in ["A]: A", "B](A)", "Int](n)", "Bool, Bool]"] {
+            assert_eq!(kind_at(text, word).as_deref(), Some("sort"), "{word}");
+        }
+        assert_eq!(kind_at(text, "seed[A]").as_deref(), Some("function"));
+        assert_eq!(kind_at(text, "id[Int]").as_deref(), Some("spec"));
+        assert_eq!(kind_at(text, "[A]"), None);
+        let rose = include_str!("../../../examples/rose.caf");
+        assert_eq!(kind_at(rose, "A] = Nil").as_deref(), Some("sort"));
+        assert_eq!(kind_at(rose, "Tree]").as_deref(), Some("sort"));
+        assert_eq!(kind_at(rose, "Nil[Tree]").as_deref(), Some("constructor"));
     }
 
     fn kinds(source: &str) -> Vec<(u64, u64, u64, String)> {

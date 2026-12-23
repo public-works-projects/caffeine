@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
-use crate::trace::Trace;
+use crate::{focus::Span, trace::Trace};
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct Recursion {
@@ -44,6 +44,19 @@ pub struct Group {
     /// Whether the group is checked as the text stands. A checked group is
     /// offered no edit.
     pub checked: Option<bool>,
+    /// Where each member is in the submitted text, in member order, when
+    /// the reply says.
+    #[serde(default)]
+    pub locations: Vec<Location>,
+}
+
+/// A member of a group in the submitted text: its spec, one-based, and
+/// where its measure is or would go. An empty range is where to put one.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Location {
+    pub line: usize,
+    pub column: usize,
+    pub measure_range: Option<Span>,
 }
 
 #[derive(Clone, Debug, Deserialize)]

@@ -58,6 +58,9 @@ fn words(kind: &str) -> &str {
     }
 }
 
+/// Beside the first solver call a worker made since it started.
+pub const FIRST_CALL: &str = "first Z3 call in this session (includes start-up)";
+
 /// What a key of a step's input, output or work is called. Only keys the
 /// language's interface notes explain have words of their own; any other
 /// is shown as it is spelled, with spaces for its underscores.

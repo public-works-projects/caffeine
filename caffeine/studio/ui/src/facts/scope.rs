@@ -32,7 +32,8 @@ impl FactsEditor {
         };
         let pointed = self.document.read(cx).pointed() == Some(span);
         let over = cx.listener(move |this, over: &bool, _, cx| {
-            let span = over.then_some(span);
+            this.over.0 = over.then_some(span);
+            let span = this.over.1.or(this.over.0);
             this.document
                 .update(cx, |document, cx| document.hover(span, cx));
         });
@@ -81,17 +82,28 @@ impl FactsEditor {
         let span = fact
             .licensed_by
             .filter(|_| self.document.read(cx).scope_current())?;
+        let source = self.document.read(cx).source();
+        let before = source.get(..span.start).unwrap_or_default();
+        let line = before.matches('\n').count() + 1;
         let show = cx.listener(move |this, _, _, cx| {
             cx.stop_propagation();
             this.document
                 .update(cx, |document, cx| document.pin(span, cx));
         });
+        // Over the link the check is pointed out; off it, the use again.
+        let over = cx.listener(move |this, over: &bool, _, cx| {
+            this.over.1 = over.then_some(span);
+            let span = this.over.1.or(this.over.0);
+            this.document
+                .update(cx, |document, cx| document.hover(span, cx));
+        });
         Some(
             (div().id(("licence", at)).cursor_pointer())
                 .text_color(cx.theme().link)
                 .hover(|tag| tag.underline())
+                .on_hover(over)
                 .on_click(show)
-                .child("licensed by a check above"),
+                .child(format!("licensed by the check at line {line}")),
         )
     }
 

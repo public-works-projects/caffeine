@@ -22,7 +22,7 @@ use crate::{
     editor::{Control, Editor, EditorCtx},
     icons,
     module::{Ask, Module},
-    recursion::Recursion,
+    recursion::{Group, Location, Recursion},
     trace::{self, Fate, Row, Step, Trace},
 };
 
@@ -38,7 +38,8 @@ enum Search {
     Idle,
     Pending,
     Failed(String),
-    Answered(Option<Trace>),
+    /// The record, and where the first member of each group is.
+    Answered(Option<Trace>, Vec<Option<Location>>),
 }
 
 pub struct RunEditor {
@@ -150,7 +151,11 @@ impl RunEditor {
                     return;
                 }
                 this.search = match outcome.and_then(|json| Recursion::parse(&json)) {
-                    Ok(reply) => Search::Answered(reply.trace),
+                    Ok(reply) => {
+                        let first = |group: &Group| group.locations.first().cloned();
+                        let places = reply.groups.iter().map(first).collect();
+                        Search::Answered(reply.trace, places)
+                    }
                     Err(message) => Search::Failed(message),
                 };
                 cx.notify();
@@ -173,7 +178,7 @@ impl RunEditor {
             Search::Idle => (None, Some(("Waiting for the check.", Tone::Muted))),
             Search::Pending => (None, Some(("Searching…", Tone::Muted))),
             Search::Failed(message) => (None, Some((message.as_str(), Tone::Danger))),
-            Search::Answered(trace) => (trace.clone(), None),
+            Search::Answered(trace, _) => (trace.clone(), None),
         };
         let mut notes: Notes = note
             .into_iter()
@@ -199,13 +204,32 @@ impl RunEditor {
     }
 
     /// Show a step's payloads, and its case where the cases are shown.
-    fn select(&mut self, step: usize, case: Option<usize>, cx: &mut Context<Self>) {
+    fn select(&mut self, step: usize, of: (Option<usize>, Option<usize>), cx: &mut Context<Self>) {
         self.selected = Some(step).filter(|_| self.selected != Some(step));
-        if let (Some(_), Some(case), false) = (self.selected, case, self.termination) {
-            self.document
-                .update(cx, |document, cx| document.choose_case(case, cx));
-        }
         cx.notify();
+        if self.selected.is_none() {
+            return;
+        }
+        match (self.termination, of, &self.search) {
+            (false, (Some(case), _), _) => self
+                .document
+                .update(cx, |document, cx| document.choose_case(case, cx)),
+            // A step of the search for measures leads to its group's first
+            // member, and points out where that member's measure goes.
+            (true, (_, Some(group)), Search::Answered(_, places)) => {
+                let Some(Some(place)) = places.get(group).cloned() else {
+                    return;
+                };
+                self.document.update(cx, |document, cx| {
+                    document.go_to(place.line, place.column, cx);
+                    if let Some(range) = place.measure_range {
+                        document.hover(None, cx);
+                        document.pin(range, cx);
+                    }
+                });
+            }
+            _ => {}
+        }
     }
 
     /// What a step was about, from the parts of its input that say so.
@@ -224,9 +248,11 @@ impl RunEditor {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let step = &trace.steps[row.step];
-        let (at, case) = (row.step, step.case);
+        let (at, of) = (row.step, (step.case, step.group));
         let theme = cx.theme();
         let (dim, mono) = (theme.muted_foreground, theme.mono_font_family.clone());
+        let first = (trace.first_solver_call == Some(at))
+            .then(|| div().text_color(dim).child(words::FIRST_CALL));
         let (hovered, plain) = (theme.secondary, theme.foreground);
         let (icon, said) = words::of(&step.kind);
         let fate = step.fate();
@@ -276,7 +302,8 @@ impl RunEditor {
                     .child(said.to_owned()),
             )
             .children(about)
-            .child(div().text_color(color).child(outcome));
+            .child(div().text_color(color).child(outcome))
+            .children(first);
         let figures = (div().flex().flex_none().gap_x_2().font_family(mono))
             .children(resources.map(|resources| div().text_color(dim).child(resources)))
             .children(time);
@@ -286,7 +313,7 @@ impl RunEditor {
             .cursor_pointer()
             .hover(move |row| row.bg(hovered))
             .when(self.selected == Some(at), |row| row.bg(hovered))
-            .on_click(cx.listener(move |this, _, _, cx| this.select(at, case, cx)))
+            .on_click(cx.listener(move |this, _, _, cx| this.select(at, of, cx)))
             .child(fold)
             .child(icons::named("kind", icon, step.kind.clone(), window))
             .child(words)
