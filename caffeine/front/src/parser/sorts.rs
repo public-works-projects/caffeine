@@ -38,12 +38,16 @@ impl Parser<'_> {
     }
 
     fn read_sort(&mut self, indent: usize, depth: usize) -> Result<String, Error> {
+        let token = self.current();
         let head = if self.eat(Kind::Word("Int")) {
             self.scalars.int_used = true;
             "Int".into()
         } else {
             self.name("a sort name")?
         };
+        if matches!(token.kind, Kind::Word("Bool" | "Int")) {
+            self.document.builtin_sorts.insert(token.start);
+        }
         self.apply_sorts(head, indent, depth)
     }
 
