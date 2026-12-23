@@ -5,7 +5,7 @@
 //! for First-Order Logic, §2.3, p. 332. R-04a specializes the constructor
 //! schema to finite trees and keeps the other parameters fixed.
 use super::Context;
-use crate::core::Term;
+use crate::core::{Env, Term};
 use crate::syntax::{Applied, Case, Constructor, Expr, Pos, Proof, ProofKind};
 use crate::{Names, Result};
 use std::borrow::Cow;
@@ -194,6 +194,9 @@ impl Context<'_> {
         let mut children = vec![];
         let mut case_fields = vec![];
         for (field, ty) in case.fields.iter().zip(&ctor.fields) {
+            if Env::reserved_numeric_name(field) {
+                return Err(pos.error(format!("reserved case field name `{field}`")));
+            }
             cx.fresh(field, pos)?;
             cx.locals.insert(field.clone(), ty.clone());
             let arg = Expr::Name(field.clone());

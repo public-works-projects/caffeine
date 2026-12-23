@@ -37,14 +37,11 @@ impl Theory {
 
     fn validate_parameters(&self, d: &Decl) -> Result<()> {
         let name = d.name.as_str();
-        if Env::reserved_real_name(name)
-            && !(name == "Real" && matches!(d.kind, DeclKind::Sort))
-            && !(name.starts_with("$real.") && matches!(d.kind, DeclKind::Function(..)))
-        {
+        if Env::invalid_numeric_declaration(name, &d.kind) {
             return Err(d.pos.error(format!("reserved declaration name `{name}`")));
         }
         if let DeclKind::Theorem { params, .. } | DeclKind::Axiom(params, _) = &d.kind
-            && let Some(param) = params.iter().find(|p| Env::reserved_real_name(&p.name))
+            && let Some(param) = params.iter().find(|p| Env::reserved_numeric_name(&p.name))
         {
             return Err(d
                 .pos
@@ -75,7 +72,8 @@ impl Theory {
         let mut seen = Names::new();
         for formal in &d.sort_params {
             if Applied::parse(formal).is_none_or(|p| !p.args.is_empty())
-                || matches!(formal.as_str(), "Int" | "Real")
+                || formal == "Int"
+                || Env::reserved_numeric_name(formal)
                 || formal == &d.name
                 || self.known(formal)
                 || !seen.insert(formal.clone())

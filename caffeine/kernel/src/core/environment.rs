@@ -1,6 +1,7 @@
 mod datatypes;
 mod definitions;
 mod lowering;
+pub(super) mod mixed;
 mod numeric;
 mod ranks;
 
@@ -66,7 +67,9 @@ impl Env {
     }
 
     fn require_fresh(&self, name: &str, pos: Pos) -> Result<(), Error> {
-        if self.known(name) {
+        if mixed::reserved_source(name) {
+            Err(pos.error(format!("reserved term name `{name}`")))
+        } else if self.known(name) {
             Err(pos.error(format!("name `{name}` is already declared")))
         } else {
             Ok(())
@@ -119,5 +122,6 @@ fn reserved_rank_name(name: &str) -> bool {
         || name.starts_with("$ite.")
         || name.starts_with("$int.")
         || name.starts_with("$real.")
+        || mixed::reserved_rank(name)
         || numeric::scalar_name(name)
 }

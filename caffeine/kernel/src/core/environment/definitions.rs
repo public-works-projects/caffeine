@@ -117,7 +117,7 @@ impl Env {
     }
 
     fn bind(&self, locals: &mut Locals, name: &str, sort: &str, pos: Pos) -> Result<(), Error> {
-        if Self::reserved_real_name(name) {
+        if Self::reserved_numeric_name(name) {
             return Err(pos.error(format!("reserved variable name `{name}`")));
         }
         self.require_fresh(name, pos)?;

@@ -75,7 +75,8 @@ impl Env {
         let mut seen = BTreeSet::new();
         for param in &decl.sort_params {
             if !bare_name(param)
-                || matches!(param.as_str(), "Int" | "Real")
+                || param == "Int"
+                || Self::reserved_numeric_name(param)
                 || param == &decl.name
                 || self.known(param)
                 || fact_exists(param)

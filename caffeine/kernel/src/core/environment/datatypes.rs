@@ -140,7 +140,8 @@ impl<'e, 'd> Group<'e, 'd> {
             let mut params = BTreeSet::new();
             for param in datatype.params {
                 if !bare_name(param)
-                    || matches!(param.as_str(), "Int" | "Real")
+                    || param == "Int"
+                    || Env::reserved_numeric_name(param)
                     || self.env.known(param)
                     || self.members.contains_key(param.as_str())
                     || labels.contains(param.as_str())
