@@ -16,7 +16,7 @@ pub(super) fn goal_blocker(goal: &Term, complete: bool) -> Option<String> {
 
 fn quantified_goal(goal: &Term) -> &'static str {
     if goal.as_forall().is_some() {
-        "The goal contains a quantifier. To check an outer forall, introduce its binder as a theorem parameter and show its body."
+        "The goal contains a quantifier. To check an outer forall, introduce its binder as a spec parameter and show its body."
     } else {
         "The goal contains a quantifier. Close checks ground goals."
     }

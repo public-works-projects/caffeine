@@ -2,13 +2,13 @@ use caffeine_front::session::{Options, Stage};
 
 pub const HELP: &str = "Caffeine • discovery and independent proof checking
 
-  caffeine check [--independent] FILE [THEOREM]
-  caffeine prove FILE [THEOREM] [--induct NAME|auto] [--rlimit N]
-  caffeine inspect FILE [THEOREM] [--stage STAGE [--induct NAME|auto] [--rlimit N]]
-  caffeine explain-trust FILE THEOREM
+  caffeine check [--independent] FILE [SPEC]
+  caffeine prove FILE [SPEC] [--induct NAME|auto] [--rlimit N]
+  caffeine inspect FILE [SPEC] [--stage STAGE [--induct NAME|auto] [--rlimit N]]
+  caffeine explain-trust FILE SPEC
 
 Use - to read source from stdin. A selection checks the prefix through
-THEOREM after parsing the whole file. All checks run without Z3.
+the named spec after parsing the whole file. All checks run without Z3.
 Stages: core, query, smt, preprocessing, search, reconstruction, proof, all, json.
 Discovery writes source to stdout and never edits your files.";
 
@@ -50,7 +50,7 @@ pub fn parse(args: &[String]) -> Option<Invocation<'_>> {
     let flags = Arguments::parse(rest, action == "inspect")?;
     let (path, selected) = match flags.positional.as_slice() {
         [path] if action != "explain-trust" => (*path, None),
-        [path, theorem] => (*path, Some(*theorem)),
+        [path, spec] => (*path, Some(*spec)),
         _ => return None,
     };
     Some(Invocation::Run(Command {

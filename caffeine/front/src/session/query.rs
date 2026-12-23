@@ -226,7 +226,7 @@ fn ordinary(doc: &Document, goal: &Obligation, mut q: Query) -> Result<Query, St
         .decls
         .iter()
         .find(|d| d.name == goal.theorem)
-        .ok_or("missing theorem")?;
+        .ok_or("missing spec")?;
 
     let DeclKind::Theorem {
         params,
@@ -235,7 +235,7 @@ fn ordinary(doc: &Document, goal: &Obligation, mut q: Query) -> Result<Query, St
         goal: source_goal,
     } = &d.kind
     else {
-        return Err("expected theorem".into());
+        return Err("expected a spec with a proof".into());
     };
     let scope = CaseScope::read(goal, params, requires, &proof.body().kind);
     let selection = q.select(

@@ -60,7 +60,7 @@ fn quantified_goal_has_its_own_reason_and_points_to_close() {
     let inspect = &close_cases(&source, "target").unwrap()[0];
     let open = inspect.open.as_deref().unwrap();
     assert!(open.contains("The goal contains a quantifier"));
-    assert!(open.contains("introduce its binder as a theorem parameter"));
+    assert!(open.contains("introduce its binder as a spec parameter"));
     assert!(!open.contains("Ground assignments"));
     assert!(inspect.effects[0].contains("Ground fact P(a)"));
     let error = check(&source, None).unwrap_err();

@@ -156,7 +156,7 @@ fn unresolved_prefix_and_invalid_target_requirements_are_rejected() {
     let err = close_cases(&[target], "target").unwrap_err();
     assert!(err.message.contains("unknown term or function `future`"));
     let err = close_cases(&[decl("A", DeclKind::Sort)], "A").unwrap_err();
-    assert!(err.message.contains("is not a theorem"));
+    assert!(err.message.contains("has no spec proof to inspect"));
 }
 
 fn induction() -> Vec<Decl> {

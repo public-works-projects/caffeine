@@ -20,8 +20,8 @@ fn view(raw: &str) -> Result<String, String> {
     if parsed.snapshot.is_none() {
         return Err("The source reader did not preserve this snapshot".into());
     }
-    let theorem = parsed.decls.last().ok_or("No snapshot theorem")?;
-    close_cases(&parsed.decls, &theorem.name).map_err(|e| e.message)?;
+    let spec = parsed.decls.last().ok_or("No snapshot spec")?;
+    close_cases(&parsed.decls, &spec.name).map_err(|e| e.message)?;
     Ok(text)
 }
 

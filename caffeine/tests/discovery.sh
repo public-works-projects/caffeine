@@ -103,7 +103,7 @@ expect_rejection "$caffeine_bin" prove "$scratch/no-choice.caf"
 expect_success "$caffeine_bin" prove "$examples/adjunction.open.caf"
 replay alphaMonotone
 expect_text "$scratch/stdout" 'checked unit '
-expect_text "$scratch/stdout" 'axioms (transitive): reflM, toLeft, toRight, transL'
+expect_text "$scratch/stdout" 'assumptions (transitive): reflM, toLeft, toRight, transL'
 
 for example in twice evalAgree; do
     expect_success "$caffeine_bin" prove "$examples/$example.open.caf"
@@ -114,7 +114,7 @@ for example in twice evalAgree; do
     fi
     replay "$example"
 done
-expect_text "$scratch/stdout" 'axioms (transitive): none'
+expect_text "$scratch/stdout" 'assumptions (transitive): none'
 
 # A single close covers all three proofs. The worker must still insert
 # each line inside its own constructor arm and leave the shared close alone.
@@ -239,7 +239,7 @@ sed -e 's/\<step\>/liftΩ/g' -e 's/\<twice\>/applyTwice/g' -e 's/\<f\>/mapΩ/g' 
     "$examples/twice.open.caf" >"$scratch/renamed.caf"
 expect_success "$caffeine_bin" prove "$scratch/renamed.caf"
 replay applyTwice
-expect_text "$scratch/stdout" 'axioms (transitive): liftΩ'
+expect_text "$scratch/stdout" 'assumptions (transitive): liftΩ'
 
 # An omitted pattern may still be inferred by Z3.
 sed '/trigger /d' "$examples/twice.open.caf" >"$scratch/inferred.caf"

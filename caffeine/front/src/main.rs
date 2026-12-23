@@ -28,7 +28,7 @@ fn display(output: ReplayOutput, report: Report) {
         }
     }
     println!("  direct premises: {}", names(&report.direct));
-    println!("  axioms (transitive): {}", names(&report.axioms));
+    println!("  assumptions (transitive): {}", names(&report.axioms));
     if output == ReplayOutput::Trust {
         for line in report.dependencies {
             println!("    {line}");

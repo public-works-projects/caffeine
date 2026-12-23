@@ -39,6 +39,9 @@ fn empty_and_invalid_invocations_report_usage_on_stderr() {
     let help = run(&["--help"], None);
     assert!(help.status.success());
     assert_eq!(empty.stderr, help.stdout);
+    let usage = String::from_utf8(help.stdout.clone()).expect("UTF-8 help");
+    assert!(usage.contains("caffeine check [--independent] FILE [SPEC]"));
+    assert!(!usage.contains("caffeine studio"));
     for args in [
         &["check", "-", "--independent"][..],
         &["inspect", "-", "--stage", "unrecognized"],
@@ -99,9 +102,26 @@ fn offline_inspection_stops_at_an_open_prefix() {
     assert_eq!(selected.status.code(), Some(1), "{selected:?}");
     assert!(selected.stdout.is_empty());
     assert!(
-        String::from_utf8_lossy(&selected.stderr).contains("Cannot reach theorem"),
+        String::from_utf8_lossy(&selected.stderr).contains("Cannot reach spec"),
         "{selected:?}"
     );
+}
+
+#[test]
+fn check_distinguishes_a_missing_spec_from_a_postulate() {
+    let source = "spec pending { show true }\npostulate pending\n";
+    for (name, expected) in [
+        ("absent", "unknown spec 'absent'"),
+        ("pending", "'pending' has no checked spec proof"),
+    ] {
+        let output = run(&["check", "-", name], Some(source));
+        assert_eq!(output.status.code(), Some(1));
+        assert!(output.stdout.is_empty());
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(expected),
+            "{output:?}"
+        );
+    }
 }
 
 #[test]

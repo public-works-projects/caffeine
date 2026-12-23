@@ -96,7 +96,7 @@ impl<'a> Inspection<'a> {
     ) -> Result<(), String> {
         let proofs = crate::termination::proofs(self.submitted);
         for (i, decl) in proofs.iter().enumerate() {
-            let proceed = self.theorem(&decl.name, i + 1 < proofs.len(), solver)?;
+            let proceed = self.spec(&decl.name, i + 1 < proofs.len(), solver)?;
             if selected == Some(&decl.name) {
                 return Ok(());
             }
@@ -105,12 +105,12 @@ impl<'a> Inspection<'a> {
             }
         }
         if let Some(name) = selected {
-            return Err(format!("Cannot reach theorem '{name}': {summary}"));
+            return Err(format!("Cannot reach spec '{name}': {summary}"));
         }
         Ok(())
     }
 
-    fn theorem(
+    fn spec(
         &mut self,
         name: &str,
         has_more: bool,

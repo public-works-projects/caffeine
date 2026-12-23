@@ -14,7 +14,9 @@ pub(crate) fn collect_cases(theory: &Theory, decl: &Decl) -> Result<Vec<CloseCas
         proof,
     } = &decl.kind
     else {
-        return Err(decl.pos.error(format!("'{}' is not a theorem", decl.name)));
+        return Err(decl
+            .pos
+            .error(format!("'{}' has no spec proof to inspect", decl.name)));
     };
     collect_prepared(prepare(theory, decl, params, requires, goal)?, decl, proof)
 }

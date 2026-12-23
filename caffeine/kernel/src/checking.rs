@@ -6,7 +6,7 @@ use crate::syntax::{Decl, Pos};
 use crate::{CheckFailure, CheckResult, CloseCase, Report, Result, Theory, groups, replay};
 use schedule::{Unit, schedule};
 
-/// Check all declarations or the prefix ending with the selected theorem
+/// Check all declarations or the prefix ending with the selected spec
 /// and its proof dependencies. The caller still parses the entire document.
 pub fn check(declarations: &[Decl], selected: Option<&str>) -> Result<Vec<Report>> {
     check_detailed(declarations, selected).map_err(CheckFailure::into_error)
@@ -27,7 +27,7 @@ pub fn check_detailed(declarations: &[Decl], selected: Option<&str>) -> CheckRes
                 .ok_or_else(|| {
                     target
                         .pos
-                        .error(format!("'{}' is not a theorem", target.name))
+                        .error(format!("'{}' has no checked spec proof", target.name))
                         .into()
                 });
         }
@@ -38,7 +38,7 @@ pub fn check_detailed(declarations: &[Decl], selected: Option<&str>) -> CheckRes
     }
     if reports.is_empty() && !theory.facts.values().any(|fact| fact.premises.is_none()) {
         return Err(Pos { line: 1, column: 1 }
-            .error("no theorems to check")
+            .error("no spec proofs to check")
             .into());
     }
     Ok(reports)
@@ -151,5 +151,5 @@ fn admit_open(theory: &mut Theory, unit: Unit<'_>) -> CheckResult<Vec<Report>> {
 }
 
 fn unknown(name: &str) -> crate::syntax::Error {
-    Pos { line: 1, column: 1 }.error(format!("unknown theorem '{name}'"))
+    Pos { line: 1, column: 1 }.error(format!("unknown spec '{name}'"))
 }
