@@ -191,12 +191,20 @@ fn mixed_convention_values_replay_together() {
 #[test]
 fn a_guarded_floor_bound_replays_directly_and_in_a_weighted_refutation() {
     let lines = proposal(
-        "spec claim(n: Int, d: Int) { neg: d < 0 show d < modFloor(n, d) and modFloor(n, d) <= 0 }",
+        "spec claim(n: Int, d: Int) {
+    neg: d < 0
+    show d < modFloor(n, d) and modFloor(n, d) <= 0
+}",
     );
     assert_eq!(lines.len(), 2);
     assert!(lines[0].ends_with("floor lower(n, d) from neg"));
     assert!(lines[1].ends_with("floor upper(n, d) from neg"));
-    let weaker = proposal("spec claim(n: Int, d: Int) { neg: d < 0 show modFloor(n, d) <= 1 }");
+    let weaker = proposal(
+        "spec claim(n: Int, d: Int) {
+    neg: d < 0
+    show modFloor(n, d) <= 1
+}",
+    );
     assert_eq!(weaker.len(), 2);
     assert!(weaker[0].ends_with("floor upper(n, d) from neg"));
     assert!(weaker[1].contains("false by lin") && weaker[1].contains("@goal"));
