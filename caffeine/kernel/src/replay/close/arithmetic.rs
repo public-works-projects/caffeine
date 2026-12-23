@@ -6,6 +6,7 @@ use crate::core::arithmetic::Checker;
 use crate::syntax::{ArithmeticRule as A, ArithmeticStep, Expr, Pos};
 use std::collections::BTreeMap;
 
+mod checked_row;
 mod operands;
 mod rows;
 mod verify;
@@ -26,13 +27,7 @@ pub(super) fn whole_fact(instance: &Instance) -> Option<Term> {
     }
 }
 
-#[derive(Clone)]
-enum CheckedRow {
-    Ordinary(Term),
-    Private(Term),
-    Suspended(Term),
-    Retired,
-}
+type CheckedRow = checked_row::CheckedRow<Term>;
 
 #[derive(Clone)]
 pub(super) struct Arithmetic {
@@ -71,7 +66,7 @@ impl Arithmetic {
     }
 
     pub(super) fn depends_on_goal(&self, name: &str) -> bool {
-        matches!(self.derived.get(name), Some(CheckedRow::Private(_)))
+        checked_row::depends_on_goal(self.derived.get(name))
     }
 
     pub(super) fn reset_goal(&mut self, goal: &Term) {
@@ -82,7 +77,7 @@ impl Arithmetic {
                 .derived
                 .get_mut(&name)
                 .expect("a private label has a checked row");
-            *row = CheckedRow::Retired;
+            checked_row::retire(row);
         }
     }
 
