@@ -1,15 +1,21 @@
-//! R-STEPS-WRITER-01. Local bounded heuristic using only R-STEPS-04/05
-//! eliminations. A first producer reads earlier facts only. Slicing this
-//! list backwards from the exact goal therefore preserves replay order.
+//! R-STEPS-WRITER-02. Reconstruct typed source instances and combine
+//! them with explicit equality lines. No proof status before full replay.
+mod equality;
+mod forest;
+mod proof;
+
 use super::{Task, query::Names};
 use crate::trace::Trace;
 use caffeine_steps::inspection::{Formula, Term};
+use equality::Pool;
+use proof::Proof;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
 pub(super) struct Line {
     pub text: String,
     observed: Value,
+    reason: Option<String>,
     kind: &'static str,
     formula: String,
     premises: Vec<String>,
@@ -25,6 +31,7 @@ impl Line {
         Self {
             text,
             observed: Value::Null,
+            reason: None,
             kind,
             formula,
             premises: vec![],
@@ -32,47 +39,66 @@ impl Line {
     }
 
     pub fn report(&self) -> Value {
-        json!({"text":self.text,"observed":self.observed,
+        json!({"text":self.text,"observed":self.observed,"reason":self.reason,
             "constructed":{"kind":self.kind,"formula":self.formula,"premises":self.premises}})
     }
 }
 
 fn application(
+    pool: &mut Pool,
     mut instance: &Formula,
     goal: &Formula,
     reason: String,
     observed: Value,
     kind: &'static str,
-) -> Line {
+) -> Result<Line> {
     let mut premises = vec![];
     while instance != goal {
         let Formula::Implies(h, tail) = instance else {
             break;
         };
+        pool.record(h)?;
         premises.push(h.to_string());
         instance = tail;
     }
+    if let Some(a) = instance.atom() {
+        pool.record(a)?;
+    }
     let formula = instance.to_string();
-    Line {
-        text: format!("{formula} by {reason}"),
+    let reason = format!("by {reason}");
+    // Count both stored strings and the full line, even for an implication suffix.
+    pool.reserve(
+        2 * (formula.len() + reason.len())
+            + 1
+            + observed.to_string().len()
+            + premises.iter().map(String::len).sum::<usize>(),
+    )?;
+    Ok(Line {
+        text: format!("{formula} {reason}"),
+        reason: Some(reason),
         observed,
         kind,
         formula,
         premises,
-    }
+    })
 }
 
 fn requested<'a>(
+    pool: &mut Pool,
     task: &Task<'_, 'a>,
     names: &Names<'a>,
     event: &str,
     index: usize,
     fuel: &mut usize,
-) -> Option<Line> {
+) -> Result<Option<Line>> {
     let prefix = task.scope;
-    let (id, args) = names.binding(prefix, event)?;
+    let Some((id, args)) = names.binding(prefix, event) else {
+        return Ok(None);
+    };
     let rule = &prefix.rules[id];
-    let instance = prefix.instance(rule, &args, fuel)?;
+    let Some(instance) = prefix.instance(rule, &args, fuel) else {
+        return Ok(None);
+    };
     let seen = json!({"event":index,"rule":rule.name,
         "arguments":args.iter().map(ToString::to_string).collect::<Vec<_>>()});
     let reason = Term {
@@ -80,112 +106,79 @@ fn requested<'a>(
         args: Some(args),
     }
     .to_string();
-    Some(application(
-        &instance,
-        task.goal,
-        reason,
-        seen,
-        "application",
-    ))
+    application(pool, &instance, task.goal, reason, seen, "application").map(Some)
 }
 
 fn candidates<'a>(
+    pool: &mut Pool,
     task: &Task<'_, 'a>,
     names: &Names<'a>,
     events: &[String],
     trace: &Trace,
-) -> Vec<Line> {
+) -> Result<(Vec<Line>, bool, bool)> {
     let goal = task.goal;
     let mut lines = vec![];
     for fact in task.facts {
         if fact.atom().is_none() && fact != goal {
             lines.push(application(
+                pool,
                 fact,
                 goal,
                 fact.to_string(),
                 Value::Null,
                 "local",
-            ));
+            )?);
         }
     }
     for rule in &task.scope.rules {
         if rule.params.is_empty() {
             lines.push(application(
+                pool,
                 &rule.statement,
                 goal,
                 format!("{}()", rule.name),
                 Value::Null,
                 "ground_rule",
-            ));
+            )?);
         }
     }
     let mut fuel = 65536;
+    let mut skipped = false;
+    let mut limited = false;
     for (i, event) in events.iter().enumerate() {
         if !event.starts_with("requested ") {
             continue;
         }
         let step = trace.start("steps_instance", json!({"event":i}));
-        if let Some(line) = requested(task, names, event, i, &mut fuel) {
+        if fuel == 0 {
+            step.finish("limit", json!({"remaining_nodes":0}));
+            limited = true;
+            break;
+        }
+        if let Some(line) = requested(pool, task, names, event, i, &mut fuel)? {
             step.finish("linked", line.observed.clone());
             lines.push(line);
         } else {
+            skipped = true;
+            limited |= fuel == 0;
             step.finish("skipped", json!({"remaining_nodes":fuel}));
         }
-        if fuel == 0 {
-            break;
-        }
     }
-    lines
+    Ok((lines, skipped, limited))
 }
 
-fn derive(
-    mut todo: Vec<Line>,
-    mut known: BTreeSet<String>,
-    goal: &str,
-    trace: &Trace,
-) -> Option<Vec<Line>> {
-    let mut made = vec![];
-    let mut budget = 65536usize;
-    while !known.contains(goal) {
-        let mut deferred = vec![];
-        let before = made.len();
-        for line in todo {
-            budget = budget.checked_sub(1)?;
-            if known.contains(&line.formula) {
-                continue;
-            }
-            let missing = line.premises.iter().find(|p| !known.contains(*p));
-            let step = trace.start(
-                "steps_apply",
-                json!({"event":line.observed["event"],"kind":line.kind}),
-            );
-            if let Some(p) = missing {
-                step.finish("deferred", json!({"missing":p}));
-                deferred.push(line);
-            } else {
-                step.finish("derived", json!({"premises":line.premises}));
-                known.insert(line.formula.clone());
-                made.push(line);
-                if known.contains(goal) {
-                    break;
-                }
-            }
-        }
-        if before == made.len() {
-            return None;
-        }
-        todo = deferred;
+type Result<T> = std::result::Result<T, String>;
+
+struct Work(usize);
+
+impl Work {
+    fn spend(&mut self, amount: usize) -> Result<()> {
+        self.0 = self
+            .0
+            .checked_sub(amount)
+            .ok_or("The writer reached its equality work limit")?;
+        Ok(())
     }
-    let mut need = BTreeSet::from([goal.to_owned()]);
-    let mut selected = vec![];
-    for line in made.into_iter().rev() {
-        if need.remove(&line.formula) {
-            need.extend(line.premises.iter().cloned());
-            selected.push(line);
-        }
-    }
-    selected.reverse();
-    Some(selected)
 }
 
 pub(super) fn plan<'a>(
@@ -193,12 +186,35 @@ pub(super) fn plan<'a>(
     names: &Names<'a>,
     events: &[String],
     trace: &Trace,
-) -> Option<Vec<Line>> {
+) -> Result<Vec<Line>> {
+    let mut pool = Pool::default();
     let mut known: BTreeSet<_> = task.facts.iter().map(ToString::to_string).collect();
     if let Some(h) = task.opening {
         known.insert(h.to_string());
     }
+    for atom in task
+        .facts
+        .iter()
+        .filter_map(Formula::atom)
+        .chain(task.opening)
+        .chain(task.goal.atom())
+    {
+        pool.record(atom)?;
+    }
     let goal = task.goal.to_string();
-    let available = candidates(task, names, events, trace);
-    derive(available, known, &goal, trace)
+    let (available, skipped, limited) = candidates(&mut pool, task, names, events, trace)?;
+    Proof::new(known, trace)
+        .derive(available, &pool, &goal)
+        .map_err(|mut e| {
+            if events.iter().any(|e| e.starts_with("truncated ")) {
+                e.push_str(" Z3 observations were cut short. Some instances may be missing.");
+            }
+            if limited {
+                e.push_str(" The writer reached its rule specialization limit.");
+            }
+            if skipped {
+                e.push_str(" Some Z3 requests could not be linked to typed rule instances.");
+            }
+            e
+        })
 }

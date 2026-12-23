@@ -111,8 +111,8 @@ impl<'a> Reader<'a> {
         }
     }
 
-    // Return the beginning of the consequent as well, for Studio's goal span.
-    fn formula(&mut self, depth: usize) -> Result<(Formula<'a>, usize)> {
+    // Keep the consequent start and first atom end for query origins.
+    fn formula(&mut self, depth: usize) -> Result<(Formula<'a>, usize, usize)> {
         if depth >= 40 {
             return fail(
                 "unsupported",
@@ -122,12 +122,13 @@ impl<'a> Reader<'a> {
         }
         let start = self.here().start;
         let head = self.atom()?;
+        let head_end = self.through(start).end;
         if !self.eat("implies") {
-            return Ok((Formula::Atomic(head), start));
+            return Ok((Formula::Atomic(head), start, head_end));
         }
         let at = self.here().start;
         let tail = if self.eat("(") {
-            let (nested, _) = self.formula(depth + 1)?;
+            let (nested, ..) = self.formula(depth + 1)?;
             self.expect(")")?;
             nested
         } else {
@@ -140,7 +141,7 @@ impl<'a> Reader<'a> {
                 "Put parentheses around the remaining implication",
             );
         }
-        Ok((Formula::Implies(head, Box::new(tail)), at))
+        Ok((Formula::Implies(head, Box::new(tail)), at, head_end))
     }
 
     fn parameter(&mut self) -> Result<Parameter<'a>> {
@@ -176,7 +177,7 @@ impl<'a> Reader<'a> {
             );
         }
         let formula = self.here().start;
-        let (statement, conclusion_start) = self.formula(0)?;
+        let (statement, conclusion_start, head_end) = self.formula(0)?;
         if self.current() != "}" {
             return fail(
                 "unsupported",
@@ -191,6 +192,7 @@ impl<'a> Reader<'a> {
             params,
             statement,
             conclusion_span: conclusion_start..statement_span.end,
+            head_span: formula..head_end,
             statement_span,
             span: self.through(start),
         })
@@ -218,9 +220,9 @@ impl<'a> Reader<'a> {
                 );
             }
             _ => {
-                let (written, _) = self.formula(0)?;
+                let (written, ..) = self.formula(0)?;
                 self.expect("by")?;
-                let (reason, _) = self.formula(0)?;
+                let (reason, ..) = self.formula(0)?;
                 Line::By(written, reason)
             }
         };

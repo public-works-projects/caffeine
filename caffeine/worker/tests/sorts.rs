@@ -271,3 +271,21 @@ fn steps_writer_uses_fresh_processes_and_keeps_observed_argument_order() {
         "{reply}"
     );
 }
+
+#[test]
+#[ignore = "requires native discovery build ID"]
+fn steps_equality_keeps_congruence_out_of_replay() {
+    for (source, count) in [
+        (include_str!("../../examples/steps/symmetry.open.caf"), 2),
+        (include_str!("../../examples/steps/oneToOne.open.caf"), 6),
+        (include_str!("../../examples/steps/transport.open.caf"), 4),
+    ] {
+        let raw = caffeine_front::service::suggest_steps_source(source, |script| {
+            Ok(observe(script.strip_prefix("; caffeine-close\n").unwrap()))
+        });
+        let reply: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(reply["checked"], false);
+        assert!(reply["proposal"].is_string(), "{reply}");
+        assert_eq!(reply["lines"].as_array().unwrap().len(), count, "{reply}");
+    }
+}

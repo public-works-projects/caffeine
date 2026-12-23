@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use write::Line;
 
 struct Task<'p, 'a> {
+    source: &'p str,
     scope: &'p Prefix<'a>,
     facts: &'p [Formula<'a>],
     opening: Option<&'p Atom<'a>>,
@@ -34,7 +35,7 @@ pub fn suggest_steps_source(
         submitted["error"]["column"] = json!(left.rsplit('\n').next().unwrap().chars().count() + 1);
     }
     let mut reply = json!({
-        "checker":"steps","checked":submitted["checked"],"status":submitted["status"],
+        "checker":"steps","can_suggest":submitted["can_suggest"],"checked":submitted["checked"],"status":submitted["status"],
         "diagnostic":submitted["error"],"proposal":null,"edit":null,"lines":[],
         "solver_failed":false,"error":null,"cases":[]
     });
@@ -73,6 +74,7 @@ fn complete(
         _ => None,
     };
     let task = Task {
+        source,
         scope: prefix,
         facts: &prefix.facts,
         opening,
@@ -114,8 +116,7 @@ fn search(
 ) -> Result<Vec<Line>, String> {
     let step = trace.start("steps_query", json!({"goal":task.goal.to_string()}));
     let names = query::Names::new(task.scope);
-    let script = names.script(task);
-    page["smt"] = json!(script);
+    let script = names.script(task, page);
     page["goal"] = json!(task.goal.to_string());
     page["facts"] = json!(
         task.opening
@@ -128,10 +129,12 @@ fn search(
     let obs = session::call_solver(script, page, solve, trace)?;
     observations(task, &names, &obs.events, page);
     let step = trace.start("steps_writer", json!({"events":obs.events.len()}));
-    let plan = write::plan(task, &names, &obs.events, trace);
-    let Some(lines) = plan else {
-        step.finish("open", Value::Null);
-        return Err("No complete Steps derivation was found from the available instances".into());
+    let lines = match write::plan(task, &names, &obs.events, trace) {
+        Ok(lines) => lines,
+        Err(why) => {
+            step.finish("open", json!({"reason":why}));
+            return Err(why);
+        }
     };
     step.finish("derived", json!({"applications":lines.len()}));
     Ok(lines)
