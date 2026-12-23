@@ -18,6 +18,8 @@ enum Shape {
 
 #[derive(Default)]
 pub(super) struct Pool {
+    pub(super) structural: Vec<super::Line>,
+    pub(super) demands: std::collections::BTreeSet<String>,
     retained: usize,
     ids: BTreeMap<String, usize>,
     nodes: Vec<Node>,

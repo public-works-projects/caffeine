@@ -19,6 +19,12 @@ fn parameters(spec: &Spec) -> Vec<Value> {
 impl Program<'_> {
     fn fact(&self, proof: &Proof, fact: &Fact) -> Value {
         let (kind, reason, inputs) = match &fact.origin {
+            Origin::Part { ordinal, source } => {
+                let parent = &proof.facts[*source];
+                return json!({"formula":fact.formula.to_string(), "span":range(&fact.span),
+                    "reason_kind":"conjunct","reason":format!("part {}",ordinal+1),
+                    "part":ordinal,"inputs":[input("conjunction",&parent.span)]});
+            }
             Origin::Assume => ("assume", "assume".to_owned(), vec![]),
             Origin::Refl => ("reflexivity", "refl".to_owned(), vec![]),
             Origin::Application { reason, premises } => {
@@ -44,8 +50,15 @@ impl Program<'_> {
                 ],
             ),
         };
+        let witnesses = match &fact.origin {
+            Origin::Application { premises, .. } | Origin::Implication { premises, .. } => premises
+                .iter()
+                .map(|&i| proof.facts[i].formula.to_string())
+                .collect::<Vec<_>>(),
+            _ => vec![],
+        };
         json!({"formula":fact.formula.to_string(), "span":range(&fact.span),
-            "reason_kind":kind,"reason":reason, "inputs":inputs})
+            "reason_kind":kind,"reason":reason, "inputs":inputs,"witnesses":witnesses})
     }
 
     fn scope(&self, source: &str, offset: usize) -> Option<Value> {
@@ -56,12 +69,17 @@ impl Program<'_> {
                     && !self.book.admitted.contains_key(p.name))
         })?;
         let spec = &self.book.specs[proof.name];
-        let facts = proof
-            .facts
-            .iter()
-            .take_while(|f| f.span.end <= offset)
-            .map(|f| self.fact(proof, f))
-            .collect::<Vec<_>>();
+        let visible = &proof.facts[..proof.facts.partition_point(|f| f.span.end <= offset)];
+        let mut facts = vec![];
+        let mut conjunctions = vec![];
+        for fact in visible {
+            let row = self.fact(proof, fact);
+            if matches!(fact.formula, crate::syntax::Formula::And(_)) {
+                conjunctions.push(row);
+            } else {
+                facts.push(row);
+            }
+        }
         let closed = self.book.admitted.contains_key(proof.name)
             && proof.close.as_ref().is_some_and(|s| s.end <= offset);
         let (goal, goal_span) = if closed {
@@ -77,8 +95,26 @@ impl Program<'_> {
                 Some(range(&spec.conclusion_span)),
             )
         };
+        let target = if visible.is_empty() {
+            &spec.statement
+        } else {
+            spec.goal()
+        };
+        let goals =
+            target
+                .parts()
+                .iter()
+                .filter(|_| !closed)
+                .map(|g| {
+                    let used = crate::structural::support(visible, g);
+                    let witnesses = used.iter().flatten().map(|&i|json!({
+                "formula":visible[i].formula.to_string(),"span":range(&visible[i].span)
+            })).collect::<Vec<_>>();
+                    json!({"formula":g.to_string(),"met":used.is_some(),"witnesses":witnesses})
+                })
+                .collect::<Vec<_>>();
         Some(
-            json!({"spec":proof.name,"span":range(&proof.span),"parameters":parameters(spec),
+            json!({"spec":proof.name,"goals":goals,"conjunctions":conjunctions,"span":range(&proof.span),"parameters":parameters(spec),
             "spec_span":range(&spec.span),"statement_span":range(&spec.statement_span),
             "goal":goal,"goal_span":goal_span,"facts":facts}),
         )

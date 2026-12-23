@@ -126,6 +126,9 @@ impl<'a> Proof<'a> {
                     .map(|p| (l, p))
             })
         {
+            if line.kind == "structural" {
+                return format!("{message} Missing support for {p}.");
+            }
             let rule = line
                 .reason
                 .as_deref()
@@ -148,7 +151,9 @@ impl<'a> Proof<'a> {
         for line in self.made.into_iter().rev() {
             if need.remove(&line.formula) {
                 need.extend(line.premises.iter().cloned());
-                selected.push(line);
+                if line.kind != "structural" {
+                    selected.push(line);
+                }
             }
         }
         selected.reverse();

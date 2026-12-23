@@ -70,13 +70,19 @@ fn extract(mut program: Program<'_>, insert: usize, needs_close: bool) -> Option
         .filter(|s| book.admitted.contains_key(s.name))
         .collect();
     rules.sort_by_key(|s| s.span.start);
+    let assumption = proof
+        .facts
+        .first()
+        .filter(|f| matches!(f.origin, Origin::Assume))
+        .map(|f| f.span.clone());
     let (facts, fact_origins) = proof
         .facts
         .into_iter()
+        .filter(|f| !matches!(f.formula, Formula::And(_)))
         .map(|fact| {
             let origin = FactOrigin {
-                span: fact.span,
-                assumption: matches!(fact.origin, Origin::Assume),
+                span: fact.span.clone(),
+                assumption: assumption.as_ref() == Some(&fact.span),
             };
             (fact.formula, origin)
         })

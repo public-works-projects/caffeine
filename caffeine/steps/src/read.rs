@@ -111,29 +111,69 @@ impl<'a> Reader<'a> {
         }
     }
 
-    // Keep the consequent start and first atom end for query origins.
-    fn formula(&mut self, depth: usize) -> Result<(Formula<'a>, usize, usize)> {
+    fn conjunction(&mut self, depth: usize) -> Result<Formula<'a>> {
+        let mut parts = vec![];
+        loop {
+            if self.eat("(") {
+                let part = self.formula(depth + 1)?;
+                self.expect(")")?;
+                match part {
+                    Formula::And(v) => parts.extend(v),
+                    other => parts.push(other),
+                }
+            } else {
+                parts.push(Formula::Atomic(self.atom()?));
+            }
+            if !self.eat("and") {
+                break;
+            }
+        }
+        Ok(if parts.len() == 1 {
+            parts.pop().unwrap()
+        } else {
+            Formula::And(parts)
+        })
+    }
+
+    fn disjunction(&mut self, depth: usize) -> Result<Formula<'a>> {
+        let first = self.conjunction(depth)?;
+        if !self.eat("or") {
+            return Ok(first);
+        }
+        let mut parts = vec![first];
+        loop {
+            parts.push(self.conjunction(depth)?);
+            if !self.eat("or") {
+                break;
+            }
+        }
+        Ok(Formula::Or(parts))
+    }
+
+    // Conjunction and disjunction bind more tightly than implication. Retain grouped
+    // source ranges for both the condition and the denied goal.
+    fn formula(&mut self, depth: usize) -> Result<Formula<'a>> {
         if depth >= 40 {
             return fail(
                 "unsupported",
                 self.here(),
-                "Steps implication nesting limit exceeded",
+                "Steps formula nesting limit exceeded",
             );
         }
         let start = self.here().start;
-        let head = self.atom()?;
+        let head = self.disjunction(depth)?;
         let head_end = self.through(start).end;
         if !self.eat("implies") {
-            return Ok((Formula::Atomic(head), start, head_end));
+            return Ok(head);
         }
-        let at = self.here().start;
-        let tail = if self.eat("(") {
-            let (nested, ..) = self.formula(depth + 1)?;
-            self.expect(")")?;
-            nested
-        } else {
-            Formula::Atomic(self.atom()?)
-        };
+        if !head.condition() {
+            return fail(
+                "unsupported",
+                start..head_end,
+                "Steps does not accept an implication inside a condition",
+            );
+        }
+        let tail = self.disjunction(depth)?;
         if self.current() == "implies" {
             return fail(
                 "unsupported",
@@ -141,7 +181,31 @@ impl<'a> Reader<'a> {
                 "Put parentheses around the remaining implication",
             );
         }
-        Ok((Formula::Implies(head, Box::new(tail)), at, head_end))
+        Ok(Formula::Implies(Box::new(head), Box::new(tail)))
+    }
+
+    // The shallowest implication of a root implication is unique. Strip
+    // just its enclosing parentheses, keeping groups belonging to each side.
+    fn sides(&self, first: usize, statement: &Formula, span: &Span) -> (Span, Span) {
+        if !matches!(statement, Formula::Implies(..)) {
+            return (span.clone(), span.clone());
+        }
+        let tokens = &self.tokens[first..self.index];
+        let mut depth = 0;
+        let mut best = (usize::MAX, 0);
+        for (i, t) in tokens.iter().enumerate() {
+            match &self.source[t.clone()] {
+                "(" => depth += 1,
+                ")" => depth -= 1,
+                "implies" if depth < best.0 => best = (depth, i),
+                _ => {}
+            }
+        }
+        let (outer, i) = best;
+        (
+            tokens[outer].start..tokens[i - 1].end,
+            tokens[i + 1].start..tokens[tokens.len() - 1 - outer].end,
+        )
     }
 
     fn parameter(&mut self) -> Result<Parameter<'a>> {
@@ -177,22 +241,20 @@ impl<'a> Reader<'a> {
             );
         }
         let formula = self.here().start;
-        let (statement, conclusion_start, head_end) = self.formula(0)?;
+        let first = self.index;
+        let statement = self.formula(0)?;
         if self.current() != "}" {
-            return fail(
-                "unsupported",
-                self.here(),
-                "Steps expects one formula with atomic conditions",
-            );
+            return fail("unsupported", self.here(), "Steps expects one formula");
         }
         let statement_span = self.through(formula);
+        let (head_span, conclusion_span) = self.sides(first, &statement, &statement_span);
         self.expect("}")?;
         Ok(Spec {
             name,
             params,
             statement,
-            conclusion_span: conclusion_start..statement_span.end,
-            head_span: formula..head_end,
+            conclusion_span,
+            head_span,
             statement_span,
             span: self.through(start),
         })
@@ -210,7 +272,7 @@ impl<'a> Reader<'a> {
             }
             "assume" => {
                 self.expect("assume")?;
-                Line::Assume(self.atom()?)
+                Line::Assume(self.disjunction(0)?)
             }
             "use" | "allow" | "show" | "arith" | "match" | "cases" | "if" | "induction" => {
                 return fail(
@@ -220,9 +282,9 @@ impl<'a> Reader<'a> {
                 );
             }
             _ => {
-                let (written, ..) = self.formula(0)?;
+                let written = self.formula(0)?;
                 self.expect("by")?;
-                let (reason, ..) = self.formula(0)?;
+                let reason = self.formula(0)?;
                 Line::By(written, reason)
             }
         };

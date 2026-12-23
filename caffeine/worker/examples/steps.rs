@@ -31,6 +31,12 @@ fn main() {
 
 #[cfg(target_os = "emscripten")]
 fn additional(twice: &str) {
+    let parts = suggest(include_str!("../../examples/steps/parts.open.caf"));
+    assert_eq!(
+        parts["proposal"],
+        include_str!("../../examples/steps/parts.caf"),
+        "{parts}"
+    );
     equality();
     let both = include_str!("../../examples/steps/both.caf");
     let empty = format!(
