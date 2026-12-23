@@ -2,8 +2,47 @@
 //! Only exact aliases can return as source terms. No worker text is pasted.
 use super::Task;
 use caffeine_discovery::SExpr;
-use caffeine_steps::inspection::{Atom, Formula, Parameter, Prefix, Term};
-use std::collections::BTreeMap;
+use caffeine_steps::inspection::{Atom, Formula, Parameter, Prefix, Spec, Term};
+use serde_json::{Value, json};
+use std::{collections::BTreeMap, ops::Range};
+
+// Record the source range at the only point that emits an assertion.
+// Neither the order of rules nor the spelling of a fact identifies a row.
+#[derive(Default)]
+struct Query {
+    smt: String,
+    display: String,
+    origins: Vec<String>,
+    spans: Vec<Range<usize>>,
+    declarations: Vec<String>,
+}
+
+impl Query {
+    fn assert(&mut self, body: String, why: String, span: &Range<usize>) {
+        self.smt += &format!("(assert {body})\n");
+        self.origins.push(why);
+        self.spans.push(span.clone());
+    }
+
+    fn statement(&mut self, spec: &Spec) {
+        let args = spec
+            .params
+            .iter()
+            .map(|p| format!("{}: {}", p.name, p.sort))
+            .collect::<Vec<_>>()
+            .join(", ");
+        self.display += &format!("spec {}({args}) {{ {} }}\n", spec.name, spec.statement);
+    }
+
+    fn finish(self, page: &mut Value) -> String {
+        page["query"] = json!(self.display);
+        page["origins"] = json!(self.origins);
+        page["origin_spans"] = json!(self.spans);
+        page["declaration_origins"] = json!(self.declarations);
+        page["smt"] = json!(self.smt);
+        self.smt
+    }
+}
 
 pub(super) struct Names<'a> {
     symbols: BTreeMap<&'a str, String>,
@@ -67,21 +106,30 @@ impl<'a> Names<'a> {
         }
     }
 
-    pub fn script(&self, task: &Task) -> String {
-        let prefix = task.scope;
-        let mut out = String::from("; caffeine-close\n; rlimit 1000000\n");
-        for sort in self.sorts.values() {
-            out += &format!("(declare-sort {sort} 0)\n");
+    fn signature(&self, prefix: &Prefix, query: &mut Query) {
+        for sort in prefix.sorts() {
+            let wire = &self.sorts[sort];
+            query.smt += &format!("(declare-sort {wire} 0)\n");
+            query.display += &format!("sort {sort}\n");
+            query.declarations.push(format!("Sort {sort} · {wire}"));
         }
         for (name, inputs, output) in prefix.symbols() {
             let args: Vec<_> = inputs.iter().map(|s| self.sorts[s].as_str()).collect();
             let result = output.map_or("Bool", |s| &self.sorts[s]);
-            out += &format!(
-                "(declare-fun {} ({}) {result})\n",
-                self.symbols[name],
-                args.join(" ")
-            );
+            let id = &self.symbols[name];
+            query.smt += &format!("(declare-fun {id} ({}) {result})\n", args.join(" "));
+            let signature = format!("{name}({})", inputs.join(", "));
+            query.display += &match output {
+                Some(sort) => format!("function {signature} -> {sort}\n"),
+                None => format!("predicate {signature}\n"),
+            };
+            query
+                .declarations
+                .push(format!("Signature of {name} · {id}"));
         }
+    }
+
+    fn rules(&self, prefix: &Prefix, query: &mut Query) {
         for (i, rule) in prefix.rules.iter().enumerate() {
             let vars = binders(&rule.params);
             let mut body = self.formula(&rule.statement, &vars);
@@ -93,19 +141,66 @@ impl<'a> Names<'a> {
                     .collect();
                 body = format!("(forall ({}) (! {body} :qid r{i}))", decls.join(" "));
             }
-            out += &format!("(assert {body})\n");
+            let kind = if prefix.postulates.contains(rule.name) {
+                query.display += "postulate ";
+                "Postulate"
+            } else {
+                query.display += "// Proved earlier\n";
+                "Proved spec"
+            };
+            query.statement(rule);
+            query.assert(body, format!("{kind} {}", rule.name), &rule.statement_span);
         }
-        let vars = binders(&prefix.target.params);
-        for p in &prefix.target.params {
-            out += &format!("(declare-const {} {})\n", vars[p.name], self.sorts[p.sort]);
+    }
+
+    pub fn script(&self, task: &Task, page: &mut Value) -> String {
+        let prefix = task.scope;
+        let target = &prefix.target;
+        let mut q = Query::default();
+        q.smt += "; caffeine-close\n; rlimit 1000000\n";
+        self.signature(prefix, &mut q);
+        q.display += "\n";
+        self.rules(prefix, &mut q);
+        let vars = binders(&target.params);
+        for p in &target.params {
+            let wire = &vars[p.name];
+            q.smt += &format!("(declare-const {wire} {})\n", self.sorts[p.sort]);
+            q.declarations
+                .push(format!("Parameter {} of sort {} · {wire}", p.name, p.sort));
         }
+        q.display += "\n";
+        q.statement(target);
+        q.display += &format!("proof {} {{\n", target.name);
         if let Some(h) = task.opening {
-            out += &format!("(assert {})\n", self.atom(h, &vars));
+            q.display += &format!("    assume {h} // From the outer condition\n");
+            q.assert(
+                self.atom(h, &vars),
+                format!("Outer condition of {}", target.name),
+                &target.head_span,
+            );
         }
-        for fact in task.facts {
-            out += &format!("(assert {})\n", self.formula(fact, &vars));
+        for (i, fact) in task.facts.iter().enumerate() {
+            let origin = &prefix.fact_origins[i];
+            let span = &origin.span;
+            let line = &task.source[span.clone()];
+            let kind = if origin.assumption {
+                "Assumption"
+            } else {
+                "Checked fact"
+            };
+            q.display += &format!("    {line}\n");
+            q.assert(self.formula(fact, &vars), format!("{kind} · {fact}"), span);
         }
-        out + &format!("(assert (not {}))\n", self.formula(task.goal, &vars))
+        q.display += &format!(
+            "    // Z3 tests the denial of {}\n    close\n}}\n",
+            task.goal
+        );
+        q.assert(
+            format!("(not {})", self.formula(task.goal, &vars)),
+            format!("Denied goal of {} · {}", target.name, task.goal),
+            &target.conclusion_span,
+        );
+        q.finish(page)
     }
 
     fn decode(&self, prefix: &Prefix<'a>, expr: &SExpr, depth: usize) -> Option<Term<'a>> {

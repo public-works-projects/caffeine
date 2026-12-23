@@ -1,15 +1,22 @@
 //! Read-only projection at an unfinished proof's insertion point. Discovery
 //! cannot extend the book. Any proposed text must go through check_source.
 pub use crate::syntax::{Atom, Formula, Parameter, Spec, Term};
-use crate::{check::Signature, program::Program};
+use crate::{check::Signature, program::Program, replay::Origin};
 use serde_json::Value;
 use std::collections::BTreeMap;
+
+pub struct FactOrigin {
+    pub span: crate::Span,
+    pub assumption: bool,
+}
 
 pub struct Prefix<'a> {
     signature: Signature<'a>,
     pub target: Spec<'a>,
     pub rules: Vec<Spec<'a>>,
     pub facts: Vec<Formula<'a>>,
+    pub fact_origins: Vec<FactOrigin>,
+    pub postulates: std::collections::BTreeSet<&'a str>,
     pub insert: usize,
     pub needs_close: bool,
 }
@@ -20,22 +27,41 @@ pub fn inspect(source: &str) -> (Value, Option<Prefix<'_>>) {
     let mut program = Program::default();
     let error = program.run(source).err();
     let offset = error.as_ref().map_or(source.len(), |e| e.span.start);
-    let token = error.as_ref().map(|e| &source[e.span.clone()]);
+    let repair = program.repair(source, error.as_ref());
     let report = program.report(source, offset, error);
-    let prefix = match token {
-        Some("close" | "}") if report["status"] == "open" => {
-            extract(program, offset, token == Some("}"))
+    (
+        report,
+        repair.and_then(|needs_close| extract(program, offset, needs_close)),
+    )
+}
+
+impl Program<'_> {
+    /// The submitted document has one eligible insertion point regardless
+    /// of cursor position. The bool tells the writer to supply close.
+    pub(crate) fn repair(&self, source: &str, error: Option<&crate::Diagnostic>) -> Option<bool> {
+        let error = error?;
+        let proof = self.proofs.last()?;
+        if error.status != "open"
+            || proof.close.is_some()
+            || !proof.span.contains(&error.span.start)
+        {
+            return None;
         }
-        _ => None,
-    };
-    (report, prefix)
+        match source.get(error.span.clone())? {
+            "close" => {
+                // An open close stops replay before the reader checks the brace.
+                // Inserting facts cannot repair a missing brace or a later line.
+                let tail = source.get(error.span.end..proof.span.end)?;
+                (crate::read::Reader::new(tail).ok()?.current() == "}").then_some(false)
+            }
+            "}" => Some(true),
+            _ => None,
+        }
+    }
 }
 
 fn extract(mut program: Program<'_>, insert: usize, needs_close: bool) -> Option<Prefix<'_>> {
     let proof = program.proofs.pop()?;
-    if proof.close.is_some() || !proof.span.contains(&insert) {
-        return None;
-    }
     let mut book = program.book;
     let target = book.specs.remove(proof.name)?;
     let mut rules: Vec<_> = book
@@ -44,11 +70,24 @@ fn extract(mut program: Program<'_>, insert: usize, needs_close: bool) -> Option
         .filter(|s| book.admitted.contains_key(s.name))
         .collect();
     rules.sort_by_key(|s| s.span.start);
+    let (facts, fact_origins) = proof
+        .facts
+        .into_iter()
+        .map(|fact| {
+            let origin = FactOrigin {
+                span: fact.span,
+                assumption: matches!(fact.origin, Origin::Assume),
+            };
+            (fact.formula, origin)
+        })
+        .unzip();
     Some(Prefix {
         signature: book.signature,
         target,
         rules,
-        facts: proof.facts.into_iter().map(|f| f.formula).collect(),
+        postulates: program.postulates.into_keys().collect(),
+        facts,
+        fact_origins,
         insert,
         needs_close,
     })

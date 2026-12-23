@@ -10,6 +10,7 @@ use std::collections::BTreeSet;
 pub(super) struct Line {
     pub text: String,
     observed: Value,
+    reason: Option<String>,
     kind: &'static str,
     formula: String,
     premises: Vec<String>,
@@ -25,6 +26,7 @@ impl Line {
         Self {
             text,
             observed: Value::Null,
+            reason: None,
             kind,
             formula,
             premises: vec![],
@@ -32,7 +34,7 @@ impl Line {
     }
 
     pub fn report(&self) -> Value {
-        json!({"text":self.text,"observed":self.observed,
+        json!({"text":self.text,"observed":self.observed,"reason":self.reason,
             "constructed":{"kind":self.kind,"formula":self.formula,"premises":self.premises}})
     }
 }
@@ -53,8 +55,10 @@ fn application(
         instance = tail;
     }
     let formula = instance.to_string();
+    let reason = format!("by {reason}");
     Line {
-        text: format!("{formula} by {reason}"),
+        text: format!("{formula} {reason}"),
+        reason: Some(reason),
         observed,
         kind,
         formula,

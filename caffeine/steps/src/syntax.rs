@@ -76,6 +76,7 @@ pub struct Spec<'a> {
     pub params: Vec<Parameter<'a>>,
     pub statement: Formula<'a>,
     pub span: Span,
+    pub head_span: Span,
     pub statement_span: Span,
     pub conclusion_span: Span,
 }

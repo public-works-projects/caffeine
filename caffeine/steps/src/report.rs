@@ -100,9 +100,10 @@ impl Program<'_> {
             }
         }
         let status = error.as_ref().map_or("checked", |e| e.status);
+        let can_suggest = self.repair(source, error.as_ref()).is_some();
         let diagnostic = error.map(|e| json!({"message":e.message,"span":range(&e.span)}));
         json!({
-            "checker":"steps", "status":status, "checked":status == "checked",
+            "checker":"steps", "can_suggest":can_suggest, "status":status, "checked":status == "checked",
             "specs":proved, "postulates":self.postulates.keys().collect::<Vec<_>>(),
             "postulate_forms":self.postulates, "error": diagnostic,
             "scope":self.scope(source, offset),
