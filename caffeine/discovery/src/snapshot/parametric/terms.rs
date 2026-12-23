@@ -10,7 +10,7 @@ use super::{
     sorts::{Sort, Sorts},
     symbol, term_symbol,
 };
-use crate::snapshot::{declarations::logical_rank, division, real};
+use crate::snapshot::{declarations::logical_rank, division, mixed, real};
 use caffeine_evidence::LIMIT;
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -151,6 +151,7 @@ impl<'a> Reader<'a> {
             RECOGNIZER | TESTER => Role::Tester(kind),
             _ => return logical(head, kind, &inputs, &args, result, raw),
         };
+        mixed::check_declared_name(head)?;
         real::check_declared_name(
             head,
             result == Sort::Named("Real") || inputs.contains(&Sort::Named("Real")),
@@ -195,6 +196,11 @@ fn logical<'a>(
     }
     let division = division::captured(head, kind)?.and_then(division::surface);
     let inputs = inputs.iter().map(ToString::to_string).collect::<Vec<_>>();
+    if let Some(rank) = mixed::captured(head, kind)? {
+        rank.check(&inputs, &sort)?;
+        let text = format!("{}({})", rank.surface, args.join(", "));
+        return Ok(Term { text, sort: result });
+    }
     if !logical_rank(head, &inputs, &sort)? {
         return Err(format!(
             "unsupported interpreted snapshot symbol '{head}' of kind {kind}"

@@ -1,4 +1,4 @@
-use super::super::{Quant, declarations::integer, division, name, real};
+use super::super::{Quant, declarations::integer, division, mixed, name, real};
 use super::{Binder, Expr, Head, Id, new_head, tokens::Tokens};
 
 impl Tokens<'_> {
@@ -52,7 +52,9 @@ impl Tokens<'_> {
 
     fn prefix(&mut self, scope: &[Binder]) -> Result<Expr, String> {
         let token = self.next()?;
-        if let Some(head) = division::source_head(token) {
+        if let Some(head) = division::source_head(token)
+            .or_else(|| mixed::by_source(token).map(|rank| rank.internal))
+        {
             self.need("(")?;
             return Ok(Expr::app(head, self.arguments(scope)?));
         }

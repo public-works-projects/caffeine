@@ -2,7 +2,7 @@ use super::{
     Binder, Expr, Head, Id, Quant,
     datatypes::{self, sort_reference},
     declarations::{Role, Signature, logical_rank},
-    division, real, term_symbol,
+    division, mixed, real, term_symbol,
 };
 use serde_json::{Map, Value};
 
@@ -119,6 +119,7 @@ fn application(
         RECOGNIZER | INDEXED_TESTER => Role::Tester(term_symbol(symbol)),
         _ => return interpreted(symbol, kind, inputs, sort, raw),
     };
+    mixed::check_declared_name(symbol)?;
     real::check_declared_name(symbol, sort == "Real" || inputs.iter().any(|s| s == "Real"))?;
     let name = match &role {
         Role::Tester(constructor) => datatypes::tester(constructor),
@@ -140,6 +141,10 @@ fn interpreted(
     raw: &[Value],
 ) -> Result<String, String> {
     let symbol = super::interpreted_head(symbol, kind)?;
+    if let Some(rank) = mixed::captured(symbol, kind)? {
+        rank.check(inputs, sort)?;
+        return Ok(rank.internal.into());
+    }
     real::require_kind(
         symbol,
         kind,

@@ -117,13 +117,7 @@ fn rejects_unsupported_real_forms_and_forged_ranks_in_all_capture_views() {
             [x.clone(), numeral("2")]
         ])),
         relation(json!(["app", "-", 520, "Real", [x.clone()]])),
-        relation(json!([
-            "app",
-            "to_real",
-            526,
-            "Real",
-            [node("1", "Int", vec![])]
-        ])),
+        relation(json!(["app", "to_real", 526, "Real", [numeral("1")]])),
         logic("<", vec![x, node("3", "Int", vec![])]),
     ];
     for fact in controls {

@@ -129,8 +129,10 @@ impl<'a> Catalog<'a> {
                 let [symbol, inputs, result] = array(row)? else {
                     return Err("invalid snapshot scheme".into());
                 };
+                let symbol = name(symbol)?;
+                crate::snapshot::mixed::check_declared_name(symbol)?;
                 catalog.schemes.insert(Rank {
-                    name: name(symbol)?,
+                    name: symbol,
                     role: Role::Function,
                     inputs: array(inputs)?
                         .iter()
