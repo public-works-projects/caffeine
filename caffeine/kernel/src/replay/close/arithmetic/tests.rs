@@ -379,7 +379,7 @@ fn a_suspended_refutation_cannot_resume_under_another_goal() {
 
 #[test]
 fn euclid_checks_both_operands_before_lowering_or_publishing() {
-    use crate::syntax::{EuclideanLaw, EuclideanStep};
+    use crate::syntax::{DivisionLaw, DivisionStep};
     let theory = theory();
     let scope = scope(&theory);
     let goal = lower(&scope, &bound("$int.ge", "x"));
@@ -399,8 +399,9 @@ fn euclid_checks_both_operands_before_lowering_or_publishing() {
             Err(UseError::Limit)
         ));
     }
-    let rule = A::Euclid(Box::new(EuclideanStep {
-        law: EuclideanLaw::Lower,
+    let rule = A::Division(Box::new(DivisionStep {
+        convention: crate::syntax::division::Convention::Euclid,
+        law: DivisionLaw::Lower,
         dividend: small,
         divisor: wide,
         guard: None,

@@ -57,6 +57,19 @@ fn rounded(source: &str, kind: &str) {
         .find(|item| item["index"] == origin["event"])
         .unwrap();
     assert_eq!(event["data"]["kind"], kind);
+    if kind == "integer_cut" {
+        let hnf = &event["data"]["hnf"];
+        assert_eq!(hnf["pre_floor"], "2/3");
+        assert_eq!(hnf["floor"], "0");
+        let inputs = hnf["premises"].as_array().unwrap();
+        assert_eq!(inputs.len(), 2);
+        assert_ne!(inputs[0]["row"], inputs[1]["row"]);
+        for input in inputs {
+            assert!(input["row"].as_u64().unwrap() < 2);
+            assert_eq!(input["direction"], "upper");
+            assert_eq!(input["coefficient"], "1/3");
+        }
+    }
     let proof = reply["proposal"].as_str().unwrap();
     assert!(proof.contains(" by round "));
     let checked: Value = serde_json::from_str(&check_source(proof)).unwrap();
@@ -89,6 +102,54 @@ fn limited() {
     println!("Retained all three snapshots after trace truncation");
 }
 
+#[cfg(target_os = "emscripten")]
+fn signed_values() {
+    // Literal evaluation needs no arithmetic event. Check the actual
+    // conditional sent to Z3 and replay the independently proposed rows.
+    let first = |text: &str| text.split_once("\n\n").unwrap().0.to_owned() + "\n";
+    let source = first(include_str!("../../examples/conventions.open.caf"));
+    let expected = first(include_str!("../../examples/conventions.caf"));
+    let reply: Value = serde_json::from_str(&caffeine_worker::suggest_source(&source)).unwrap();
+    assert_eq!(reply["checked"], false);
+    let page = &reply["cases"][0];
+    assert_eq!(page["solver_result"]["answer"], "unsat");
+    assert_eq!(page["arithmetic_origin"]["kind"], "source");
+    let parsed = page["snapshots"][0]["ordered"].as_str().unwrap();
+    assert!(parsed.contains("if 5 = 0 then divEuclid(-17, 5)"));
+    let proposal = reply["proposal"].as_str().unwrap();
+    assert_eq!(proposal, expected);
+    let proof: Value = serde_json::from_str(&check_source(proposal)).unwrap();
+    assert_eq!(proof["checked"], true);
+    println!("Independently replayed signed division");
+}
+
+#[cfg(target_os = "emscripten")]
+fn real_bounds() {
+    let source = include_str!("../../examples/real.open.caf");
+    let proof = include_str!("../../examples/real.caf");
+    for (input, answer) in [
+        (source.to_owned(), "unsat"),
+        (source.replace("x - y >", "x - y >="), "sat"),
+    ] {
+        let reply: Value = serde_json::from_str(&caffeine_worker::suggest_source(&input)).unwrap();
+        assert_eq!(reply["checked"], false);
+        let page = &reply["cases"][0];
+        assert_eq!(page["solver_result"]["answer"], answer);
+        assert!(
+            page["snapshots"][0]["ordered"]
+                .as_str()
+                .unwrap()
+                .contains("1.0")
+        );
+    }
+    let valid: Value = serde_json::from_str(&check_source(proof)).unwrap();
+    assert_eq!(valid["checked"], true);
+    let weakened = proof.replace("x - y >", "x - y >=");
+    let invalid: Value = serde_json::from_str(&check_source(&weakened)).unwrap();
+    assert_eq!(invalid["status"], "input-error");
+    println!("Independently replayed Real half-weights and rejected the weak premise");
+}
+
 fn main() {
     twice();
     #[cfg(target_os = "emscripten")]
@@ -108,6 +169,8 @@ fn main() {
             include_str!("../../examples/signed_divisor.caf"),
             1,
         );
+        signed_values();
+        real_bounds();
         limited();
         twice();
         assert!(caffeine_z3::solve("; caffeine-close\n(invalid").is_err());

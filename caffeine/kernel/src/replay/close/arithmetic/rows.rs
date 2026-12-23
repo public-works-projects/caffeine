@@ -14,7 +14,7 @@ impl Rows<'_> {
     // and anonymous facts have no source-level reference.
     pub(super) fn guard(&self, reference: &str, pos: Pos) -> Result<&Term, UseError> {
         let invalid =
-            || pos.error("Euclidean working needs a named public fact or an earlier whole use");
+            || pos.error("Division working needs a named public fact or an earlier whole use");
         if reference.len() > crate::core::EXPRESSION_NODES {
             return Err(UseError::Limit);
         }

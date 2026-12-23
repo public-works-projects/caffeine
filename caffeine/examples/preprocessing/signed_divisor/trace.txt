@@ -9,7 +9,7 @@ constant n: Int
 
 spec {
     d < 0
-    not n mod d < -1 * d
+    not remEuclid(n, d) < -1 * d
 
     show false
 }
@@ -23,7 +23,7 @@ constant n: Int
 
 spec {
     not d >= 0
-    d + n mod d >= 0
+    d + remEuclid(n, d) >= 0
 
     show false
 }
@@ -39,7 +39,7 @@ constant n: Int
 
 spec {
     not d >= 0
-    d + n mod d >= 0
+    d + remEuclid(n, d) >= 0
 
     show false
 }
@@ -48,4 +48,4 @@ spec {
 All facts unchanged since Asserted
 [Observations]
 Integer rewrite · (d < 0) → not((d >= 0))
-Linear conflict · 1 × ((((n mod d) + d) <= -1)), 1 × ((((n mod d) + d) >= 0))
+Linear conflict · 1 × (((d + remEuclid(n, d)) <= -1)), 1 × (((d + remEuclid(n, d)) >= 0))

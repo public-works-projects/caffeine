@@ -8,6 +8,8 @@ mod parametric;
 pub use parametric::display as display_parametric;
 mod parse;
 mod print;
+mod real;
+pub use real::closed_real_quotient;
 mod smt;
 #[cfg(test)]
 mod tests;
@@ -16,6 +18,16 @@ mod verify;
 pub use typed_smt::replay as replay_parametric;
 
 use serde_json::Value;
+
+// The pinned fork reports Z3_OP_ITE as "if" in the AST. SMT-LIB
+// spells it "ite". Only interpret this alias at the built-in kind.
+fn interpreted_head(head: &str, kind: u64) -> Result<&str, String> {
+    match (head, kind) {
+        ("if" | "ite", 260) => Ok("ite"),
+        ("if" | "ite", _) | (_, 260) => Err("invalid conditional symbol or kind".into()),
+        _ => Ok(head),
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Expr {
@@ -109,6 +121,12 @@ pub fn reopen(text: &str) -> Result<String, String> {
     smt::script(parse::read(text)?)
 }
 
+/// Whether exact SMT re-entry will encode some captured Real numeral as
+/// a division application in the parser, before assertion simplification.
+pub fn reopens_as_division(text: &str) -> bool {
+    parse::read(text).is_ok_and(|read| read.facts.iter().any(real::expands))
+}
+
 /// Report reversible solver spellings that needed an alias in the surface text.
 pub fn aliases(text: &str) -> Result<Vec<String>, String> {
     aliases::report(parse::read(text)?)
@@ -118,7 +136,7 @@ const ALIAS_PREFIX: &str = "__z3_symbol_";
 
 fn source_symbol(symbol: &str) -> String {
     if name(symbol)
-        && !matches!(symbol, "Bool" | "Int" | "ite")
+        && !matches!(symbol, "Bool" | "Int" | "Real" | "ite")
         && !symbol.starts_with(ALIAS_PREFIX)
         && !symbol.starts_with(datatypes::TESTER_PREFIX)
     {
@@ -178,6 +196,7 @@ fn name(text: &str) -> bool {
     let mut chars = text.chars();
     chars.next().is_some_and(|c| c == '_' || c.is_alphabetic())
         && chars.all(|c| c == '_' || c == '!' || c.is_alphanumeric())
+        && !division::reserved(text)
         && !matches!(
             text,
             "and"

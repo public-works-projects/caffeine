@@ -205,9 +205,10 @@ void on_arithmetic_conflict(ast_manager& owner, std::span<caffeine::arithmetic_r
 }
 
 void on_arithmetic_inference(ast_manager& owner, caffeine::inference_kind kind, expr const& conclusion,
-                             bool negated, std::span<caffeine::arithmetic_row const> rows) noexcept {
+                             bool negated, std::span<caffeine::arithmetic_row const> rows,
+                             caffeine::hnf_cut const* hnf) noexcept {
     record_arithmetic(owner, rows, [&](auto writer, auto source, auto const& ranges) {
-        return writer.inference(kind, conclusion, negated, rows, source, ranges);
+        return writer.inference(kind, conclusion, negated, rows, source, ranges, hnf);
     });
 }
 

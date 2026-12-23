@@ -90,11 +90,18 @@ void on_arithmetic_conflict(ast_manager&, std::span<caffeine::arithmetic_row con
 }
 
 void on_arithmetic_inference(ast_manager&, inference_kind kind, expr const& conclusion, bool negated,
-                             std::span<caffeine::arithmetic_row const> rows) noexcept {
+                             std::span<caffeine::arithmetic_row const> rows,
+                             caffeine::hnf_cut const* hnf) noexcept {
     try {
         caffeine::typed_events writer(current->context, 65536);
+        if (hnf) {
+            const auto base = writer.inference(kind, conclusion, negated, rows, "", {}, nullptr);
+            caffeine::typed_events at_limit(current->context, base.size());
+            if (at_limit.inference(kind, conclusion, negated, rows, "", {}, hnf) != base)
+                ++current->audit.failures;
+        }
         current->inferences.push_back({kind, rows.empty() ? std::string{} :
-            writer.inference(kind, conclusion, negated, rows, "", {})});
+            writer.inference(kind, conclusion, negated, rows, "", {}, hnf)});
     }
     catch (...) {
         ++current->audit.failures;

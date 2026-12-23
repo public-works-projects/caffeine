@@ -3,7 +3,10 @@ use serde_json::json;
 
 mod datatypes;
 mod division;
+#[path = "tests/real.rs"]
+mod real_cases;
 mod reopen;
+mod shadowing;
 
 fn node(name: &str, sort: &str, args: Vec<Value>) -> Value {
     let kind = match name {
@@ -139,7 +142,12 @@ fn arithmetic_and_ite_are_displayed_without_rewriting() {
     let nested = node("+", "Int", vec![sum, num("4")]);
     let ite = node("ite", "Int", vec![p(), nested, num("0")]);
     let raw = json!([logic("<", vec![num("17"), ite])]);
-    let text = run(raw);
+    let text = run(raw.clone());
+    let mut fork = raw;
+    fork[0][4][1][1] = json!("if");
+    assert_eq!(run(fork.clone()), text);
+    fork[0][4][1][2] = json!(265);
+    assert!(render(&fork.to_string()).is_err());
     assert!(text.contains("17 < (if P(a) then (1 + 2 + -3) + 4 else 0)"));
 }
 

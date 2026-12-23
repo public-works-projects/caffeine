@@ -1,0 +1,9 @@
+constant d: Int
+constant n: Int
+
+spec {
+    d < 0
+    not not (not d < (if d = 0 then remEuclid(n, d) else if d > 0 then remEuclid(n, d) else -1 * remEuclid(-1 * n, -1 * d)) or not (if d = 0 then remEuclid(n, d) else if d > 0 then remEuclid(n, d) else -1 * remEuclid(-1 * n, -1 * d)) <= 0)
+
+    show false
+}

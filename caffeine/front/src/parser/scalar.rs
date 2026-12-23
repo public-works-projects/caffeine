@@ -1,18 +1,30 @@
-use caffeine_kernel::syntax::{Decl, DeclKind, Expr, Pos};
+use caffeine_kernel::syntax::{Decl, DeclKind, Error, Expr, Pos, division};
+use caffeine_rational::{Budget, Error as RationalError, Rational};
 use std::collections::BTreeSet;
 
 #[derive(Default)]
 pub(super) struct Scalars {
     pub(super) int_used: bool,
+    pub(super) real_used: bool,
     pub(super) ite_used: bool,
     literals: BTreeSet<String>,
+    real_literals: BTreeSet<String>,
     operators: BTreeSet<&'static str>,
+    shared: BTreeSet<&'static str>,
+    negative_used: bool,
+    rational_spent: usize,
 }
+
+const LITERAL_WORK: usize = 1_000_000;
+const DOCUMENT_WORK: usize = 16_000_000;
 
 impl Scalars {
     pub(super) fn negative(&mut self, term: Expr) -> Expr {
-        let minus_one = self.number("-1");
-        self.operator("*", minus_one, term)
+        self.literals.insert("$int.-1".into());
+        self.register_operator("*");
+        self.shared.insert("mul");
+        self.negative_used = true;
+        Expr::App("$scalar.neg".into(), vec![term])
     }
 
     pub(super) fn number(&mut self, spelling: &str) -> Expr {
@@ -30,16 +42,73 @@ impl Scalars {
         Expr::Name(symbol)
     }
 
+    pub(super) fn division(&mut self, rank: &'static str) {
+        self.int_used = true;
+        self.operators.insert(rank);
+    }
+
     pub(super) fn operator(&mut self, symbol: &str, left: Expr, right: Expr) -> Expr {
-        Expr::App(self.register_operator(symbol).into(), vec![left, right])
+        let rank = self.register_operator(symbol);
+        let suffix = &rank["$int.".len()..];
+        self.shared.insert(suffix);
+        Expr::App(format!("$scalar.{suffix}"), vec![left, right])
+    }
+
+    pub(super) fn real_number(
+        &mut self,
+        spelling: &str,
+        negative: bool,
+        pos: Pos,
+    ) -> Result<Expr, Error> {
+        let canonical = self.rational_pair(spelling, negative, pos)?;
+        Ok(self.real_name(format!("$real.{canonical}")))
+    }
+
+    pub(super) fn real_name(&mut self, symbol: String) -> Expr {
+        self.real_used = true;
+        self.real_literals.insert(symbol.clone());
+        Expr::Name(symbol)
+    }
+
+    // RR-LITERAL. SMT-LIB Reals 2.7 [SMTLIBReals27], :values and :definition.
+    // Decimal and fraction source tokens share the exact coefficient representation.
+    pub(super) fn rational_pair(
+        &mut self,
+        spelling: &str,
+        negative: bool,
+        pos: Pos,
+    ) -> Result<String, Error> {
+        let rational = self.with_rational_budget(|work| {
+            Rational::parse(spelling, work).and_then(|value| {
+                if negative {
+                    value.negate(work)
+                } else {
+                    Ok(value)
+                }
+            })
+        });
+        rational.map(|value| value.to_string()).map_err(|err| {
+            pos.error(match err {
+                RationalError::Invalid => {
+                    "invalid rational literal; the denominator must be positive"
+                }
+                RationalError::Limit => "rational literal exceeds the size or work limit",
+            })
+        })
+    }
+
+    pub(super) fn with_rational_budget<T>(&mut self, action: impl FnOnce(&mut Budget) -> T) -> T {
+        let available = (DOCUMENT_WORK - self.rational_spent).min(LITERAL_WORK);
+        let mut work = Budget::new(available);
+        let result = action(&mut work);
+        self.rational_spent += available - work.remaining();
+        result
     }
 
     pub(super) fn register_operator(&mut self, symbol: &str) -> &'static str {
         let rank = match symbol {
             "+" => "$int.add",
             "*" => "$int.mul",
-            "div" => "$int.div",
-            "mod" => "$int.mod",
             "<" => "$int.lt",
             "<=" => "$int.le",
             ">" => "$int.gt",
@@ -51,34 +120,18 @@ impl Scalars {
         rank
     }
 
-    pub(super) fn declare(&self, decls: &mut Vec<Decl>) -> usize {
+    pub(super) fn declare(mut self, decls: &mut Vec<Decl>) -> usize {
         let source = std::mem::take(decls);
         if self.int_used {
-            decls.push(Decl {
-                sort_params: Vec::new(),
-                pos: Pos::default(),
-                name: "Int".into(),
-                kind: DeclKind::Sort,
-            });
-            for literal in &self.literals {
-                decls.push(function(literal.clone(), Vec::new(), "Int"));
+            let operators = self.operators.into_iter().map(str::to_owned);
+            declare_scalar(decls, "Int", self.literals, operators, self.ite_used);
+        }
+        if self.real_used {
+            if self.negative_used {
+                self.real_literals.insert("$real.-1/1".into());
             }
-            for &operator in &self.operators {
-                let output =
-                    if matches!(operator, "$int.add" | "$int.mul" | "$int.div" | "$int.mod") {
-                        "Int"
-                    } else {
-                        "Bool"
-                    };
-                decls.push(function(
-                    operator.into(),
-                    vec!["Int".into(), "Int".into()],
-                    output,
-                ));
-            }
-            if self.ite_used {
-                decls.push(ite("Int"));
-            }
+            let operators = self.shared.into_iter().map(|op| format!("$real.{op}"));
+            declare_scalar(decls, "Real", self.real_literals, operators, self.ite_used);
         }
         let mut synthetic = decls.len();
         for decl in source {
@@ -93,6 +146,36 @@ impl Scalars {
             }
         }
         synthetic
+    }
+}
+
+fn declare_scalar(
+    decls: &mut Vec<Decl>,
+    sort: &str,
+    literals: impl IntoIterator<Item = String>,
+    operators: impl IntoIterator<Item = String>,
+    conditional: bool,
+) {
+    decls.push(Decl {
+        sort_params: Vec::new(),
+        pos: Pos::default(),
+        name: sort.into(),
+        kind: DeclKind::Sort,
+    });
+    for literal in literals {
+        decls.push(function(literal, Vec::new(), sort));
+    }
+    for operator in operators {
+        let (_, suffix) = operator.split_once('.').expect("internal scalar operator");
+        let output = if matches!(suffix, "add" | "mul") || division::name(&operator).is_some() {
+            sort
+        } else {
+            "Bool"
+        };
+        decls.push(function(operator, vec![sort.into(), sort.into()], output));
+    }
+    if conditional {
+        decls.push(ite(sort));
     }
 }
 

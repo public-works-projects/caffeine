@@ -1,23 +1,13 @@
-use super::{SortView, sort_smt, sort_source, symbol, term_symbol};
+use super::{
+    SortView,
+    scalar::{RealLiteral, operator},
+    sort_smt, sort_source, symbol, term_symbol,
+};
 use std::fmt::Write;
 
 pub(super) struct Text {
     pub(super) smt: String,
     pub(super) caffeine: String,
-}
-
-pub(super) fn int_operator(name: &str) -> Option<&'static str> {
-    match name {
-        "$int.add" => Some("+"),
-        "$int.mul" => Some("*"),
-        "$int.div" => Some("div"),
-        "$int.mod" => Some("mod"),
-        "$int.lt" => Some("<"),
-        "$int.gt" => Some(">"),
-        "$int.le" => Some("<="),
-        "$int.ge" => Some(">="),
-        _ => None,
-    }
 }
 
 impl Text {
@@ -28,11 +18,35 @@ impl Text {
         }
     }
 
-    pub(super) fn application(name: &str, args: &[Self]) -> Self {
+    pub(super) fn application(name: &str, args: &[Self], snapshot: bool) -> Result<Self, String> {
+        if name.starts_with("$scalar.") {
+            return Err(format!("Missing checked arithmetic rank for '{name}'"));
+        }
+        if name.starts_with("$real.") {
+            if args.is_empty()
+                && let Some(literal) = RealLiteral::parse(name)
+            {
+                return Ok(Self {
+                    smt: literal.smt(),
+                    caffeine: literal.source(snapshot),
+                });
+            }
+            if args.len() != 2 || operator(name).is_none() {
+                return Err(format!("Invalid checked Real application '{name}'"));
+            }
+        }
         if args.is_empty() {
-            return Self::name(name);
+            return Ok(Self::name(name));
         }
         let conditional = name == "$ite" || name.starts_with("$ite.");
+        if conditional && let [guard, yes, no] = args {
+            return Ok(Self::conditional(guard, yes, no));
+        }
+        if matches!(name, "$int.div" | "$int.mod")
+            && let [left, right] = args
+        {
+            return Ok(Self::euclidean(name, left, right));
+        }
         let op = if conditional {
             "ite".into()
         } else {
@@ -40,16 +54,31 @@ impl Text {
         };
         let smt = format!("({op} {})", join(args, " ", |x| &x.smt));
         let caffeine = match args {
-            [guard, yes, no] if conditional => format!(
-                "(if {} then {} else {})",
-                guard.caffeine, yes.caffeine, no.caffeine
-            ),
-            [left, right] if int_operator(name).is_some() => {
+            [left, right] if operator(name).is_some() => {
                 format!("({} {op} {})", left.caffeine, right.caffeine)
             }
             _ => format!("{name}({})", join(args, ", ", |x| &x.caffeine)),
         };
-        Self { smt, caffeine }
+        Ok(Self { smt, caffeine })
+    }
+
+    pub(super) fn conditional(guard: &Self, yes: &Self, no: &Self) -> Self {
+        Self {
+            smt: format!("(ite {} {} {})", guard.smt, yes.smt, no.smt),
+            caffeine: format!(
+                "(if {} then {} else {})",
+                guard.caffeine, yes.caffeine, no.caffeine
+            ),
+        }
+    }
+
+    pub(super) fn euclidean(rank: &str, left: &Self, right: &Self) -> Self {
+        let native = term_symbol(rank);
+        let source = caffeine_kernel::syntax::division::name(rank).expect("Euclidean rank");
+        Self {
+            smt: format!("({native} {} {})", left.smt, right.smt),
+            caffeine: format!("{source}({}, {})", left.caffeine, right.caffeine),
+        }
     }
 
     pub(super) fn specialized(name: &str, head: &str, args: &[Self]) -> Self {
@@ -65,7 +94,7 @@ impl Text {
         }
     }
 
-    pub(super) fn infix(operator: &str, display: &str, left: Self, right: Self) -> Self {
+    pub(super) fn infix(operator: &str, display: &str, left: &Self, right: &Self) -> Self {
         Self {
             smt: format!("({operator} {} {})", left.smt, right.smt),
             caffeine: format!("({} {display} {})", left.caffeine, right.caffeine),

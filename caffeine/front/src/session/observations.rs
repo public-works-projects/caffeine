@@ -47,7 +47,9 @@ fn term(node: &SExpr<'_>) -> Option<String> {
         ("not", [p]) => Some(format!("not ({p})")),
         ("ite", [c, a, b]) => Some(format!("(if {c} then {a} else {b})")),
         ("=>", [a, b]) => Some(format!("({a} implies {b})")),
-        ("=" | "<" | "<=" | ">" | ">=" | "div" | "mod", [a, b]) => Some(format!("({a} {op} {b})")),
+        ("div", [a, b]) => Some(format!("divEuclid({a}, {b})")),
+        ("mod", [a, b]) => Some(format!("remEuclid({a}, {b})")),
+        ("=" | "<" | "<=" | ">" | ">=", [a, b]) => Some(format!("({a} {op} {b})")),
         ("+" | "*" | "or" | "and", [_, _, ..]) => {
             Some(format!("({})", terms.join(&format!(" {op} "))))
         }

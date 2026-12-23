@@ -2,6 +2,7 @@ mod facts;
 mod hypotheses;
 use hypotheses::CaseScope;
 mod polymorphic;
+use polymorphic::Display;
 mod ranks;
 mod scope;
 #[cfg(test)]
@@ -54,6 +55,7 @@ pub struct Query {
     displayed_rigids: SortNames,
     next_sort_variable: usize,
     source_document: bool,
+    signed_bytes: usize,
 }
 
 impl Query {
@@ -107,6 +109,7 @@ impl Query {
             src,
             patterns,
             &self.schemes,
+            &mut self.signed_bytes,
         );
         let (native, source) = sorts.unwrap_or((&self.rigids, &self.displayed_rigids));
         let (formula, display) = sender.encode(
@@ -181,6 +184,9 @@ pub(super) fn prepare(
     }
     if let Some(text) = &doc.snapshot {
         let body = snapshot::reopen(text)?;
+        if snapshot::reopens_as_division(text) {
+            q.warnings.push("A repeating Real rational reopens in Z3 as an exact division application with the same value. This changes the Parsed term shape.".into());
+        }
         q.copied_declarations(&doc.decls);
         q.origins = body
             .lines()
@@ -238,33 +244,51 @@ fn ordinary(doc: &Document, goal: &Obligation, mut q: Query) -> Result<Query, St
     q.offered(doc, goal, &selection.offered)?;
     q.instances(doc, goal)?;
     q.hypotheses(doc, goal, requires, scope)?;
-    let source = if goal.check.is_some() {
-        vec![]
-    } else {
-        align_binders(binders(source_goal), &goal.goal)
-    };
-    let (smt, shown) = q.encode_assertion(
-        Origin {
-            label: "Negated goal".into(),
-            span: match goal.check {
-                Some(check) => doc.checkpoint_span(&goal.theorem, goal.case.as_deref(), check),
-                None => doc.goal_span(&goal.theorem),
-            },
-        },
-        "",
-        &source,
-        &Prepared::default(),
-        &goal.goal,
-        None,
-    )?;
-    writeln!(q.script, "(assert (not {smt}))").unwrap();
-    if display.is_none() {
-        writeln!(q.display, "    (not {shown})").unwrap();
-    }
-    q.finish_display(display, &shown);
+    q.finish_goal(doc, goal, source_goal, display)?;
     if q.uses_definition {
         q.warnings
             .push("Only explicit equations constrain definition calls in this query.".into());
     }
     Ok(q)
+}
+
+impl Query {
+    fn finish_goal(
+        &mut self,
+        doc: &Document,
+        goal: &Obligation,
+        source_goal: &Expr,
+        display: Option<Display>,
+    ) -> Result<(), String> {
+        let source = if goal.check.is_some() {
+            vec![]
+        } else {
+            align_binders(binders(source_goal), &goal.goal)
+        };
+        let (smt, shown) = self.encode_assertion(
+            Origin {
+                label: "Negated goal".into(),
+                span: match goal.check {
+                    Some(check) => doc.checkpoint_span(&goal.theorem, goal.case.as_deref(), check),
+                    None => doc.goal_span(&goal.theorem),
+                },
+            },
+            "",
+            &source,
+            &Prepared::default(),
+            &goal.goal,
+            None,
+        )?;
+        writeln!(self.script, "(assert (not {smt}))").unwrap();
+        if display.is_none() {
+            writeln!(self.display, "    (not {shown})").unwrap();
+        }
+        self.finish_display(display, &shown);
+        if self.signed_bytes != 0 && !self.source_document {
+            snapshot::reopen(&self.display).map_err(|error| {
+                format!("Expanded signed division query cannot be reopened: {error}")
+            })?;
+        }
+        Ok(())
+    }
 }

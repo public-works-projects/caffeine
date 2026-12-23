@@ -1,15 +1,17 @@
-//! Exact ground arithmetic replay for the integer fragment in R-ARITH-01.
+//! Exact ground arithmetic replay for Int and Real. R-ARITH-01 and R-ARITH-07.
 mod budget;
-mod euclidean;
+mod division;
 mod lookup;
 mod normalize;
 mod polynomial;
+mod real;
 mod relation;
 mod rounding;
 #[cfg(test)]
 mod tests;
 
 use super::Term;
+use crate::syntax::{DivisionLaw, division::Convention};
 use budget::Budget;
 use normalize::Normalizer;
 use polynomial::Polynomial;
@@ -24,8 +26,9 @@ pub(crate) struct Checker {
 
 pub(crate) enum Rule<'a> {
     Norm,
-    Euclid(
-        &'a crate::syntax::EuclideanLaw,
+    Division(
+        Convention,
+        &'a DivisionLaw,
         &'a Term,
         &'a Term,
         Option<&'a Term>,
@@ -54,11 +57,13 @@ impl Checker {
     pub(crate) fn check(&mut self, conclusion: &Term, rule: Rule<'_>) -> Result<()> {
         // The replay caller supplies only facts already checked in this scope.
         let mut normal = Normalizer::new(&mut self.work);
+        if real::applies(conclusion, &rule) {
+            return real::check(&mut normal, conclusion, rule);
+        }
         let goal = normal.goal(conclusion)?;
         match rule {
-            Rule::Euclid(law, n, d, None) => euclidean::check(&mut normal, &goal, law, n, d),
-            Rule::Euclid(law, n, d, Some(guard)) => {
-                euclidean::check_guarded(&mut normal, &goal, law, n, d, guard)
+            Rule::Division(convention, law, n, d, premise) => {
+                division::check(&mut normal, &goal, convention, law, n, d, premise)
             }
             Rule::Norm => goal.check(&Row::zero(), normal.work),
             Rule::Lin(rows) => linear(&mut normal, &goal, rows),

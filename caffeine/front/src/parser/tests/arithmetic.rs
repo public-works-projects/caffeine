@@ -73,9 +73,9 @@ proof t {
 
 #[test]
 fn minus_uses_existing_ranks_with_consistent_precedence_and_signed_literals() {
-    let neg = |term| app("$int.mul", vec![named("$int.-1"), term]);
-    let times = |left, right| app("$int.mul", vec![left, right]);
-    let add = |left, right| app("$int.add", vec![left, right]);
+    let neg = |term| app("$scalar.neg", vec![term]);
+    let times = |left, right| app("$scalar.mul", vec![left, right]);
+    let add = |left, right| app("$scalar.add", vec![left, right]);
     for operand in ["x-1*2", "x -1*2", "x- 1*2", "x - 1*2"] {
         assert_eq!(
             goal_for(operand),

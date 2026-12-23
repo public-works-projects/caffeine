@@ -12,11 +12,19 @@ fn positive(d: &Term) -> Term {
     binary(BOOL, "$int.lt", literal("0"), d.clone())
 }
 
-fn guarded(conclusion: &Term, law: EuclideanLaw, n: &Term, d: &Term, premise: &Term) -> Result<()> {
+fn guarded(conclusion: &Term, law: DivisionLaw, n: &Term, d: &Term, premise: &Term) -> Result<()> {
     let mut work = Budget::new();
     let mut normal = Normalizer::new(&mut work);
     let goal = normal.goal(conclusion)?;
-    check_guarded(&mut normal, &goal, &law, n, d, premise)
+    check(
+        &mut normal,
+        &goal,
+        Convention::Euclid,
+        &law,
+        n,
+        d,
+        Some(premise),
+    )
 }
 
 #[test]
@@ -31,8 +39,8 @@ fn accepts_exact_nonzero_both_ways_for_identity_and_lower() {
         positive(&d),
         binary(BOOL, "$int.lt", d.clone(), literal("0")),
     ] {
-        guarded(&identity, EuclideanLaw::Identity, &n, &d, &premise).unwrap();
-        guarded(&lower(&n, &d), EuclideanLaw::Lower, &n, &d, &premise).unwrap();
+        guarded(&identity, DivisionLaw::Identity, &n, &d, &premise).unwrap();
+        guarded(&lower(&n, &d), DivisionLaw::Lower, &n, &d, &premise).unwrap();
     }
 }
 
@@ -58,18 +66,18 @@ fn upper_bound_has_the_guarded_sign_in_both_order_orientations() {
     ] {
         let upper = binary(BOOL, "$int.gt", magnitude, modulo(&n, &d));
         for premise in &guards {
-            guarded(&upper, EuclideanLaw::Upper, &n, &d, premise).unwrap();
+            guarded(&upper, DivisionLaw::Upper, &n, &d, premise).unwrap();
         }
         let no_sign = Term::negate(Term::eq(d.clone(), literal("0")));
         assert!(matches!(
-            guarded(&upper, EuclideanLaw::Upper, &n, &d, &no_sign),
+            guarded(&upper, DivisionLaw::Upper, &n, &d, &no_sign),
             Err(Failure::Invalid(_))
         ));
     }
     let wrong = binary(BOOL, "$int.lt", modulo(&n, &d), d.clone());
     let negative = binary(BOOL, "$int.lt", d.clone(), literal("0"));
     assert!(matches!(
-        guarded(&wrong, EuclideanLaw::Upper, &n, &d, &negative),
+        guarded(&wrong, DivisionLaw::Upper, &n, &d, &negative),
         Err(Failure::Invalid(_))
     ));
 }
@@ -99,7 +107,7 @@ fn refuses_non_exact_guards_and_wrong_ranks() {
         Term::new(BOOL, Kind::App("$int.lt".into(), vec![d.clone()])),
     ] {
         assert!(matches!(
-            guarded(&lower, EuclideanLaw::Lower, &n, &d, &wrong),
+            guarded(&lower, DivisionLaw::Lower, &n, &d, &wrong),
             Err(Failure::Invalid(_))
         ));
     }
@@ -118,20 +126,21 @@ fn refuses_explicit_zero_free_bound_indices_and_guarded_value_laws() {
     }
     let d = literal("5");
     let mut normal = Normalizer::new(&mut work);
-    let error = check_guarded(
+    let error = check(
         &mut normal,
         &Goal::False,
-        &EuclideanLaw::Lower,
+        Convention::Euclid,
+        &DivisionLaw::Lower,
         &bound,
         &d,
-        &positive(&d),
+        Some(&positive(&d)),
     );
     assert!(matches!(error, Err(Failure::Invalid(message)) if message.contains("ground term")));
     let q = Term::eq(division(&n, &d), literal("-4"));
     let r = Term::eq(modulo(&n, &d), literal("3"));
     for (row, law) in [
-        (&q, EuclideanLaw::Quotient("-4".into(), "3".into())),
-        (&r, EuclideanLaw::Remainder("-4".into(), "3".into())),
+        (&q, DivisionLaw::Quotient("-4".into(), "3".into())),
+        (&r, DivisionLaw::Remainder("-4".into(), "3".into())),
     ] {
         assert!(matches!(
             guarded(row, law, &n, &d, &positive(&d)),

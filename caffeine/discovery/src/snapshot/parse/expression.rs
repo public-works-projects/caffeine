@@ -1,4 +1,4 @@
-use super::super::{Quant, declarations::integer, division, name};
+use super::super::{Quant, declarations::integer, division, name, real};
 use super::{Binder, Expr, Head, Id, new_head, tokens::Tokens};
 
 impl Tokens<'_> {
@@ -46,16 +46,24 @@ impl Tokens<'_> {
                 values.push(self.expression(scope, right_power)?);
             }
         }
-        let head = if token == "implies" {
-            "=>"
-        } else {
-            division::head(token).unwrap_or(token)
-        };
+        let head = if token == "implies" { "=>" } else { token };
         Ok(Expr::app(head, values))
     }
 
     fn prefix(&mut self, scope: &[Binder]) -> Result<Expr, String> {
-        match self.next()? {
+        let token = self.next()?;
+        if let Some(head) = division::source_head(token) {
+            self.need("(")?;
+            return Ok(Expr::app(head, self.arguments(scope)?));
+        }
+        match token {
+            "(" if self.peek().is_some_and(real::spelling) && self.following() == Some("/") => {
+                let a = self.next()?;
+                self.need("/")?;
+                let b = self.next()?;
+                self.need(")")?;
+                real::source_quotient(a, b, &mut self.rational)
+            }
             "(" => {
                 let child = self.expression(scope, 0)?;
                 self.need(")")?;
@@ -71,6 +79,10 @@ impl Tokens<'_> {
                 Ok(Expr::app("ite", vec![condition, yes, no]))
             }
             word @ ("forall" | "exists") => self.quantifier(scope, word == "forall"),
+            atom if real::spelling(atom) => Ok(Expr::app(
+                real::source_literal(atom, &mut self.rational)?,
+                vec![],
+            )),
             atom if name(atom) || integer(atom) || matches!(atom, "true" | "false") => {
                 if let Some(index) = scope.iter().rev().position(|binder| binder.name == atom) {
                     Ok(Expr::Bound(index))
@@ -170,7 +182,7 @@ fn operator(token: &str) -> Option<(&str, u8)> {
         "and" => 4,
         "=" | "!=" | "<" | "<=" | ">" | ">=" => 6,
         "+" => 7,
-        "*" | "div" | "mod" => 8,
+        "*" => 8,
         _ => return None,
     };
     Some((token, power))

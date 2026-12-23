@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Keep standard Rat dependencies local to R-ARITH-07. The Int audit
+# Keep standard Rat dependencies local to R-ARITH-07 and R-ARITH-08. The Int audit
 # separately requires at most propext.
 set -euo pipefail
 mkdir -p "$out/Arithmetic/RealRules"
@@ -28,3 +28,4 @@ audit() {
 audit Rational 26
 audit RealRules 33
 audit RealSparse 18
+audit Mixed 24

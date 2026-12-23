@@ -1,5 +1,5 @@
 //! Trigger groups are advice only. Check them against the actual case signature.
-use super::encode::Ranks;
+use super::encode::{Ranks, scalar};
 use caffeine_kernel::{
     Obligation,
     syntax::{Applied, Case, Expr, Param},
@@ -101,6 +101,15 @@ fn infer(
     let Expr::App(f, args) = expr else {
         return Err("Unsupported trigger expression".into());
     };
+    if f.starts_with("$scalar.") {
+        let sorts = args
+            .iter_mut()
+            .map(|arg| infer(arg, source, goal, case, local, ranks, names))
+            .collect::<Result<Vec<_>, _>>()?;
+        let (fixed, sort) = scalar::lower(f, std::mem::take(args), &sorts)?;
+        *expr = fixed;
+        return Ok(sort);
+    }
     let (domain, range) =
         rank(goal, ranks, f)?.ok_or_else(|| format!("Unknown trigger function '{f}'"))?;
     if args.len() != domain.len() {

@@ -20,13 +20,13 @@ fn signed_division_and_modulus_round_trip_without_reassociation() {
     let sum = node("+", "Int", vec![product, n("2")]);
     let raw = json!([eq(sum, nested)]).to_string();
     let source = render(&raw).unwrap();
-    assert!(source.contains("(-17 div -5) * 4 + 2 = 5 mod (8 div 3)"));
+    assert!(source.contains("divEuclid(-17, -5) * 4 + 2 = remEuclid(5, divEuclid(8, 3))"));
     verify(&raw).unwrap();
     let script = "(assert (= (+ (* (div -17 -5) 4) 2) (mod 5 (div 8 3))))\n";
     assert_eq!(reopen(&source).unwrap(), script);
     assert_eq!(replay_parametric(&raw).unwrap(), script);
 
-    let manual = "spec {\n    -17 div -5 mod 4 * 2 + 1 = 5\n    show false\n}\n";
+    let manual = "spec {\n    remEuclid(divEuclid(-17, -5), 4) * 2 + 1 = 5\n    show false\n}\n";
     assert_eq!(
         reopen(manual).unwrap(),
         "(assert (= (+ (* (mod (div -17 -5) 4) 2) 1) 5))\n"
@@ -47,9 +47,9 @@ fn native_division_and_user_names_are_distinct_in_an_ordered_copy() {
     ]);
     let source = run(raw);
     assert!(source.contains("function div(Int, Int) -> Int"));
-    assert!(source.contains("div(2, 3) = 2 div 3"));
+    assert!(source.contains("div(2, 3) = divEuclid(2, 3)"));
     assert!(source.contains("forall mod: Int @qid(mod) @skid(\"$caffeine.user.div\")"));
-    assert!(source.contains("mod mod 3 = 0"));
+    assert!(source.contains("remEuclid(mod, 3) = 0"));
     let script = reopen(&source).unwrap();
     assert!(script.contains("(declare-sort mod 0)"));
     assert!(script.contains("(declare-fun |$caffeine.user.div| (Int Int) Int)"));
@@ -114,10 +114,58 @@ fn parametric_display_and_replay_keep_the_euclidean_kind_and_term_aliases() {
     .to_string();
     let view = display_parametric(&raw).unwrap().unwrap();
     assert!(view.contains("function div(Int) -> Int"));
-    assert!(view.contains("forall mod: Int @qid(div). ((mod div -5) = div[(Int) -> Int](1))"));
+    assert!(
+        view.contains("forall mod: Int @qid(div). (divEuclid(mod, -5) = div[(Int) -> Int](1))")
+    );
     let script = replay_parametric(&raw).unwrap();
     assert!(script.contains("(declare-fun |$caffeine.user.div| (Int) Int)"));
     assert!(script.contains("(forall ((|$caffeine.user.mod| Int)) (! (= (div |$caffeine.user.mod| -5) (|$caffeine.user.div| 1)) :qid div))"));
+}
+
+#[test]
+fn snapshot_calls_require_native_euclidean_names_and_ranks() {
+    for term in [
+        "1 div 2",
+        "1 mod 2",
+        "divEuclid",
+        "divEuclid(1)",
+        "remEuclid(1, 2, 3)",
+        "divEuclid(true, 2)",
+        "divTrunc(1, 2)",
+        "remTrunc(1, 2)",
+        "divFloor(1, 2)",
+        "modFloor(1, 2)",
+    ] {
+        let source = format!("spec {{\n    {term} = 0\n    show false\n}}\n");
+        assert!(reopen(&source).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn all_division_names_are_reserved_and_raw_collisions_remain_reversible() {
+    for name in [
+        "divEuclid",
+        "remEuclid",
+        "divTrunc",
+        "remTrunc",
+        "divFloor",
+        "modFloor",
+    ] {
+        let source = format!("constant {name}: Int\nspec {{\n    true\n    show false\n}}\n");
+        assert!(reopen(&source).is_err(), "{source}");
+        let source = format!("spec {{\n    forall {name}: Int. true\n    show false\n}}\n");
+        assert!(reopen(&source).is_err(), "{source}");
+
+        let raw = json!([eq(node(name, "Int", vec![]), n("0"))]);
+        let escaped = run(raw);
+        assert_eq!(aliases(&escaped).unwrap().len(), 1, "{escaped}");
+        assert!(
+            reopen(&escaped)
+                .unwrap()
+                .contains(&format!("(assert (= {name} 0))")),
+            "{escaped}"
+        );
+    }
 }
 
 #[test]

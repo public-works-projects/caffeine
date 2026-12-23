@@ -1,6 +1,6 @@
 use super::{app, named, parse};
 use caffeine_kernel::syntax::{
-    ArithmeticRule, DeclKind, EuclideanLaw, Expr, Pos, ProofKind, ProofLine,
+    ArithmeticRule, DeclKind, DivisionLaw, Expr, Pos, ProofKind, ProofLine,
 };
 
 fn operand(source: &str) -> Expr {
@@ -16,25 +16,25 @@ fn operand(source: &str) -> Expr {
 }
 
 #[test]
-fn division_and_remainder_share_left_associative_multiplication_precedence() {
+fn euclidean_calls_keep_their_argument_trees() {
     let div = |left, right| app("$int.div", vec![left, right]);
     let rem = |left, right| app("$int.mod", vec![left, right]);
-    let times = |left, right| app("$int.mul", vec![left, right]);
-    let add = |left, right| app("$int.add", vec![left, right]);
+    let times = |left, right| app("$scalar.mul", vec![left, right]);
+    let add = |left, right| app("$scalar.add", vec![left, right]);
     assert_eq!(
-        operand("-17 div -5"),
+        operand("divEuclid(-17, -5)"),
         div(named("$int.-17"), named("$int.-5"))
     );
     assert_eq!(
-        operand("-x mod 5"),
-        rem(times(named("$int.-1"), named("x")), named("$int.5"))
+        operand("remEuclid(-x, 5)"),
+        rem(app("$scalar.neg", vec![named("x")]), named("$int.5"))
     );
     assert_eq!(
-        operand("x * 2 div 4"),
+        operand("divEuclid(x * 2, 4)"),
         div(times(named("x"), named("$int.2")), named("$int.4"))
     );
     assert_eq!(
-        operand("x + 8 div 4 mod 3 * 2"),
+        operand("x + remEuclid(divEuclid(8, 4), 3) * 2"),
         add(
             named("x"),
             times(
@@ -46,10 +46,47 @@ fn division_and_remainder_share_left_associative_multiplication_precedence() {
 }
 
 #[test]
-fn infix_tokens_are_contextual_and_leave_ordinary_names_available() {
+fn all_division_ranks_stay_integer_alongside_shared_real_arithmetic() {
+    let source = "predicate combination(Int, Int, Int, Int, Int, Int, Real)
+spec test(a: Int, b: Int, x: Real) {
+    combination(divEuclid(a, b), remEuclid(a, b), divTrunc(a, b),
+        remTrunc(a, b), divFloor(a, b), modFloor(a, b), x + 1.0)
+}
+todo test";
+    let doc = parse(source).unwrap();
+    let rank = |sort: &str| DeclKind::Function(vec![sort.into(), sort.into()], sort.into());
+    for name in [
+        "$int.div",
+        "$int.mod",
+        "$int.divTrunc",
+        "$int.remTrunc",
+        "$int.divFloor",
+        "$int.modFloor",
+    ] {
+        let decl = doc.decls.iter().find(|decl| decl.name == name).unwrap();
+        assert_eq!(decl.kind, rank("Int"), "{name}");
+    }
+    let add = doc
+        .decls
+        .iter()
+        .find(|decl| decl.name == "$real.add")
+        .unwrap();
+    assert_eq!(add.kind, rank("Real"));
+    assert_eq!(
+        doc.decls
+            .iter()
+            .filter(|d| d.name.starts_with("$real.")
+                && matches!(&d.kind, DeclKind::Function(inputs, _) if !inputs.is_empty()))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn native_names_are_ordinary_source_names() {
     let source = "// division ℤ
 function div(Int, Int) -> Int
-spec example(mod: Int) { div(mod, 3) = mod div 3 or mod mod 3 = mod }
+spec example(mod: Int) { div(mod, 3) = divEuclid(mod, 3) or remEuclid(mod, 3) = mod }
 todo example
 ";
     let doc = parse(source).unwrap();
@@ -77,11 +114,6 @@ todo example
         **remainder,
         Expr::Eq(Box::new(app("$int.mod", args)), Box::new(named("mod")))
     );
-    for form in ["mod div 3", "mod mod 3"] {
-        let lhs = source.find(form).unwrap();
-        assert!(!doc.contextual_keyword(lhs));
-        assert!(doc.contextual_keyword(lhs + "mod ".len()));
-    }
     for form in ["div(Int", "mod: Int", "div(mod", "mod, 3"] {
         assert!(!doc.contextual_keyword(source.find(form).unwrap()));
     }
@@ -91,11 +123,11 @@ todo example
 fn euclidean_working_records_each_selector_and_the_order_of_signed_witnesses() {
     let source = "spec t(n: Int) { true }
 proof t {
-    arith parts: n = (n div -5) * -5 + n mod -5 by euclid identity(n, -5)
-    arith lo: 0 <= n mod -5 by euclid lower(n, -5)
-    arith hi: n mod -5 < 5 by euclid upper(n, -5)
-    arith q: -17 div 5 = -4 by euclid quotient(-17, 5, -4, +003)
-    arith r: -17 mod -5 = 3 by euclid remainder(-17, -5, +04, 3)
+    arith parts: n = (divEuclid(n, -5)) * -5 + remEuclid(n, -5) by euclid identity(n, -5)
+    arith lo: 0 <= remEuclid(n, -5) by euclid lower(n, -5)
+    arith hi: remEuclid(n, -5) < 5 by euclid upper(n, -5)
+    arith q: divEuclid(-17, 5) = -4 by euclid quotient(-17, 5, -4, +003)
+    arith r: remEuclid(-17, -5) = 3 by euclid remainder(-17, -5, +04, 3)
     close
 }
 ";
@@ -110,7 +142,7 @@ proof t {
     else {
         panic!("expected a complete proof");
     };
-    use EuclideanLaw::*;
+    use DivisionLaw::*;
     let expected = [
         (Identity, "n", "$int.-5"),
         (Lower, "n", "$int.-5"),
@@ -123,7 +155,7 @@ proof t {
         let ProofLine::Arithmetic(step) = line else {
             panic!("expected arithmetic")
         };
-        let ArithmeticRule::Euclid(working) = &step.rule else {
+        let ArithmeticRule::Division(working) = &step.rule else {
             panic!("expected Euclidean working")
         };
         assert_eq!(working.law, law);
@@ -136,8 +168,7 @@ proof t {
 
 #[test]
 fn euclidean_working_tracks_its_entire_multiline_byte_span() {
-    let line =
-        "arith parts: n = (n div -5)*-5 + n mod -5 by euclid identity(\r\n        n, -5\r\n    )";
+    let line = "arith parts: n = (divEuclid(n, -5))*-5 + remEuclid(n, -5) by euclid identity(\r\n        n, -5\r\n    )";
     let source = format!(
         "// ℤ\r\nspec t(n: Int) {{ true }}\r\nproof t {{\r\n    {line} // keep\r\n    close\r\n}}\r\n"
     );

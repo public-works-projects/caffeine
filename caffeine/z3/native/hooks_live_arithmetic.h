@@ -52,6 +52,12 @@ void arithmetic_inference_paths() {
 )", "unsat\n");
     check_inference(cut, inference_kind::integer_cut, site::arith_integer_cut,
                     "arithmetic {\"kind\":\"integer_cut\"");
+    const auto event = std::find_if(cut.inferences.begin(), cut.inferences.end(), [](auto const& e) {
+        return e.kind == inference_kind::integer_cut;
+    });
+    require(event != cut.inferences.end(), "missing HNF cut");
+    require(event->packet.find("\"pre_floor\":\"2/3\",\"floor\":\"0\"") != std::string::npos,
+            "missing exact HNF tightening");
 
     const auto unsupported = compare(R"(
 (declare-const x Int)

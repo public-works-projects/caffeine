@@ -4,8 +4,8 @@
 use caffeine_front::{parser::parse, service::check_source};
 use serde_json::Value;
 
-const IDENTITY: &str = "n = (n div d) * d + n mod d";
-const LOWER: &str = "n mod d >= 0";
+const IDENTITY: &str = "n = divEuclid(n, d) * d + remEuclid(n, d)";
+const LOWER: &str = "remEuclid(n, d) >= 0";
 
 fn proof(premises: &str, goal: &str, working: &str) -> String {
     format!(
@@ -61,10 +61,10 @@ fn exact_symmetric_nonzero_and_all_strict_orientations_supply_the_laws() {
         }
     }
     for (guard, goal) in [
-        ("0 < d", "n mod d < d"),
-        ("d > 0", "d > n mod d"),
-        ("d < 0", "n mod d < -d"),
-        ("0 > d", "-d > n mod d"),
+        ("0 < d", "remEuclid(n, d) < d"),
+        ("d > 0", "d > remEuclid(n, d)"),
+        ("d < 0", "remEuclid(n, d) < -d"),
+        ("0 > d", "-d > remEuclid(n, d)"),
     ] {
         checked(&proof(
             &format!("    known: {guard}"),
@@ -77,12 +77,12 @@ fn exact_symmetric_nonzero_and_all_strict_orientations_supply_the_laws() {
 #[test]
 fn sign_must_prove_the_exact_upper_relation() {
     for (guard, conclusion) in [
-        ("not (d = 0)", "n mod d < d"),
-        ("not (0 = d)", "n mod d < -d"),
-        ("d > 0", "n mod d < -d"),
-        ("d < 0", "n mod d < d"),
-        ("d > 0", "n mod d <= d"),
-        ("d < 0", "n mod d <= -d"),
+        ("not (d = 0)", "remEuclid(n, d) < d"),
+        ("not (0 = d)", "remEuclid(n, d) < -d"),
+        ("d > 0", "remEuclid(n, d) < -d"),
+        ("d < 0", "remEuclid(n, d) < d"),
+        ("d > 0", "remEuclid(n, d) <= d"),
+        ("d < 0", "remEuclid(n, d) <= -d"),
     ] {
         rejected_at_law(&proof(
             &format!("    known: {guard}"),
@@ -97,7 +97,7 @@ fn whole_matched_guard_is_required_even_if_another_premise_would_suffice() {
     rejected_at_law(&proof(
         "    known: d > 0",
         "true",
-        "    arith law: n mod d >= 0 by euclid lower(n, d)",
+        "    arith law: remEuclid(n, d) >= 0 by euclid lower(n, d)",
     ));
     for guard in [
         "d >= 0",
@@ -126,7 +126,7 @@ fn whole_matched_guard_is_required_even_if_another_premise_would_suffice() {
 
 #[test]
 fn a_symbolic_expression_matches_by_typed_term_identity() {
-    let target = "n mod (d + 1) < d + 1";
+    let target = "remEuclid(n, d + 1) < d + 1";
     let working = law(target, "upper(n, d + 1)", "known");
     let source = proof("    known: 0 < d + 1", target, &working);
     checked(&source);
@@ -176,15 +176,15 @@ fn only_earlier_public_arithmetic_can_serve_as_the_guard() {
 fn a_sibling_arithmetic_label_cannot_guard_a_later_arm() {
     let source = "spec claim(n: Int, d: Int, flag: Bool) {
     known: d > 0
-    show n mod d >= 0
+    show remEuclid(n, d) >= 0
 }
 proof claim {
     if flag {
         arith armSign: d > 0 by lin 1 known
-        arith law: n mod d >= 0 by euclid lower(n, d) from armSign
+        arith law: remEuclid(n, d) >= 0 by euclid lower(n, d) from armSign
         close
     } else {
-        arith law: n mod d >= 0 by euclid lower(n, d) from known
+        arith law: remEuclid(n, d) >= 0 by euclid lower(n, d) from known
         close
     }
 }";
@@ -197,18 +197,18 @@ fn one_numbered_whole_use_can_supply_a_sign() {
     let source = "constant positive: Int
 spec signed { positive > 0 }
 postulate signed
-spec claim(n: Int) { n mod positive < positive }
+spec claim(n: Int) { remEuclid(n, positive) < positive }
 proof claim {
     use signed
-    arith law: n mod positive < positive by euclid upper(n, positive) from @1
+    arith law: remEuclid(n, positive) < positive by euclid upper(n, positive) from @1
     close
 }";
     assert_eq!(checked(source)["postulates"], serde_json::json!(["signed"]));
     rejected_at_law(&source.replace("from @1", "from @2"));
     rejected_at_law(&source.replace("    use signed\n", ""));
     rejected_at_law(&source.replace(
-        "    use signed\n    arith law: n mod positive < positive by euclid upper(n, positive) from @1",
-        "    arith law: n mod positive < positive by euclid upper(n, positive) from @1\n    use signed",
+        "    use signed\n    arith law: remEuclid(n, positive) < positive by euclid upper(n, positive) from @1",
+        "    arith law: remEuclid(n, positive) < positive by euclid upper(n, positive) from @1\n    use signed",
     ));
 }
 
@@ -220,7 +220,7 @@ postulate signed
 spec claim(n: Int) { true }
 proof claim {
     use signed
-    arith law: n mod positive >= 0 by euclid lower(n, positive) from @1
+    arith law: remEuclid(n, positive) >= 0 by euclid lower(n, positive) from @1
     close
 }";
     checked(source);
@@ -232,11 +232,11 @@ postulate witness
 spec claim(n: Int) { true }
 proof claim {
     use witness with d
-    arith law: n mod d >= 0 by euclid lower(n, d) from @1
+    arith law: remEuclid(n, d) >= 0 by euclid lower(n, d) from @1
     close
 }";
     checked(&split.replace(
-        "    arith law: n mod d >= 0 by euclid lower(n, d) from @1\n",
+        "    arith law: remEuclid(n, d) >= 0 by euclid lower(n, d) from @1\n",
         "",
     ));
     rejected_at_law(split);
@@ -245,8 +245,8 @@ proof claim {
 #[test]
 fn symbolic_guard_does_not_enable_quotient_or_remainder_evaluation() {
     for (goal, rule) in [
-        ("17 div d = 3", "quotient(17, d, 3, 2)"),
-        ("17 mod d = 2", "remainder(17, d, 3, 2)"),
+        ("divEuclid(17, d) = 3", "quotient(17, d, 3, 2)"),
+        ("remEuclid(17, d) = 2", "remainder(17, d, 3, 2)"),
     ] {
         let source = proof(
             "    value: d = 5\n    sign: d > 0",
@@ -276,7 +276,7 @@ fn public_ast_cannot_rename_an_implicit_guard_or_anonymous_fact() {
 proof claim {{
     if d > 0 {{
         {prefix}
-        arith law: n mod d >= 0 by euclid lower(n, d) from {reference}
+        arith law: remEuclid(n, d) >= 0 by euclid lower(n, d) from {reference}
     }}
     close
 }}"
@@ -296,7 +296,7 @@ proof claim {{
             let name = match &mut lines[0] {
                 ProofLine::Use(item) => &mut item.name,
                 ProofLine::Arithmetic(step) => match &mut step.rule {
-                    ArithmeticRule::Euclid(e) => e.guard.as_mut().unwrap(),
+                    ArithmeticRule::Division(e) => e.guard.as_mut().unwrap(),
                     ArithmeticRule::Lin(pairs) => &mut pairs[0].1,
                     _ => unreachable!(),
                 },

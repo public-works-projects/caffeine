@@ -20,7 +20,7 @@ fn write(term: &Term, minimum: u8, out: &mut String) {
         "or" => 1,
         "and" => 2,
         "+" | "-" => 4,
-        "*" | "div" | "mod" => 5,
+        "*" => 5,
         _ => 3,
     };
     if power < minimum {
@@ -57,6 +57,9 @@ fn binary(term: &Term) -> Option<(&'static str, &Term, &Term)> {
         && matches!(unit.kind(), Kind::App(n, args) if n == "$int.-1" && args.is_empty())
     {
         return Some(("-", a, operand));
+    }
+    if crate::syntax::division::name(name).is_some() {
+        return None;
     }
     Some((int_operator(name)?, a, b))
 }

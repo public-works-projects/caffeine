@@ -20,6 +20,8 @@ version = "0.1.0"
 dependencies = [
  "caffeine-evidence",
  "caffeine-kernel",
+ "caffeine-rational",
+ "num-bigint",
  "serde_json",
 ]
 
@@ -37,6 +39,7 @@ version = "0.1.0"
 dependencies = [
  "caffeine-discovery",
  "caffeine-kernel",
+ "caffeine-rational",
  "num-bigint",
  "serde_json",
 ]
@@ -47,6 +50,7 @@ version = "0.1.0"
 dependencies = [
  "caffeine-limbs",
  "caffeine-ordered",
+ "caffeine-rational",
  "num-bigint",
  "num-integer",
  "num-traits",

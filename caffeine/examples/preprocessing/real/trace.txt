@@ -1,0 +1,56 @@
+positive / Direct
+Open
+[Submitted proof]
+The ground facts still allow the goal to be false. Ground assignments include ((x + y) >= 1.0) is true, ((x + (-1.0 * y)) > 1.0) is true, (x > 1.0) is false. The source goal remains open. Unexpanded calls are treated as opaque.
+[Inspection]
+The observed instances are insufficient for independent replay. The theorem remains open.
+Z3 thinks the goal follows
+[Parsed]
+constant x: Real
+constant y: Real
+
+spec {
+    x + y >= 1.0
+    x + -1.0 * y > 1.0
+    not x > 1.0
+
+    show false
+}
+
+[Ordered facts]
+Fact 1 · Premise hx
+Fact 2 · Premise hy
+Fact 3 · Negated goal
+[Asserted]
+constant x: Real
+constant y: Real
+
+spec {
+    x + y >= 1.0
+    not x + -1.0 * y <= 1.0
+    x <= 1.0
+
+    show false
+}
+
+[Ordered facts]
+Fact 2 is new or changed since Parsed
+Fact 3 is new or changed since Parsed
+Parsed fact 2 no longer appears unchanged
+Parsed fact 3 no longer appears unchanged
+[Returned]
+constant x: Real
+constant y: Real
+
+spec {
+    x + y >= 1.0
+    not x + -1.0 * y <= 1.0
+    x <= 1.0
+
+    show false
+}
+
+[Ordered facts]
+All facts unchanged since Asserted
+[Observations]
+Linear conflict · 1/2 × (((x + y) >= 1.0)), 1 × ((x <= 1.0)), 1/2 × (not ((x + (-1.0 * y)) <= 1.0))

@@ -1,9 +1,9 @@
 mod datatypes;
 mod definitions;
 mod lowering;
+mod numeric;
 mod ranks;
 
-use super::printing::{int_literal, int_operator};
 use super::{BOOL, Term};
 use crate::syntax::{Constructor, Decl, DeclKind, Error, Pos};
 use std::collections::{BTreeMap, BTreeSet};
@@ -22,6 +22,7 @@ pub struct Env {
     datatypes: BTreeMap<String, Vec<Constructor>>,
     datatype_params: BTreeMap<String, Vec<String>>,
     rigids: Vec<String>,
+    real_literal_work: usize,
 }
 
 impl Env {
@@ -29,6 +30,7 @@ impl Env {
         self.is_sort(name)
             || self.signatures.contains_key(name)
             || self.datatype_params.contains_key(name)
+            || crate::syntax::division::reserved(name)
             || name == "false"
     }
 
@@ -90,7 +92,7 @@ impl Env {
             sort_params,
         } = decl;
         self.require_fresh(name, *pos)?;
-        validate_reserved_rank(name, kind, *pos)?;
+        self.validate_reserved_rank(name, kind, *pos)?;
         if !sort_params.is_empty() && !matches!(kind, DeclKind::Function(..) | DeclKind::Data(_)) {
             return Err(pos.error("sort parameters are not supported for this declaration"));
         }
@@ -113,33 +115,9 @@ impl Env {
 }
 
 fn reserved_rank_name(name: &str) -> bool {
-    name == "$ite" || name.starts_with("$ite.") || name.starts_with("$int.")
-}
-
-fn validate_reserved_rank(name: &str, kind: &DeclKind, pos: Pos) -> Result<(), Error> {
-    if !reserved_rank_name(name) {
-        return Ok(());
-    }
-    let DeclKind::Function(args, result) = kind else {
-        return Err(pos.error("reserved builtin symbol requires a function rank"));
-    };
-    let valid = if let Some(sort) = name.strip_prefix("$ite.") {
-        result == sort && args.as_slice() == [BOOL, sort, sort]
-    } else if int_literal(name).is_some() {
-        result == "Int" && args.is_empty()
-    } else if let Some(operator) = int_operator(name) {
-        let expected = if matches!(operator, "+" | "*" | "div" | "mod") {
-            "Int"
-        } else {
-            BOOL
-        };
-        result == expected && args.as_slice() == ["Int", "Int"]
-    } else {
-        false
-    };
-    if valid {
-        Ok(())
-    } else {
-        Err(pos.error("invalid rank for a reserved builtin symbol"))
-    }
+    name == "$ite"
+        || name.starts_with("$ite.")
+        || name.starts_with("$int.")
+        || name.starts_with("$real.")
+        || numeric::scalar_name(name)
 }

@@ -168,8 +168,9 @@ fn write_application(
         no.write_term(out, bound, names)?;
         return out.write_str(")");
     }
+    let name = crate::syntax::division::name(name).unwrap_or(name);
     if let [left, right] = args
-        && let Some(operator) = int_operator(name)
+        && let Some(operator) = int_operator(name).or_else(|| real_operator(name))
     {
         out.write_str("(")?;
         left.write_term(out, bound, names)?;
@@ -181,6 +182,16 @@ fn write_application(
         && let Some(number) = int_literal(name)
     {
         return out.write_str(number);
+    }
+    if args.is_empty()
+        && let Some(ratio) = name.strip_prefix("$real.")
+        && let Some((numerator, denominator)) = ratio.split_once('/')
+    {
+        return if denominator == "1" {
+            write!(out, "{numerator}.0")
+        } else {
+            out.write_str(ratio)
+        };
     }
     out.write_str(name)?;
     if args.is_empty() {
@@ -197,15 +208,21 @@ fn write_application(
 }
 
 pub(super) fn int_operator(name: &str) -> Option<&'static str> {
-    match name {
-        "$int.add" => Some("+"),
-        "$int.mul" => Some("*"),
-        "$int.div" => Some("div"),
-        "$int.mod" => Some("mod"),
-        "$int.lt" => Some("<"),
-        "$int.le" => Some("<="),
-        "$int.gt" => Some(">"),
-        "$int.ge" => Some(">="),
+    ring_operator(name.strip_prefix("$int.")?)
+}
+
+pub(super) fn real_operator(name: &str) -> Option<&'static str> {
+    ring_operator(name.strip_prefix("$real.")?)
+}
+
+fn ring_operator(operator: &str) -> Option<&'static str> {
+    match operator {
+        "add" => Some("+"),
+        "mul" => Some("*"),
+        "lt" => Some("<"),
+        "le" => Some("<="),
+        "gt" => Some(">"),
+        "ge" => Some(">="),
         _ => None,
     }
 }

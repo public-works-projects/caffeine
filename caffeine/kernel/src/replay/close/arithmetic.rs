@@ -142,7 +142,7 @@ impl Arithmetic {
             error.message = format!("arith {}: {}", step.name, error.message);
             UseError::Malformed(error)
         };
-        if let A::Euclid(e) = &step.rule {
+        if let A::Division(e) = &step.rule {
             operands::preflight([&step.conclusion, &e.dividend, &e.divisor], self.nodes, pos)?;
         }
         let value = scope
@@ -225,9 +225,11 @@ fn verify(
     let mut factor = |expr: &Expr| -> Result<Term, UseError> {
         let term = scope.theory.env.lower(expr, &scope.locals, pos)?;
         super::account(&term, nodes)?;
-        if term.sort() != "Int" || term.has_quantifier() {
+        let scalar = term.sort() == "Int"
+            || (term.sort() == "Real" && matches!(step.rule, A::Scale(..) | A::Square(_)));
+        if !scalar || term.has_quantifier() {
             return Err(pos
-                .error("arithmetic factors must be ground integer terms")
+                .error("expected a ground arithmetic operand of the required sort")
                 .into());
         }
         Ok(term)
@@ -235,7 +237,7 @@ fn verify(
     let (multiplier, dividend, divisor);
     let rule = match &step.rule {
         A::Norm => Rule::Norm,
-        A::Euclid(e) => {
+        A::Division(e) => {
             dividend = factor(&e.dividend)?;
             divisor = factor(&e.divisor)?;
             let guard = e
@@ -243,7 +245,7 @@ fn verify(
                 .as_deref()
                 .map(|name| rows.guard(name, pos))
                 .transpose()?;
-            Rule::Euclid(&e.law, &dividend, &divisor, guard)
+            Rule::Division(e.convention, &e.law, &dividend, &divisor, guard)
         }
         A::Lin(inputs) => {
             let mut sum = Vec::with_capacity(inputs.len());

@@ -1,5 +1,5 @@
 spec {
-    not not (-17 div -5 != 4 or -17 mod -5 != 3)
+    not not (divEuclid(-17, -5) != 4 or remEuclid(-17, -5) != 3)
 
     show false
 }

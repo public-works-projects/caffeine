@@ -5,6 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+caffeine-rational = { path = "../rational" }
 caffeine-limbs = { path = "../limbs" }
 caffeine-ordered = { path = "../ordered" }
 num-bigint = "0.4.8"

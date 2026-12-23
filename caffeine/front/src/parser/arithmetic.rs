@@ -1,4 +1,6 @@
-use caffeine_kernel::syntax::{ArithmeticRule, ArithmeticStep, Error, EuclideanLaw, EuclideanStep};
+use caffeine_kernel::syntax::{
+    ArithmeticRule, ArithmeticStep, DivisionLaw, DivisionStep, Error, division::Convention,
+};
 
 use super::{Kind, Parser};
 
@@ -36,7 +38,7 @@ impl Parser<'_> {
             "norm" => Norm,
             "lin" => Lin(self.comma_list(indent, |p| {
                 Ok((
-                    p.certificate_number(indent)?,
+                    p.signed_certificate_number(indent, true)?,
                     p.arithmetic_reference(indent)?,
                 ))
             })?),
@@ -54,18 +56,24 @@ impl Parser<'_> {
                 self.arithmetic_reference(indent)?,
                 self.arithmetic_reference(indent)?,
             ),
-            "euclid" => self.euclidean_rule(indent)?,
+            "euclid" => self.division_rule(indent, Convention::Euclid)?,
+            "trunc" => self.division_rule(indent, Convention::Trunc)?,
+            "floor" => self.division_rule(indent, Convention::Floor)?,
             _ => return Err(token.pos.error(format!("unknown arithmetic rule `{rule}`"))),
         })
     }
 
-    fn euclidean_rule(&mut self, indent: usize) -> Result<ArithmeticRule, Error> {
+    fn division_rule(
+        &mut self,
+        indent: usize,
+        convention: Convention,
+    ) -> Result<ArithmeticRule, Error> {
         self.require_continuation(indent)?;
         let Kind::Word(selector @ ("identity" | "lower" | "upper" | "quotient" | "remainder")) =
             self.current().kind
         else {
             return Err(self.expected(
-                "`identity`, `lower`, `upper`, `quotient`, or `remainder` after `euclid`",
+                "`identity`, `lower`, `upper`, `quotient`, or `remainder` after the division convention",
             ));
         };
         self.bump();
@@ -75,22 +83,23 @@ impl Parser<'_> {
             p.expect(Kind::Symbol(","), "`,` before the divisor")?;
             let divisor = p.expr(indent)?;
             let law = match selector {
-                "identity" => EuclideanLaw::Identity,
-                "lower" => EuclideanLaw::Lower,
-                "upper" => EuclideanLaw::Upper,
+                "identity" => DivisionLaw::Identity,
+                "lower" => DivisionLaw::Lower,
+                "upper" => DivisionLaw::Upper,
                 _ => {
                     p.expect(Kind::Symbol(","), "`,` before the quotient witness")?;
                     let q = p.certificate_number(indent)?;
                     p.expect(Kind::Symbol(","), "`,` before the remainder witness")?;
                     let r = p.certificate_number(indent)?;
                     if selector == "quotient" {
-                        EuclideanLaw::Quotient(q, r)
+                        DivisionLaw::Quotient(q, r)
                     } else {
-                        EuclideanLaw::Remainder(q, r)
+                        DivisionLaw::Remainder(q, r)
                     }
                 }
             };
-            Ok(EuclideanStep {
+            Ok(DivisionStep {
+                convention,
                 law,
                 dividend,
                 divisor,
@@ -100,7 +109,7 @@ impl Parser<'_> {
         if self.continuing(indent) && self.eat(Kind::Word("from")) {
             step.guard = Some(self.arithmetic_reference(indent)?);
         }
-        Ok(ArithmeticRule::Euclid(Box::new(step)))
+        Ok(ArithmeticRule::Division(Box::new(step)))
     }
 
     fn arithmetic_reference(&mut self, indent: usize) -> Result<String, Error> {
@@ -125,18 +134,31 @@ impl Parser<'_> {
     }
 
     fn certificate_number(&mut self, indent: usize) -> Result<String, Error> {
+        self.signed_certificate_number(indent, false)
+    }
+
+    fn signed_certificate_number(
+        &mut self,
+        indent: usize,
+        rational: bool,
+    ) -> Result<String, Error> {
+        let start = self.current();
         self.require_continuation(indent)?;
-        let sign = if self.eat(Kind::Symbol("-")) {
-            "-"
-        } else {
+        let negative = self.eat(Kind::Symbol("-"));
+        if !negative {
             self.eat(Kind::Symbol("+"));
-            ""
-        };
+        }
         self.require_continuation(indent)?;
-        let Kind::Number(digits) = self.current().kind else {
-            return Err(self.expected("an integer in the arithmetic certificate"));
+        let value = match self.current().kind {
+            Kind::Number(digits) if negative => format!("-{digits}"),
+            Kind::Number(digits) => digits.into(),
+            Kind::RealNumber(digits) if rational => {
+                self.scalars.rational_pair(digits, negative, start.pos)?
+            }
+            _ if rational => return Err(self.expected("an integer or rational arithmetic weight")),
+            _ => return Err(self.expected("an integer in the arithmetic certificate")),
         };
         self.bump();
-        Ok(format!("{sign}{digits}"))
+        Ok(value)
     }
 }

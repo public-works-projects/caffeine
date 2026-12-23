@@ -73,6 +73,10 @@ origin = case["arithmetic_origin"]
 assert origin["kind"] == "solver"
 [cut] = [e["data"] for e in case["typed_events"] if e["index"] == origin["event"]]
 assert cut["kind"] == "integer_cut"
+hnf = cut["hnf"]
+assert hnf["pre_floor"] == "2/3" and hnf["floor"] == "0"
+assert sorted(p["row"] for p in hnf["premises"]) == [0, 1]
+assert all(p["direction"] == "upper" and p["coefficient"] == "1/3" for p in hnf["premises"])
 assert cut["conclusion"]["text"] == "((x + y) <= 0)"
 raw = json.loads(case["events"][origin["event"]].split(" ", 1)[1])
 assert raw["terms"] == cut["terms"]
@@ -134,6 +138,13 @@ sed 's/neg: d < 0/neg: d <= 0/' examples/signed_divisor.caf >"$scratch/weak.caf"
 expect_rejection env -i PATH='' "$standalone" check --independent "$scratch/weak.caf"
 expect_text "$scratch/stderr" 'strict sign guard'
 
+expect_success "$caffeine_bin" prove "$examples/conventions.open.caf"
+cmp "$scratch/stdout" examples/conventions.caf
+replay floorRange
+sed 's/by trunc quotient/by floor quotient/' examples/conventions.caf >"$scratch/wrong.caf"
+expect_rejection env -i PATH='' "$standalone" check --independent "$scratch/wrong.caf"
+expect_text "$scratch/stderr" 'quotient and remainder do not match'
+
 for example in euclidean signed_divisor; do
     expect_success "$caffeine_bin" prove "$examples/$example.open.caf"
     cmp "$scratch/stdout" "examples/$example.caf"
@@ -143,5 +154,11 @@ for example in euclidean signed_divisor; do
         replay negativeBound
     fi
 done
-sed 's/y mod 3 <= 6/y mod 3 <= 5/' examples/euclidean.open.caf >"$scratch/too_strong.caf"
+sed 's/remEuclid(y, 3) <= 6/remEuclid(y, 3) <= 5/' examples/euclidean.open.caf >"$scratch/too_strong.caf"
 expect_rejection "$caffeine_bin" prove "$scratch/too_strong.caf"
+
+expect_success env -i PATH='' "$standalone" check --independent examples/real.caf
+expect_text "$scratch/stdout" 'checked positive '
+sed 's/x - y >/x - y >=/' examples/real.caf >"$scratch/weak-real.caf"
+expect_rejection env -i PATH='' "$standalone" check --independent "$scratch/weak-real.caf"
+expect_text "$scratch/stderr" 'does not establish the stated conclusion'

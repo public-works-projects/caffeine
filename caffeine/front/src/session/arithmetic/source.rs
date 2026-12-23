@@ -137,8 +137,6 @@ pub(super) fn operator(name: &str) -> Option<&'static str> {
     Some(match name {
         "$int.add" => "+",
         "$int.mul" => "*",
-        "$int.div" => "div",
-        "$int.mod" => "mod",
         "$int.le" => "<=",
         "$int.lt" => "<",
         "$int.ge" => ">=",
@@ -223,12 +221,22 @@ fn application(
         .collect::<Option<Vec<_>>>()?
         .into_iter()
         .unzip();
-    if let Some(op) = operator(name) {
+    let call = caffeine_kernel::syntax::division::name(name);
+    // Integer measure expressions can come from the pre-elaboration
+    // syntax. Resolve neutral operators only when both inputs are Int.
+    if name == "$scalar.neg" && sorts == ["Int"] {
+        return Some((format!("(-1 * {})", texts[0]), "Int".into()));
+    }
+    let scalar = name.strip_prefix("$scalar.").map(|op| format!("$int.{op}"));
+    if let Some(op) = call.or_else(|| operator(scalar.as_deref().unwrap_or(name))) {
         let (a, b) = match (texts.as_slice(), sorts.as_slice()) {
             ([a, b], [x, y]) if x == "Int" && y == "Int" => (a, b),
             _ => return None,
         };
-        let sort = if matches!(op, "+" | "*" | "div" | "mod") {
+        if call.is_some() {
+            return Some((format!("{op}({a}, {b})"), "Int".into()));
+        }
+        let sort = if matches!(op, "+" | "*") {
             "Int"
         } else {
             "Bool"

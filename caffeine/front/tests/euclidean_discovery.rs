@@ -58,18 +58,21 @@ fn captured_examples_rediscover_without_solver_evidence() {
 
 #[test]
 fn guard_may_be_symmetric_or_compound_and_a_sign_takes_priority() {
-    let id = "(x div d)*d + x mod d = x";
+    let id = "divEuclid(x, d) * d + remEuclid(x, d) = x";
     let edited = replay(&claim("    nz: not (0 = d)", id), 1);
     assert!(edited.contains("by euclid identity(x, d) from nz"));
     let edited = replay(
         &claim(
             "    nz: not (d = 0)\n    pos: 0 < d",
-            "x mod d >= 0 and x mod d < d",
+            "remEuclid(x, d) >= 0 and remEuclid(x, d) < d",
         ),
         1,
     );
     assert_eq!(edited.matches(" from pos").count(), 2);
-    let edited = replay(&claim("    neg: d + 1 < 0", "x mod (d + 1) < -(d + 1)"), 1);
+    let edited = replay(
+        &claim("    neg: d + 1 < 0", "remEuclid(x, d + 1) < -(d + 1)"),
+        1,
+    );
     assert!(edited.contains("by euclid upper") && edited.contains(" from neg"));
 }
 
@@ -78,7 +81,7 @@ fn use_is_numbered_and_remains_a_dependency() {
     let source = "constant positive: Int
 spec signed { positive > 0 }
 postulate signed
-spec bound(n: Int) { n mod positive < positive }
+spec bound(n: Int) { remEuclid(n, positive) < positive }
 proof bound {
     use signed
     close
@@ -95,7 +98,7 @@ proof bound {
 
 #[test]
 fn elimination_renames_only_the_needed_steps() {
-    let edited = replay(&claim("    working1: d = d", "x div 5 * 5 <= x"), 1);
+    let edited = replay(&claim("    working1: d = d", "divEuclid(x, 5) * 5 <= x"), 1);
     assert!(!edited.contains("arith working1:"));
     assert!(edited.contains("arith working2:"));
     assert!(edited.contains("by euclid identity") && edited.contains("by euclid lower"));
@@ -106,12 +109,12 @@ fn elimination_renames_only_the_needed_steps() {
 #[test]
 fn solver_verdict_cannot_replace_a_guard_or_strengthen_a_bound() {
     for source in [
-        claim("", "x mod 0 >= 0"),
-        claim("", "x mod d >= 0"),
-        claim("    nz: not (d = 0)", "x mod d < d"),
-        claim("    weak: d >= 0", "x mod d < d"),
-        claim("    both: d > 0 and x = x", "x mod d < d"),
-        claim("", "x mod 5 + d mod 3 <= 5"),
+        claim("", "remEuclid(x, 0) >= 0"),
+        claim("", "remEuclid(x, d) >= 0"),
+        claim("    nz: not (d = 0)", "remEuclid(x, d) < d"),
+        claim("    weak: d >= 0", "remEuclid(x, d) < d"),
+        claim("    both: d > 0 and x = x", "remEuclid(x, d) < d"),
+        claim("", "remEuclid(x, 5) + remEuclid(d, 3) <= 5"),
     ] {
         let reply = discover(&source, "unsat");
         assert!(

@@ -12,6 +12,7 @@ class fingerprint;
 namespace caffeine {
 enum class inference_kind;
 struct arithmetic_row;
+struct hnf_cut;
 
 struct hooks {
     // qi.queued, qi_queue::insert. qi.deferred and qi.disposition,
@@ -30,9 +31,12 @@ struct hooks {
     // arith.derived_bound and arith.integer_cut, theory_lra before assignment.
     // The bool is the conclusion's polarity (true means negated). The
     // conclusion and row expressions are borrowed until the callback returns.
-    // Cut rows carry support only. An empty span marks trace truncation.
+    // Cut rows carry unweighted support. The optional HNF derivation links
+    // original LP weights to those rows. hnf_cutter::create_cut records them
+    // before explanation flattening, within check_lia's scoped capture.
+    // An empty span marks trace truncation.
     void (*arithmetic_inference)(ast_manager&, inference_kind, expr const&, bool,
-                                 std::span<arithmetic_row const>) noexcept = nullptr;
+                                 std::span<arithmetic_row const>, hnf_cut const*) noexcept = nullptr;
 };
 
 inline thread_local hooks observe;

@@ -59,7 +59,7 @@ pub(super) struct Sorts<'a> {
 
 impl<'a> Sorts<'a> {
     pub(super) fn register_datatype(&mut self, head: &'a str, arity: usize) -> Result<(), String> {
-        if matches!(head, "Bool" | "Int") || self.datatypes.insert(head, arity).is_some() {
+        if matches!(head, "Bool" | "Int" | "Real") || self.datatypes.insert(head, arity).is_some() {
             return Err(format!("duplicate or reserved snapshot datatype '{head}'"));
         }
         Ok(())
@@ -75,7 +75,7 @@ impl<'a> Sorts<'a> {
         }
         if value.is_string() {
             let sort = name(value)?;
-            if !matches!(sort, "Bool" | "Int") {
+            if !matches!(sort, "Bool" | "Int" | "Real") {
                 self.opaque(sort, 0)?;
             }
             return Ok(Sort::Named(sort));
@@ -107,7 +107,7 @@ impl<'a> Sorts<'a> {
                 ));
             }
         } else {
-            if args.is_empty() || matches!(head, "Bool" | "Int") {
+            if args.is_empty() || matches!(head, "Bool" | "Int" | "Real") {
                 return Err(format!("invalid arguments for snapshot sort '{head}'"));
             }
             self.opaque(head, args.len())?;
