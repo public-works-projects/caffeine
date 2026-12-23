@@ -1,0 +1,16 @@
+sort A
+function f(A) -> A
+
+spec sameResult(x: A, y: A) { x = y implies f(f(x)) = f(f(y)) }
+proof sameResult {
+    assume x = y
+    f(f(x)) = f(f(x)) by refl
+    f(f(x)) = f(f(y)) by x = y
+    close
+}
+
+spec symmetry(x: A, y: A) { x = y implies y = x }
+proof symmetry {
+    assume x = y
+    close
+}

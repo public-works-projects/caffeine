@@ -129,10 +129,12 @@ fn search(
     let obs = session::call_solver(script, page, solve, trace)?;
     observations(task, &names, &obs.events, page);
     let step = trace.start("steps_writer", json!({"events":obs.events.len()}));
-    let plan = write::plan(task, &names, &obs.events, trace);
-    let Some(lines) = plan else {
-        step.finish("open", Value::Null);
-        return Err("No complete Steps derivation was found from the available instances".into());
+    let lines = match write::plan(task, &names, &obs.events, trace) {
+        Ok(lines) => lines,
+        Err(why) => {
+            step.finish("open", json!({"reason":why}));
+            return Err(why);
+        }
     };
     step.finish("derived", json!({"applications":lines.len()}));
     Ok(lines)

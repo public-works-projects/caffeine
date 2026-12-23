@@ -1,0 +1,16 @@
+sort A
+function f(A) -> A
+function g(A) -> A
+predicate P(A)
+predicate Q(A)
+predicate R(A)
+
+postulate spec link(x: A) { P(x) implies f(x) = g(x) }
+postulate spec lift(x: A) { P(x) implies Q(f(x)) }
+postulate spec reach(x: A) { Q(g(x)) implies R(x) }
+
+spec transport(a: A) { P(a) implies R(a) }
+proof transport {
+    assume P(a)
+    close
+}

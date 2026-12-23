@@ -31,6 +31,7 @@ fn main() {
 
 #[cfg(target_os = "emscripten")]
 fn additional(twice: &str) {
+    equality();
     let both = include_str!("../../examples/steps/both.caf");
     let empty = format!(
         "{}proof trial {{}}",
@@ -65,4 +66,18 @@ fn additional(twice: &str) {
     let reply = suggest(&invalid);
     assert!(reply["proposal"].is_null(), "{reply}");
     println!("Steps writer replayed twice, both, and two-sorted swap. Reverse rule left open.");
+}
+
+#[cfg(target_os = "emscripten")]
+fn equality() {
+    for (source, count) in [
+        (include_str!("../../examples/steps/symmetry.open.caf"), 2),
+        (include_str!("../../examples/steps/oneToOne.open.caf"), 6),
+        (include_str!("../../examples/steps/transport.open.caf"), 4),
+    ] {
+        let reply = suggest(source);
+        assert!(reply["proposal"].is_string(), "{reply}");
+        assert_eq!(reply["lines"].as_array().unwrap().len(), count, "{reply}");
+    }
+    println!("Replayed Steps symmetry, oneToOne and transport.");
 }
