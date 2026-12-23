@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 const ADJUNCTION: &str = include_str!("../../examples/adjunction.caf");
 const AGREEMENT: &str = include_str!("../../examples/evalAgree.caf");
+const LEGACY_AGREEMENT: &str = include_str!("fixtures/eval_agree_induction.caf");
 
 struct TestDirectory(PathBuf);
 
@@ -134,16 +135,27 @@ fn removing_one_direction_only_breaks_monotonicity() {
 }
 
 #[test]
-fn inspect_shows_the_statement_and_induction_context() {
+fn inspect_shows_the_statement_and_constructor_cases() {
     let output = accepted(AGREEMENT, "inspect", Some("evalAgree"));
     for expected in [
         "evalAgree",
-        "induction property",
+        "match e",
         "agree(e, s, t)",
         "eval(e, s) = eval(e, t)",
         "case VarRef",
         "case Numeral",
         "case Binary",
+        "axioms (transitive): none",
+    ] {
+        has(&output, expected);
+    }
+}
+
+#[test]
+fn legacy_induction_still_reports_named_hypotheses() {
+    let output = accepted(LEGACY_AGREEMENT, "inspect", Some("evalAgree"));
+    for expected in [
+        "induction property",
         "ih1 for child a : (agree(a, s, t) implies (eval(a, s) = eval(a, t)))",
         "ih2 for child b : (agree(b, s, t) implies (eval(b, s) = eval(b, t)))",
         "axioms (transitive): none",
@@ -153,7 +165,7 @@ fn inspect_shows_the_statement_and_induction_context() {
 }
 
 #[test]
-fn induction_needs_every_constructor() {
+fn match_needs_every_constructor() {
     let source = replace_once(
         AGREEMENT,
         "Numeral(n) {\n            use eval(Numeral(n), s)\n            use eval(Numeral(n), t)\n            close\n        }",

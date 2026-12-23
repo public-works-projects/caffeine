@@ -4,6 +4,7 @@ use caffeine_kernel::{check, close_cases};
 
 const TWICE: &str = include_str!("../../examples/twice.caf");
 const AGREEMENT: &str = include_str!("../../examples/evalAgree.caf");
+const LEGACY_AGREEMENT: &str = include_str!("fixtures/eval_agree_induction.caf");
 
 fn reject(source: &str, detail: &str) {
     let doc = parse(source).expect("input should reach the kernel");
@@ -45,7 +46,13 @@ fn every_explicit_agreement_step_matters() {
         .lines()
         .filter(|line| line.trim_start().starts_with("use "))
         .collect();
-    assert_eq!(uses.len(), 14);
+    assert_eq!(uses.len(), 16);
+    assert_eq!(
+        uses.iter()
+            .filter(|line| line.trim_start().starts_with("use evalAgree("))
+            .count(),
+        2
+    );
     for line in uses {
         let edited = replace_use(line);
         let doc = parse(&edited).unwrap();
@@ -114,19 +121,39 @@ fn source_is_the_only_authority_for_each_case() {
             "use free(xa, Binary(o, a, b))\n            use agree_backward(a, s, t) with xa",
         ),
         ("with xa", "with s"),
-        ("with ih1, ih2", "with ih1"),
-        ("Numeral(n) {", "Numeral(n) {\n            use ih1 with xa"),
+        (
+            "use evalAgree(a, s, t)",
+            "use evalAgree(Binary(o, a, b), s, t)",
+        ),
+        (
+            "Numeral(n) {",
+            "Numeral(n) {\n            use evalAgree(a, s, t)",
+        ),
         ("Numeral(n) {", "Numeral(m) { close }\n        Numeral(n) {"),
     ] {
-        assert!(AGREEMENT.contains(from));
-        let changed = AGREEMENT.replace(from, to);
-        let doc = parse(&changed).expect("well-formed rejection case");
-        assert!(check(&doc.decls, None).is_err(), "{from} -> {to}");
-        assert!(
-            !close_cases(&doc.decls, "evalAgree")
-                .is_ok_and(|cases| cases.iter().all(|c| c.open.is_none()))
-        );
+        rejects_eval_agree_mutation(AGREEMENT, from, to);
     }
+}
+
+#[test]
+fn legacy_induction_rejects_misnamed_or_out_of_arm_hypotheses() {
+    for (from, to) in [
+        ("with ih1, ih2", "with ih1"),
+        ("Numeral(n) {", "Numeral(n) {\n            use ih1 with xa"),
+    ] {
+        rejects_eval_agree_mutation(LEGACY_AGREEMENT, from, to);
+    }
+}
+
+fn rejects_eval_agree_mutation(source: &str, from: &str, to: &str) {
+    assert!(source.contains(from));
+    let changed = source.replace(from, to);
+    let doc = parse(&changed).expect("well-formed rejection case");
+    assert!(check(&doc.decls, None).is_err(), "{from} -> {to}");
+    assert!(
+        !close_cases(&doc.decls, "evalAgree")
+            .is_ok_and(|cases| cases.iter().all(|c| c.open.is_none()))
+    );
 }
 
 #[test]
