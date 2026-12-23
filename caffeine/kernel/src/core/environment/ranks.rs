@@ -5,7 +5,7 @@
 //! Rank-1 Polymorphism (2013), §§2–3 and 5.1. Require explicit actuals
 //! and exclude phantom formals in this fragment.
 use super::{BOOL, Env, Signature, reserved_rank_name};
-use crate::syntax::{Applied, Decl, Error, Pos};
+use crate::syntax::{Applied, Decl, Error, Pos, word};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -104,7 +104,8 @@ impl Env {
         }
         if let Some(sort) = name.strip_prefix("$ite.")
             && (self.rigids().iter().any(|rigid| rigid == sort)
-                || sort.contains('[') && self.is_datatype(sort))
+                || sort.contains('[') && self.is_datatype(sort)
+                || word::width(sort).is_some())
         {
             return Ok(Cow::Owned(Signature {
                 inputs: vec![BOOL.into(), sort.into(), sort.into()],

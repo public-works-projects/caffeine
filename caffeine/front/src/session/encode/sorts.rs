@@ -35,6 +35,9 @@ pub(in crate::session) fn sort_source(sort: &str, names: &SortNames) -> String {
 }
 
 pub(in crate::session) fn sort_smt(sort: &str, names: &SortNames) -> String {
+    if let Some(width) = caffeine_kernel::syntax::word::width(sort) {
+        return format!("(_ BitVec {width})");
+    }
     if let Some(sort) = names.get(sort) {
         return symbol(sort);
     }

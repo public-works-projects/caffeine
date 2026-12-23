@@ -45,6 +45,25 @@ impl Parser<'_> {
                 self.bump();
                 "Int".into()
             }
+            Kind::Word("Word") => {
+                self.bump();
+                self.document.builtin_sorts.insert(token.start);
+                self.require_continuation(indent)?;
+                self.expect(Kind::Symbol("["), "a width in brackets after Word")?;
+                let Kind::Number(width) = self.current().kind else {
+                    return Err(self.expected("an integer word width"));
+                };
+                if width.len() > 2
+                    || caffeine_kernel::syntax::word::width(&format!("Word[{width}]")).is_none()
+                {
+                    return Err(self
+                        .pos()
+                        .error("expected a word width from 1 to 64 without leading zeroes"));
+                }
+                self.bump();
+                self.expect(Kind::Symbol("]"), "a closing bracket after the word width")?;
+                return Ok(format!("Word[{width}]"));
+            }
             Kind::Word("Real") => {
                 self.scalars.real_used = true;
                 self.bump();

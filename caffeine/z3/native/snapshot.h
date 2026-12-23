@@ -36,9 +36,12 @@ class snapshot_writer {
     void separator(unsigned index);
     void expression(expr const& term, unsigned depth);
     void application(app const& term, unsigned depth);
+    void word_numeral(app const& term);
+    void word_extract(app const& term);
     void quantified(quantifier const& term, unsigned depth);
     void patterns(quantifier const& term, unsigned depth);
     bool sort_variable(sort* type);
+    unsigned word_width(sort* type);
     void sort_name(sort* type, unsigned depth = 0);
     void schemes();
     void datatype_metadata();

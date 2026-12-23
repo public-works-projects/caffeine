@@ -1,5 +1,5 @@
 use super::super::Env;
-use crate::syntax::{Applied, Constructor};
+use crate::syntax::{Applied, Constructor, word};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
@@ -17,7 +17,7 @@ impl Env {
     }
 
     pub(super) fn sort_arity(&self, head: &str) -> Option<usize> {
-        if self.is_declared_sort(head) {
+        if self.is_declared_sort(head) || word::width(head).is_some() {
             Some(0)
         } else {
             self.datatype_params.get(head).map(Vec::len)

@@ -4,6 +4,7 @@ use crate::{parser::mixed, session::encode::source_term};
 use serde_json::Value;
 
 mod scalar;
+mod word;
 use scalar::{application_head, call, division};
 
 const ITEMS: usize = 6;
@@ -41,9 +42,12 @@ fn symbol(value: &Value) -> Option<String> {
 
 fn term_symbol(value: &Value) -> Option<String> {
     if let Some(name) = value.as_str() {
-        let source = source_term(name);
+        let source = word::alias(name).unwrap_or_else(|| source_term(name));
         if source != name {
             return Some(source.into());
+        }
+        if word::collides(name) {
+            return Some(value.to_string());
         }
     }
     symbol(value)
@@ -51,7 +55,9 @@ fn term_symbol(value: &Value) -> Option<String> {
 
 fn head(value: &Value, kind: u64) -> Option<String> {
     // An opaque solver symbol may collide with a source conversion.
-    if value == "divReal" || value.as_str().and_then(mixed::source).is_some() {
+    if value.as_str().is_some_and(|name| {
+        name == "divReal" || mixed::source(name).is_some() || word::collides(name)
+    }) {
         return Some(value.to_string());
     }
     match kind {
@@ -64,7 +70,7 @@ fn leaf(name: &Value, kind: u64, sort: &Value) -> Option<String> {
     if kind == 512 && sort == "Real" {
         scalar::numeral(name.as_str()?)
     } else {
-        head(name, kind)
+        application_head(name, kind, sort, &[])
     }
 }
 
@@ -75,6 +81,9 @@ pub(super) fn sort(node: &Value) -> Option<String> {
 fn sort_at(node: &Value, depth: usize) -> Option<String> {
     if node.is_string() {
         return symbol(node);
+    }
+    if node.get("word").is_some() {
+        return Some(format!("Word[{}]", word::width(node)?));
     }
     if let Some(var) = node.get("var") {
         return Some(format!("'{}", symbol(var)?));

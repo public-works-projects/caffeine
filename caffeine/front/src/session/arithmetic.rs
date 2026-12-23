@@ -13,6 +13,7 @@ mod real;
 mod real_value;
 mod search;
 pub(in crate::session) mod source;
+mod word;
 
 type Proof = Vec<String>;
 type Weights = BTreeMap<String, BigInt>;
@@ -49,6 +50,11 @@ pub(super) fn suggest(
             observed::rewrites(goal, &rows, origins, capture, hints.rewrites, &mut accept)
     {
         return Some(found);
+    }
+    if let Some(lines) = word::propose(goal, &label)
+        && accept(&lines)
+    {
+        return Some((lines, None));
     }
     if let Some(lines) = mixed::propose(goal, &label, &mut accept) {
         return Some((lines, None));

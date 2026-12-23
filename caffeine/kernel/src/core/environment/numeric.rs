@@ -1,6 +1,6 @@
 use super::super::printing::{int_literal, int_operator, real_operator};
 use super::{BOOL, Env, mixed, reserved_rank_name};
-use crate::syntax::{DeclKind, Error, Pos, division};
+use crate::syntax::{DeclKind, Error, Pos, division, word};
 use caffeine_rational::{Budget, Error as RationalError, Rational};
 
 const REAL_LITERAL: usize = 1_000_000;
@@ -17,6 +17,7 @@ impl Env {
             || scalar_name(name)
             || mixed::reserved_source(name)
             || mixed::reserved_rank(name)
+            || word::reserved(name)
     }
 
     pub(crate) fn invalid_numeric_declaration(name: &str, kind: &DeclKind) -> bool {

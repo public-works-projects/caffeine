@@ -1,7 +1,7 @@
 squares / Direct
 Open
 [Submitted proof]
-The ground facts still allow the goal to be false. Ground assignments include ((((divReal(1.0, 2.0) * x) * x) + ((divReal(1.0, 4.0) * y) * y)) >= 0.0) is false. The source goal remains open. Unexpanded calls are treated as opaque.
+The goal remains open. `close` treats Real arithmetic as opaque. Supply the required `arith` steps before `close`.
 Z3 thinks the goal follows
 [Parsed]
 constant x: Real

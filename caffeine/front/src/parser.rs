@@ -70,7 +70,7 @@ impl Document {
         self.contextual.contains(&start)
     }
 
-    /// True at the starting UTF-8 byte of `Bool`, `Int` or `Real` used as a sort.
+    /// True at the starting UTF-8 byte of `Bool`, `Int`, `Real` or `Word` used as a sort.
     pub fn builtin_sort(&self, start: usize) -> bool {
         self.builtin_sorts.contains(&start)
     }

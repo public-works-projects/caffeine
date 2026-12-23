@@ -2,7 +2,7 @@
 use super::encode::{Ranks, scalar};
 use caffeine_kernel::{
     Obligation,
-    syntax::{Applied, Case, Expr, Param},
+    syntax::{Applied, Case, Expr, Param, word},
 };
 use std::collections::BTreeSet;
 
@@ -77,6 +77,9 @@ fn infer(
     names: &mut BTreeSet<String>,
 ) -> Result<String, String> {
     if let Expr::Name(n) = expr {
+        if let Some((width, _)) = word::literal(n) {
+            return Ok(format!("Word[{width}]"));
+        }
         if let Some(p) = source.iter().find(|p| p.name == *n) {
             names.insert(n.clone());
             return Ok(p.sort.clone());
@@ -101,11 +104,14 @@ fn infer(
     let Expr::App(f, args) = expr else {
         return Err("Unsupported trigger expression".into());
     };
-    if f.starts_with("$scalar.") {
+    if f.starts_with("$scalar.") || word::operator(f).is_some() {
         let sorts = args
             .iter_mut()
             .map(|arg| infer(arg, source, goal, case, local, ranks, names))
             .collect::<Result<Vec<_>, _>>()?;
+        if let Some(operator) = word::operator(f) {
+            return word_result(operator, &sorts);
+        }
         let (fixed, sort) = scalar::lower(f, std::mem::take(args), &sorts)?;
         *expr = fixed;
         return Ok(sort);
@@ -121,6 +127,22 @@ fn infer(
         }
     }
     Ok(range)
+}
+
+// FW-RANK. A trigger does not go through ordinary term lowering.
+fn word_result(operator: &str, operands: &[String]) -> Result<String, String> {
+    let [a, b] = operands else {
+        return Err(format!("Wrong trigger arity for '{operator}'"));
+    };
+    if word::width(a).is_none() || a != b {
+        return Err(format!(
+            "Trigger '{operator}' needs two words of the same width"
+        ));
+    }
+    Ok(match operator {
+        "wordAdd" | "wordSub" => a.clone(),
+        _ => "Bool".into(),
+    })
 }
 
 fn case_instance(arm: Arm<'_>, goal: &Obligation, ranks: &Ranks) -> Result<(Expr, String), String> {

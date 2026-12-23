@@ -9,6 +9,8 @@ mod mixed_cases;
 mod real_cases;
 mod reopen;
 mod shadowing;
+#[path = "tests/word.rs"]
+mod words;
 
 fn node(name: &str, sort: &str, args: Vec<Value>) -> Value {
     let kind = match name {

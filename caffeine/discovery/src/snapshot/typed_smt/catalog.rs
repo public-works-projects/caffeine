@@ -152,6 +152,7 @@ impl<'a> Catalog<'a> {
 
 pub(super) fn function_name(head: &str) -> Result<(), String> {
     crate::snapshot::mixed::check_declared_name(head)?;
+    crate::snapshot::word::check_declared_name(head)?;
     if matches!(
         head,
         "true"

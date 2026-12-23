@@ -131,6 +131,7 @@ impl<'a> Catalog<'a> {
                 };
                 let symbol = name(symbol)?;
                 crate::snapshot::mixed::check_declared_name(symbol)?;
+                crate::snapshot::word::check_declared_name(symbol)?;
                 catalog.schemes.insert(Rank {
                     name: symbol,
                     role: Role::Function,

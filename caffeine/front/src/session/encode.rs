@@ -3,6 +3,7 @@ mod division;
 pub(super) mod scalar;
 mod sorts;
 mod view;
+mod word;
 
 use self::division::Division;
 use self::view::Text;
@@ -21,7 +22,7 @@ fn native_term(name: &str) -> &str {
         "to_real" => "$caffeine.user.to_real",
         "to_int" => "$caffeine.user.to_int",
         "is_int" => "$caffeine.user.is_int",
-        _ => name,
+        _ => caffeine_discovery::snapshot::word_solver_alias(name).unwrap_or(name),
     }
 }
 
@@ -36,7 +37,7 @@ pub(super) fn source_term(name: &str) -> &str {
         "$caffeine.user.to_real" => "to_real",
         "$caffeine.user.to_int" => "to_int",
         "$caffeine.user.is_int" => "is_int",
-        _ => name,
+        _ => caffeine_discovery::snapshot::word_surface_alias(name).unwrap_or(name),
     }
 }
 

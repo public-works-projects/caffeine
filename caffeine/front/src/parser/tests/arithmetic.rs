@@ -19,6 +19,7 @@ proof t {
     arith xy: x * y >= 0 by product hx hy
     arith scaled: x * y = 0 by scale eq y
     arith same: x = y by antisymm lo hi
+    arith bits: x = y by word
     close
 }",
     )
@@ -67,6 +68,7 @@ proof t {
             Product("hx".into(), "hy".into()),
             Scale("eq".into(), named("y")),
             Antisymm("lo".into(), "hi".into()),
+            Word,
         ]
     );
 }

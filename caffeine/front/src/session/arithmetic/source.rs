@@ -232,6 +232,9 @@ fn application(
         .collect::<Option<Vec<_>>>()?
         .into_iter()
         .unzip();
+    if name.starts_with("$word.") {
+        return super::word::application(name, &texts, &sorts);
+    }
     if name.starts_with('$') {
         return scalar_application(name, &texts, &sorts);
     }

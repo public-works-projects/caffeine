@@ -288,12 +288,25 @@ if __name__ == "__main__":
     watched, = inspect(example("derived_bound"))["cases"]
     assert watched["solver_result"]["answer"] == "sat"
     check_copies(watched)
+    # The authored bvmul is unconstrained, even on zero.
+    shadow, = inspect("""function bvmul(Word[8], Word[8]) -> Word[8]
+spec alias(a: Word[8]) { bvmul(a, word(8, 0)) = word(8, 0) }
+proof alias { close }""")["cases"]
+    assert "$caffeine.user.bvmul" in shadow["smt"]
+    assert shadow["solver_result"]["answer"] == "sat"
+    check_copies(shadow)
+    word, = inspect(example("word"))["cases"]
+    assert word["solver_result"]["answer"] == "unsat"
+    assert "(_ BitVec 8)" in word["smt"] and "(bvsub (bvadd " in word["smt"]
+    assert word["arithmetic_origin"]["kind"] == "source"
+    check_copies(word)
     preprocessing_examples({
         **guided(),
         "real": {"Direct": positive},
         "mixed": {"Direct": mixed},
         "mixed_cut": {"Direct": cut},
         "real_square": {"Direct": squares},
+        "word": {"Direct": word},
         "derived_bound": {"Direct": watched},
         "euclidean": division_examples("euclidean"),
         "signed_divisor": {"Direct": signed},
@@ -303,4 +316,4 @@ if __name__ == "__main__":
     fixed_zero()
     division_names_and_zero()
     generated_symbols()
-    print("Copy checks passed for twenty-two example queries and a weakened bound, 32 division controls and two generated-symbol cases")
+    print("Copy checks passed for twenty-three example queries and a weakened bound, a shadowed word operator, 32 division controls and two generated-symbol cases")

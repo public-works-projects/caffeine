@@ -1,6 +1,6 @@
 use super::{
     datatypes::{self, Datatype},
-    name,
+    name, word,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -188,7 +188,7 @@ impl Signature {
     }
 
     pub(super) fn check_sort(&self, sort: &str) -> Result<(), String> {
-        if self.sorts.contains(sort) {
+        if self.sorts.contains(sort) || word::source_sort(sort).is_some() {
             Ok(())
         } else {
             Err(format!("undeclared snapshot sort '{sort}'"))
@@ -205,7 +205,11 @@ impl Signature {
                 "snapshot sort '{sort}' disagrees with its datatype declaration"
             ));
         }
-        self.record_sort(sort)
+        if word::source_sort(&sort).is_some() {
+            Ok(sort)
+        } else {
+            self.record_sort(sort)
+        }
     }
 
     pub(super) fn names(&self) -> BTreeSet<String> {

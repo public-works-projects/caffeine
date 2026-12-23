@@ -50,6 +50,13 @@ pub(crate) fn rank(name: &str) -> Option<Conversion> {
 
 impl Parser<'_> {
     pub(super) fn declared_name(&mut self, label: &str) -> Result<String, Error> {
+        if let Kind::Word(name) = self.current().kind
+            && caffeine_kernel::syntax::word::reserved(name)
+        {
+            return Err(self
+                .pos()
+                .error(format!("'{name}' is a built-in word name")));
+        }
         if let Kind::Word(word) = self.current().kind
             && source(word).is_some()
         {

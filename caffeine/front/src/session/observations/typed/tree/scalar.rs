@@ -1,4 +1,5 @@
 //! Source spellings for rank-checked scalar observations.
+use super::word;
 use serde_json::Value;
 
 pub(super) fn numeral(text: &str) -> Option<String> {
@@ -47,6 +48,18 @@ pub(super) fn application_head(
     ty: &Value,
     args: &[Value],
 ) -> Option<String> {
+    if kind == word::BNUM {
+        return word::literal(value, ty, args);
+    }
+    if value.get("indexed").is_some() {
+        return word::indexed(value, kind, ty, args);
+    }
+    if let Some(name) = value
+        .as_str()
+        .and_then(|name| word::application(name, kind, ty, args))
+    {
+        return Some(name);
+    }
     let rank = match kind {
         526 => "$mixed.real",
         527 => "$mixed.floor",

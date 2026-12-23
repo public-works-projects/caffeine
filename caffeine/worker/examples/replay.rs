@@ -176,6 +176,7 @@ fn main() {
             1,
         );
         signed_values();
+        word_values();
         real_bounds();
         mixed_bounds();
         mixed_split();
@@ -249,4 +250,25 @@ fn mixed_split() {
     let invalid: Value = serde_json::from_str(&check_source(&wrong)).unwrap();
     assert_eq!(invalid["status"], "input-error");
     println!("Replayed both sides of the mixed split and rejected an altered right arm");
+}
+
+#[cfg(target_os = "emscripten")]
+fn word_values() {
+    let source = include_str!("../../examples/word.open.caf");
+    let reply: Value = serde_json::from_str(&caffeine_worker::suggest_source(source)).unwrap();
+    assert_eq!(reply["checked"], false);
+    let page = &reply["cases"][0];
+    assert_eq!(page["solver_result"]["answer"], "unsat");
+    assert_eq!(page["arithmetic_origin"]["kind"], "source");
+    assert!(
+        page["snapshots"][0]["ordered"]
+            .as_str()
+            .unwrap()
+            .contains("wordAdd(")
+    );
+    let proposal = reply["proposal"].as_str().unwrap();
+    assert_eq!(proposal, include_str!("../../examples/word.caf"));
+    let proof: Value = serde_json::from_str(&check_source(proposal)).unwrap();
+    assert_eq!(proof["checked"], true);
+    println!("Replayed a symbolic byte increment and its inverse");
 }

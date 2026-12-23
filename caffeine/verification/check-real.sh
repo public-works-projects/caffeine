@@ -32,3 +32,4 @@ audit RealSparse 18
 audit RealDivision 9
 audit Mixed 24
 audit MixedExtras 12 Mixed
+audit Word 41

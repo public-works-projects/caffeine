@@ -19,6 +19,9 @@ impl Text {
     }
 
     pub(super) fn application(name: &str, args: &[Self]) -> Result<Self, String> {
+        if name.starts_with("$word.") {
+            return super::word::application(name, args);
+        }
         if name.starts_with("$scalar.") {
             return Err(format!("Missing checked arithmetic rank for '{name}'"));
         }

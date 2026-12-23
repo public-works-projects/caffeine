@@ -1,5 +1,7 @@
 use caffeine_kernel::syntax::{Error, Expr, Param, Pos};
 
+mod word;
+
 use super::{
     Kind, Parser,
     scalar::{DIV_REAL, REAL_DIVISION_RANK},
@@ -204,6 +206,11 @@ impl Parser<'_> {
     fn parsed_application(&mut self, indent: usize) -> Result<ParsedExpr, Error> {
         let pos = self.pos();
         let start = self.current().start;
+        if let Kind::Word(source) = self.current().kind
+            && (source == "word" || caffeine_kernel::syntax::word::rank(source).is_some())
+        {
+            return self.word_call(source, indent);
+        }
         if self.eat(Kind::Word(DIV_REAL)) {
             self.require_continuation(indent)?;
             let args = self.arguments(|p| p.parsed_expr(indent))?;
