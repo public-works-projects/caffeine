@@ -29,5 +29,6 @@ audit() {
 audit Rational 26
 audit RealRules 33
 audit RealSparse 18
+audit RealDivision 9
 audit Mixed 24
 audit MixedExtras 12 Mixed
