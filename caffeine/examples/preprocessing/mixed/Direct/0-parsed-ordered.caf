@@ -1,7 +1,7 @@
 constant n: Int
 
 spec {
-    toReal(n) > (-13.0 / 10.0)
+    toReal(n) > divReal(-13.0, 10.0)
     not n >= -1
 
     show false

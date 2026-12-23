@@ -2,7 +2,7 @@ constant x: Real
 constant y: Real
 
 spec {
-    not ((1.0 / 2.0) * x) * x + ((1.0 / 4.0) * y) * y >= 0.0
+    not (divReal(1.0, 2.0) * x) * x + (divReal(1.0, 4.0) * y) * y >= 0.0
 
     show false
 }

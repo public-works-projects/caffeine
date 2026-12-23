@@ -4,6 +4,8 @@ use crate::syntax::division::Convention;
 use crate::syntax::{Constructor, Decl, Expr, Param};
 use num_bigint::BigInt;
 
+mod real_division;
+
 const POS: Pos = Pos { line: 1, column: 1 };
 
 fn declaration(name: &str, kind: DeclKind) -> Decl {
@@ -134,7 +136,7 @@ fn checked_real_literals_print_with_an_unambiguous_real_spelling() {
     for (name, rendered) in [
         ("$real.0/1", "0.0"),
         ("$real.2/1", "2.0"),
-        ("$real.-1/3", "-1/3"),
+        ("$real.-1/3", "divReal(-1.0, 3.0)"),
     ] {
         let term = env
             .lower(&Expr::Name(name.into()), &Locals::new(), POS)
@@ -149,7 +151,7 @@ fn checked_real_literals_print_with_an_unambiguous_real_spelling() {
             POS,
         )
         .unwrap();
-    assert_eq!(term.to_string(), "(2.0 + -1/3)");
+    assert_eq!(term.to_string(), "(2.0 + divReal(-1.0, 3.0))");
 }
 
 #[test]
@@ -199,7 +201,7 @@ fn rejects_noncanonical_rationals_wrong_ranks_and_reserved_aliases() {
         rank("$real.1/2", &[], "Int"),
         rank("$real.lt", &["Real", "Real"], "Real"),
         rank("$real.mul", &["Real", "Int"], "Real"),
-        rank("$real.div", &["Real", "Real"], "Real"),
+        rank("$real.div", &["Real", "Int"], "Real"),
         rank("$int.add", &["Real", "Real"], "Real"),
         rank("$scalar.neg", &["Real"], "Real"),
         declaration("$scalar.lt", DeclKind::Sort),

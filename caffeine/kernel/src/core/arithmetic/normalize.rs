@@ -151,9 +151,8 @@ fn floor_term<'t>(args: &'t [Term], depth: usize, work: &mut Budget) -> Result<I
     if name == EMBED {
         visit(depth + 1, work)?;
         Ok(IntegerTerm::FloorOfEmbed(embed_operand(args)?))
-    } else if name.starts_with("$real.") && args.is_empty() {
-        visit(depth + 1, work)?;
-        literal_floor(source, work).map(|(value, _)| IntegerTerm::Constant(value))
+    } else if let Some(value) = closed_real(source, depth + 1, work)? {
+        rational_floor(&value, work).map(|(value, _)| IntegerTerm::Constant(value))
     } else {
         Ok(IntegerTerm::Atom)
     }
@@ -162,14 +161,38 @@ fn floor_term<'t>(args: &'t [Term], depth: usize, work: &mut Budget) -> Result<I
 // MR-FLOOR / Mixed.FloorModel.floor_pair. The parsed denominator is
 // positive, so E-06 yields the floor and whether the residual is nonzero.
 pub(super) fn literal_floor(term: &Term, work: &mut Budget) -> Result<(BigInt, bool)> {
-    let literal = match term.kind() {
-        Kind::App(name, args) if term.sort() == REAL && args.is_empty() => {
-            name.strip_prefix("$real.")
-        }
-        _ => None,
+    let value = closed_real(term, 0, work)?
+        .ok_or_else(|| invalid("expected an exact Real literal or closed divReal quotient"))?;
+    rational_floor(&value, work)
+}
+
+// RR-DIV. Retain the closed-literal input fragment for the discrete rules.
+// A divReal chain is exact only when every operand is itself in the fragment.
+fn closed_real(term: &Term, depth: usize, work: &mut Budget) -> Result<Option<Rational>> {
+    visit(depth, work)?;
+    if term.sort() != REAL {
+        return Err(invalid("expected a Real operand"));
     }
-    .ok_or_else(|| invalid("expected a Real literal for floor"))?;
-    let value = Rational::parse(literal, work.coefficients())?;
+    let Kind::App(name, args) = term.kind() else {
+        return Ok(None);
+    };
+    if let ("$real.div", [a, b]) = (name.as_str(), args.as_slice()) {
+        let a = closed_real(a, depth + 1, work)?;
+        let b = closed_real(b, depth + 1, work)?;
+        return match (a, b) {
+            (Some(a), Some(b)) => Ok(Some(a.div(&b, work.coefficients())?)),
+            _ => Ok(None),
+        };
+    }
+    if args.is_empty()
+        && let Some(literal) = name.strip_prefix("$real.")
+    {
+        return Ok(Some(Rational::parse(literal, work.coefficients())?));
+    }
+    Ok(None)
+}
+
+fn rational_floor(value: &Rational, work: &mut Budget) -> Result<(BigInt, bool)> {
     let numerator = value.numerator();
     let denominator = value.denominator();
     let buffers = words(numerator) + words(denominator) + 2;

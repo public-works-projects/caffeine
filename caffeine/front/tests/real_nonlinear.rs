@@ -46,14 +46,15 @@ fn two_strict_real_factors_give_a_strict_product() {
 
 #[test]
 fn two_squares_combine_with_exact_rational_weights() {
-    let proof =
-        proposal("spec claim(x: Real, y: Real) {\n    show 1/2 * x * x + 1/3 * y * y >= 0.0\n}");
+    let proof = proposal(
+        "spec claim(x: Real, y: Real) {\n    show divReal(1.0, 2.0) * x * x + divReal(1.0, 3.0) * y * y >= 0.0\n}",
+    );
     assert!(
         proof.contains("by square (x)") && proof.contains("by square (y)"),
         "{proof}"
     );
     assert!(
-        proof.contains("by lin 1 @goal, 1/2 working1, 1/3 working2"),
+        proof.contains("by lin 1 @goal, divReal(1.0, 2.0) working1, divReal(1.0, 3.0) working2"),
         "{proof}"
     );
 }
@@ -67,10 +68,13 @@ fn a_mixed_monomial_suggests_a_checked_binomial_square() {
 #[test]
 fn scaling_a_real_equality_finds_an_unsigned_factor_and_a_signed_weight() {
     let proof = proposal(
-        "spec claim(x: Real, y: Real, z: Real) {\n    same: x + 1/2 = y\n    show 1/2 * y * z - 1/4 * z = 1/2 * x * z\n}",
+        "spec claim(x: Real, y: Real, z: Real) {\n    same: x + divReal(1.0, 2.0) = y\n    show divReal(1.0, 2.0) * y * z - divReal(1.0, 4.0) * z = divReal(1.0, 2.0) * x * z\n}",
     );
     assert!(proof.contains("by scale same z"), "{proof}");
-    assert!(proof.contains("by lin -1/2 working1"), "{proof}");
+    assert!(
+        proof.contains("by lin divReal(-1.0, 2.0) working1"),
+        "{proof}"
+    );
 }
 
 #[test]
@@ -80,7 +84,7 @@ fn solver_verdict_cannot_supply_missing_sign_or_equality() {
         "spec claim(x: Real) { show x * x > 0.0 }",
         "spec claim(x: Real, y: Real) {\n    hx: x > 0.0\n    show x * y >= 0.0\n}",
         "spec claim(x: Real, y: Real, z: Real) {\n    ordered: x >= y\n    show x * z = y * z\n}",
-        "spec claim(x: Real, y: Real) { show 1/2 * x * x + 1/3 * y * y >= 1.0 }",
+        "spec claim(x: Real, y: Real) { show divReal(1.0, 2.0) * x * x + divReal(1.0, 3.0) * y * y >= 1.0 }",
     ] {
         let response = discover(spec, "unsat");
         assert!(response["proposal"].is_null(), "{spec}\n{response}");

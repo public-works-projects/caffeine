@@ -3,7 +3,7 @@
 //! (2024), arXiv v3 §3 Lemma 5. Reverse the integer sign and bound
 //! orientation, then use the two checked arms.
 use super::{Comparison, Fact, Proof, Relation, floor_fraction, fraction, unary};
-use crate::session::arithmetic::{polynomial::gcd, source::identifier};
+use crate::session::arithmetic::{real_value::weight, source::identifier};
 use caffeine_kernel::{Obligation, syntax::Expr};
 use num_bigint::{BigInt, Sign};
 
@@ -145,15 +145,4 @@ fn order(relation: Relation, strict: bool) -> bool {
 fn contains(target: &Expr, cast: &Expr) -> bool {
     target == cast
         || matches!(target, Expr::App(_, args) if args.iter().any(|arg| contains(arg, cast)))
-}
-
-fn weight(n: &BigInt, d: &BigInt) -> String {
-    let common = gcd(n.clone(), d.clone());
-    let denominator = d / &common;
-    let numerator = n / common;
-    if denominator == 1.into() {
-        numerator.to_string()
-    } else {
-        format!("{numerator}/{denominator}")
-    }
 }

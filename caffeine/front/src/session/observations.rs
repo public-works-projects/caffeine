@@ -50,6 +50,7 @@ fn term(node: &SExpr<'_>) -> Option<String> {
         ("to_real", [n]) => Some(format!("toReal({n})")),
         ("to_int", [x]) => Some(format!("floorToInt({x})")),
         ("is_int", [x]) => Some(format!("isInt({x})")),
+        ("/", [a, b]) => Some(format!("divReal({a}, {b})")),
         ("div", [a, b]) => Some(format!("divEuclid({a}, {b})")),
         ("mod", [a, b]) => Some(format!("remEuclid({a}, {b})")),
         ("=" | "<" | "<=" | ">" | ">=", [a, b]) => Some(format!("({a} {op} {b})")),

@@ -51,7 +51,7 @@ fn term_symbol(value: &Value) -> Option<String> {
 
 fn head(value: &Value, kind: u64) -> Option<String> {
     // An opaque solver symbol may collide with a source conversion.
-    if value.as_str().and_then(mixed::source).is_some() {
+    if value == "divReal" || value.as_str().and_then(mixed::source).is_some() {
         return Some(value.to_string());
     }
     match kind {
@@ -126,7 +126,7 @@ fn term_at(node: &Value, depth: usize) -> Option<String> {
                 Some(format!("{name}(…)"))
             } else if let Some((left, right)) = real_division {
                 Some(format!(
-                    "({} / {})",
+                    "divReal({}, {})",
                     term_at(left, depth - 1)?,
                     term_at(right, depth - 1)?,
                 ))
@@ -286,7 +286,7 @@ fn arithmetic_at(node: &Value, depth: usize) -> Option<String> {
     }
     let render = |node| arithmetic_at(node, depth - 1);
     if let Some((left, right)) = scalar::real_division(name, kind, ty, args) {
-        return Some(format!("({} / {})", render(left)?, render(right)?));
+        return Some(format!("divReal({}, {})", render(left)?, render(right)?));
     }
     let name = application_head(name, kind, ty, args)?;
     if let Some((left, right)) = division(&name, kind, ty, args) {

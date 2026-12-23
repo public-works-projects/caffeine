@@ -8,7 +8,7 @@ constant n: Int
 constant x: Real
 
 spec {
-    toReal(n) + x >= (1.0 / 2.0)
+    toReal(n) + x >= divReal(1.0, 2.0)
     x >= 0.0
     not toReal(n) + 2.0 * x >= 1.0
 
@@ -24,7 +24,7 @@ constant n: Int
 constant x: Real
 
 spec {
-    toReal(n) + x >= 1/2
+    toReal(n) + x >= 0.5
     x >= 0.0
     not toReal(n) + 2.0 * x >= 1.0
 
@@ -39,7 +39,7 @@ constant n: Int
 constant x: Real
 
 spec {
-    toReal(n) + x >= 1/2
+    toReal(n) + x >= 0.5
     x >= 0.0
     not toReal(n) + 2.0 * x >= 1.0
 
@@ -50,4 +50,4 @@ spec {
 All facts unchanged since Asserted
 [Observations]
 Linear conflict · 1 × (not (n <= 0)), 1 × (not ((toReal(n) + (2.0 * x)) >= 1.0)), 2 × ((x >= 0.0))
-Linear conflict · 1 × ((n <= 0)), 1 × (not ((toReal(n) + (2.0 * x)) >= 1.0)), 2 × (((toReal(n) + x) >= 1/2))
+Linear conflict · 1 × ((n <= 0)), 1 × (not ((toReal(n) + (2.0 * x)) >= 1.0)), 2 × (((toReal(n) + x) >= divReal(1.0, 2.0)))

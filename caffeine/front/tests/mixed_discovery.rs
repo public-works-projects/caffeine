@@ -65,7 +65,7 @@ fn direct_scalar_steps_replay_with_no_solver_evidence() {
             "floorToInt(x) = floorToInt(y)",
             "floor_unique lo hi",
         ),
-        ("", "floorToInt(-17/5) = -4", "norm"),
+        ("", "floorToInt(divReal(-17.0, 5.0)) = -4", "norm"),
         ("", "toReal(n + 1) = toReal(n) + 1.0", "norm"),
     ] {
         let edit = checked_proposal(&problem(premises, conclusion), &format!("by {rule}"));

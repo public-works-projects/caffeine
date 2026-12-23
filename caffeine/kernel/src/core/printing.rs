@@ -171,6 +171,7 @@ fn write_application(
     }
     let name = crate::syntax::division::name(name).unwrap_or(name);
     let name = mixed::rank(name).map_or(name, |rank| rank.source);
+    let name = if name == "$real.div" { "divReal" } else { name };
     if let [left, right] = args
         && let Some(operator) = int_operator(name).or_else(|| real_operator(name))
     {
@@ -180,25 +181,10 @@ fn write_application(
         right.write_term(out, bound, names)?;
         return out.write_str(")");
     }
-    if args.is_empty()
-        && let Some(number) = int_literal(name)
-    {
-        return out.write_str(number);
-    }
-    if args.is_empty()
-        && let Some(ratio) = name.strip_prefix("$real.")
-        && let Some((numerator, denominator)) = ratio.split_once('/')
-    {
-        return if denominator == "1" {
-            write!(out, "{numerator}.0")
-        } else {
-            out.write_str(ratio)
-        };
+    if args.is_empty() {
+        return write_atom(name, out);
     }
     out.write_str(name)?;
-    if args.is_empty() {
-        return Ok(());
-    }
     out.write_str("(")?;
     for (index, arg) in args.iter().enumerate() {
         if index > 0 {
@@ -207,6 +193,22 @@ fn write_application(
         arg.write_term(out, bound, names)?;
     }
     out.write_str(")")
+}
+
+fn write_atom(name: &str, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+    if let Some(number) = int_literal(name) {
+        return out.write_str(number);
+    }
+    if let Some(ratio) = name.strip_prefix("$real.")
+        && let Some((numerator, denominator)) = ratio.split_once('/')
+    {
+        return if denominator == "1" {
+            write!(out, "{numerator}.0")
+        } else {
+            write!(out, "divReal({numerator}.0, {denominator}.0)")
+        };
+    }
+    out.write_str(name)
 }
 
 pub(super) fn int_operator(name: &str) -> Option<&'static str> {

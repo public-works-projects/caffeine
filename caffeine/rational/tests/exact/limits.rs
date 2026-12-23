@@ -91,6 +91,25 @@ fn publication_refuses_oversized_reduced_results() {
     assert_eq!(a.add(&b, &mut work), Err(Error::Limit));
 }
 
+#[test]
+fn quotient_reduction_and_integral_decimal_readback_reach_the_width_boundary() {
+    let max = maximum();
+    let x = ratio(-&max, &max - 1_u32);
+    let (quotient, _) = budget_edge(|work| x.div(&x, work));
+    assert_eq!(quotient, Rational::one());
+    let mut work = Budget::new(STRESS);
+    let integer = ratio(max.clone(), 1);
+    assert_eq!(
+        Rational::parse(&format!("{max}.0"), &mut work).unwrap(),
+        integer
+    );
+    assert_eq!(
+        Rational::parse(&format!("{}.0", &max + 1_u32), &mut work),
+        Err(Error::Limit)
+    );
+    assert_eq!(integer.div(&ratio(1, max), &mut work), Err(Error::Limit));
+}
+
 fn budget_edge<T: std::fmt::Debug + PartialEq>(
     op: impl Fn(&mut Budget) -> Result<T, Error>,
 ) -> (T, usize) {

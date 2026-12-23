@@ -10,6 +10,7 @@ mod observed;
 pub(super) use observed::link_assertions;
 mod polynomial;
 mod real;
+mod real_value;
 mod search;
 pub(in crate::session) mod source;
 

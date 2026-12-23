@@ -1,6 +1,5 @@
 use super::{Equal, Row, Strict, Weak};
-use crate::session::arithmetic::polynomial::gcd;
-use num_bigint::BigInt;
+use crate::session::arithmetic::real_value::value;
 
 const MAX_TEXT: usize = 2048;
 
@@ -16,12 +15,7 @@ pub(super) fn row(row: &Row) -> Option<String> {
             text.push_str(" + ");
         }
         if term.is_empty() || coefficient != &row.denominator {
-            let (n, d) = reduced(coefficient, &row.denominator);
-            text.push_str(&if d == 1.into() {
-                format!("{n}.0")
-            } else {
-                format!("{n}/{d}")
-            });
+            text.push_str(&value(coefficient, &row.denominator));
             if !term.is_empty() {
                 text.push_str(" * ");
             }
@@ -32,18 +26,4 @@ pub(super) fn row(row: &Row) -> Option<String> {
         }
     }
     (!text.is_empty()).then(|| format!("{text} {relation} 0.0"))
-}
-
-pub(super) fn weight(n: &BigInt, d: &BigInt) -> String {
-    let (n, d) = reduced(n, d);
-    if d == 1.into() {
-        n.to_string()
-    } else {
-        format!("{n}/{d}")
-    }
-}
-
-fn reduced(n: &BigInt, d: &BigInt) -> (BigInt, BigInt) {
-    let common = gcd(n.clone(), d.clone());
-    (n / &common, d / common)
 }

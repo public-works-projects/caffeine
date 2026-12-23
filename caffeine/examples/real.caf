@@ -4,6 +4,6 @@ spec positive(x: Real, y: Real) {
     show x > 1.0
 }
 proof positive {
-    arith working1: (x > 1.0) by lin 1/2 hx, 1/2 hy
+    arith working1: (x > 1.0) by lin divReal(1.0, 2.0) hx, divReal(1.0, 2.0) hy
     close
 }

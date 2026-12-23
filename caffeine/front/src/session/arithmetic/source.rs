@@ -1,4 +1,5 @@
 use super::polynomial::{Polynomial, number};
+use super::real_value::decimal;
 use caffeine_kernel::{Obligation, syntax::Expr};
 use num_bigint::Sign;
 
@@ -198,7 +199,7 @@ fn describe(goal: &Obligation, expr: &Expr, depth: usize) -> Option<(String, Str
         Expr::Name(n) if n.starts_with("$int.") => (number(&n[5..])?.to_string(), "Int".into()),
         Expr::Name(n) if n.starts_with("$real.") => {
             let value = crate::session::encode::scalar::RealLiteral::parse(n)?;
-            (value.source(false), "Real".into())
+            (decimal(n).unwrap_or_else(|| value.source()), "Real".into())
         }
         Expr::Name(n) => application(goal, n, &[], depth)?,
         Expr::App(n, args) => application(goal, n, args, depth)?,
@@ -266,7 +267,11 @@ fn scalar_application(name: &str, texts: &[String], sorts: &[String]) -> Option<
             )
         });
     }
-    let call = caffeine_kernel::syntax::division::name(name);
+    let call = if name == "$real.div" {
+        Some("divReal")
+    } else {
+        caffeine_kernel::syntax::division::name(name)
+    };
     // Integer measure expressions can come from the pre-elaboration
     // syntax. Resolve neutral operators only when both inputs are Int.
     if name == "$scalar.neg" && sorts == ["Int"] {
@@ -288,7 +293,7 @@ fn scalar_application(name: &str, texts: &[String], sorts: &[String]) -> Option<
             return None;
         }
         if call.is_some() {
-            return Some((format!("{op}({a}, {b})"), "Int".into()));
+            return Some((format!("{op}({a}, {b})"), domain.into()));
         }
         let sort = if matches!(op, "+" | "*") {
             domain

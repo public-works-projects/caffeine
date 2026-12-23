@@ -120,6 +120,23 @@ def division_examples(name):
     return pages
 
 
+def real_zero():
+    for divisor in ["0.0", "d"]:
+        for rhs, answer in [("0.0", "unsat"), ("1.0", "sat")]:
+            reply = inspect(f"""spec zero(x: Real, d: Real) {{
+    z: d = 0.0
+    show divReal(x, {divisor}) = {rhs}
+}}
+proof zero {{ close }}""")
+            page, = reply["cases"]
+            assert not reply["checked"]
+            assert page["solver_result"]["answer"] == answer, page
+            if answer == "sat":
+                assert not reply["proposal"]
+            assert ("(ite (= d 0.0) 0.0 (/ x d))" in page["smt"]) == (divisor == "d")
+            check_copies(page)
+
+
 def fixed_zero():
     for op, value, wrong in [
         ("divEuclid", "0", "n"), ("remEuclid", "n", "0"),
@@ -232,11 +249,11 @@ if __name__ == "__main__":
     assert squares["solver_result"]["answer"] == "unsat"
     assert squares["arithmetic_origin"]["kind"] == "source"
     check_copies(squares)
-    repeating, = inspect(example("real_square").replace("1/4", "1/3"))["cases"]
+    repeating, = inspect(example("real_square").replace("divReal(1.0, 4.0)", "divReal(1.0, 3.0)"))["cases"]
     folded = repeating["snapshots"][1]["ordered"]
-    assert "1/3" in folded
+    assert "divReal(1.0, 3.0)" in folded
     reopened, = inspect(folded)["cases"]
-    assert "1.0 / 3.0" in reopened["snapshots"][0]["ordered"]
+    assert "divReal(1.0, 3.0)" in reopened["snapshots"][0]["ordered"]
     assert any("changes the Parsed term shape" in w for w in reopened["warnings"])
     cut, = inspect(example("mixed_cut"))["cases"]
     assert cut["solver_result"]["answer"] == "unsat"
@@ -282,7 +299,8 @@ if __name__ == "__main__":
         "signed_divisor": {"Direct": signed},
         "conventions": division_examples("conventions"),
     })
+    real_zero()
     fixed_zero()
     division_names_and_zero()
     generated_symbols()
-    print("Copy checks passed for twenty-two example queries and a weakened bound, 28 division controls and two generated-symbol cases")
+    print("Copy checks passed for twenty-two example queries and a weakened bound, 32 division controls and two generated-symbol cases")

@@ -47,7 +47,7 @@ fn descend<'a>(
                 .into_iter()
                 .unzip::<_, _, Vec<_>, Vec<_>>();
             unshadowed(head, scope)?;
-            let head = application(head, kind, &inputs, &output, catalog, raw_args, scope)?;
+            let head = application(head, kind, &inputs, &output, catalog, scope)?;
             let text = if terms.is_empty() {
                 head
             } else {
@@ -71,7 +71,6 @@ fn application<'a>(
     inputs: &[Sort<'a>],
     output: &Sort<'a>,
     catalog: &mut Catalog<'a>,
-    raw: &[Value],
     scope: &[Binder<'a>],
 ) -> Result<String, String> {
     let uses_real = output == &Sort::Builtin("Real") || inputs.contains(&Sort::Builtin("Real"));
@@ -93,7 +92,11 @@ fn application<'a>(
             let head = native;
             real::require_kind(head, kind, uses_real)?;
             let sort = output.smt()?;
-            if let Some(special) = real::special(head, kind, &sort, raw)? {
+            let inputs = inputs
+                .iter()
+                .map(Sort::smt)
+                .collect::<Result<Vec<_>, _>>()?;
+            if let Some(special) = real::special(head, kind, &sort, &inputs)? {
                 return if special == real::QUOTIENT {
                     Ok("/".into())
                 } else {
@@ -105,10 +108,6 @@ fn application<'a>(
                     Ok(text)
                 };
             }
-            let inputs = inputs
-                .iter()
-                .map(Sort::smt)
-                .collect::<Result<Vec<_>, _>>()?;
             if let Some(rank) = mixed::captured(head, kind)? {
                 rank.check(&inputs, &sort)?;
                 return Ok(rank.native.into());

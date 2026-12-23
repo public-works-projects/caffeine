@@ -3,7 +3,8 @@
 //! rational expression from the source and never sees these rows.
 use super::{
     Proof, linear_line,
-    polynomial::{Polynomial, number},
+    polynomial::Polynomial,
+    real_value::{COEFFICIENT_BITS, fraction},
     search::linear::{self, Combination},
     source::{self, rendered},
 };
@@ -11,6 +12,9 @@ use caffeine_kernel::{Obligation, syntax::Expr};
 use num_bigint::{BigInt, Sign};
 mod nonlinear;
 pub(super) use nonlinear::propose as propose_nonlinear;
+
+#[cfg(test)]
+mod tests;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Relation {
@@ -41,7 +45,7 @@ struct Fraction {
 impl Fraction {
     fn combine(self, other: Self, product: bool, subtract: bool) -> Option<Self> {
         let denominator = &self.denominator * &other.denominator;
-        if denominator.bits() > 384 {
+        if denominator.bits() > COEFFICIENT_BITS {
             return None;
         }
         let poly = if product {
@@ -58,18 +62,37 @@ impl Fraction {
         };
         Some(Self { poly, denominator })
     }
+
+    fn divide(self, n: BigInt, d: BigInt) -> Option<Self> {
+        let (factor, magnitude) = if n.sign() == Sign::Minus {
+            (-d, -n)
+        } else {
+            (d, n)
+        };
+        let denominator = &self.denominator * magnitude;
+        if denominator.bits() > COEFFICIENT_BITS {
+            return None;
+        }
+        Some(Self {
+            poly: self.poly.scale(&factor)?,
+            denominator,
+        })
+    }
+
+    fn constant(n: BigInt, denominator: BigInt) -> Option<Self> {
+        Some(Self {
+            poly: Polynomial::constant(n)?,
+            denominator,
+        })
+    }
 }
 
 fn polynomial(goal: &Obligation, expr: &Expr, depth: usize) -> Option<Fraction> {
     let depth = depth.checked_sub(1)?;
     match expr {
         Expr::Name(head) if head.starts_with("$real.") => {
-            let (n, d) = head[6..].split_once('/')?;
-            let denominator = number(d)?;
-            (denominator.sign() == Sign::Plus).then_some(Fraction {
-                denominator,
-                poly: Polynomial::constant(number(n)?)?,
-            })
+            let (n, d) = fraction(expr)?;
+            Fraction::constant(n, d)
         }
         Expr::App(head, args) if matches!(head.as_str(), "$real.add" | "$real.mul") => {
             let [a, b] = args.as_slice() else {
@@ -81,12 +104,35 @@ fn polynomial(goal: &Obligation, expr: &Expr, depth: usize) -> Option<Fraction> 
                 false,
             )
         }
-        _ if source::sort(goal, expr)? == "Real" => Some(Fraction {
-            poly: Polynomial::atom(rendered(goal, expr)?),
-            denominator: 1.into(),
-        }),
-        _ => None,
+        Expr::App(head, args) if head == "$real.div" => {
+            let [a, b] = args.as_slice() else {
+                return None;
+            };
+            let Some(divisor) = polynomial(goal, b, depth).filter(|b| b.poly.is_constant()) else {
+                return opaque(goal, expr);
+            };
+            let offset = divisor.poly.offset();
+            if offset.sign() == Sign::NoSign {
+                (source::sort(goal, a)? == "Real").then_some(Fraction {
+                    poly: Polynomial::default(),
+                    denominator: 1.into(),
+                })
+            } else {
+                polynomial(goal, a, depth)?.divide(offset, divisor.denominator)
+            }
+        }
+        _ => opaque(goal, expr),
     }
+}
+
+fn opaque(goal: &Obligation, expr: &Expr) -> Option<Fraction> {
+    if source::sort(goal, expr)? != "Real" {
+        return None;
+    }
+    Some(Fraction {
+        poly: Polynomial::atom(rendered(goal, expr)?),
+        denominator: 1.into(),
+    })
 }
 
 impl Row {

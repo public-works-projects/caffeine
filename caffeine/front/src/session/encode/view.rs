@@ -18,7 +18,7 @@ impl Text {
         }
     }
 
-    pub(super) fn application(name: &str, args: &[Self], snapshot: bool) -> Result<Self, String> {
+    pub(super) fn application(name: &str, args: &[Self]) -> Result<Self, String> {
         if name.starts_with("$scalar.") {
             return Err(format!("Missing checked arithmetic rank for '{name}'"));
         }
@@ -37,10 +37,7 @@ impl Text {
             if args.is_empty()
                 && let Some(literal) = RealLiteral::parse(name)
             {
-                return Ok(Self {
-                    smt: literal.smt(),
-                    caffeine: literal.source(snapshot),
-                });
+                return Ok(Self::real_literal(literal));
             }
             if args.len() != 2 || operator(name).is_none() {
                 return Err(format!("Invalid checked Real application '{name}'"));
@@ -81,9 +78,20 @@ impl Text {
     pub(super) fn euclidean(rank: &str, left: &Self, right: &Self) -> Self {
         let native = term_symbol(rank);
         let source = caffeine_kernel::syntax::division::name(rank).expect("Euclidean rank");
+        Self::binary_call(source, &native, left, right)
+    }
+
+    pub(super) fn binary_call(source: &str, native: &str, left: &Self, right: &Self) -> Self {
         Self {
             smt: format!("({native} {} {})", left.smt, right.smt),
             caffeine: format!("{source}({}, {})", left.caffeine, right.caffeine),
+        }
+    }
+
+    pub(super) fn real_literal(literal: RealLiteral<'_>) -> Self {
+        Self {
+            smt: literal.smt(),
+            caffeine: literal.source(),
         }
     }
 

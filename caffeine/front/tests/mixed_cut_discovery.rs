@@ -49,7 +49,7 @@ fn open(source: &str) {
 #[test]
 fn both_split_certificates_replay_with_exact_signed_thresholds() {
     checked(&problem(MIR, CUT), WORKING);
-    let flipped = "    h: 1/2 <= x + toReal(n)\n    hx: 0.0 <= x";
+    let flipped = "    h: divReal(1.0, 2.0) <= x + toReal(n)\n    hx: 0.0 <= x";
     checked(&problem(flipped, CUT), WORKING);
     checked(
         &problem(
@@ -60,12 +60,15 @@ fn both_split_certificates_replay_with_exact_signed_thresholds() {
     );
     let negative = "    h: toReal(n) + x >= -1.3\n    hx: x >= 0.0";
     checked(
-        &problem(negative, "7/10 * toReal(n) + x >= -7/10"),
-        "split(n, -2) left 1 h, 3/10 @guard right 7/10 @guard, 1 hx",
+        &problem(
+            negative,
+            "divReal(7.0, 10.0) * toReal(n) + x >= divReal(-7.0, 10.0)",
+        ),
+        "split(n, -2) left 1 h, divReal(3.0, 10.0) @guard right divReal(7.0, 10.0) @guard, 1 hx",
     );
     checked(
-        &problem(negative, "toReal(n) + 10/7 * x >= -1.0"),
-        "split(n, -2) left 10/7 h, 3/7 @guard right 1 @guard, 10/7 hx",
+        &problem(negative, "toReal(n) + divReal(10.0, 7.0) * x >= -1.0"),
+        "split(n, -2) left divReal(10.0, 7.0) h, divReal(3.0, 7.0) @guard right 1 @guard, divReal(10.0, 7.0) hx",
     );
     checked(
         &problem(&MIR.replace(">=", ">"), &CUT.replace(">=", ">")),
@@ -120,9 +123,9 @@ proof example {
 fn integrality_uses_exact_literals_and_the_same_subject() {
     for target in [
         "isInt(toReal(n + 1))",
-        "isInt(-12/3)",
+        "isInt(divReal(-12.0, 3.0))",
         "not isInt(-1.3)",
-        "not isInt(1/3)",
+        "not isInt(divReal(1.0, 3.0))",
     ] {
         checked(&problem("", target), "integral");
     }
@@ -139,7 +142,7 @@ fn integrality_uses_exact_literals_and_the_same_subject() {
     }
     for (premise, target) in [
         ("", "isInt(x)"),
-        ("", "isInt(1/3)"),
+        ("", "isInt(divReal(1.0, 3.0))"),
         ("", "not isInt(-2.0)"),
         ("x != toReal(n)", "not isInt(x)"),
         ("x != toReal(floorToInt(y))", "not isInt(x)"),

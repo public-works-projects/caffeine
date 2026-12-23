@@ -44,10 +44,18 @@ fn expression(term: &Expr, scope: &[Binder], minimum: u8) -> Result<String, Stri
 
 fn application(name: &str, args: &[Expr], scope: &[Binder]) -> Result<(String, u8), String> {
     if let (real::QUOTIENT, [a, b]) = (name, args) {
-        return Ok((format!("({} / {})", text(a, scope)?, text(b, scope)?), ATOM));
+        return Ok((
+            format!(
+                "{}({}, {})",
+                real::SURFACE_QUOTIENT,
+                text(a, scope)?,
+                text(b, scope)?
+            ),
+            ATOM,
+        ));
     }
     if args.is_empty()
-        && let Some(numeral) = real::surface(name)
+        && let Some((numeral, _)) = real::surface(name)
     {
         return Ok((numeral, ATOM));
     }

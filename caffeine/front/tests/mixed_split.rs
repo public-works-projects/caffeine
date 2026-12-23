@@ -58,8 +58,9 @@ fn split_uses_two_local_guards_at_the_exact_integer_threshold() {
     refuses(MIR_PREMISES, "n >= 0", MIR_SPLIT);
 
     let premises = "    h: toReal(n) + x >= -1.3\n    hx: x >= 0.0";
-    let goal = "7/10 * toReal(n) + x >= -7/10";
-    let split = "split(n, -2) left 1 h, 3/10 @guard right 7/10 @guard, 1 hx";
+    let goal = "divReal(7.0, 10.0) * toReal(n) + x >= divReal(-7.0, 10.0)";
+    let split =
+        "split(n, -2) left 1 h, divReal(3.0, 10.0) @guard right divReal(7.0, 10.0) @guard, 1 hx";
     proves(premises, goal, split);
     for threshold in ["-3", "-1"] {
         refuses(premises, goal, &split.replace("-2", threshold));
@@ -135,10 +136,10 @@ proof mixed {{
 fn integral_uses_embeddings_and_exact_signed_rational_literals() {
     for goal in [
         "isInt(toReal(n + 1))",
-        "isInt(-12/3)",
+        "isInt(divReal(-12.0, 3.0))",
         "isInt(0.0)",
         "not isInt(-1.3)",
-        "not isInt(1/3)",
+        "not isInt(divReal(1.0, 3.0))",
     ] {
         proves("", goal, "integral");
     }

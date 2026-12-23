@@ -3,6 +3,7 @@
 use super::{
     Proof,
     polynomial::number,
+    real_value::fraction,
     source::{ambient_facts, rendered},
 };
 use caffeine_kernel::{Obligation, syntax::Expr};
@@ -226,13 +227,6 @@ fn tighten(goal: Comparison<'_>, fact: Comparison<'_>) -> Option<bool> {
         bound -= 1;
     }
     Some(bound == endpoint)
-}
-
-fn fraction(expr: &Expr) -> Option<(BigInt, BigInt)> {
-    let Expr::Name(name) = expr else { return None };
-    let (n, d) = name.strip_prefix("$real.")?.split_once('/')?;
-    let (n, d) = (number(n)?, number(d)?);
-    (d.sign() == Sign::Plus).then_some((n, d))
 }
 
 fn floor_fraction(expr: &Expr) -> Option<(BigInt, BigInt, BigInt)> {

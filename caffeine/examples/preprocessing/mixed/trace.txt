@@ -7,7 +7,7 @@ Z3 thinks the goal follows
 constant n: Int
 
 spec {
-    toReal(n) > (-13.0 / 10.0)
+    toReal(n) > divReal(-13.0, 10.0)
     not n >= -1
 
     show false
@@ -20,7 +20,7 @@ Fact 2 · Negated goal
 constant n: Int
 
 spec {
-    not toReal(n) <= -13/10
+    not toReal(n) <= -1.3
     not n >= -1
 
     show false
@@ -33,7 +33,7 @@ Parsed fact 1 no longer appears unchanged
 constant n: Int
 
 spec {
-    not toReal(n) <= -13/10
+    not toReal(n) <= -1.3
     not n >= -1
 
     show false
@@ -42,4 +42,4 @@ spec {
 [Ordered facts]
 All facts unchanged since Asserted
 [Observations]
-Linear conflict · 1 × (not (toReal(n) <= -13/10)), 1 × (not (n >= -1))
+Linear conflict · 1 × (not (toReal(n) <= divReal(-13.0, 10.0))), 1 × (not (n >= -1))

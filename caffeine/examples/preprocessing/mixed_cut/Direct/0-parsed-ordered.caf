@@ -2,7 +2,7 @@ constant n: Int
 constant x: Real
 
 spec {
-    toReal(n) + x >= (1.0 / 2.0)
+    toReal(n) + x >= divReal(1.0, 2.0)
     x >= 0.0
     not toReal(n) + 2.0 * x >= 1.0
 

@@ -20,6 +20,11 @@ pub(in crate::session) struct RealLiteral<'a> {
 }
 
 impl<'a> RealLiteral<'a> {
+    pub(super) const ZERO: Self = Self {
+        numerator: "0",
+        denominator: "1",
+    };
+
     pub(in crate::session) fn parse(name: &'a str) -> Option<Self> {
         let (numerator, denominator) = name.strip_prefix("$real.")?.split_once('/')?;
         let magnitude = numerator.strip_prefix('-').unwrap_or(numerator);
@@ -47,13 +52,15 @@ impl<'a> RealLiteral<'a> {
         }
     }
 
-    pub(in crate::session) fn source(&self, snapshot: bool) -> String {
+    pub(super) fn is_zero(&self) -> bool {
+        self.numerator == "0"
+    }
+
+    pub(in crate::session) fn source(&self) -> String {
         if self.denominator == "1" {
             format!("{}.0", self.numerator)
-        } else if snapshot {
-            format!("({}.0 / {}.0)", self.numerator, self.denominator)
         } else {
-            format!("{}/{}", self.numerator, self.denominator)
+            format!("divReal({}.0, {}.0)", self.numerator, self.denominator)
         }
     }
 }

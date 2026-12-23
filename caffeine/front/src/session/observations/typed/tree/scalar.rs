@@ -11,7 +11,9 @@ pub(super) fn numeral(text: &str) -> Option<String> {
     }
     match denominator {
         None => Some(format!("{numerator}.0")),
-        Some(d) if digits(d) && !matches!(d, "0" | "1") && numerator != "0" => Some(text.into()),
+        Some(d) if digits(d) && !matches!(d, "0" | "1") && numerator != "0" => {
+            Some(format!("divReal({numerator}.0, {d}.0)"))
+        }
         _ => None,
     }
 }

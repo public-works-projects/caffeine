@@ -12,7 +12,7 @@ pub(super) fn scalar_name(name: &str) -> bool {
 
 impl Env {
     pub(crate) fn reserved_numeric_name(name: &str) -> bool {
-        name == "Real"
+        matches!(name, "Real" | "divReal")
             || name.starts_with("$real.")
             || scalar_name(name)
             || mixed::reserved_source(name)
@@ -50,6 +50,8 @@ impl Env {
             result == rank.output && args.as_slice() == [rank.input]
         } else if division::name(name).is_some() {
             result == "Int" && args.as_slice() == ["Int", "Int"]
+        } else if name == "$real.div" {
+            result == "Real" && args.as_slice() == ["Real", "Real"]
         } else if let Some(operator) = int_operator(name) {
             ranked_operator("Int", operator, args, result)
         } else if let Some(operator) = real_operator(name) {

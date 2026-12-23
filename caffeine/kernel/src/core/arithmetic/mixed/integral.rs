@@ -16,15 +16,9 @@ pub(super) fn check(work: &mut Budget, target: &Term, fact: Option<&Term>) -> Re
             predicate(target).ok_or_else(|| invalid("expected isInt or its negation"))?;
         if embedded(x).is_some() {
             positive
-        } else if matches!(x.kind(), Kind::App(head, args)
-            if head.starts_with("$real.") && args.is_empty())
-        {
+        } else {
             let (_, fractional) = normalize::literal_floor(x, work)?;
             positive != fractional
-        } else {
-            return Err(invalid(
-                "integral requires an explicit Int embedding or an exact Real literal",
-            ));
         }
     };
     if valid {

@@ -68,7 +68,7 @@ fn tightening_uses_the_correct_strict_endpoint_and_sign() {
         ("-1.3", [-1, -1, -2, -2]),
         ("-2.0", [-2, -1, -2, -3]),
         ("0.0", [0, 1, 0, -1]),
-        ("13/10", [2, 2, 1, 1]),
+        ("divReal(13.0, 10.0)", [2, 2, 1, 1]),
     ] {
         for ((real_order, int_order, stronger), bound) in [
             (">=", ">=", 1),
@@ -134,9 +134,9 @@ fn floor_uniqueness_requires_both_bounds_on_the_same_interval() {
 fn norm_uses_euclidean_floor_and_ring_embedding() {
     for conclusion in [
         "floorToInt(toReal(n)) = n",
-        "floorToInt(-17/5) = -4",
+        "floorToInt(divReal(-17.0, 5.0)) = -4",
         "floorToInt(-2.0) = -2",
-        "floorToInt(17/5) = 3",
+        "floorToInt(divReal(17.0, 5.0)) = 3",
         "floorToInt(0.0) = 0",
         "toReal(-4) = -4.0",
         "toReal(n + 1) = toReal(n) + 1.0",
@@ -147,7 +147,7 @@ fn norm_uses_euclidean_floor_and_ring_embedding() {
         proves("", conclusion, "norm");
     }
     for conclusion in [
-        "floorToInt(-17/5) = -3",
+        "floorToInt(divReal(-17.0, 5.0)) = -3",
         "floorToInt(-2.0) = -3",
         "floorToInt(toReal(n)) = m",
         "floorToInt(x + y) = floorToInt(x) + floorToInt(y)",

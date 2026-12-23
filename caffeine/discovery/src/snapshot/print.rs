@@ -1,12 +1,15 @@
 mod expr;
 
-use super::{Expr, Id, Quant, Snapshot};
+use super::{Expr, Id, Quant, Snapshot, real};
 use std::fmt::Write;
 
 pub(super) fn snapshot(snapshot: &Snapshot) -> Result<String, String> {
     let mut output = snapshot.signature.source();
     if !output.is_empty() {
         output.push('\n');
+    }
+    if snapshot.facts.iter().any(real::expands) {
+        output = format!("{}\n{output}", real::QUOTIENT_NOTE);
     }
     output.push_str("spec {\n");
     let mut names = snapshot.signature.names();

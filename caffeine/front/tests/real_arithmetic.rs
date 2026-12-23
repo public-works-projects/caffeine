@@ -59,10 +59,10 @@ fn refuses(premises: &str, conclusion: &str, justification: &str) {
 fn norm_uses_exact_literals_and_sorted_products() {
     for statement in [
         "0.1 + 0.2 = 0.3",
-        "2/6 = 1/3",
-        "-17/6 + 5/6 = -2.0",
-        "(x + 1/2) * (y - 1/3) = x*y + 1/2*y - 1/3*x - 1/6",
-        "x > x - 1/3",
+        "divReal(2.0, 6.0) = divReal(1.0, 3.0)",
+        "divReal(-17.0, 6.0) + divReal(5.0, 6.0) = -2.0",
+        "(x + divReal(1.0, 2.0)) * (y - divReal(1.0, 3.0)) = x*y + divReal(1.0, 2.0)*y - divReal(1.0, 3.0)*x - divReal(1.0, 6.0)",
+        "x > x - divReal(1.0, 3.0)",
     ] {
         proves("", statement, "norm");
     }
@@ -81,14 +81,22 @@ fn norm_uses_exact_literals_and_sorted_products() {
 fn lin_applies_fractional_weights_and_exact_constant_residuals() {
     let strict = "    hx: x + y >= 1.0\n    hy: x - y > 1.0";
     let weak = strict.replace("> 1.0", ">= 1.0");
-    let weights = "lin 1/2 hx, 1/2 hy";
+    let weights = "lin divReal(1.0, 2.0) hx, divReal(1.0, 2.0) hy";
     proves(strict, "x > 1.0", weights);
     proves(&weak, "x >= 1.0", weights);
-    proves(&weak, "x > 2/3", weights);
+    proves(&weak, "x > divReal(2.0, 3.0)", weights);
     refuses(&weak, "x > 1.0", weights);
-    refuses(strict, "x >= 4/3", weights);
-    refuses(strict, "x > 1.0", "lin 1/2 hx, -1/2 hy");
-    proves("    equal: x = y", "1/3*y = 1/3*x", "lin -1/3 equal");
+    refuses(strict, "x >= divReal(4.0, 3.0)", weights);
+    refuses(
+        strict,
+        "x > 1.0",
+        "lin divReal(1.0, 2.0) hx, divReal(-1.0, 2.0) hy",
+    );
+    proves(
+        "    equal: x = y",
+        "divReal(1.0, 3.0)*y = divReal(1.0, 3.0)*x",
+        "lin divReal(-1.0, 3.0) equal",
+    );
 }
 
 #[test]
@@ -120,7 +128,11 @@ fn product_and_square_keep_their_exact_sign_conditions() {
     refuses(weak, "x*y > 0.0", "product hx hy");
     refuses("    hx: x = y", "x*y >= 0.0", "product hx hx");
 
-    proves("", "(x - 1/3)*(x - 1/3) >= 0.0", "square (x - 1/3)");
+    proves(
+        "",
+        "(x - divReal(1.0, 3.0))*(x - divReal(1.0, 3.0)) >= 0.0",
+        "square (x - divReal(1.0, 3.0))",
+    );
     refuses("", "x*x > 0.0", "square x");
     refuses("", "x*y >= 0.0", "square x");
 }
@@ -130,20 +142,24 @@ fn scale_uses_equality_and_antisymmetry_needs_opposite_bounds() {
     proves("    same: x = y", "x*(x - y) = 0.0", "scale same x");
     refuses("    order: x >= y", "x*(x - y) >= 0.0", "scale order x");
     proves(
-        "    left: x + 1/2 >= y\n    right: y >= x + 1/2",
-        "x + 1/2 = y",
+        "    left: x + divReal(1.0, 2.0) >= y\n    right: y >= x + divReal(1.0, 2.0)",
+        "x + divReal(1.0, 2.0) = y",
         "antisymm left right",
     );
     refuses(
-        "    left: x + 1/2 >= y\n    right: y >= x + 1/3",
-        "x + 1/2 = y",
+        "    left: x + divReal(1.0, 2.0) >= y\n    right: y >= x + divReal(1.0, 3.0)",
+        "x + divReal(1.0, 2.0) = y",
         "antisymm left right",
     );
 }
 
 #[test]
 fn negated_goal_reverses_order_and_exchanges_weak_and_strict() {
-    for relation in ["x >= 1/2", "x > 1/2", "not (x <= 1/2)"] {
+    for relation in [
+        "x >= divReal(1.0, 2.0)",
+        "x > divReal(1.0, 2.0)",
+        "not (x <= divReal(1.0, 2.0))",
+    ] {
         checked(&proof(
             &format!("    enough: {relation}"),
             relation,
@@ -151,15 +167,19 @@ fn negated_goal_reverses_order_and_exchanges_weak_and_strict() {
         ));
     }
     rejected(&proof(
-        "    weak: x >= 1/2",
-        "x > 1/2",
+        "    weak: x >= divReal(1.0, 2.0)",
+        "x > divReal(1.0, 2.0)",
         &certificate("false", "lin 1 weak, 1 @goal"),
     ));
 }
 
 #[test]
 fn real_replay_refuses_integer_rounding_and_mixed_rules() {
-    proves("    h: 2.0*x >= 1.0", "x >= 1/2", "lin 1/2 h");
+    proves(
+        "    h: 2.0*x >= 1.0",
+        "x >= divReal(1.0, 2.0)",
+        "lin divReal(1.0, 2.0) h",
+    );
     refuses("    h: 2.0*x >= 1.0", "x >= 1.0", "round h 2");
     proves("    h: 2*n >= 1", "n >= 1", "round h 2");
 
@@ -213,9 +233,10 @@ fn zero_weight_goal_references_remain_private_transitively() {
 }
 
 #[test]
-fn exact_fraction_syntax_rejects_a_zero_denominator() {
+fn slash_is_retired_in_both_terms_and_weights() {
     for source in [
         proof("", "0/0 = 0.0", ""),
+        proof("", "1/2 = 0.5", ""),
         proof(
             "    h: x >= 0.0",
             "x >= 0.0",
@@ -226,4 +247,33 @@ fn exact_fraction_syntax_rejects_a_zero_denominator() {
         let reply = check(&source);
         assert_eq!(reply["status"], "input-error", "{source}\n{reply}");
     }
+}
+
+#[test]
+fn division_scales_only_at_known_denominators() {
+    for goal in [
+        "divReal(x, 0.0) = 0.0",
+        "divReal(x, y - y) = 0.0",
+        "divReal(x, -2.0) * 2.0 = -x",
+        "divReal(x, divReal(-1.0, 3.0)) = -3.0 * x",
+        "divReal(1.0, -0.25) = -4.0",
+        "divReal(x, y) - divReal(x, y) = 0.0",
+    ] {
+        proves("", goal, "norm");
+    }
+    for goal in [
+        "divReal(x, y) * y = x",
+        "divReal(x, x) = 1.0",
+        "divReal(1.0, 0.0) = 1.0",
+        "divReal(x, y) = divReal(y, x)",
+    ] {
+        refuses("", goal, "norm");
+    }
+}
+
+#[test]
+fn a_zero_denominator_weight_cannot_supply_a_missing_row() {
+    let h = "    h: x > 0.0";
+    refuses(h, "x > 0.0", "lin divReal(1.0, 0.0) h");
+    proves(h, "0.0 = 0.0", "lin divReal(1.0, 0.0) h");
 }

@@ -28,7 +28,7 @@ fn run(source: &str, data: Option<Value>, answer: &str) -> Value {
 fn source_elimination_preserves_real_strictness_and_denominators() {
     for text in [
         HALF.to_owned(),
-        HALF.replace("1.0", "-1/3"),
+        HALF.replace("1.0", "divReal(-1.0, 3.0)"),
         HALF.replace("1.0", "0.125"),
         HALF.replace("x - y >", "x - y >=")
             .replace("show x >", "show x >="),
@@ -78,7 +78,7 @@ fn observed_halves_reconstruct_a_checked_direct_bound() {
         result["proposal"]
             .as_str()
             .unwrap()
-            .contains("by lin 1/2 hx, 1/2 hy")
+            .contains("by lin divReal(1.0, 2.0) hx, divReal(1.0, 2.0) hy")
     );
 }
 

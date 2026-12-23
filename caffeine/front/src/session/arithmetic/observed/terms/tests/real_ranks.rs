@@ -73,7 +73,7 @@ fn classic_real_conflict_atoms_keep_their_real_ranks() {
 }
 
 #[test]
-fn exact_real_anums_and_closed_quotients_match_as_values() {
+fn exact_real_anums_and_closed_quotients_keep_distinct_typed_trees() {
     let scope = goal();
     for (text, value) in [
         ("0", "0/1"),
@@ -89,10 +89,33 @@ fn exact_real_anums_and_closed_quotients_match_as_values() {
     let negative_third = node("/", REAL_DIVISION, "Real", vec![real("-1"), real("3")]);
     assert_eq!(
         read(&scope, &negative_third, 16),
-        read(&scope, &real("-1/3"), 16)
+        Some(binary(
+            "$real.",
+            "div",
+            name("$real.-1/1"),
+            name("$real.3/1")
+        ))
     );
     let fraction = node("/", REAL_DIVISION, "Real", vec![real("2/3"), real("5/7")]);
-    assert_eq!(read(&scope, &fraction, 16), Some(name("$real.14/15")));
+    assert_eq!(
+        read(&scope, &fraction, 16),
+        Some(binary(
+            "$real.",
+            "div",
+            name("$real.2/3"),
+            name("$real.5/7")
+        ))
+    );
+    let negative_denominator = node("/", REAL_DIVISION, "Real", vec![real("1"), real("-2")]);
+    assert_eq!(
+        read(&scope, &negative_denominator, 16),
+        Some(binary(
+            "$real.",
+            "div",
+            name("$real.1/1"),
+            name("$real.-2/1")
+        ))
+    );
     assert!(read(&scope, &negative_third, 1).is_none());
 }
 
@@ -165,7 +188,6 @@ fn native_division_is_only_supported_on_direct_real_anums() {
     let one = real("1");
     for invalid in [
         node("/", REAL_DIVISION, "Real", vec![one.clone(), real("0")]),
-        node("/", REAL_DIVISION, "Real", vec![one.clone(), real("-2")]),
         node(
             "/",
             REAL_DIVISION,

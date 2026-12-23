@@ -54,18 +54,12 @@ impl Tokens<'_> {
         let token = self.next()?;
         if let Some(head) = division::source_head(token)
             .or_else(|| mixed::by_source(token).map(|rank| rank.internal))
+            .or_else(|| (token == real::SURFACE_QUOTIENT).then_some(real::QUOTIENT))
         {
             self.need("(")?;
             return Ok(Expr::app(head, self.arguments(scope)?));
         }
         match token {
-            "(" if self.peek().is_some_and(real::spelling) && self.following() == Some("/") => {
-                let a = self.next()?;
-                self.need("/")?;
-                let b = self.next()?;
-                self.need(")")?;
-                real::source_quotient(a, b, &mut self.rational)
-            }
             "(" => {
                 let child = self.expression(scope, 0)?;
                 self.need(")")?;

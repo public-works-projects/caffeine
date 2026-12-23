@@ -191,8 +191,11 @@ pub(super) fn prepare(
         {
             q.warnings.push("This copied query preserves native Z3 division. At zero, native div and mod have unspecified values. Named Caffeine specs use quotient 0 and the dividend as remainder.".into());
         }
+        if doc.decls.iter().any(|d| d.name == "$real.div") {
+            q.warnings.push("This copied query preserves native Z3 Real division. Its value at zero is unspecified. Named Caffeine specs use 0.0.".into());
+        }
         if snapshot::reopens_as_division(text) {
-            q.warnings.push("A repeating Real rational reopens in Z3 as an exact division application with the same value. This changes the Parsed term shape.".into());
+            q.warnings.push("A Real numeral without a readable decimal reopens in Z3 as an exact division application with the same value. This changes the Parsed term shape.".into());
         }
         q.copied_declarations(&doc.decls);
         q.origins = body
