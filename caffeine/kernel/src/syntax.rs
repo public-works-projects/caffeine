@@ -115,28 +115,11 @@ pub enum BranchTest {
     If(Expr),
     /// One expression per tested arm. The last arm is the default.
     Cases(Vec<Expr>),
-    Compare {
-        left: Box<Expr>,
-        right: Box<Expr>,
-        order: Vec<Comparison>,
+    Match {
+        value: Box<Expr>,
+        /// Constructor names and fresh fields in the order of the proof arms.
+        patterns: Vec<(String, Vec<String>)>,
     },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Comparison {
-    Less,
-    Equal,
-    Greater,
-}
-
-impl Comparison {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Less => "Less",
-            Self::Equal => "Equal",
-            Self::Greater => "Greater",
-        }
-    }
 }
 
 impl BranchTest {
@@ -154,7 +137,7 @@ impl BranchTest {
             Self::Cases(tests) if index < tests.len() => Some(Self::case_name(index)),
             Self::Cases(tests) if index == tests.len() => Some("_".into()),
             Self::Cases(_) => None,
-            Self::Compare { order, .. } => order.get(index).map(|tag| tag.name().into()),
+            Self::Match { patterns, .. } => patterns.get(index).map(|(name, _)| name.clone()),
         }
     }
 }
@@ -184,6 +167,8 @@ pub struct Case {
 
 mod applied;
 pub mod division;
+pub mod ordering;
+pub mod word;
 pub use applied::Applied;
 
 mod measure;
@@ -247,57 +232,5 @@ impl ProofLine {
     }
 }
 
-/// Untrusted working submitted at this point in the proof.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ArithmeticStep {
-    pub pos: Pos,
-    pub name: String,
-    pub conclusion: Expr,
-    pub rule: ArithmeticRule,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ArithmeticRule {
-    Norm,
-    Lin(Vec<(String, String)>),
-    Round(String, String),
-    Product(String, String),
-    Square(Expr),
-    Scale(String, Expr),
-    Antisymm(String, String),
-    Division(Box<DivisionStep>),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DivisionStep {
-    pub convention: division::Convention,
-    pub law: DivisionLaw,
-    pub dividend: Expr,
-    pub divisor: Expr,
-    /// An earlier public fact establishing the divisor's sign or nonzero status.
-    pub guard: Option<String>,
-}
-
-/// Both value selectors carry the same ordered (quotient, remainder) witness.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum DivisionLaw {
-    Identity,
-    Lower,
-    Upper,
-    Quotient(String, String),
-    Remainder(String, String),
-}
-
-impl ArithmeticStep {
-    /// An inserted statement check would change the target of this reference.
-    pub fn references_goal(&self) -> bool {
-        use ArithmeticRule as A;
-        match &self.rule {
-            A::Norm | A::Square(_) => false,
-            A::Division(e) => e.guard.as_deref() == Some("@goal"),
-            A::Lin(pairs) => pairs.iter().any(|(_, name)| name == "@goal"),
-            A::Round(name, _) | A::Scale(name, _) => name == "@goal",
-            A::Product(a, b) | A::Antisymm(a, b) => a == "@goal" || b == "@goal",
-        }
-    }
-}
+mod arithmetic;
+pub use arithmetic::{ArithmeticRule, ArithmeticStep, DivisionLaw, DivisionStep, IntegerSplit};

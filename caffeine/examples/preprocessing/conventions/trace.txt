@@ -5,7 +5,7 @@ The goal remains open. `close` does not infer integer bounds or calculate sums a
 Z3 thinks the goal follows
 [Parsed]
 spec {
-    not not ((if 5 = 0 then divEuclid(-17, 5) else if -17 >= 0 then divEuclid(-17, 5) else -1 * divEuclid(-1 * -17, 5)) != -3 or not not ((if 5 = 0 then remEuclid(-17, 5) else if -17 >= 0 then remEuclid(-17, 5) else -1 * remEuclid(-1 * -17, 5)) != -2 or not not ((if 5 = 0 then divEuclid(-17, 5) else if 5 > 0 then divEuclid(-17, 5) else divEuclid(-1 * -17, -1 * 5)) != -4 or (if 5 = 0 then remEuclid(-17, 5) else if 5 > 0 then remEuclid(-17, 5) else -1 * remEuclid(-1 * -17, -1 * 5)) != 3)))
+    not not ((if -17 >= 0 then divEuclid(-17, 5) else -1 * divEuclid(-1 * -17, 5)) != -3 or not not ((if -17 >= 0 then remEuclid(-17, 5) else -1 * remEuclid(-1 * -17, 5)) != -2 or not not ((if 5 > 0 then divEuclid(-17, 5) else divEuclid(-1 * -17, -1 * 5)) != -4 or (if 5 > 0 then remEuclid(-17, 5) else -1 * remEuclid(-1 * -17, -1 * 5)) != 3)))
 
     show false
 }
@@ -44,7 +44,7 @@ constant n: Int
 
 spec {
     d < 0
-    not not (not d < (if d = 0 then remEuclid(n, d) else if d > 0 then remEuclid(n, d) else -1 * remEuclid(-1 * n, -1 * d)) or not (if d = 0 then remEuclid(n, d) else if d > 0 then remEuclid(n, d) else -1 * remEuclid(-1 * n, -1 * d)) <= 0)
+    not not (not d < (if d = 0 then n else if d > 0 then remEuclid(n, d) else -1 * remEuclid(-1 * n, -1 * d)) or not (if d = 0 then n else if d > 0 then remEuclid(n, d) else -1 * remEuclid(-1 * n, -1 * d)) <= 0)
 
     show false
 }
@@ -58,7 +58,7 @@ constant n: Int
 
 spec {
     not d >= 0
-    d + -1 * (if d = 0 or not d <= 0 then remEuclid(n, d) else -1 * remEuclid(-1 * n, d)) >= 0 or not (if d = 0 or not d <= 0 then remEuclid(n, d) else -1 * remEuclid(-1 * n, d)) <= 0
+    d + -1 * (if d = 0 then n else if d <= 0 then -1 * remEuclid(-1 * n, d) else remEuclid(n, d)) >= 0 or not (if d = 0 then n else if d <= 0 then -1 * remEuclid(-1 * n, d) else remEuclid(n, d)) <= 0
 
     show false
 }
@@ -74,7 +74,7 @@ constant n: Int
 
 spec {
     not d >= 0
-    d + -1 * (if d = 0 or not d <= 0 then remEuclid(n, d) else -1 * remEuclid(-1 * n, d)) >= 0 or not (if d = 0 or not d <= 0 then remEuclid(n, d) else -1 * remEuclid(-1 * n, d)) <= 0
+    d + -1 * (if d = 0 then n else if d <= 0 then -1 * remEuclid(-1 * n, d) else remEuclid(n, d)) >= 0 or not (if d = 0 then n else if d <= 0 then -1 * remEuclid(-1 * n, d) else remEuclid(n, d)) <= 0
 
     show false
 }
@@ -84,7 +84,7 @@ All facts unchanged since Asserted
 [Observations]
 Integer rewrite · (d < 0) → not((d >= 0))
 Derived bound · conclusion not (((-1 * d) + remEuclid((-1 * n), d)) <= -1) · candidate weighted rows · 1 × (not (d >= 0)), 1 × ((remEuclid((-1 * n), d) >= 0))
-Derived bound · conclusion not ((d + (-1 * if(or((d = 0), not((d <= 0))), remEuclid(n, d), (-1 * remEuclid((-1 * n), d))))) >= 0) · candidate weighted rows · 1 × (not (d >= 0)), 1 × (not (if(or((d = 0), not((d <= 0))), remEuclid(n, d), (-1 * remEuclid((-1 * n), d))) <= 0))
-Linear conflict · 1 × ((remEuclid((-1 * n), d) >= 0)), 1 × (not (if(or((d = 0), not((d <= 0))), remEuclid(n, d), (-1 * remEuclid((-1 * n), d))) <= 0)), 1 × ((((-1 * if(or((d = 0), not((d <= 0))), remEuclid(n, d), (-1 * remEuclid((-1 * n), d)))) + (-1 * remEuclid((-1 * n), d))) >= 0))
+Derived bound · conclusion not ((d + (-1 * if((d = 0), n, if((d <= 0), (-1 * remEuclid((-1 * n), d)), remEuclid(n, d))))) >= 0) · candidate weighted rows · 1 × (not (d >= 0)), 1 × (not (if((d = 0), n, if((d <= 0), (-1 * remEuclid((-1 * n), d)), remEuclid(n, d))) <= 0))
+Linear conflict · 1 × ((remEuclid((-1 * n), d) >= 0)), 1 × (not (if((d = 0), n, if((d <= 0), (-1 * remEuclid((-1 * n), d)), remEuclid(n, d))) <= 0)), 1 × ((((-1 * if((d = 0), n, if((d <= 0), (-1 * remEuclid((-1 * n), d)), remEuclid(n, d)))) + (-1 * remEuclid((-1 * n), d))) >= 0))
 Derived bound · conclusion not (((-1 * d) + remEuclid((-1 * n), d)) <= -1) · candidate weighted rows · 1 × (not (d >= 0)), 1 × ((remEuclid((-1 * n), d) >= 0))
-Linear conflict · 1 × (((d + (-1 * if(or((d = 0), not((d <= 0))), remEuclid(n, d), (-1 * remEuclid((-1 * n), d))))) >= 0)), 1 × (((d + remEuclid((-1 * n), d)) <= -1)), 1 × ((((-1 * if(or((d = 0), not((d <= 0))), remEuclid(n, d), (-1 * remEuclid((-1 * n), d)))) + (-1 * remEuclid((-1 * n), d))) <= 0))
+Linear conflict · 1 × (((d + (-1 * if((d = 0), n, if((d <= 0), (-1 * remEuclid((-1 * n), d)), remEuclid(n, d))))) >= 0)), 1 × (((d + remEuclid((-1 * n), d)) <= -1)), 1 × ((((-1 * if((d = 0), n, if((d <= 0), (-1 * remEuclid((-1 * n), d)), remEuclid(n, d)))) + (-1 * remEuclid((-1 * n), d))) <= 0))

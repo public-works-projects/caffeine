@@ -47,7 +47,7 @@ impl<'a, F: Fn(&str) -> Option<&'a str>> Terms<'a, F> {
         if let Some(text) = builtin(name, &args) {
             return Some(text);
         }
-        if matches!(name, "div" | "mod") {
+        if crate::session::encode::requires_alias(name) {
             return None;
         }
         let name = source_term(name);
@@ -101,6 +101,7 @@ impl<'a, F: Fn(&str) -> Option<&'a str>> Terms<'a, F> {
         match name {
             "+" | "*" | "-" => Some("Int"),
             "div" | "mod" => (args.len() == 2).then_some("Int"),
+            _ if crate::session::encode::requires_alias(name) => None,
             "not" | "and" | "or" | "=>" | "=" | "<" | ">" | "<=" | ">=" => Some("Bool"),
             _ => self
                 .goal
@@ -133,7 +134,7 @@ impl<'a, F: Fn(&str) -> Option<&'a str>> Terms<'a, F> {
 }
 
 fn unaliased_atom(name: &str) -> Option<&str> {
-    (!matches!(name, "div" | "mod")).then_some(source_term(name))
+    (!crate::session::encode::requires_alias(name)).then_some(source_term(name))
 }
 
 pub(super) fn fresh_application<'a>(node: &SExpr<'a>) -> Option<&'a str> {

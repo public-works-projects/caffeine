@@ -1,5 +1,5 @@
 //! Monomorphic datatype signatures taken from Z3's captured declarations.
-use super::{name, original_symbol, original_term_symbol, smt, source_symbol, term_symbol};
+use super::{name, original_symbol, original_term_symbol, smt, source_symbol, term_symbol, word};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
@@ -35,6 +35,9 @@ pub(super) fn tester(constructor: &str) -> String {
 type TypeReference = (String, bool);
 
 pub(super) fn sort_reference(value: &Value) -> Result<TypeReference, String> {
+    if let Some(width) = word::captured_sort(value)? {
+        return Ok((width.source_sort(), false));
+    }
     if let Some(sort) = value.as_str() {
         let sort = if matches!(sort, "Bool" | "Int" | "Real") {
             sort.into()
@@ -176,7 +179,10 @@ impl Constructor {
                 };
                 Ok(Field {
                     name: selector,
-                    sort: read_name(sort, original_symbol)?,
+                    sort: match word::source_sort(sort) {
+                        Some(width) => width.source_sort(),
+                        None => read_name(sort, original_symbol)?,
+                    },
                 })
             })
             .collect::<Result<_, String>>()?;

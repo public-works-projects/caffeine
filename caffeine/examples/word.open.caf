@@ -1,0 +1,6 @@
+spec undoIncrement(x: Word[8]) {
+    show wordSub(wordAdd(x, word(8, 1)), word(8, 1)) = x
+}
+proof undoIncrement {
+    close
+}

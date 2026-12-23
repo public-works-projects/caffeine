@@ -86,11 +86,26 @@ pub(crate) fn refute(env: &Env, facts: &[Term], goal: &Term) -> Result<(), Failu
     problem.exhaustiveness(&carriers, &mut budget)?;
     match problem.search(&mut budget)? {
         None => Ok(()),
-        // A surviving Boolean valuation can be impossible over the integers.
+        // A surviving Boolean valuation can be impossible for arithmetic.
         // Do not publish it as a sample in either the CLI or the editor.
         Some(_) if problem.terms.iter().any(|(sort, _, _)| *sort == "Int") => {
             Err(Failure::Message(
                 "The goal remains open. `close` does not infer integer bounds or calculate sums and products. If the proof needs integer arithmetic, supply it with `arith` lines before `close`.",
+            ))
+        }
+        Some(_) if problem.terms.iter().any(|(sort, _, _)| *sort == "Real") => {
+            Err(Failure::Message(
+                "The goal remains open. `close` treats Real arithmetic as opaque. Supply the required `arith` steps before `close`.",
+            ))
+        }
+        Some(_)
+            if problem
+                .terms
+                .iter()
+                .any(|(sort, _, _)| crate::syntax::word::width(sort).is_some()) =>
+        {
+            Err(Failure::Message(
+                "The goal remains open. `close` treats word operations as opaque. Use `arith` with `by word` for literal calculations or to undo an addition.",
             ))
         }
         Some(assignment) => Err(Failure::Assignment(

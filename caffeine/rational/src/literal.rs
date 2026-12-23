@@ -19,6 +19,9 @@ impl Rational {
         let value = input.strip_prefix('-').unwrap_or(input);
         let (n, d) = if let Some((n, d)) = value.split_once('/') {
             (integer(n, negative, work)?, integer(d, false, work)?)
+        } else if let Some(whole) = value.strip_suffix(".0") {
+            // Integral Real readback appends .0 even at the digit limit.
+            (integer(whole, negative, work)?, BigInt::one())
         } else if let Some((whole, fraction)) = value.split_once('.') {
             if whole.is_empty() || fraction.is_empty() {
                 return Err(Error::Invalid);

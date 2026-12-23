@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) fn proofs(doc: &Document) -> Vec<&Decl> {
-    doc.decls
+    doc.authored()
         .iter()
         .filter(|d| {
             matches!(&d.kind,

@@ -6,7 +6,11 @@ use caffeine_kernel::syntax::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-pub(crate) fn prepare(doc: &mut Document) -> Result<(), Error> {
+pub(crate) fn prepare(
+    doc: &mut Document,
+    statements_only: bool,
+    builtins: &[Decl],
+) -> Result<(), Error> {
     let mut declarations = Vec::new();
     let mut proofs = Vec::new();
     for d in std::mem::take(&mut doc.decls) {
@@ -17,30 +21,22 @@ pub(crate) fn prepare(doc: &mut Document) -> Result<(), Error> {
             _ => declarations.push(d),
         }
     }
-    // Keep synthetic conditional ranks from separating datatype blocks.
-    let mut ranks = Vec::new();
-    declarations.retain(|d| {
-        if d.name.starts_with("$ite.") {
-            ranks.push(d.clone());
-            false
-        } else {
-            true
+    order_ranks(&mut declarations);
+    if statements_only {
+        // Keep declarations in the same order as for replay, but never
+        // expand proof-local uses or infer dependencies from a proof body.
+        for mut d in proofs {
+            if let DeclKind::Theorem { proof, .. } = &mut d.kind {
+                proof.kind = ProofKind::Todo;
+            }
+            declarations.push(d);
         }
-    });
-    for rank in ranks.into_iter().rev() {
-        let owner = rank.name.trim_start_matches("$ite.");
-        if let Some(i) = declarations.iter().position(|d| d.name == owner) {
-            let end = i
-                + 1
-                + declarations[i + 1..]
-                    .iter()
-                    .take_while(|d| matches!(d.kind, DeclKind::Data(_)))
-                    .count();
-            declarations.insert(end, rank);
-        }
+        doc.decls = declarations;
+        return Ok(());
     }
     let constructors = declarations
         .iter()
+        .chain(builtins)
         .filter_map(|d| match &d.kind {
             DeclKind::Data(ctors) => Some(ctors),
             _ => None,
@@ -50,6 +46,7 @@ pub(crate) fn prepare(doc: &mut Document) -> Result<(), Error> {
         .collect();
     let defs: BTreeMap<_, _> = declarations
         .iter()
+        .chain(builtins)
         .filter_map(|d| match &d.kind {
             DeclKind::Def(_, _, equations) => Some((d.name.as_str(), equations)),
             _ => None,
@@ -220,4 +217,29 @@ fn order(proofs: Vec<Decl>) -> Vec<Decl> {
         .flatten()
         .map(|i| remaining[i].take().unwrap())
         .collect()
+}
+
+fn order_ranks(declarations: &mut Vec<Decl>) {
+    // Keep synthetic conditional ranks from separating datatype blocks.
+    let mut ranks = Vec::new();
+    declarations.retain(|d| {
+        if d.name.starts_with("$ite.") {
+            ranks.push(d.clone());
+            false
+        } else {
+            true
+        }
+    });
+    for rank in ranks.into_iter().rev() {
+        let owner = rank.name.trim_start_matches("$ite.");
+        if let Some(i) = declarations.iter().position(|d| d.name == owner) {
+            let end = i
+                + 1
+                + declarations[i + 1..]
+                    .iter()
+                    .take_while(|d| matches!(d.kind, DeclKind::Data(_)))
+                    .count();
+            declarations.insert(end, rank);
+        }
+    }
 }

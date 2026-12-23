@@ -2,12 +2,10 @@ sort A
 function f(A) -> A
 predicate P(A)
 
-spec step(x: A) {
+postulate spec step(x: A) {
     P(x) implies P(f(x))
     trigger P(x)
 }
-
-postulate step
 
 spec twice(a: A) {
     h: P(a)

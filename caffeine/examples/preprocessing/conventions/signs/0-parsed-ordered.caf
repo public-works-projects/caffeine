@@ -1,5 +1,5 @@
 spec {
-    not not ((if 5 = 0 then divEuclid(-17, 5) else if -17 >= 0 then divEuclid(-17, 5) else -1 * divEuclid(-1 * -17, 5)) != -3 or not not ((if 5 = 0 then remEuclid(-17, 5) else if -17 >= 0 then remEuclid(-17, 5) else -1 * remEuclid(-1 * -17, 5)) != -2 or not not ((if 5 = 0 then divEuclid(-17, 5) else if 5 > 0 then divEuclid(-17, 5) else divEuclid(-1 * -17, -1 * 5)) != -4 or (if 5 = 0 then remEuclid(-17, 5) else if 5 > 0 then remEuclid(-17, 5) else -1 * remEuclid(-1 * -17, -1 * 5)) != 3)))
+    not not ((if -17 >= 0 then divEuclid(-17, 5) else -1 * divEuclid(-1 * -17, 5)) != -3 or not not ((if -17 >= 0 then remEuclid(-17, 5) else -1 * remEuclid(-1 * -17, 5)) != -2 or not not ((if 5 > 0 then divEuclid(-17, 5) else divEuclid(-1 * -17, -1 * 5)) != -4 or (if 5 > 0 then remEuclid(-17, 5) else -1 * remEuclid(-1 * -17, -1 * 5)) != 3)))
 
     show false
 }

@@ -58,9 +58,11 @@ spec {
         free(v0, Binary(v1, v2, v3)) = (free(v0, v2) or free(v0, v3))
         trigger free(v0, Binary(v1, v2, v3))
     }
-    agree(Binary(o, a, b), s, t)
+    not agree(a, t, s) or eval(a, t) = eval(a, s)
+    not agree(b, t, s) or eval(b, t) = eval(b, s)
     not agree(a, s, t) or eval(a, s) = eval(a, t)
     not agree(b, s, t) or eval(b, s) = eval(b, t)
+    agree(Binary(o, a, b), s, t)
     eval(Binary(o, a, b), s) != eval(Binary(o, a, b), t)
 
     show false

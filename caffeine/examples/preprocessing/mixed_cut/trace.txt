@@ -1,0 +1,53 @@
+adjustment / Direct
+Open
+[Submitted proof]
+The goal remains open. `close` does not infer integer bounds or calculate sums and products. If the proof needs integer arithmetic, supply it with `arith` lines before `close`.
+Z3 thinks the goal follows
+[Parsed]
+constant n: Int
+constant x: Real
+
+spec {
+    toReal(n) + x >= divReal(1.0, 2.0)
+    x >= 0.0
+    not toReal(n) + 2.0 * x >= 1.0
+
+    show false
+}
+
+[Ordered facts]
+Fact 1 · Premise amount
+Fact 2 · Premise extra
+Fact 3 · Negated goal
+[Asserted]
+constant n: Int
+constant x: Real
+
+spec {
+    toReal(n) + x >= 0.5
+    x >= 0.0
+    not toReal(n) + 2.0 * x >= 1.0
+
+    show false
+}
+
+[Ordered facts]
+Fact 1 is new or changed since Parsed
+Parsed fact 1 no longer appears unchanged
+[Returned]
+constant n: Int
+constant x: Real
+
+spec {
+    toReal(n) + x >= 0.5
+    x >= 0.0
+    not toReal(n) + 2.0 * x >= 1.0
+
+    show false
+}
+
+[Ordered facts]
+All facts unchanged since Asserted
+[Observations]
+Linear conflict · 1 × (not (n <= 0)), 1 × (not ((toReal(n) + (2.0 * x)) >= 1.0)), 2 × ((x >= 0.0))
+Linear conflict · 1 × ((n <= 0)), 1 × (not ((toReal(n) + (2.0 * x)) >= 1.0)), 2 × (((toReal(n) + x) >= divReal(1.0, 2.0)))

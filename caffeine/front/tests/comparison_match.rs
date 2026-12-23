@@ -7,7 +7,7 @@ use caffeine_front::{
 };
 use caffeine_kernel::{
     check, close_cases,
-    syntax::{BranchTest, Comparison, DeclKind, ProofKind},
+    syntax::{BranchTest, DeclKind, ProofKind},
 };
 use serde_json::{Value, json};
 
@@ -89,7 +89,7 @@ fn each_arm_rejects_the_wrong_fact_and_the_shared_close_is_required() {
 }
 
 #[test]
-fn cursor_shows_one_positive_fact_with_the_comparison_span() {
+fn cursor_shows_the_arm_equality_and_its_checked_consequence() {
     let source = source([2, 0, 1]);
     let comparison = "compare(a, b)";
     let start = source.find(comparison).unwrap();
@@ -101,8 +101,11 @@ fn cursor_shows_one_positive_fact_with_the_comparison_span() {
         assert_eq!(scope["path"], json!([tag]), "{scope}");
         assert!(scope["error"].is_null(), "{scope}");
         let facts = scope["facts"].as_array().unwrap();
-        assert_eq!(facts.len(), 1, "{scope}");
-        let fact = &facts[0];
+        assert_eq!(facts.len(), 2, "{scope}");
+        assert_eq!(facts[0]["text"], format!("(compare(a, b) = {tag})"));
+        let pattern = source.find(&format!("{tag} {{")).unwrap();
+        assert_eq!(facts[0]["span"], json!(pattern..pattern + tag.len()));
+        let fact = &facts[1];
         assert_eq!(fact["kind"], "guard", "{scope}");
         assert_eq!(fact["text"], format!("({statement})"), "{scope}");
         assert_eq!(fact["span"], span, "{scope}");
@@ -138,14 +141,14 @@ fn the_kernel_type_checks_both_operands_even_if_each_arm_closes_trivially() {
 }
 
 #[test]
-fn comparison_is_contextual_and_the_parser_checks_comparison_patterns() {
-    let datatype = "data Outcome = Less | Equal | Greater
-spec result(compare: Outcome) { compare = compare }
+fn replay_checks_the_arms_against_the_returned_datatype() {
+    let datatype = "data Outcome = Start | Middle | End
+spec result(outcome: Outcome) { outcome = outcome }
 proof result {
-    match compare {
-        Less { close }
-        Equal { close }
-        Greater { close }
+    match outcome {
+        Start { close }
+        Middle { close }
+        End { close }
     }
 }";
     assert_eq!(reply(datatype)["status"], "checked");
@@ -156,7 +159,7 @@ proof result {
         TRIVIAL.replace("Greater {", "Greater(k) {"),
     ] {
         assert!(
-            parse(&broken).is_err(),
+            reply(&broken)["status"] == "input-error",
             "accepted malformed comparison:\n{broken}"
         );
     }
@@ -189,7 +192,9 @@ fn replay_validates_forged_tags_and_arm_counts_directly() {
             unreachable!("result is a proof");
         };
         let ProofKind::Guarded {
-            test: BranchTest::Compare { order, .. },
+            test: BranchTest::Match {
+                patterns: order, ..
+            },
             arms,
             ..
         } = &mut proof.kind
@@ -197,13 +202,16 @@ fn replay_validates_forged_tags_and_arm_counts_directly() {
             unreachable!("result uses comparison matching");
         };
         assert_eq!(
-            order.as_slice(),
-            &[Comparison::Less, Comparison::Equal, Comparison::Greater]
+            order
+                .iter()
+                .map(|(tag, _)| tag.as_str())
+                .collect::<Vec<_>>(),
+            TAGS
         );
         match defect {
             "missing tag" => order.truncate(2),
-            "extra tag" => order.push(Comparison::Less),
-            "duplicate tag" => order[2] = Comparison::Equal,
+            "extra tag" => order.push(order[0].clone()),
+            "duplicate tag" => order[2] = order[1].clone(),
             "missing arm" => arms.truncate(2),
             "extra arm" => arms.push(arms[0].clone()),
             _ => unreachable!(),

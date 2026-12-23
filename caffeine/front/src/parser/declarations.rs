@@ -3,6 +3,17 @@ use caffeine_kernel::syntax::{Constructor, Decl, DeclKind, Equation, Error, Expr
 use super::{Kind, Parser};
 
 impl Parser<'_> {
+    pub(super) fn check_ordering_declaration(&self) -> Result<(), Error> {
+        if let Kind::Word(name) = self.current().kind
+            && caffeine_kernel::syntax::ordering::reserved(name)
+        {
+            return Err(self.pos().error(format!(
+                "`{name}` is reserved for built-in Ordering. Rename this declaration."
+            )));
+        }
+        Ok(())
+    }
+
     pub(super) fn declaration(&mut self) -> Result<Decl, Error> {
         let pos = self.pos();
         let indent = self.current().indent;
@@ -18,7 +29,7 @@ impl Parser<'_> {
                 .pos()
                 .error("`Real` is a built-in sort; remove this declaration or rename your sort"));
         }
-        let name = self.name("a declaration name")?;
+        let name = self.declared_name("a declaration name")?;
         let sort_params = if matches!(keyword, "constant" | "function" | "predicate" | "data") {
             self.sort_binders(indent)?
         } else if self.at_sort_tuple(indent) {
@@ -70,7 +81,7 @@ impl Parser<'_> {
         let mut constructors = Vec::new();
         loop {
             self.require_continuation(indent)?;
-            let name = self.name("a constructor name")?;
+            let name = self.declared_name("a constructor name")?;
             let fields = if self.at(Kind::Symbol("(")) && self.continuing(indent) {
                 self.arguments(Self::datatype_field)?
             } else {
@@ -93,7 +104,7 @@ impl Parser<'_> {
                 .get(self.index + 1)
                 .is_some_and(|next| next.kind == Kind::Symbol(":"))
         {
-            self.name("a snapshot selector name")?;
+            self.declared_name("a snapshot selector name")?;
             self.bump();
         }
         self.sort()
@@ -111,6 +122,7 @@ impl Parser<'_> {
         loop {
             let pos = self.pos();
             let indent = self.current().indent;
+            let begin = self.current();
             let lhs = self.application(indent)?;
             if matches!(&lhs, Expr::Name(head) | Expr::App(head, _) if head.contains('[')) {
                 return Err(
@@ -120,6 +132,7 @@ impl Parser<'_> {
             self.require_continuation(indent)?;
             self.expect(Kind::Symbol("="), "`=` in defining equation")?;
             let rhs = self.expr(indent)?;
+            self.record_statement(begin);
             equations.push(Equation { pos, lhs, rhs });
             self.statement_break(indent)?;
             if self.eat(Kind::Symbol("}")) {

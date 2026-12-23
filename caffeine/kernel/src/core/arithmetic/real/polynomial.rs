@@ -124,12 +124,41 @@ impl Polynomial {
         Ok(out)
     }
 
-    pub(super) fn constant_sign(&self) -> Option<Sign> {
-        match (self.0.len(), self.0.first_key_value()) {
-            (0, _) => Some(Sign::NoSign),
-            (1, Some((monomial, coefficient))) if monomial.is_empty() => Some(coefficient.sign()),
-            _ => None,
+    pub(super) fn divide(mut self, divisor: &Rational, work: &mut Budget) -> Result<Self> {
+        work.spend(1)?;
+        if divisor.sign() == Sign::NoSign {
+            return Ok(Self::default());
         }
+        for coefficient in self.0.values_mut() {
+            *coefficient = coefficient.div(divisor, work)?;
+        }
+        Ok(self)
+    }
+
+    pub(super) fn constant_coefficient(&self) -> Option<&Rational> {
+        if self.0.len() == 1 {
+            self.offset()
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn constant_sign(&self) -> Option<Sign> {
+        if self.0.is_empty() {
+            Some(Sign::NoSign)
+        } else {
+            self.constant_coefficient().map(Rational::sign)
+        }
+    }
+
+    pub(super) fn require_affine(&self, work: &mut Budget) -> Result<()> {
+        work.spend(self.0.len())?;
+        if self.0.keys().any(|key| key.len() > 1) {
+            return Err(Failure::Invalid(
+                "split working requires affine Real rows".into(),
+            ));
+        }
+        Ok(())
     }
 
     // RR-LIN compares the constant residual only after checking the exact

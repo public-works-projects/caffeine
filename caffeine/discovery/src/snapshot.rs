@@ -4,18 +4,21 @@ mod capture;
 mod datatypes;
 mod declarations;
 mod division;
+mod mixed;
 mod parametric;
 pub use parametric::display as display_parametric;
 mod parse;
 mod print;
 mod real;
-pub use real::closed_real_quotient;
 mod smt;
 #[cfg(test)]
 mod tests;
 mod typed_smt;
 mod verify;
+mod word;
+mod word_alias;
 pub use typed_smt::replay as replay_parametric;
+pub use word_alias::{word_solver_alias, word_surface_alias};
 
 use serde_json::Value;
 
@@ -124,7 +127,10 @@ pub fn reopen(text: &str) -> Result<String, String> {
 /// Whether exact SMT re-entry will encode some captured Real numeral as
 /// a division application in the parser, before assertion simplification.
 pub fn reopens_as_division(text: &str) -> bool {
-    parse::read(text).is_ok_and(|read| read.facts.iter().any(real::expands))
+    text.lines()
+        .next()
+        .is_some_and(|line| line == real::QUOTIENT_NOTE)
+        && parse::read(text).is_ok()
 }
 
 /// Report reversible solver spellings that needed an alias in the surface text.
@@ -133,6 +139,13 @@ pub fn aliases(text: &str) -> Result<Vec<String>, String> {
 }
 
 const ALIAS_PREFIX: &str = "__z3_symbol_";
+
+/// Alias Ordering names and lookalike identifiers in an anonymous query view.
+/// These aliases decode to the original native symbols when reopened.
+pub fn ordering_query_alias(symbol: &str) -> Option<String> {
+    (caffeine_kernel::syntax::ordering::reserved(symbol) || symbol.starts_with(ALIAS_PREFIX))
+        .then(|| source_symbol(symbol))
+}
 
 fn source_symbol(symbol: &str) -> String {
     if name(symbol)
@@ -146,10 +159,13 @@ fn source_symbol(symbol: &str) -> String {
 }
 
 fn term_symbol(symbol: &str) -> String {
-    if let Some(surface) = division::surface_alias(symbol) {
+    if let Some(surface) = division::surface_alias(symbol)
+        .or_else(|| mixed::surface_alias(symbol))
+        .or_else(|| word::surface_alias(symbol))
+    {
         return surface.into();
     }
-    if division::head(symbol).is_some() {
+    if division::head(symbol).is_some() || mixed::native(symbol) || word::native(symbol) {
         return escaped_symbol(symbol);
     }
     source_symbol(symbol)
@@ -169,8 +185,11 @@ fn original_symbol(surface: &str) -> Result<String, String> {
 }
 
 fn original_term_symbol(surface: &str) -> Result<String, String> {
-    if let Some(raw) = division::solver_alias(surface) {
+    if let Some(raw) = division::solver_alias(surface).or_else(|| mixed::solver_alias(surface)) {
         return Ok(raw.into());
+    }
+    if let Some(raw) = word::solver_alias(surface) {
+        return Ok(raw);
     }
     decode_symbol(surface, term_symbol)
 }
@@ -197,6 +216,10 @@ fn name(text: &str) -> bool {
     chars.next().is_some_and(|c| c == '_' || c.is_alphabetic())
         && chars.all(|c| c == '_' || c == '!' || c.is_alphanumeric())
         && !division::reserved(text)
+        && mixed::by_source(text).is_none()
+        && !caffeine_kernel::syntax::ordering::reserved(text)
+        && text != real::SURFACE_QUOTIENT
+        && !word::reserved(text)
         && !matches!(
             text,
             "and"

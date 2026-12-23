@@ -113,6 +113,22 @@ impl Rational {
         Self::reduce(n, d, work)
     }
 
+    // RR-DIV. Use the fixed zero completion. Otherwise cross-multiply
+    // within the same scratch width as multiplication and reduce once.
+    pub fn div(&self, other: &Self, work: &mut Budget) -> Result<Self> {
+        work.spend(1)?;
+        if other.sign() == Sign::NoSign {
+            return Ok(Self::zero());
+        }
+        let n = product(&self.n, &other.d, work)?;
+        let d = product(&self.d, &other.n, work)?;
+        if d.sign() == Sign::Minus {
+            Self::reduce(-n, -d, work)
+        } else {
+            Self::reduce(n, d, work)
+        }
+    }
+
     // Both denominators are positive. Compare scratch values directly
     // so a residual can be tested even when it would exceed BITS.
     pub fn compare(&self, other: &Self, work: &mut Budget) -> Result<Ordering> {

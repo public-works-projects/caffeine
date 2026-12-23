@@ -1,4 +1,4 @@
-//! R-ARITH-06/06b. Bounded, untrusted proposals from authored terms and visible rows.
+//! R-ARITH-06/06b/06c. Bounded, untrusted proposals from authored terms and visible rows.
 //! Each pair contributes at most five rows, for a total of at most forty.
 mod laws;
 
@@ -187,6 +187,8 @@ fn small_operand(expr: &Expr) -> bool {
 }
 
 enum Evidence<'a> {
+    Unknown,
+    Zero(Option<&'a str>),
     Literal(BigInt),
     Earlier(&'a str, Direction),
 }
@@ -201,23 +203,41 @@ enum Direction {
 fn evidence<'a>(d: &Expr, facts: &'a [Fact<'_>]) -> Option<Evidence<'a>> {
     if matches!(d, Expr::Name(name) if name.starts_with("$int.")) {
         let value = integer(d)?;
-        return (value.sign() != Sign::NoSign).then_some(Evidence::Literal(value));
+        return Some(if value.sign() == Sign::NoSign {
+            Evidence::Zero(None)
+        } else {
+            Evidence::Literal(value)
+        });
     }
-    let mut nonzero = None;
+    let (mut sign, mut nonzero) = (None, None);
     for fact in facts {
+        if let Expr::Eq(a, b) = fact.expression
+            && zero_equality(d, a, b)
+        {
+            return Some(Evidence::Zero(Some(&fact.reference)));
+        }
         match direction(d, fact.expression) {
             Some(Direction::Nonzero) => {
                 nonzero.get_or_insert(Evidence::Earlier(&fact.reference, Direction::Nonzero));
             }
-            Some(sign) => return Some(Evidence::Earlier(&fact.reference, sign)),
+            Some(direction) => {
+                sign.get_or_insert(Evidence::Earlier(&fact.reference, direction));
+            }
             None => {}
         }
     }
-    nonzero
+    Some(sign.or(nonzero).unwrap_or(Evidence::Unknown))
+}
+
+fn zero(expr: &Expr) -> bool {
+    matches!(expr, Expr::Name(name) if name == "$int.0")
+}
+
+fn zero_equality(divisor: &Expr, a: &Expr, b: &Expr) -> bool {
+    (zero(a) && b == divisor) || (zero(b) && a == divisor)
 }
 
 fn direction(divisor: &Expr, formula: &Expr) -> Option<Direction> {
-    let zero = |e: &Expr| matches!(e, Expr::Name(name) if name == "$int.0");
     let strict = |a: &Expr, b: &Expr| match (zero(a) && b == divisor, zero(b) && a == divisor) {
         (true, false) => Some(Direction::Positive),
         (false, true) => Some(Direction::Negative),
@@ -230,9 +250,7 @@ fn direction(divisor: &Expr, formula: &Expr) -> Option<Direction> {
             _ => None,
         },
         Expr::Imp(test, end) if **end == Expr::False => match test.as_ref() {
-            Expr::Eq(a, b) if (zero(a) && **b == *divisor) || (zero(b) && **a == *divisor) => {
-                Some(Direction::Nonzero)
-            }
+            Expr::Eq(a, b) if zero_equality(divisor, a, b) => Some(Direction::Nonzero),
             _ => None,
         },
         _ => None,

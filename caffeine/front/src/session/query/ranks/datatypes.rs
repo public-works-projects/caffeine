@@ -1,8 +1,8 @@
 //! R-SORT-02. Emit native datatype families in dependency order. A
 //! nested occurrence can refer through a separately declared family.
 use super::{
-    BTreeSet, Decl, DeclKind, Query, Scheme, Write, declaration_origin, sort_smt, sort_source,
-    symbol,
+    BTreeSet, Decl, DeclKind, Query, Scheme, Write, declaration_origin, query_source_name,
+    sort_smt, sort_source, symbol,
 };
 use crate::session::encode::{SortNames, term_symbol};
 use caffeine_kernel::{
@@ -86,6 +86,9 @@ impl Query {
 
     fn show_family(&mut self, family: &Family<'_>) -> Result<(), String> {
         let decl = family.decl;
+        if self.source_document && self.ordering_prelude && decl.name == "Ordering" {
+            return Ok(());
+        }
         let names = self.source_sort_variables(&decl.sort_params, []);
         let range = Applied::key(&decl.name, &decl.sort_params);
         if !decl.sort_params.is_empty() {
@@ -98,7 +101,7 @@ impl Query {
         let body = family
             .constructors
             .iter()
-            .map(|ctor| constructor_source(ctor, &names))
+            .map(|ctor| constructor_source(ctor, &names, !self.source_document))
             .collect::<Vec<_>>();
         let origin = declaration_origin(decl).expect("datatype origin");
         self.display_declaration(format!("data {name} = {}", body.join(" | ")), origin);
@@ -210,16 +213,17 @@ fn constructor_smt(ctor: &Constructor, names: &SortNames) -> String {
     result
 }
 
-fn constructor_source(ctor: &Constructor, names: &SortNames) -> String {
+fn constructor_source(ctor: &Constructor, names: &SortNames, anonymous: bool) -> String {
+    let name = query_source_name(&ctor.name, anonymous);
     if ctor.fields.is_empty() {
-        return ctor.name.clone();
+        return name;
     }
     let fields = ctor
         .fields
         .iter()
         .map(|sort| sort_source(sort, names))
         .collect::<Vec<_>>();
-    format!("{}({})", ctor.name, fields.join(", "))
+    format!("{name}({})", fields.join(", "))
 }
 #[cfg(test)]
 mod tests {

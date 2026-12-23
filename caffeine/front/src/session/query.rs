@@ -8,7 +8,7 @@ mod scope;
 #[cfg(test)]
 mod tests;
 
-use super::encode::{Formula, Ranks, SortNames, SortView, binders, symbol};
+use super::encode::{Formula, Ranks, SortNames, SortView, binders, query_source_name, symbol};
 use super::pattern::{self, Prepared};
 use crate::parser::Document;
 use caffeine_discovery::snapshot;
@@ -52,9 +52,10 @@ pub struct Query {
     pub(super) rigids: SortNames,
     // Native type variables for each admitted offer in source binder order.
     pub(super) sort_offers: std::collections::BTreeMap<String, Vec<String>>,
-    displayed_rigids: SortNames,
+    displayed_sorts: SortNames,
     next_sort_variable: usize,
     source_document: bool,
+    ordering_prelude: bool,
     signed_bytes: usize,
 }
 
@@ -111,7 +112,7 @@ impl Query {
             &self.schemes,
             &mut self.signed_bytes,
         );
-        let (native, source) = sorts.unwrap_or((&self.rigids, &self.displayed_rigids));
+        let (native, source) = sorts.unwrap_or((&self.rigids, &self.displayed_sorts));
         let (formula, display) = sender.encode(
             expr,
             &SortView {
@@ -184,8 +185,18 @@ pub(super) fn prepare(
     }
     if let Some(text) = &doc.snapshot {
         let body = snapshot::reopen(text)?;
+        if doc
+            .decls
+            .iter()
+            .any(|d| matches!(d.name.as_str(), "$int.div" | "$int.mod"))
+        {
+            q.warnings.push("This copied query preserves native Z3 division. At zero, native div and mod have unspecified values. Named Caffeine specs use quotient 0 and the dividend as remainder.".into());
+        }
+        if doc.decls.iter().any(|d| d.name == "$real.div") {
+            q.warnings.push("This copied query preserves native Z3 Real division. Its value at zero is unspecified. Named Caffeine specs use 0.0.".into());
+        }
         if snapshot::reopens_as_division(text) {
-            q.warnings.push("A repeating Real rational reopens in Z3 as an exact division application with the same value. This changes the Parsed term shape.".into());
+            q.warnings.push("A Real numeral without a readable decimal reopens in Z3 as an exact division application with the same value. This changes the Parsed term shape.".into());
         }
         q.copied_declarations(&doc.decls);
         q.origins = body
@@ -216,7 +227,7 @@ fn ordinary(doc: &Document, goal: &Obligation, mut q: Query) -> Result<Query, St
         .decls
         .iter()
         .find(|d| d.name == goal.theorem)
-        .ok_or("missing theorem")?;
+        .ok_or("missing spec")?;
 
     let DeclKind::Theorem {
         params,
@@ -225,9 +236,10 @@ fn ordinary(doc: &Document, goal: &Obligation, mut q: Query) -> Result<Query, St
         goal: source_goal,
     } = &d.kind
     else {
-        return Err("expected theorem".into());
+        return Err("expected a spec with a proof".into());
     };
     let scope = CaseScope::read(goal, params, requires, &proof.body().kind);
+    q.ordering_prelude = doc.has_ordering();
     let selection = q.select(
         doc,
         goal,
@@ -236,11 +248,15 @@ fn ordinary(doc: &Document, goal: &Obligation, mut q: Query) -> Result<Query, St
             .arm
             .map(|arm| (arm.scrutinee.name.as_str(), arm.scrutinee.sort.as_str())),
     )?;
+    q.source_document = polymorphic::named_view(doc, &d.sort_params, &selection);
     q.reserved = selection.reserved;
     q.rigid_sorts(&d.sort_params);
     q.declarations(&selection.declarations, goal)?;
     q.locals(goal, &scope.order);
     let display = q.open_display(doc, goal, &selection.offered)?;
+    if let Some((label, equation)) = selection.compare {
+        q.checked_compare(label, equation)?;
+    }
     q.offered(doc, goal, &selection.offered)?;
     q.instances(doc, goal)?;
     q.hypotheses(doc, goal, requires, scope)?;
@@ -284,6 +300,10 @@ impl Query {
             writeln!(self.display, "    (not {shown})").unwrap();
         }
         self.finish_display(display, &shown);
+        if self.ordering_prelude && !self.source_document {
+            self.aliases
+                .extend(snapshot::aliases(&self.display).unwrap_or_default());
+        }
         if self.signed_bytes != 0 && !self.source_document {
             snapshot::reopen(&self.display).map_err(|error| {
                 format!("Expanded signed division query cannot be reopened: {error}")

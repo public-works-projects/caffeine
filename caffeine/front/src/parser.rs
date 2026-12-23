@@ -1,18 +1,24 @@
 //! Parser for the source and snapshot notation used by `close`.
 mod arithmetic;
 mod close;
-mod compare;
 mod datatypes;
 mod declarations;
+mod domains;
+pub(crate) use domains::Sites;
 mod defined;
 mod edits;
 mod expressions;
 mod facts;
 mod guarded;
 mod lexer;
+mod matching;
 mod measure;
+pub(crate) mod mixed;
 mod offers;
 mod proofs;
+mod read;
+pub use read::parse;
+pub(crate) use read::statements;
 mod scalar;
 mod snapshots;
 mod sorts;
@@ -33,7 +39,7 @@ use std::{
 pub use edits::insert;
 pub(crate) use edits::insert_working;
 pub(crate) use lexer::token_range;
-use lexer::{Kind, Token, lex};
+use lexer::{Kind, Token};
 pub use lexer::{Lexeme, LexemeKind, tokenize};
 pub use offers::Offers;
 pub(crate) use spans::SourcePoint;
@@ -43,6 +49,8 @@ pub struct Document {
     pub decls: Vec<Decl>,
     /// Named top-level specs in source order, including equations consumed by `defined`.
     pub spec_names: Vec<String>,
+    /// Names written as `postulate spec`. Both spellings lower to the same axiom.
+    pub inline_postulates: BTreeSet<String>,
     pub slots: Vec<Slot>,
     pub(crate) measure_slots: BTreeMap<String, std::ops::Range<usize>>,
     source_index: spans::SourceIndex,
@@ -64,7 +72,7 @@ impl Document {
         self.contextual.contains(&start)
     }
 
-    /// True at the starting UTF-8 byte of `Bool`, `Int` or `Real` used as a sort.
+    /// True at the starting UTF-8 byte of `Bool`, `Int`, `Real` or `Word` used as a sort.
     pub fn builtin_sort(&self, start: usize) -> bool {
         self.builtin_sorts.contains(&start)
     }
@@ -151,36 +159,8 @@ pub struct QuantifierAnnotations {
     pub no_patterns: Vec<Expr>,
 }
 
-pub fn parse(source: &str) -> Result<Document, Error> {
-    let tokens = lex(source)?;
-    let lossless_snapshot =
-        snapshots::candidate(&tokens) && caffeine_discovery::snapshot::reopen(source).is_ok();
-    let mut parser = Parser {
-        source,
-        tokens,
-        index: 0,
-        depth: 0,
-        parens: 0,
-        snapshot_preamble: lossless_snapshot,
-        document: Document::default(),
-        scalars: scalar::Scalars::default(),
-    };
-    specs::read_file(&mut parser)?;
-    if lossless_snapshot {
-        snapshots::attach(&mut parser.document, source);
-        if parser.document.snapshot.is_none() {
-            return Err(parser
-                .pos()
-                .error("snapshot requires an anonymous spec without proof lines"));
-        }
-    }
-    parser.document.synthetic_decls = parser.scalars.declare(&mut parser.document.decls);
-    crate::elaborate::prepare(&mut parser.document)?;
-    parser.document.source_index.finish(source);
-    Ok(parser.document)
-}
-
 struct Parser<'a> {
+    sites: Option<&'a mut Sites>,
     source: &'a str,
     tokens: Vec<Token<'a>>,
     index: usize,
@@ -259,7 +239,7 @@ impl<'a> Parser<'a> {
 
     fn param_on(&mut self, indent: usize) -> Result<Param, Error> {
         self.require_continuation(indent)?;
-        let name = self.name("a binder name")?;
+        let name = self.declared_name("a binder name")?;
         self.require_continuation(indent)?;
         self.expect(Kind::Symbol(":"), "`:` after binder name")?;
         self.require_continuation(indent)?;
@@ -343,7 +323,7 @@ impl<'a> Parser<'a> {
 
 /// Returns whether a word is reserved by the source grammar.
 pub fn reserved(word: &str) -> bool {
-    if caffeine_kernel::syntax::division::reserved(word) {
+    if word == scalar::DIV_REAL || caffeine_kernel::syntax::division::reserved(word) {
         return true;
     }
     matches!(

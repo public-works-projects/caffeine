@@ -1,4 +1,4 @@
-//! R-ARITH-06 and R-ARITH-06b. Exact laws for nonzero divisors.
+//! R-ARITH-06/06b/06c. Exact laws with the owner's fixed zero completion.
 //! [Boute1992], §§2.1, 2.3 and 2.4 distinguish the three remainder
 //! intervals. [SMTLIBInts27] gives the semantics of the Euclidean pair.
 use super::{Budget, Goal, Normalizer, Result, Row, invalid, normalize::INT};
@@ -42,6 +42,17 @@ impl Nonzero<'_> {
     }
 }
 
+fn nonzero<'a>(d: &'a Term, premise: Option<&Term>, work: &mut Budget) -> Result<Nonzero<'a>> {
+    if let Some(premise) = premise {
+        return Ok(Nonzero::Guarded(guard::check(premise, d, work)?));
+    }
+    let (value, spelling) = values::operand_literal(d, work)?;
+    if value.sign() == Sign::NoSign {
+        return Err(invalid("division bounds require a nonzero divisor"));
+    }
+    Ok(Nonzero::Literal(value, spelling))
+}
+
 pub(super) fn check(
     normal: &mut Normalizer<'_>,
     goal: &Goal,
@@ -54,52 +65,64 @@ pub(super) fn check(
     if n.sort() != INT {
         return Err(invalid("division requires an integer dividend"));
     }
-    let divisor = if let Some(premise) = premise {
-        Nonzero::Guarded(guard::check(premise, d, normal.work)?)
-    } else {
-        let (value, spelling) = values::operand_literal(d, normal.work)?;
-        if value.sign() == Sign::NoSign {
-            return Err(invalid("division working requires a nonzero divisor"));
-        }
-        Nonzero::Literal(value, spelling)
-    };
-    let quotient = || binary(INT, convention.quotient(), n.clone(), d.clone());
-    let remainder = || binary(INT, convention.remainder(), n.clone(), d.clone());
+    if d.sort() != INT {
+        return Err(invalid("division requires an integer divisor"));
+    }
     // Row normalization checks groundness even inside the opaque quotient
     // and remainder applications.
-    let expected = match law {
+    let expected = conclusion(convention, law, n, d, premise, normal.work)?;
+    check_exact(goal, &normal.row(&expected)?, normal.work)
+}
+
+fn conclusion(
+    convention: Convention,
+    law: &DivisionLaw,
+    n: &Term,
+    d: &Term,
+    premise: Option<&Term>,
+    work: &mut Budget,
+) -> Result<Term> {
+    let quotient = || binary(INT, convention.quotient(), n.clone(), d.clone());
+    let remainder = || binary(INT, convention.remainder(), n.clone(), d.clone());
+    Ok(match law {
         DivisionLaw::Identity => {
+            if let Some(premise) = premise {
+                guard::identity(premise, d, work)?;
+            }
             let product = binary(INT, "$int.mul", quotient(), d.clone());
             Term::eq(n.clone(), binary(INT, "$int.add", product, remainder()))
         }
-        DivisionLaw::Lower => remainder_bound(convention, Bound::Lower, &divisor, d, remainder())?,
-        DivisionLaw::Upper => remainder_bound(convention, Bound::Upper, &divisor, d, remainder())?,
+        DivisionLaw::Lower | DivisionLaw::Upper => {
+            let divisor = nonzero(d, premise, work)?;
+            let bound = if matches!(law, DivisionLaw::Lower) {
+                Bound::Lower
+            } else {
+                Bound::Upper
+            };
+            remainder_bound(convention, bound, &divisor, d, remainder())?
+        }
+        DivisionLaw::ZeroQuotient | DivisionLaw::ZeroRemainder => {
+            guard::require_zero(premise, d, work)?;
+            if matches!(law, DivisionLaw::ZeroQuotient) {
+                Term::eq(quotient(), literal("0"))
+            } else {
+                Term::eq(remainder(), n.clone())
+            }
+        }
         DivisionLaw::Quotient(q, r) | DivisionLaw::Remainder(q, r) => {
-            let Nonzero::Literal(divisor, _) = divisor else {
+            if premise.is_some() {
                 return Err(invalid(
                     "division value laws require literal operands without a guard",
                 ));
-            };
-            let (dividend, _) = values::operand_literal(n, normal.work)?;
-            let proposed_q = values::number(q, normal.work)?;
-            let proposed_r = values::number(r, normal.work)?;
-            values::validate_pair(
-                convention,
-                &dividend,
-                &divisor,
-                &proposed_q,
-                &proposed_r,
-                normal.work,
-            )?;
+            }
+            values::verify(convention, n, d, q, r, work)?;
             if matches!(law, DivisionLaw::Quotient(..)) {
                 Term::eq(quotient(), literal(q))
             } else {
                 Term::eq(remainder(), literal(r))
             }
         }
-    };
-
-    check_exact(goal, &normal.row(&expected)?, normal.work)
+    })
 }
 
 enum Bound {

@@ -2,10 +2,17 @@
 //! The carrier is an ordered field. Only coefficients are rational.
 mod polynomial;
 mod row;
+pub(super) mod split;
 
-use super::{Failure, Normalizer, Result, Rule, invalid, normalize::visit};
+use super::{
+    Failure, Normalizer, Result, Rule, invalid,
+    normalize::{
+        EMBED, IntegerTerm, MAX_ATOM_SIZE, REAL, RingOp, embed_operand, integer_term, measure,
+        visit,
+    },
+};
 use crate::core::{Kind, Term};
-use caffeine_rational::{Error, Rational};
+use caffeine_rational::{Budget, Error, Rational};
 use polynomial::Polynomial;
 use row::{Relation::*, Row};
 use std::cmp::Ordering;
@@ -113,6 +120,14 @@ fn derive(normal: &mut Normalizer<'_>, rule: Rule<'_>) -> Result<Row> {
             }
             (a.poly, Equal)
         }
+        Rule::Conversion(..) | Rule::Split(..) => {
+            return Err(invalid("conversion requires mixed arithmetic replay"));
+        }
+        Rule::Word => {
+            return Err(invalid(
+                "word working requires fixed-width arithmetic replay",
+            ));
+        }
         Rule::Round(..) | Rule::Division(..) => {
             return Err(invalid("this arithmetic rule requires integer terms"));
         }
@@ -122,30 +137,107 @@ fn derive(normal: &mut Normalizer<'_>, rule: Rule<'_>) -> Result<Row> {
 
 fn normalize(term: &Term, normal: &mut Normalizer<'_>, depth: usize) -> Result<Polynomial> {
     visit(depth, normal.work)?;
-    if term.sort() != "Real" {
+    if term.sort() != REAL {
         return Err(invalid("expected a Real operand"));
     }
-    if let Kind::App(name, args) = term.kind()
-        && let Some(op) = name.strip_prefix("$real.")
-    {
-        match (op, args.as_slice()) {
-            ("add" | "mul", [a, b]) => {
-                let mut a = normalize(a, normal, depth + 1)?;
-                let b = normalize(b, normal, depth + 1)?;
-                if op == "mul" {
-                    return a.product(&b, normal.work.coefficients());
-                }
-                a.sum(b, normal.work.coefficients())?;
-                return Ok(a);
-            }
-            (literal, []) => {
-                return Ok(Polynomial::constant(Rational::parse(
-                    literal,
-                    normal.work.coefficients(),
-                )?));
-            }
-            _ => return Err(invalid("invalid Real operator rank")),
+    let Kind::App(name, args) = term.kind() else {
+        return Ok(Polynomial::atom(normal.atom_id(term, depth)?));
+    };
+    if name == EMBED {
+        return normalize_embedding(embed_operand(args)?, normal, depth);
+    }
+    let Some(op) = name.strip_prefix("$real.") else {
+        return Ok(Polynomial::atom(normal.atom_id(term, depth)?));
+    };
+    match (op, args.as_slice()) {
+        ("add" | "mul", [a, b]) => {
+            let operation = if op == "add" {
+                RingOp::Add
+            } else {
+                RingOp::Mul
+            };
+            let a = normalize(a, normal, depth + 1)?;
+            let b = normalize(b, normal, depth + 1)?;
+            ring(operation, a, b, normal.work.coefficients())
         }
+        ("div", [a, b]) => normalize_quotient(term, a, b, normal, depth),
+        (literal, []) => Ok(Polynomial::constant(Rational::parse(
+            literal,
+            normal.work.coefficients(),
+        )?)),
+        _ => Err(invalid("invalid Real operator rank")),
+    }
+}
+
+// RR-DIV. With a nonzero constant denominator, apply the exact reciprocal
+// to each coefficient. A zero denominator gives zero. Otherwise retain
+// the entire, checked typed quotient as an opaque atom.
+fn normalize_quotient(
+    term: &Term,
+    numerator: &Term,
+    denominator: &Term,
+    normal: &mut Normalizer<'_>,
+    depth: usize,
+) -> Result<Polynomial> {
+    if numerator.sort() != REAL {
+        return Err(invalid("expected a Real numerator"));
+    }
+    let denominator = normalize(denominator, normal, depth + 1)?;
+    if let Some(value) = denominator.constant_coefficient() {
+        let numerator = normalize(numerator, normal, depth + 1)?;
+        return numerator.divide(value, normal.work.coefficients());
+    }
+    if denominator.constant_sign() == Some(num_bigint::Sign::NoSign) {
+        let mut available = MAX_ATOM_SIZE;
+        measure(numerator, depth + 1, &mut available, normal.work)?;
+        return Ok(Polynomial::default());
     }
     Ok(Polynomial::atom(normal.atom_id(term, depth)?))
 }
+
+// MR-NORM. [SMTLIBRealsInts27], to_real, and Mixed.int_add/int_mul.
+// Expose the Int ring structure under the embedding. An embedded opaque
+// leaf gets the same atom as its explicitly embedded typed Core term.
+fn normalize_embedding(
+    term: &Term,
+    normal: &mut Normalizer<'_>,
+    depth: usize,
+) -> Result<Polynomial> {
+    match integer_term(term, depth + 1, normal.work)? {
+        IntegerTerm::Ring(operation, a, b) => {
+            let a = normalize_embedding(a, normal, depth + 1)?;
+            let b = normalize_embedding(b, normal, depth + 1)?;
+            ring(operation, a, b, normal.work.coefficients())
+        }
+        IntegerTerm::Constant(value) => Ok(Polynomial::constant(Rational::fraction(
+            value,
+            1.into(),
+            normal.work.coefficients(),
+        )?)),
+        IntegerTerm::FloorOfEmbed(operand) => normalize_embedding(operand, normal, depth + 2),
+        IntegerTerm::Atom => {
+            let embed = Term::new(REAL, Kind::App(EMBED.into(), vec![term.clone()]));
+            Ok(Polynomial::atom(normal.atom_id(&embed, depth)?))
+        }
+    }
+}
+
+fn ring(
+    operation: RingOp,
+    mut a: Polynomial,
+    b: Polynomial,
+    work: &mut Budget,
+) -> Result<Polynomial> {
+    match operation {
+        RingOp::Add => {
+            a.sum(b, work)?;
+            Ok(a)
+        }
+        RingOp::Mul => a.product(&b, work),
+    }
+}
+
+#[cfg(test)]
+mod mixed_tests;
+#[cfg(test)]
+mod quotient_tests;

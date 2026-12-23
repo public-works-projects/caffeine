@@ -3,6 +3,7 @@ use serde_json::{Value, json};
 
 const MUTUAL: &str = include_str!("../../examples/mutual.caf");
 const EVAL_AGREE: &str = include_str!("../../examples/evalAgree.caf");
+const LEGACY_AGREEMENT: &str = include_str!("fixtures/eval_agree_induction.caf");
 
 fn reply(source: &str) -> Value {
     serde_json::from_str(&termination_source(source)).unwrap()
@@ -30,10 +31,12 @@ fn returns_the_exact_full_source_for_a_mutual_proposal() {
 }
 
 #[test]
-fn checked_induction_has_diagnostics_and_no_edit_despite_a_later_open_proof() {
+fn checked_structural_proofs_have_diagnostics_and_no_redundant_edits() {
     for source in [
         EVAL_AGREE.to_owned(),
         format!("{EVAL_AGREE}\nspec later {{ false }}\nproof later {{ close }}\n"),
+        LEGACY_AGREEMENT.to_owned(),
+        format!("{LEGACY_AGREEMENT}\nspec later {{ false }}\nproof later {{ close }}\n"),
     ] {
         let response = reply(&source);
         let group = &response["groups"][0];

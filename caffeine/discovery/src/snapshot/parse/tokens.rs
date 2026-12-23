@@ -1,4 +1,4 @@
-use super::super::{Binder, name};
+use super::super::{Binder, name, word::Width};
 use caffeine_rational::Budget;
 
 pub(super) struct Tokens<'a> {
@@ -39,10 +39,6 @@ impl<'a> Tokens<'a> {
 
     pub(super) fn peek(&self) -> Option<&'a str> {
         self.values.get(self.index).copied()
-    }
-
-    pub(super) fn following(&self) -> Option<&'a str> {
-        self.values.get(self.index + 1).copied()
     }
 
     pub(super) fn eat(&mut self, expected: &str) -> bool {
@@ -88,11 +84,22 @@ impl<'a> Tokens<'a> {
             self.need(":")?;
             out.push(Binder {
                 name,
-                sort: self.name()?.to_owned(),
+                sort: self.sort()?,
             });
             if !self.eat(",") {
                 return Ok(out);
             }
+        }
+    }
+
+    fn sort(&mut self) -> Result<String, String> {
+        if self.eat("Word") {
+            self.need("[")?;
+            let width = Width::parse(self.next()?)?;
+            self.need("]")?;
+            Ok(width.source_sort())
+        } else {
+            Ok(self.name()?.to_owned())
         }
     }
 
@@ -118,7 +125,7 @@ fn token_length(text: &str, first: char) -> Result<usize, String> {
     }
     if first.is_ascii_digit() || (first == '-' && tail.starts_with(|c: char| c.is_ascii_digit())) {
         let digits = 1 + prefix_length(tail, |c| c.is_ascii_digit());
-        if let Some(rest) = text[digits..].strip_prefix(['.', '/'])
+        if let Some(rest) = text[digits..].strip_prefix('.')
             && rest.as_bytes().first().is_some_and(u8::is_ascii_digit)
         {
             return Ok(digits + 1 + prefix_length(rest, |c| c.is_ascii_digit()));
@@ -138,7 +145,7 @@ fn token_length(text: &str, first: char) -> Result<usize, String> {
         }
         return Err("unterminated snapshot metadata string".into());
     }
-    if "(){}:,=@.+<>*/".contains(first) {
+    if "(){}[]:,=@.+<>*/".contains(first) {
         return Ok(1);
     }
     Err(format!("invalid snapshot token beginning with '{first}'"))

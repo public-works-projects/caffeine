@@ -5,7 +5,7 @@ With partial datatype reasoning, a Boolean assignment survives with the goal fal
 [Query limitations]
 Only explicit equations constrain definition calls in this query.
 [Inspection]
-The observed instances are insufficient for independent replay. The theorem remains open.
+The observed instances are insufficient for independent replay. The spec remains open.
 Z3 could not decide
 [Parsed]
 sort Num

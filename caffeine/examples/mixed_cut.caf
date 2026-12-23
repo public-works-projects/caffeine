@@ -1,0 +1,9 @@
+spec adjustment(n: Int, x: Real) {
+    amount: toReal(n) + x >= 0.5
+    extra: x >= 0.0
+    show toReal(n) + 2.0 * x >= 1.0
+}
+proof adjustment {
+    arith working1: ((toReal(n) + (2.0 * x)) >= 1.0) by split(n, 0) left 2 amount, 1 @guard right 1 @guard, 2 extra
+    close
+}

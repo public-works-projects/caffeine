@@ -9,7 +9,7 @@ use num_bigint::{BigInt, Sign};
 mod chain;
 mod derived;
 mod division;
-mod linear;
+pub(super) mod linear;
 mod multiple;
 mod squares;
 use linear::Combination;

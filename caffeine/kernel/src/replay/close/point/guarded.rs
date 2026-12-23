@@ -5,6 +5,7 @@ use super::{
     Context, FactOrigin, Leaf, Names, Outcome, Outer, ProgramPoint, Proof, ProofKind, ProofScope,
     Replay, Result, Term, VisibleFact, initial, note_arm, prefix,
 };
+use std::borrow::Cow;
 
 pub(super) fn at(
     cx: &Context<'_>,
@@ -50,7 +51,7 @@ pub(super) fn at(
     if top && !point.after_split {
         return Ok(scope);
     }
-    let arms = match resolve(&start.scope, block) {
+    let arms = match resolve(&start, block) {
         Ok(arms) => arms,
         Err(e) => {
             mark_inherited(&mut scope);
@@ -86,8 +87,13 @@ fn inside<'p>(
     {
         return Err(arm.source.pos.error("invalid arm boundary"));
     }
-    let replay = start.branch(leaf.lines, &arm.name, &arm.guards, arm.source.pos)?;
-    add_guard(&mut scope, arm, reserved);
+    let replay = start.branch(leaf.lines, arm)?;
+    scope.bindings.extend(arm.fields.clone());
+    let mut reserved = Cow::Borrowed(reserved);
+    if !arm.fields.is_empty() {
+        reserved.to_mut().extend(arm.fields.keys().cloned());
+    }
+    add_guard(&mut scope, arm, &reserved);
     prefix(
         &mut scope,
         replay,
@@ -95,7 +101,7 @@ fn inside<'p>(
         leaf.lines,
         point.lines,
         point.closed.then_some(leaf.pos),
-        reserved,
+        &reserved,
     );
     if scope.check.is_some() {
         scope
@@ -140,7 +146,7 @@ fn joined<'p>(
         let name = &arm.name;
         let covered = matches!(outer, Outer::Passed).then_some(arm.source.pos);
         let leaf = Leaf::new(&arm.source.proof, covered)?;
-        let mut child = start.branch(leaf.lines, name, &arm.guards, arm.source.pos)?;
+        let mut child = start.branch(leaf.lines, &arm)?;
         let outcome = match child.run(leaf.lines, |_| {}) {
             Err(error) => Err(error),
             Ok(Some(open)) => Ok(Some(Outcome::Open(open))),

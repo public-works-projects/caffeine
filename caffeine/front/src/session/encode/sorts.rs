@@ -35,6 +35,9 @@ pub(in crate::session) fn sort_source(sort: &str, names: &SortNames) -> String {
 }
 
 pub(in crate::session) fn sort_smt(sort: &str, names: &SortNames) -> String {
+    if let Some(width) = caffeine_kernel::syntax::word::width(sort) {
+        return format!("(_ BitVec {width})");
+    }
     if let Some(sort) = names.get(sort) {
         return symbol(sort);
     }
@@ -125,10 +128,6 @@ impl Scheme {
 pub(in crate::session) struct Ranks(BTreeMap<String, Scheme>);
 
 impl Ranks {
-    pub(in crate::session) fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
     pub(in crate::session) fn insert(&mut self, name: String, rank: Scheme) {
         self.0.insert(name, rank);
     }

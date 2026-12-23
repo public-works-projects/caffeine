@@ -67,11 +67,11 @@ fn arm(c: &Constructor, recursive: usize, indent: &str, used: &mut BTreeSet<Stri
 
 pub fn scaffold(source: &str, selected: Option<&str>, variable: &str) -> Result<String, String> {
     let doc = parse(source)?;
-    let mut targets = doc.decls.iter().filter(|d| {
+    let mut targets = doc.authored().iter().filter(|d| {
         matches!(d.kind, DeclKind::Theorem { .. }) && selected.is_none_or(|s| d.name == s)
     });
     let (Some(d), None) = (targets.next(), targets.next()) else {
-        return Err("Select one theorem for induction".into());
+        return Err("Select one spec for induction".into());
     };
     let DeclKind::Theorem { params, proof, .. } = &d.kind else {
         unreachable!()

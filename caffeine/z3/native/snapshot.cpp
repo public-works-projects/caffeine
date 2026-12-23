@@ -86,7 +86,13 @@ void snapshot_writer::application(app const& term, unsigned depth) {
         m_polymorphic = true;
     }
     text("[\"app\",");
-    if (kind == Z3_OP_ANUM) {
+    if (kind == Z3_OP_BNUM) {
+        word_numeral(term);
+    }
+    else if (kind == Z3_OP_EXTRACT) {
+        word_extract(term);
+    }
+    else if (kind == Z3_OP_ANUM) {
         const auto* value = Z3_get_numeral_string(m_context, of_ast(const_cast<app*>(&term)));
         if (!value || !*value)
             throw std::runtime_error("invalid solver numeral");
@@ -108,6 +114,39 @@ void snapshot_writer::application(app const& term, unsigned depth) {
         expression(*term.get_arg(i), depth + 1);
     }
     text("]]");
+}
+
+void snapshot_writer::word_numeral(app const& term) {
+    // Read the existing numeral without creating an AST or pinning the term.
+    // Validate width before asking for its unsigned value.
+    const auto width = word_width(term.get_sort());
+    rational value;
+    unsigned numeral_width = 0;
+    if (!width || term.get_num_args() ||
+        !mk_c(m_context)->bvutil().is_numeral(&term, value, numeral_width) ||
+        numeral_width != width || !value.is_int() || value.is_neg() ||
+        value.prev_power_of_two() >= width)
+        throw std::runtime_error("invalid solver word numeral");
+    string(value.to_string());
+}
+
+void snapshot_writer::word_extract(app const& term) {
+    const auto* rank = term.get_decl();
+    if (term.get_num_args() != 1 || rank->get_num_parameters() != 2 ||
+        !rank->get_parameter(0).is_int() || !rank->get_parameter(1).is_int())
+        throw std::runtime_error("invalid solver extract rank");
+    const int hi = rank->get_parameter(0).get_int();
+    const int lo = rank->get_parameter(1).get_int();
+    const auto output = word_width(term.get_sort());
+    const auto input = word_width(term.get_arg(0)->get_sort());
+    if (lo < 0 || hi < lo || static_cast<unsigned>(hi) >= input ||
+        static_cast<unsigned>(hi - lo) + 1 != output)
+        throw std::runtime_error("invalid solver extract indices");
+    text("{\"indexed\":\"extract\",\"indices\":[");
+    number(hi);
+    text(",");
+    number(lo);
+    text("]}");
 }
 
 void snapshot_writer::quantified(quantifier const& term, unsigned depth) {

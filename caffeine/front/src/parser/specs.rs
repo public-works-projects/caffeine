@@ -36,7 +36,7 @@ pub(super) fn read_file(parser: &mut Parser<'_>) -> Result<(), Error> {
                 let snapshot = snapshots::read(parser)?;
                 parser.document.decls.push(snapshot);
             }
-            Kind::Word("spec") => specs.statement(parser)?,
+            Kind::Word("spec") => specs.statement(parser, None)?,
             Kind::Word("proof" | "postulate" | "todo") => specs.justification(parser)?,
             Kind::Word("defined") => specs.definition(parser)?,
             Kind::Word(keyword @ ("theorem" | "rule" | "axiom")) => {
@@ -65,11 +65,15 @@ pub(super) fn read_file(parser: &mut Parser<'_>) -> Result<(), Error> {
 }
 
 impl Specs {
-    fn statement(&mut self, parser: &mut Parser<'_>) -> Result<(), Error> {
+    fn statement(&mut self, parser: &mut Parser<'_>, postulate: Option<Pos>) -> Result<(), Error> {
         let decl = parser.specification()?;
         let index = parser.document.decls.len();
         if self.names.insert(decl.name.clone(), index).is_some() {
             return Err(decl.pos.error(format!("duplicate spec `{}`", decl.name)));
+        }
+        if let Some(pos) = postulate {
+            self.add_justification(decl.name.clone(), pos, JustificationKind::Postulate)?;
+            parser.document.inline_postulates.insert(decl.name.clone());
         }
         self.positions.push(index);
         parser.document.spec_names.push(decl.name.clone());
@@ -80,6 +84,9 @@ impl Specs {
     fn justification(&mut self, parser: &mut Parser<'_>) -> Result<(), Error> {
         let start = parser.bump();
         parser.require_continuation(start.indent)?;
+        if start.kind == Kind::Word("postulate") && parser.at(Kind::Word("spec")) {
+            return self.statement(parser, Some(start.pos));
+        }
         let name = parser.name("the spec being justified")?;
         if parser.at_sort_tuple(start.indent) {
             return Err(parser
@@ -167,7 +174,7 @@ impl Parser<'_> {
     fn specification(&mut self) -> Result<Decl, Error> {
         let start = self.bump();
         self.require_continuation(start.indent)?;
-        let name = self.name("a spec name")?;
+        let name = self.declared_name("a spec name")?;
         let sort_params = self.sort_binders(start.indent)?;
         self.require_continuation(start.indent)?;
         let mut params = if self.at(Kind::Symbol("(")) {
@@ -185,6 +192,7 @@ impl Parser<'_> {
         }
         let mut requires = self.facts(&name)?;
         let goal = self.spec_goal(&name, &mut requires)?;
+        self.record_statement(start);
         let annotations = self.spec_tail(annotations)?;
         self.add_triggers(name.clone(), &params, &annotations)?;
         self.statement_break(start.indent)?;
@@ -288,7 +296,7 @@ impl Parser<'_> {
             JustificationKind::Proof { start, open, end } => {
                 self.index = open;
                 let anchor = self.bump();
-                let mut parsed = self.theorem_proof(&name, &params, &requires, anchor)?;
+                let mut parsed = self.spec_proof(&name, &params, &requires, anchor)?;
                 self.expect(Kind::Symbol("}"), "`}` after proof body")?;
                 if self.index != end {
                     return Err(anchor.pos.error("proof body ended outside its block"));

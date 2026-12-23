@@ -8,7 +8,7 @@ use super::{
 };
 use crate::snapshot::{
     declarations::{integer, logical_rank},
-    division, real,
+    division, mixed, real, word,
 };
 use serde_json::{Map, Value};
 use std::collections::BTreeSet;
@@ -36,7 +36,6 @@ fn descend<'a>(
     match array(raw)? {
         [tag, head, kind, sort, args] if tag == "app" => {
             let kind = kind.as_u64().ok_or("invalid snapshot application kind")?;
-            let head = name(head)?;
             let output = Sort::read(sort, 0)?;
             catalog.sorts.record(&output, None)?;
             let raw_args = array(args)?;
@@ -46,8 +45,14 @@ fn descend<'a>(
                 .collect::<Result<Vec<_>, _>>()?
                 .into_iter()
                 .unzip::<_, _, Vec<_>, Vec<_>>();
-            unshadowed(head, scope)?;
-            let head = application(head, kind, &inputs, &output, catalog, raw_args, scope)?;
+            let head = if head.is_object() {
+                unshadowed("extract", scope)?;
+                super::word::indexed(head, kind, &inputs, &output)?
+            } else {
+                let head = name(head)?;
+                unshadowed(head, scope)?;
+                application(head, kind, &inputs, &output, catalog, scope)?
+            };
             let text = if terms.is_empty() {
                 head
             } else {
@@ -71,50 +76,81 @@ fn application<'a>(
     inputs: &[Sort<'a>],
     output: &Sort<'a>,
     catalog: &mut Catalog<'a>,
-    raw: &[Value],
     scope: &[Binder<'a>],
 ) -> Result<String, String> {
     let uses_real = output == &Sort::Builtin("Real") || inputs.contains(&Sort::Builtin("Real"));
+    let declared = matches!(
+        kind,
+        FORK_UNINTERPRETED
+            | STOCK_4_13_3_UNINTERPRETED
+            | CONSTRUCTOR
+            | ACCESSOR
+            | RECOGNIZER
+            | INDEXED_TESTER
+    );
+    if declared && super::word::conflicts(head, inputs, output) {
+        return Err(format!(
+            "snapshot declaration '{head}' collides with a native Word operator"
+        ));
+    }
     match kind {
         FORK_UNINTERPRETED | STOCK_4_13_3_UNINTERPRETED => {
             real::check_declared_name(head, uses_real)?;
             catalog.function(head, inputs, output)
         }
         CONSTRUCTOR | ACCESSOR | RECOGNIZER | INDEXED_TESTER => {
+            mixed::check_declared_name(head)?;
+            word::check_declared_name(head)?;
             real::check_declared_name(head, uses_real)?;
             catalog.datatypes.application(kind, head, inputs, output)
         }
-        _ => {
-            let native = crate::snapshot::interpreted_head(head, kind)?;
-            if native != head {
-                unshadowed(native, scope)?;
+        _ => interpreted_application(head, kind, inputs, output, scope, uses_real),
+    }
+}
+
+fn interpreted_application(
+    head: &str,
+    kind: u64,
+    inputs: &[Sort<'_>],
+    output: &Sort<'_>,
+    scope: &[Binder<'_>],
+    uses_real: bool,
+) -> Result<String, String> {
+    let native = crate::snapshot::interpreted_head(head, kind)?;
+    if native != head {
+        unshadowed(native, scope)?;
+    }
+    let head = native;
+    if let Some(text) = super::word::interpreted(head, kind, inputs, output)? {
+        return Ok(text);
+    }
+    real::require_kind(head, kind, uses_real)?;
+    let sort = output.smt()?;
+    let inputs = inputs
+        .iter()
+        .map(Sort::smt)
+        .collect::<Result<Vec<_>, _>>()?;
+    if let Some(special) = real::special(head, kind, &sort, &inputs)? {
+        return if special == real::QUOTIENT {
+            Ok("/".into())
+        } else {
+            let (text, uses_division) =
+                real::smt_number(&special).ok_or("invalid captured Real numeral")?;
+            if uses_division {
+                unshadowed("/", scope)?;
             }
-            let head = native;
-            real::require_kind(head, kind, uses_real)?;
-            let sort = output.smt()?;
-            if let Some(special) = real::special(head, kind, &sort, raw)? {
-                return if special == real::QUOTIENT {
-                    Ok("/".into())
-                } else {
-                    let (text, uses_division) =
-                        real::smt_number(&special).ok_or("invalid captured Real numeral")?;
-                    if uses_division {
-                        unshadowed("/", scope)?;
-                    }
-                    Ok(text)
-                };
-            }
-            let expected = interpreted_symbol(head, kind)?;
-            let inputs = inputs
-                .iter()
-                .map(Sort::smt)
-                .collect::<Result<Vec<_>, _>>()?;
-            if expected == head && logical_rank(head, &inputs, &sort)? {
-                Ok(head.into())
-            } else {
-                Err(format!("invalid interpreted snapshot rank for '{head}'"))
-            }
-        }
+            Ok(text)
+        };
+    }
+    if let Some(rank) = mixed::captured(head, kind)? {
+        rank.check(&inputs, &sort)?;
+        return Ok(rank.native.into());
+    }
+    let expected = interpreted_symbol(head, kind)?;
+    if expected == head && logical_rank(head, &inputs, &sort)? {
+        Ok(head.into())
+    } else {
+        Err(format!("invalid interpreted snapshot rank for '{head}'"))
     }
 }
 

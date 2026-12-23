@@ -138,7 +138,7 @@ fn full_width_signed_pairs_replay_and_a_tampered_companion_fails() {
 }
 
 #[test]
-fn both_symbolic_identities_require_a_whole_nonzero_fact() {
+fn both_symbolic_identities_allow_an_optional_exact_guard() {
     for convention in [TRUNC, FLOOR] {
         let Convention {
             rule,
@@ -149,7 +149,11 @@ fn both_symbolic_identities_require_a_whole_nonzero_fact() {
         let certificate = format!("{rule} identity(n, d)");
         let working = format!("    arith law: {goal} by {certificate} from valid");
         checked(&proof("    valid: not (d = 0)", &goal, &working));
-        rejected_working("    valid: not (d = 0)", &goal, &certificate);
+        checked(&proof(
+            "",
+            &goal,
+            &format!("    arith law: {goal} by {certificate}"),
+        ));
         let wrong = format!("{certificate} from invalid");
         rejected_working("    invalid: not (e = 0)", &goal, &wrong);
     }
@@ -216,17 +220,60 @@ fn trunc_has_no_interval_working() {
 }
 
 #[test]
-fn zero_divisor_values_are_open_and_reject_literal_working() {
-    for convention in [TRUNC, FLOOR] {
+fn all_pairs_require_exact_companions_at_zero() {
+    for convention in [TRUNC, FLOOR, EUCLID] {
         let Convention {
             rule,
             quotient,
             remainder,
         } = convention;
-        for (head, selector) in [(quotient, "quotient"), (remainder, "remainder")] {
-            let goal = format!("{head}(-17, 0) = 0");
+        checked_pair(convention, ("-17", "0"), ("0", "-17"));
+        for (head, selector, expected, bad) in [
+            (quotient, "quotient", "0", "0, 0"),
+            (remainder, "remainder", "-17", "1, -17"),
+        ] {
+            let goal = format!("{head}(-17, 0) = {expected}");
             status(&proof("", &goal, ""), "open");
-            rejected_working("", &goal, &format!("{rule} {selector}(-17, 0, 0, 0)"));
+            rejected_working("", &goal, &format!("{rule} {selector}(-17, 0, {bad})"));
+        }
+    }
+}
+
+const EUCLID: Convention = Convention {
+    rule: "euclid",
+    quotient: "divEuclid",
+    remainder: "remEuclid",
+};
+
+#[test]
+fn symbolic_zero_requires_the_same_public_divisor() {
+    for Convention {
+        rule,
+        quotient,
+        remainder,
+    } in [TRUNC, FLOOR, EUCLID]
+    {
+        for (head, selector, value) in [
+            (quotient, "zero_quotient", "0"),
+            (remainder, "zero_remainder", "n"),
+        ] {
+            let goal = format!("{head}(n, d) = {value}");
+            let step = format!("{rule} {selector}(n, d) from z");
+            let working = format!("    arith law: {goal} by {step}");
+            for premise in ["    z: d = 0", "    z: 0 = d"] {
+                checked(&proof(premise, &goal, &working));
+            }
+            checked(&proof(
+                "",
+                &goal.replace(", d", ", 0"),
+                &working.replace(", d", ", 0").replace(" from z", ""),
+            ));
+            for premise in ["    z: e = 0", "    z: d > 0", "    z: d = 0 or false"] {
+                rejected_working(premise, &goal, &step);
+            }
+            rejected_working("    z: d = 0", &goal, step.trim_end_matches(" from z"));
+            rejected_working("    z: d = 0", &goal, &step.replace("from z", "from @goal"));
+            rejected_working("    z: d = 0", &format!("{head}(n, d) = 1"), &step);
         }
     }
 }

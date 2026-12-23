@@ -5,6 +5,7 @@ mod sorts;
 mod terms;
 #[cfg(test)]
 mod tests;
+mod word;
 
 use super::{smt, source_symbol};
 use caffeine_evidence::LIMIT;

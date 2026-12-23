@@ -1,6 +1,6 @@
 use super::Context;
 use crate::Result;
-use crate::core::Term;
+use crate::core::{Env, Term};
 use crate::syntax::{Expr, Pos, Use};
 
 // [Skolem1920] T. Skolem, Logisch-kombinatorische Untersuchungen (1920),
@@ -67,6 +67,9 @@ impl Witnesses<'_, '_, '_> {
                 .names
                 .next()
                 .ok_or_else(|| self.pos.error("missing fresh witness name after 'with'"))?;
+            if Env::reserved_numeric_name(name) {
+                return Err(self.pos.error(format!("reserved witness name `{name}`")));
+            }
             self.cx.fresh(name, self.pos)?;
             self.cx.locals.insert(name.clone(), sort.into());
             let local =

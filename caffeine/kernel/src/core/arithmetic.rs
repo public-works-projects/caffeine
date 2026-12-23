@@ -1,7 +1,9 @@
-//! Exact ground arithmetic replay for Int and Real. R-ARITH-01 and R-ARITH-07.
+//! Arithmetic replay for Int, Real and fixed-width words.
 mod budget;
 mod division;
 mod lookup;
+mod mixed;
+pub(crate) use mixed::Conversion;
 mod normalize;
 mod polynomial;
 mod real;
@@ -9,6 +11,7 @@ mod relation;
 mod rounding;
 #[cfg(test)]
 mod tests;
+mod word;
 
 use super::Term;
 use crate::syntax::{DivisionLaw, division::Convention};
@@ -24,8 +27,13 @@ pub(crate) struct Checker {
     work: Budget,
 }
 
+pub(crate) type Arm<'a> = Vec<(&'a str, Option<&'a Term>)>;
+
 pub(crate) enum Rule<'a> {
+    Split(&'a Term, &'a str, Arm<'a>, Arm<'a>),
     Norm,
+    Word,
+    Conversion(Conversion<'a>),
     Division(
         Convention,
         &'a DivisionLaw,
@@ -56,12 +64,24 @@ fn invalid(message: &str) -> Failure {
 impl Checker {
     pub(crate) fn check(&mut self, conclusion: &Term, rule: Rule<'_>) -> Result<()> {
         // The replay caller supplies only facts already checked in this scope.
+        if let Rule::Word = rule {
+            return word::check(&mut self.work, conclusion);
+        }
         let mut normal = Normalizer::new(&mut self.work);
+        if let Rule::Conversion(step) = rule {
+            return mixed::check(normal.work, conclusion, step);
+        }
+        if let Rule::Split(n, k, left, right) = rule {
+            return real::split::check(&mut normal, conclusion, n, k, left, right);
+        }
         if real::applies(conclusion, &rule) {
             return real::check(&mut normal, conclusion, rule);
         }
         let goal = normal.goal(conclusion)?;
         match rule {
+            Rule::Conversion(_) | Rule::Split(..) | Rule::Word => {
+                Err(invalid("expected an integer rule"))
+            }
             Rule::Division(convention, law, n, d, premise) => {
                 division::check(&mut normal, &goal, convention, law, n, d, premise)
             }

@@ -21,7 +21,7 @@ spec {
 }
 
 [Ordered facts]
-Fact 1 · allow step at line 17 · step
+Fact 1 · allow step at line 15 · step
 Fact 2 · Premise h
 Fact 3 · Negated goal
 [Asserted]

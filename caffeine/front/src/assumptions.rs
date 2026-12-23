@@ -18,14 +18,22 @@ impl Assumptions<'_> {
     }
 }
 
-pub(crate) fn attach(doc: &Document, value: &mut Value, trace: &crate::trace::Trace) {
+fn direct<'a>(doc: &'a Document, value: &mut Value) -> BTreeMap<&'a str, Assumptions<'a>> {
     let mut file = Assumptions::default();
     let mut by_name = BTreeMap::new();
+    let mut forms = serde_json::Map::new();
     for d in &doc.decls {
         let mut deps = Assumptions::default();
         let name = d.name.as_str();
         match &d.kind {
             DeclKind::Axiom(..) => {
+                // Spelling is a display convention, independent of the trust closure.
+                let form = if doc.inline_postulates.contains(name) {
+                    "inline"
+                } else {
+                    "separate"
+                };
+                forms.insert(name.to_owned(), json!(form));
                 file.postulates.insert(name);
                 deps.postulates.insert(name);
             }
@@ -38,6 +46,12 @@ pub(crate) fn attach(doc: &Document, value: &mut Value, trace: &crate::trace::Tr
         by_name.insert(name, deps);
     }
     file.attach(value);
+    value["postulate_forms"] = Value::Object(forms);
+    by_name
+}
+
+pub(crate) fn attach(doc: &Document, value: &mut Value, trace: &crate::trace::Trace) {
+    let mut by_name = direct(doc, value);
     // Every proof in a recursive component relies on the whole component.
     let proofs = crate::termination::proofs(doc);
     for group in elaborate::groups(&proofs) {

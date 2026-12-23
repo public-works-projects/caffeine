@@ -1,0 +1,10 @@
+constant n: Int
+constant x: Real
+
+spec {
+    toReal(n) + x >= 0.5
+    x >= 0.0
+    not toReal(n) + 2.0 * x >= 1.0
+
+    show false
+}

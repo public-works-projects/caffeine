@@ -103,25 +103,28 @@ expect_rejection "$caffeine_bin" prove "$scratch/no-choice.caf"
 expect_success "$caffeine_bin" prove "$examples/adjunction.open.caf"
 replay alphaMonotone
 expect_text "$scratch/stdout" 'checked unit '
-expect_text "$scratch/stdout" 'axioms (transitive): reflM, toLeft, toRight, transL'
+expect_text "$scratch/stdout" 'assumptions (transitive): reflM, toLeft, toRight, transL'
 
+test "$(grep -c '^ *use evalAgree(' "$examples/evalAgree.open.caf")" -eq 2
 for example in twice evalAgree; do
     expect_success "$caffeine_bin" prove "$examples/$example.open.caf"
     if [[ $example == twice ]]; then
         cmp -- "$scratch/stdout" "examples/$example.caf"
     else
-        test "$(grep -c '^[[:space:]]*use ' "$scratch/stdout")" -eq 14
+        test "$(grep -c '^[[:space:]]*use ' "$scratch/stdout")" -eq 16
+        test "$(grep -c '^ *use evalAgree(' "$scratch/stdout")" -eq 2
     fi
     replay "$example"
 done
-expect_text "$scratch/stdout" 'axioms (transitive): none'
+expect_text "$scratch/stdout" 'assumptions (transitive): none'
 
 # A single close covers all three proofs. The worker must still insert
 # each line inside its own constructor arm and leave the shared close alone.
 sed '/^            close$/d; $i\    close' "$examples/evalAgree.open.caf" >"$scratch/shared.caf"
 expect_success "$caffeine_bin" prove "$scratch/shared.caf"
 test "$(grep -c '^[[:space:]]*close$' "$scratch/stdout")" -eq 1
-test "$(grep -c '^[[:space:]]*use ' "$scratch/stdout")" -eq 14
+test "$(grep -c '^[[:space:]]*use ' "$scratch/stdout")" -eq 16
+test "$(grep -c '^ *use evalAgree(' "$scratch/stdout")" -eq 2
 replay evalAgree
 sed '/^            close$/d; $i\    close' examples/swap.caf >"$scratch/shared-match.caf"
 expect_success env -i PATH='' "$standalone" check --independent "$scratch/shared-match.caf"
@@ -184,30 +187,7 @@ done
 replay ordered
 
 # A comparison supplies a positive fact per outcome, even in reverse order.
-cat >"$scratch/comparison.caf" <<'CASE'
-predicate R(Int)
-spec below(x: Int) { x < 0 implies R(x) }
-postulate below
-spec same(x: Int) { x = 0 implies R(x) }
-postulate same
-spec above(x: Int) { 0 < x implies R(x) }
-postulate above
-spec sign(x: Int) { R(x) }
-proof sign {
-    match compare(x, 0) {
-        Greater {
-            allow above
-        }
-        Equal {
-            allow same
-        }
-        Less {
-            allow below
-        }
-    }
-    close
-}
-CASE
+cp "$examples/sign.open.caf" "$scratch/comparison.caf"
 expect_rejection env -i PATH='' "$standalone" check --independent "$scratch/comparison.caf"
 expect_text "$scratch/stderr" 'case Greater: open goal'
 expect_success "$caffeine_bin" prove "$scratch/comparison.caf"
@@ -239,7 +219,7 @@ sed -e 's/\<step\>/liftΩ/g' -e 's/\<twice\>/applyTwice/g' -e 's/\<f\>/mapΩ/g' 
     "$examples/twice.open.caf" >"$scratch/renamed.caf"
 expect_success "$caffeine_bin" prove "$scratch/renamed.caf"
 replay applyTwice
-expect_text "$scratch/stdout" 'axioms (transitive): liftΩ'
+expect_text "$scratch/stdout" 'assumptions (transitive): liftΩ'
 
 # An omitted pattern may still be inferred by Z3.
 sed '/trigger /d' "$examples/twice.open.caf" >"$scratch/inferred.caf"

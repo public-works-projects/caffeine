@@ -120,14 +120,51 @@ def division_examples(name):
     return pages
 
 
+def real_zero():
+    for divisor in ["0.0", "d"]:
+        for rhs, answer in [("0.0", "unsat"), ("1.0", "sat")]:
+            reply = inspect(f"""spec zero(x: Real, d: Real) {{
+    z: d = 0.0
+    show divReal(x, {divisor}) = {rhs}
+}}
+proof zero {{ close }}""")
+            page, = reply["cases"]
+            assert not reply["checked"]
+            assert page["solver_result"]["answer"] == answer, page
+            if answer == "sat":
+                assert not reply["proposal"]
+            assert ("(ite (= d 0.0) 0.0 (/ x d))" in page["smt"]) == (divisor == "d")
+            check_copies(page)
+
+
+def fixed_zero():
+    for op, value, wrong in [
+        ("divEuclid", "0", "n"), ("remEuclid", "n", "0"),
+        ("divTrunc", "0", "n"), ("remTrunc", "n", "0"),
+        ("divFloor", "0", "n"), ("modFloor", "n", "0"),
+    ]:
+        for divisor in ["0", "d"]:
+            for rhs, answer in [(value, "unsat"), (wrong, "sat")]:
+                reply = inspect(f"""spec zero(n: Int, d: Int) {{
+    z: d = 0
+    show {op}(n, {divisor}) = {rhs}
+}}
+proof zero {{ close }}""")
+                page, = reply["cases"]
+                assert page["solver_result"]["answer"] == answer, page
+                assert not reply["checked"]
+                if answer == "sat":
+                    assert not reply["proposal"]
+                assert ("(ite (= d 0)" in page["smt"]) == (divisor == "d")
+                check_copies(page)
+
+
 def division_names_and_zero():
     declarations = "function div(Int, Int) -> Int\nfunction mod(Int, Int) -> Int\n"
     controls = [
         (declarations, "(n: Int) { div(n, 2) = divEuclid(n, 2) or mod(n, 2) = remEuclid(n, 2) }"),
         ("", "(div: Int, mod: Int) { remEuclid(div, mod) = 2 }"),
-        # Both the proposed values and alternatives must be possible at zero.
         ("", " { remEuclid(7, 0) = 0 or divEuclid(7, 0) = 7 }"),
-        ("", " { remEuclid(7, 0) != 0 or divEuclid(7, 0) != 7 }"),
     ]
     for prefix, body in controls:
         reply = inspect(f"{prefix}spec test{body}\nproof test {{ close }}")
@@ -208,12 +245,42 @@ proof t {
 
 
 if __name__ == "__main__":
+    squares, = inspect(example("real_square"))["cases"]
+    assert squares["solver_result"]["answer"] == "unsat"
+    assert squares["arithmetic_origin"]["kind"] == "source"
+    check_copies(squares)
+    repeating, = inspect(example("real_square").replace("divReal(1.0, 4.0)", "divReal(1.0, 3.0)"))["cases"]
+    folded = repeating["snapshots"][1]["ordered"]
+    assert "divReal(1.0, 3.0)" in folded
+    reopened, = inspect(folded)["cases"]
+    assert "divReal(1.0, 3.0)" in reopened["snapshots"][0]["ordered"]
+    assert any("changes the Parsed term shape" in w for w in reopened["warnings"])
+    cut, = inspect(example("mixed_cut"))["cases"]
+    assert cut["solver_result"]["answer"] == "unsat"
+    assert cut["arithmetic_origin"]["kind"] == "source"
+    check_copies(cut)
+    mixed, = inspect(example("mixed"))["cases"]
+    assert mixed["solver_result"]["answer"] == "unsat"
+    assert "(to_real n)" in mixed["smt"]
+    assert any("toReal(n)" in line for line in mixed["observations"])
+    assert "to_real" in str(mixed["events"])
+    check_copies(mixed)
     signed, = inspect(example("signed_divisor"))["cases"]
     assert signed["solver_result"]["answer"] == "unsat"
     check_copies(signed)
     positive, = inspect(example("real"))["cases"]
     assert positive["solver_result"]["answer"] == "unsat"
     assert " Real)" in positive["smt"] and " 1.0)" in positive["smt"]
+    origin = positive["arithmetic_origin"]
+    assert origin["kind"] == "solver"
+    step, = [e["data"] for e in positive["typed_events"] if e["index"] == origin["event"]]
+    assert step["kind"] == "linear_conflict"
+    assert [(r["assertion"], r["coefficient"], r["negated"], r.get("binding"))
+            for r in step["rows"]] == [
+        (0, "1/2", False, None),
+        (2, "1", False, "normalized"),
+        (1, "1/2", True, "normalized"),
+    ]
     check_copies(positive)
     weak, = inspect(example("real").replace("x - y >", "x - y >="))["cases"]
     assert weak["solver_result"]["answer"] == "sat"
@@ -221,14 +288,45 @@ if __name__ == "__main__":
     watched, = inspect(example("derived_bound"))["cases"]
     assert watched["solver_result"]["answer"] == "sat"
     check_copies(watched)
+    # The authored bvmul is unconstrained, even on zero.
+    shadow, = inspect("""function bvmul(Word[8], Word[8]) -> Word[8]
+spec alias(a: Word[8]) { bvmul(a, word(8, 0)) = word(8, 0) }
+proof alias { close }""")["cases"]
+    assert "$caffeine.user.bvmul" in shadow["smt"]
+    assert shadow["solver_result"]["answer"] == "sat"
+    check_copies(shadow)
+    word, = inspect(example("word"))["cases"]
+    assert word["solver_result"]["answer"] == "unsat"
+    assert "(_ BitVec 8)" in word["smt"] and "(bvsub (bvadd " in word["smt"]
+    assert word["arithmetic_origin"]["kind"] == "source"
+    check_copies(word)
+    sign = {c["name"]: c for c in inspect(example("sign"))["cases"]}
+    assert list(sign) == ["Greater", "Equal", "Less"]
+    for tag, page in sign.items():
+        assert page["solver_result"]["answer"] == "unsat"
+        assert page["smt"].count(":qid compare_eq") == 1
+        assert f"Constructor · {tag}" in page["origins"]
+        check_copies(page)
+    for tag, answer in [("Less", "unsat"), ("Greater", "sat")]:
+        statement = f"spec c {{ forall a: Int, b: Int. compare(a, b) = {tag} implies a < b }}\nproof c {{ close }}"
+        probe, = inspect(statement)["cases"]
+        assert probe["solver_result"]["answer"] == answer, probe
+        check_copies(probe)
     preprocessing_examples({
         **guided(),
         "real": {"Direct": positive},
+        "mixed": {"Direct": mixed},
+        "mixed_cut": {"Direct": cut},
+        "real_square": {"Direct": squares},
+        "word": {"Direct": word},
+        "sign": sign,
         "derived_bound": {"Direct": watched},
         "euclidean": division_examples("euclidean"),
         "signed_divisor": {"Direct": signed},
         "conventions": division_examples("conventions"),
     })
+    real_zero()
+    fixed_zero()
     division_names_and_zero()
     generated_symbols()
-    print("Copy checks passed for nineteen example queries and a weakened bound, five division controls and two generated-symbol cases")
+    print("Copy checks passed for twenty-six example queries, two comparison links and a weakened bound, a shadowed word operator, 32 division controls and two generated-symbol cases")

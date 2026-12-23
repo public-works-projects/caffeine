@@ -39,6 +39,9 @@ fn empty_and_invalid_invocations_report_usage_on_stderr() {
     let help = run(&["--help"], None);
     assert!(help.status.success());
     assert_eq!(empty.stderr, help.stdout);
+    let usage = String::from_utf8(help.stdout.clone()).expect("UTF-8 help");
+    assert!(usage.contains("caffeine check [--independent] FILE [SPEC]"));
+    assert!(!usage.contains("caffeine studio"));
     for args in [
         &["check", "-", "--independent"][..],
         &["inspect", "-", "--stage", "unrecognized"],
@@ -52,6 +55,20 @@ fn empty_and_invalid_invocations_report_usage_on_stderr() {
         assert!(output.stdout.is_empty());
         assert!(output.stderr.starts_with(b"invalid arguments\n\n"));
         assert!(output.stderr.ends_with(&help.stdout));
+    }
+}
+
+#[test]
+fn the_retired_studio_command_points_to_standalone_studio() {
+    let absent = "/dev/null/caffeine-test.caf";
+    for args in [&["studio"][..], &["studio", absent]] {
+        let output = run(args, None);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(output.stdout.is_empty());
+        let diagnostic = String::from_utf8(output.stderr).expect("UTF-8 migration diagnostic");
+        assert!(diagnostic.contains("embedded `caffeine studio` command has been retired"));
+        assert!(diagnostic.contains("standalone Caffeine Studio"));
+        assert!(!diagnostic.contains(absent));
     }
 }
 
@@ -85,13 +102,30 @@ fn offline_inspection_stops_at_an_open_prefix() {
     assert_eq!(selected.status.code(), Some(1), "{selected:?}");
     assert!(selected.stdout.is_empty());
     assert!(
-        String::from_utf8_lossy(&selected.stderr).contains("Cannot reach theorem"),
+        String::from_utf8_lossy(&selected.stderr).contains("Cannot reach spec"),
         "{selected:?}"
     );
 }
 
 #[test]
-fn smt_inspection_resets_between_induction_cases() {
+fn check_distinguishes_a_missing_spec_from_a_postulate() {
+    let source = "spec pending { show true }\npostulate pending\n";
+    for (name, expected) in [
+        ("absent", "unknown spec 'absent'"),
+        ("pending", "'pending' has no checked spec proof"),
+    ] {
+        let output = run(&["check", "-", name], Some(source));
+        assert_eq!(output.status.code(), Some(1));
+        assert!(output.stdout.is_empty());
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(expected),
+            "{output:?}"
+        );
+    }
+}
+
+#[test]
+fn smt_inspection_resets_between_constructor_cases() {
     let output = run(&["inspect", "-", "--stage", "smt"], Some(AGREEMENT));
     assert!(output.status.success(), "{output:?}");
     let script = String::from_utf8(output.stdout).expect("UTF-8 SMT-LIB query");

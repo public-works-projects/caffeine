@@ -7,16 +7,31 @@ pub(super) const MAX_ROWS: usize = 100;
 const MAX_PAIRS: usize = 256;
 
 #[derive(Clone)]
-pub(super) struct Combination {
+pub(in crate::session::arithmetic) struct Combination {
+    strict: bool,
     pub(super) row: Polynomial,
-    pub(super) weights: Weights,
+    pub(in crate::session::arithmetic) weights: Weights,
 }
 
 impl Combination {
     pub(super) fn input(name: String, row: Polynomial, sign: i32) -> Self {
         Self {
             row,
+            strict: false,
             weights: BTreeMap::from([(name, sign.into())]),
+        }
+    }
+
+    pub(in crate::session::arithmetic) fn real(
+        name: &str,
+        row: Polynomial,
+        weight: BigInt,
+        strict: bool,
+    ) -> Self {
+        Self {
+            row,
+            strict,
+            weights: BTreeMap::from([(name.into(), weight)]),
         }
     }
 
@@ -32,18 +47,24 @@ impl Combination {
             *weights.entry(name.clone()).or_default() += weight * right;
         }
         weights.retain(|_, w| w.sign() != Sign::NoSign);
-        weights
-            .values()
-            .all(|w| w.bits() <= 384)
-            .then_some(Self { row, weights })
+        weights.values().all(|w| w.bits() <= 384).then_some(Self {
+            row,
+            weights,
+            strict: self.strict || other.strict,
+        })
     }
 
     fn impossible(&self) -> bool {
-        self.row.is_constant() && self.row.offset().sign() == Sign::Minus
+        self.row.is_constant()
+            && match self.row.offset().sign() {
+                Sign::Minus => true,
+                Sign::NoSign => self.strict,
+                Sign::Plus => false,
+            }
     }
 }
 
-pub(super) fn contradiction(input: &[Combination]) -> Option<Combination> {
+pub(in crate::session::arithmetic) fn contradiction(input: &[Combination]) -> Option<Combination> {
     let mut rows = input.to_vec();
     let mut budget = MAX_PAIRS;
     loop {
@@ -93,7 +114,10 @@ fn eliminate(
             _ => output.push(combination),
         }
     }
-    let mut seen: BTreeSet<_> = output.iter().map(|row| row.row.clone()).collect();
+    let mut seen: BTreeSet<_> = output
+        .iter()
+        .map(|row| (row.row.clone(), row.strict))
+        .collect();
     for positive in &plus {
         for negative in &minus {
             *budget = budget.checked_sub(1)?;
@@ -106,7 +130,7 @@ fn eliminate(
             if row.impossible() {
                 return Some((output, Some(row)));
             }
-            if !row.row.is_constant() && seen.insert(row.row.clone()) {
+            if !row.row.is_constant() && seen.insert((row.row.clone(), row.strict)) {
                 output.push(row);
             }
             if output.len() == MAX_ROWS {

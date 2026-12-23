@@ -13,7 +13,9 @@ mod replay;
 pub mod syntax;
 pub mod termination;
 
-pub use checking::{check, check_detailed, close_cases, proof_scope, termination_rows};
+pub use checking::{
+    check, check_detailed, close_cases, proof_scope, termination_rows, validate_statements,
+};
 pub use components::components;
 pub(crate) use declaration_groups::declaration_groups;
 pub use diagnostics::{CheckFailure, GroundAssignment, GroundValue, OpenArm, OpenGoal};
@@ -48,6 +50,7 @@ struct Fact {
 
 #[derive(Default)]
 struct Theory {
+    ordering: bool,
     env: Env,
     facts: BTreeMap<String, Fact>,
     definitions: BTreeMap<String, Vec<String>>,

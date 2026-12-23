@@ -1,9 +1,11 @@
 // These descriptions are projections of captures, separate from proof syntax.
 // Keep exact trees in the event data even when their descriptions are abbreviated.
-use crate::session::encode::source_term;
+use crate::{parser::mixed, session::encode::source_term};
 use serde_json::Value;
 
-mod real;
+mod scalar;
+mod word;
+use scalar::{application_head, call, division};
 
 const ITEMS: usize = 6;
 const DEPTH: usize = 4;
@@ -40,15 +42,24 @@ fn symbol(value: &Value) -> Option<String> {
 
 fn term_symbol(value: &Value) -> Option<String> {
     if let Some(name) = value.as_str() {
-        let source = source_term(name);
+        let source = word::alias(name).unwrap_or_else(|| source_term(name));
         if source != name {
             return Some(source.into());
+        }
+        if word::collides(name) {
+            return Some(value.to_string());
         }
     }
     symbol(value)
 }
 
 fn head(value: &Value, kind: u64) -> Option<String> {
+    // An opaque solver symbol may collide with a source conversion.
+    if value.as_str().is_some_and(|name| {
+        name == "divReal" || mixed::source(name).is_some() || word::collides(name)
+    }) {
+        return Some(value.to_string());
+    }
     match kind {
         49167 | 45102 | 2048..=2051 => term_symbol(value),
         _ => symbol(value),
@@ -57,39 +68,9 @@ fn head(value: &Value, kind: u64) -> Option<String> {
 
 fn leaf(name: &Value, kind: u64, sort: &Value) -> Option<String> {
     if kind == 512 && sort == "Real" {
-        real::numeral(name.as_str()?)
+        scalar::numeral(name.as_str()?)
     } else {
-        head(name, kind)
-    }
-}
-
-fn call(kind: u64) -> &'static str {
-    if kind == 523 {
-        "divEuclid"
-    } else {
-        "remEuclid"
-    }
-}
-
-fn division<'a>(
-    name: &str,
-    kind: u64,
-    ty: &Value,
-    args: &'a [Value],
-) -> Option<(&'a Value, &'a Value)> {
-    let [left, right] = args else { return None };
-    (matches!((name, kind), ("div", 523) | ("mod", 525))
-        && ty == "Int"
-        && has_sort(left, "Int")
-        && has_sort(right, "Int"))
-    .then_some((left, right))
-}
-
-fn has_sort(node: &Value, expected: &str) -> bool {
-    match node.as_array().map(Vec::as_slice) {
-        Some([tag, _, _, sort, _]) if tag == "app" => sort == expected,
-        Some([tag, _, sort]) if tag == "var" => sort == expected,
-        _ => false,
+        application_head(name, kind, sort, &[])
     }
 }
 
@@ -100,6 +81,9 @@ pub(super) fn sort(node: &Value) -> Option<String> {
 fn sort_at(node: &Value, depth: usize) -> Option<String> {
     if node.is_string() {
         return symbol(node);
+    }
+    if node.get("word").is_some() {
+        return Some(format!("Word[{}]", word::width(node)?));
     }
     if let Some(var) = node.get("var") {
         return Some(format!("'{}", symbol(var)?));
@@ -145,13 +129,13 @@ fn term_at(node: &Value, depth: usize) -> Option<String> {
             if args.is_empty() {
                 return leaf(name, kind, ty);
             }
-            let real_division = real::division(name, kind, ty, args);
-            let name = head(name, kind)?;
+            let real_division = scalar::real_division(name, kind, ty, args);
+            let name = application_head(name, kind, ty, args)?;
             if depth == 0 {
                 Some(format!("{name}(…)"))
             } else if let Some((left, right)) = real_division {
                 Some(format!(
-                    "({} / {})",
+                    "divReal({}, {})",
                     term_at(left, depth - 1)?,
                     term_at(right, depth - 1)?,
                 ))
@@ -256,7 +240,7 @@ fn ranks(body: &Value) -> Option<String> {
             [tag, name, kind, ty, args] if tag == "app" => {
                 let kind = kind.as_u64()?;
                 let args = args.as_array()?.as_slice();
-                let name = head(name, kind)?;
+                let name = application_head(name, kind, ty, args)?;
                 if !args.is_empty()
                     && !matches!(name.as_str(), "and" | "or" | "=>" | "not" | "ite" | "=")
                 {
@@ -310,10 +294,10 @@ fn arithmetic_at(node: &Value, depth: usize) -> Option<String> {
         return Some("…".into());
     }
     let render = |node| arithmetic_at(node, depth - 1);
-    if let Some((left, right)) = real::division(name, kind, ty, args) {
-        return Some(format!("({} / {})", render(left)?, render(right)?));
+    if let Some((left, right)) = scalar::real_division(name, kind, ty, args) {
+        return Some(format!("divReal({}, {})", render(left)?, render(right)?));
     }
-    let name = head(name, kind)?;
+    let name = application_head(name, kind, ty, args)?;
     if let Some((left, right)) = division(&name, kind, ty, args) {
         return Some(format!(
             "{}({}, {})",

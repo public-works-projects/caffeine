@@ -1,6 +1,6 @@
 use super::super::printing::{int_literal, int_operator, real_operator};
-use super::{BOOL, Env, reserved_rank_name};
-use crate::syntax::{DeclKind, Error, Pos, division};
+use super::{BOOL, Env, mixed, reserved_rank_name};
+use crate::syntax::{DeclKind, Error, Pos, division, word};
 use caffeine_rational::{Budget, Error as RationalError, Rational};
 
 const REAL_LITERAL: usize = 1_000_000;
@@ -11,8 +11,20 @@ pub(super) fn scalar_name(name: &str) -> bool {
 }
 
 impl Env {
-    pub(crate) fn reserved_real_name(name: &str) -> bool {
-        name == "Real" || name.starts_with("$real.") || scalar_name(name)
+    pub(crate) fn reserved_numeric_name(name: &str) -> bool {
+        matches!(name, "Real" | "divReal")
+            || name.starts_with("$real.")
+            || scalar_name(name)
+            || mixed::reserved_source(name)
+            || mixed::reserved_rank(name)
+            || word::reserved(name)
+    }
+
+    pub(crate) fn invalid_numeric_declaration(name: &str, kind: &DeclKind) -> bool {
+        Self::reserved_numeric_name(name)
+            && !(name == "Real" && matches!(kind, DeclKind::Sort))
+            && !((name.starts_with("$real.") || mixed::rank(name).is_some())
+                && matches!(kind, DeclKind::Function(..)))
     }
 
     pub(super) fn validate_reserved_rank(
@@ -35,8 +47,12 @@ impl Env {
         };
         let valid = if let Some(sort) = name.strip_prefix("$ite.") {
             result == sort && args.as_slice() == [BOOL, sort, sort]
+        } else if let Some(rank) = mixed::rank(name) {
+            result == rank.output && args.as_slice() == [rank.input]
         } else if division::name(name).is_some() {
             result == "Int" && args.as_slice() == ["Int", "Int"]
+        } else if name == "$real.div" {
+            result == "Real" && args.as_slice() == ["Real", "Real"]
         } else if let Some(operator) = int_operator(name) {
             ranked_operator("Int", operator, args, result)
         } else if let Some(operator) = real_operator(name) {

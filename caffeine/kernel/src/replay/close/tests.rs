@@ -205,6 +205,8 @@ fn positive_existential_can_supply_a_source_instance_witness() {
 
 mod limits;
 
+mod matching;
+
 mod diagnostics;
 
 mod structured;

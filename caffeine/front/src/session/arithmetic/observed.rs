@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 mod inference;
 pub(super) use inference::inferences;
 mod links;
+pub(super) mod real;
 mod rewrite;
 pub(super) use rewrite::rewrites;
 mod terms;

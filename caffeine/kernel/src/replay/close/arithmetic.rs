@@ -2,13 +2,16 @@
 //! ordinary facts remain in scope. Any dependence on the negated target
 //! confines the row to the current refutation.
 use super::{Context, Instance, Term, UseError};
-use crate::core::arithmetic::{Checker, Failure, Rule};
+use crate::core::arithmetic::Checker;
 use crate::syntax::{ArithmeticRule as A, ArithmeticStep, Expr, Pos};
 use std::collections::BTreeMap;
 
+mod checked_row;
 mod operands;
 mod rows;
+mod verify;
 use rows::Rows;
+use verify::verify;
 
 #[cfg(test)]
 mod tests;
@@ -24,13 +27,7 @@ pub(super) fn whole_fact(instance: &Instance) -> Option<Term> {
     }
 }
 
-#[derive(Clone)]
-enum CheckedRow {
-    Ordinary(Term),
-    Private(Term),
-    Suspended(Term),
-    Retired,
-}
+type CheckedRow = checked_row::CheckedRow<Term>;
 
 #[derive(Clone)]
 pub(super) struct Arithmetic {
@@ -69,7 +66,7 @@ impl Arithmetic {
     }
 
     pub(super) fn depends_on_goal(&self, name: &str) -> bool {
-        matches!(self.derived.get(name), Some(CheckedRow::Private(_)))
+        checked_row::depends_on_goal(self.derived.get(name))
     }
 
     pub(super) fn reset_goal(&mut self, goal: &Term) {
@@ -80,7 +77,7 @@ impl Arithmetic {
                 .derived
                 .get_mut(&name)
                 .expect("a private label has a checked row");
-            *row = CheckedRow::Retired;
+            checked_row::retire(row);
         }
     }
 
@@ -155,6 +152,18 @@ impl Arithmetic {
         }
         let cost = match &step.rule {
             A::Lin(pairs) => pairs.len(),
+            A::Split(step) => {
+                if step.left.is_empty() || step.right.is_empty() {
+                    return Err(at_step(pos.error("a split needs both linear combinations")));
+                }
+                if step.left.len() > 100
+                    || step.right.len() > 100
+                    || step.variable.len() > crate::core::EXPRESSION_NODES
+                {
+                    return Err(UseError::Limit);
+                }
+                step.left.len() + step.right.len()
+            }
             _ => 2,
         };
         self.references = self.references.checked_sub(cost).ok_or(UseError::Limit)?;
@@ -205,70 +214,4 @@ fn refutation_assumption(goal: &Term) -> Term {
     goal.as_negation()
         .cloned()
         .unwrap_or_else(|| Term::negate(goal.clone()))
-}
-
-fn verify(
-    scope: &Context<'_>,
-    rows: &Rows<'_>,
-    checker: &mut Checker,
-    step: &ArithmeticStep,
-    value: &Term,
-    nodes: &mut usize,
-) -> Result<bool, UseError> {
-    let pos = step.pos;
-    let mut depends_on_goal = false;
-    let mut get = |name: &str| {
-        let (term, private) = rows.lookup(name, pos)?;
-        depends_on_goal |= private;
-        Ok::<_, UseError>(term)
-    };
-    let mut factor = |expr: &Expr| -> Result<Term, UseError> {
-        let term = scope.theory.env.lower(expr, &scope.locals, pos)?;
-        super::account(&term, nodes)?;
-        let scalar = term.sort() == "Int"
-            || (term.sort() == "Real" && matches!(step.rule, A::Scale(..) | A::Square(_)));
-        if !scalar || term.has_quantifier() {
-            return Err(pos
-                .error("expected a ground arithmetic operand of the required sort")
-                .into());
-        }
-        Ok(term)
-    };
-    let (multiplier, dividend, divisor);
-    let rule = match &step.rule {
-        A::Norm => Rule::Norm,
-        A::Division(e) => {
-            dividend = factor(&e.dividend)?;
-            divisor = factor(&e.divisor)?;
-            let guard = e
-                .guard
-                .as_deref()
-                .map(|name| rows.guard(name, pos))
-                .transpose()?;
-            Rule::Division(e.convention, &e.law, &dividend, &divisor, guard)
-        }
-        A::Lin(inputs) => {
-            let mut sum = Vec::with_capacity(inputs.len());
-            for (weight, name) in inputs {
-                sum.push((weight.as_str(), get(name)?));
-            }
-            Rule::Lin(sum)
-        }
-        A::Round(name, d) => Rule::Round(get(name)?, d),
-        A::Product(a, b) => Rule::Product(get(a)?, get(b)?),
-        A::Square(expr) => {
-            multiplier = factor(expr)?;
-            Rule::Square(&multiplier)
-        }
-        A::Scale(name, expr) => {
-            multiplier = factor(expr)?;
-            Rule::Scale(get(name)?, &multiplier)
-        }
-        A::Antisymm(a, b) => Rule::Antisymm(get(a)?, get(b)?),
-    };
-    checker.check(value, rule).map_err(|err| match err {
-        Failure::Invalid(reason) => UseError::Malformed(pos.error(reason)),
-        Failure::Limit => UseError::Limit,
-    })?;
-    Ok(depends_on_goal)
 }

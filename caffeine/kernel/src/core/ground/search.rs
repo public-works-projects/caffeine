@@ -42,8 +42,8 @@ impl Problem<'_> {
                 budget.spend(1 + clause.len())?;
                 match inspect(clause, assignment) {
                     Clause::Conflict => return Ok(false),
-                    Clause::Unit(Lit(id, value)) => {
-                        assignment[id] = Some(value);
+                    Clause::Unit(lit) => {
+                        assign_unit(assignment, lit);
                         changed = true;
                     }
                     Clause::NoAction => (),
@@ -64,13 +64,33 @@ enum Clause {
 
 fn inspect(clause: &[Lit], assignment: &[Option<bool>]) -> Clause {
     let mut unit = None;
-    for &lit @ Lit(id, sign) in clause {
-        match assignment[id] {
-            Some(value) if value == sign => return Clause::NoAction,
-            Some(_) => (),
-            None if unit.is_none() => unit = Some(lit),
-            None => return Clause::NoAction,
+    let mut index = 0;
+    while index < clause.len() {
+        let lit = clause[index];
+        let Lit(id, sign) = lit;
+        let value = assignment[id];
+        match value {
+            Some(value) => {
+                if value == sign {
+                    return Clause::NoAction;
+                }
+            }
+            None => match unit {
+                Some(_) => return Clause::NoAction,
+                None => unit = Some(lit),
+            },
         }
+        index += 1;
     }
-    unit.map_or(Clause::Conflict, Clause::Unit)
+    match unit {
+        None => Clause::Conflict,
+        Some(lit) => Clause::Unit(lit),
+    }
 }
+
+fn assign_unit(assignment: &mut [Option<bool>], Lit(id, sign): Lit) {
+    assignment[id] = Some(sign);
+}
+
+#[cfg(test)]
+mod tests;

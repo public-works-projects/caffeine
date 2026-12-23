@@ -217,3 +217,22 @@ proof demo { close }";
             .contains("(declare-fun RoundingMode_ () RoundingMode__)")
     );
 }
+
+#[test]
+fn named_query_reentry_preserves_postulate_spelling() {
+    let long = include_str!("../../../../../examples/polymorphic.caf");
+    let short = long
+        .replace("spec id[A]", "postulate spec id[A]")
+        .replace("\npostulate id", "");
+    let separate = super::lower_example(long, "integer");
+    let inline = super::lower_example(&short, "integer");
+    assert_eq!(inline.script, separate.script);
+    for (query, expected) in [(inline, true), (separate, false)] {
+        assert_eq!(query.display.contains("postulate spec id["), expected);
+        assert_eq!(query.display.contains("\npostulate id\n"), !expected);
+        let reopened = parser::parse(&query.display).unwrap();
+        assert_eq!(reopened.inline_postulates.contains("id"), expected);
+        let copy = super::lower_example(&query.display, "query_goal");
+        assert_eq!(copy.display.contains("postulate spec id["), expected);
+    }
+}

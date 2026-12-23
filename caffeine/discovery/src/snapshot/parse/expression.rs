@@ -1,4 +1,4 @@
-use super::super::{Quant, declarations::integer, division, name, real};
+use super::super::{Quant, declarations::integer, division, mixed, name, real, word};
 use super::{Binder, Expr, Head, Id, new_head, tokens::Tokens};
 
 impl Tokens<'_> {
@@ -52,18 +52,16 @@ impl Tokens<'_> {
 
     fn prefix(&mut self, scope: &[Binder]) -> Result<Expr, String> {
         let token = self.next()?;
-        if let Some(head) = division::source_head(token) {
+        if let Some(head) = division::source_head(token)
+            .or_else(|| mixed::by_source(token).map(|rank| rank.internal))
+            .or_else(|| (token == real::SURFACE_QUOTIENT).then_some(real::QUOTIENT))
+            .or_else(|| word::by_source(token).map(|rank| rank.internal))
+        {
             self.need("(")?;
             return Ok(Expr::app(head, self.arguments(scope)?));
         }
         match token {
-            "(" if self.peek().is_some_and(real::spelling) && self.following() == Some("/") => {
-                let a = self.next()?;
-                self.need("/")?;
-                let b = self.next()?;
-                self.need(")")?;
-                real::source_quotient(a, b, &mut self.rational)
-            }
+            "word" => self.word_literal(),
             "(" => {
                 let child = self.expression(scope, 0)?;
                 self.need(")")?;
@@ -99,6 +97,15 @@ impl Tokens<'_> {
                 "invalid snapshot expression starting with '{invalid}'"
             )),
         }
+    }
+
+    fn word_literal(&mut self) -> Result<Expr, String> {
+        self.need("(")?;
+        let width = word::Width::parse(self.next()?)?;
+        self.need(",")?;
+        let literal = word::Literal::read(width, self.next()?)?;
+        self.need(")")?;
+        Ok(Expr::app(literal.head(), vec![]))
     }
 
     fn arguments(&mut self, scope: &[Binder]) -> Result<Vec<Expr>, String> {

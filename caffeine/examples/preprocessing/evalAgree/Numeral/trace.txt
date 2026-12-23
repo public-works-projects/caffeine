@@ -70,14 +70,14 @@ spec {
 }
 
 [Ordered facts]
-Fact 1 · allow eval at line 33 · eval_VarRef
-Fact 2 · allow eval at line 33 · eval_Numeral
-Fact 3 · allow eval at line 33 · eval_Binary
-Fact 4 · allow agree at line 34 · agree_forward
-Fact 5 · allow agree at line 34 · agree_backward
-Fact 6 · allow free at line 35 · free_VarRef
-Fact 7 · allow free at line 35 · free_Numeral
-Fact 8 · allow free at line 35 · free_Binary
+Fact 1 · allow eval at line 34 · eval_VarRef
+Fact 2 · allow eval at line 34 · eval_Numeral
+Fact 3 · allow eval at line 34 · eval_Binary
+Fact 4 · allow agree at line 35 · agree_forward
+Fact 5 · allow agree at line 35 · agree_backward
+Fact 6 · allow free at line 36 · free_VarRef
+Fact 7 · allow free at line 36 · free_Numeral
+Fact 8 · allow free at line 36 · free_Binary
 Fact 9 · Premise h
 Fact 10 · Negated goal
 __z3_symbol_246361666665696e652e6669656c642e42696e6172792e30 represents "$caffeine.field.Binary.0"

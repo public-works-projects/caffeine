@@ -18,11 +18,17 @@ pub(super) fn emit(
     };
     let quotient = binary(convention.quotient(), n.clone(), d.clone());
     let remainder = binary(convention.remainder(), n.clone(), d.clone());
-    if let Evidence::Literal(divisor) = &evidence
-        && let Some(dividend) = integer(n)
-    {
-        let values = signed_pair(convention, &dividend, divisor);
-        let [q, r] = value_rows(rule, operands, &quotient, &remainder, values);
+    let values = match &evidence {
+        Evidence::Zero(reference) => Some(zero_rows(
+            rule, operands, &quotient, &remainder, n, *reference,
+        )),
+        Evidence::Literal(divisor) => integer(n).map(|dividend| {
+            let values = signed_pair(convention, &dividend, divisor);
+            value_rows(rule, operands, &quotient, &remainder, values)
+        }),
+        _ => None,
+    };
+    if let Some([q, r]) = values {
         rows.extend(if quotient_first { [q, r] } else { [r, q] });
     }
 
@@ -35,24 +41,51 @@ pub(super) fn emit(
         ),
     );
     let [lower, upper] = bounds(convention, d, &remainder, &evidence);
+    let guard = match evidence {
+        Evidence::Earlier(name, _) => suffix(Some(name)),
+        _ => String::new(),
+    };
     let mut laws = [
-        ("identity", Some(identity)),
-        ("lower", lower),
-        ("upper", upper),
+        ("identity", Some(identity), ""),
+        ("lower", lower, guard.as_str()),
+        ("upper", upper, guard.as_str()),
     ];
     if !quotient_first {
         laws.rotate_left(1);
     }
-    let suffix = match evidence {
-        Evidence::Literal(_) => String::new(),
-        Evidence::Earlier(reference, _) => format!(" from {reference}"),
-    };
-    rows.extend(laws.into_iter().filter_map(|(selector, conclusion)| {
-        Some(Candidate {
-            conclusion: conclusion?,
-            working: format!("{rule} {selector}({operands}){suffix}"),
-        })
-    }));
+    for (selector, conclusion, suffix) in laws {
+        if let Some(conclusion) = conclusion {
+            rows.push(Candidate {
+                conclusion,
+                working: format!("{rule} {selector}({operands}){suffix}"),
+            });
+        }
+    }
+}
+
+fn suffix(reference: Option<&str>) -> String {
+    reference.map_or_else(String::new, |name| format!(" from {name}"))
+}
+
+// R-ARITH-06c. [LeanIntDivision], The Lean Language Reference, Integers,
+// § Division. Emit the fixed pair without evaluating a division or a bound.
+fn zero_rows(
+    rule: &str,
+    operands: &str,
+    quotient: &Expr,
+    remainder: &Expr,
+    dividend: &Expr,
+    reference: Option<&str>,
+) -> [Candidate; 2] {
+    let suffix = suffix(reference);
+    [
+        ("zero_quotient", quotient, literal("0")),
+        ("zero_remainder", remainder, dividend.clone()),
+    ]
+    .map(|(selector, application, value)| Candidate {
+        conclusion: equal(application.clone(), value),
+        working: format!("{rule} {selector}({operands}){suffix}"),
+    })
 }
 
 fn bounds(
@@ -65,6 +98,7 @@ fn bounds(
         Evidence::Earlier(_, sign) => *sign,
         Evidence::Literal(n) if n.sign() == Sign::Minus => Direction::Negative,
         Evidence::Literal(_) => Direction::Positive,
+        Evidence::Unknown | Evidence::Zero(_) => return [None, None],
     };
     let nonnegative = || binary("$int.le", literal("0"), remainder.clone());
     let below = |limit| binary("$int.lt", remainder.clone(), limit);
@@ -75,7 +109,7 @@ fn bounds(
         (Convention::Euclid, Direction::Negative) => {
             let magnitude = match evidence {
                 Evidence::Literal(d) => literal(&d.magnitude().to_string()),
-                Evidence::Earlier(..) => binary("$int.mul", literal("-1"), divisor.clone()),
+                _ => binary("$int.mul", literal("-1"), divisor.clone()),
             };
             [Some(nonnegative()), Some(below(magnitude))]
         }

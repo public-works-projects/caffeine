@@ -1,15 +1,17 @@
 use super::{
     Binder, Expr, Head, Id, Quant,
     declarations::{Signature, integer, logical_rank},
-    division, original_symbol, original_term_symbol,
+    division, mixed, original_symbol, original_term_symbol,
     parse::Read,
-    real,
+    real, word,
 };
 use caffeine_evidence::LIMIT;
 
 pub(super) fn script(Read { signature, facts }: Read) -> Result<String, String> {
     for (head, rank) in &signature.ranks {
         let original = original_term_symbol(head)?;
+        mixed::check_declared_name(&original)?;
+        word::check_declared_name(&original)?;
         if !rank.inputs.is_empty()
             && rank.inputs.iter().all(|sort| sort == "Int")
             && division::head(&original).is_some()
@@ -63,6 +65,8 @@ pub(super) fn line(script: &mut String, command: String) -> Result<(), String> {
 pub(super) fn sort_name(sort: &str) -> Result<String, String> {
     if matches!(sort, "Bool" | "Int" | "Real") {
         Ok(sort.into())
+    } else if let Some(width) = word::source_sort(sort) {
+        Ok(width.smt_sort())
     } else {
         source_name(sort)
     }
@@ -156,6 +160,17 @@ fn application(
 }
 
 fn builtin(head: &str, inputs: &[String], scope: &[Binder]) -> Result<(String, String), String> {
+    if inputs.is_empty()
+        && let Some(literal) = word::literal_head(head)
+    {
+        return Ok((literal.smt(), literal.width.source_sort()));
+    }
+    if let Some(rank) = word::by_internal(head) {
+        let output = rank.check(inputs.iter().map(|ty| word::source_sort(ty)))?;
+        unshadowed(rank.native, scope)?;
+        let sort = output.map_or_else(|| "Bool".into(), word::Width::source_sort);
+        return Ok((rank.native.into(), sort));
+    }
     let (operator, sort) = if head == real::QUOTIENT && inputs == ["Real", "Real"] {
         ("/", "Real")
     } else if inputs.is_empty()
@@ -168,6 +183,9 @@ fn builtin(head: &str, inputs: &[String], scope: &[Binder]) -> Result<(String, S
     } else if let Some(operator) = division::operator(head) {
         logical_rank(operator, inputs, "Int")?;
         (operator, "Int")
+    } else if let Some(rank) = mixed::by_internal(head) {
+        rank.check(inputs, rank.output)?;
+        (rank.native, rank.output)
     } else {
         let sort = match head {
             "ite" => inputs

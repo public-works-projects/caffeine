@@ -1,3 +1,4 @@
+use super::mixed::Conversion;
 use caffeine_kernel::syntax::{Decl, DeclKind, Error, Expr, Pos, division};
 use caffeine_rational::{Budget, Error as RationalError, Rational};
 use std::collections::BTreeSet;
@@ -11,12 +12,16 @@ pub(super) struct Scalars {
     real_literals: BTreeSet<String>,
     operators: BTreeSet<&'static str>,
     shared: BTreeSet<&'static str>,
+    conversions: BTreeSet<Conversion>,
+    real_division_used: bool,
     negative_used: bool,
     rational_spent: usize,
 }
 
 const LITERAL_WORK: usize = 1_000_000;
 const DOCUMENT_WORK: usize = 16_000_000;
+pub(super) const DIV_REAL: &str = "divReal";
+pub(super) const REAL_DIVISION_RANK: &str = "$real.div";
 
 impl Scalars {
     pub(super) fn negative(&mut self, term: Expr) -> Expr {
@@ -47,6 +52,17 @@ impl Scalars {
         self.operators.insert(rank);
     }
 
+    pub(super) fn real_division(&mut self) {
+        self.real_used = true;
+        self.real_division_used = true;
+    }
+
+    pub(super) fn conversion(&mut self, operator: Conversion) {
+        self.int_used = true;
+        self.real_used = true;
+        self.conversions.insert(operator);
+    }
+
     pub(super) fn operator(&mut self, symbol: &str, left: Expr, right: Expr) -> Expr {
         let rank = self.register_operator(symbol);
         let suffix = &rank["$int.".len()..];
@@ -61,43 +77,41 @@ impl Scalars {
         pos: Pos,
     ) -> Result<Expr, Error> {
         let canonical = self.rational_pair(spelling, negative, pos)?;
-        Ok(self.real_name(format!("$real.{canonical}")))
-    }
-
-    pub(super) fn real_name(&mut self, symbol: String) -> Expr {
+        let symbol = format!("$real.{canonical}");
         self.real_used = true;
         self.real_literals.insert(symbol.clone());
-        Expr::Name(symbol)
+        Ok(Expr::Name(symbol))
     }
 
     // RR-LITERAL. SMT-LIB Reals 2.7 [SMTLIBReals27], :values and :definition.
-    // Decimal and fraction source tokens share the exact coefficient representation.
+    // Decimal source tokens use the exact coefficient representation.
     pub(super) fn rational_pair(
         &mut self,
         spelling: &str,
         negative: bool,
         pos: Pos,
     ) -> Result<String, Error> {
-        let rational = self.with_rational_budget(|work| {
-            Rational::parse(spelling, work).and_then(|value| {
-                if negative {
-                    value.negate(work)
-                } else {
-                    Ok(value)
-                }
-            })
-        });
-        rational.map(|value| value.to_string()).map_err(|err| {
-            pos.error(match err {
-                RationalError::Invalid => {
-                    "invalid rational literal; the denominator must be positive"
-                }
-                RationalError::Limit => "rational literal exceeds the size or work limit",
-            })
+        self.with_rational_budget(|work| {
+            signed_decimal(spelling, negative, work).map(|value| value.to_string())
         })
+        .map_err(|error| rational_error(error, pos))
     }
 
-    pub(super) fn with_rational_budget<T>(&mut self, action: impl FnOnce(&mut Budget) -> T) -> T {
+    pub(super) fn rational_quotient(
+        &mut self,
+        left: (&str, bool),
+        right: (&str, bool),
+        pos: Pos,
+    ) -> Result<String, Error> {
+        self.with_rational_budget(|work| {
+            let numerator = signed_decimal(left.0, left.1, work)?;
+            let denominator = signed_decimal(right.0, right.1, work)?;
+            Ok(numerator.div(&denominator, work)?.to_string())
+        })
+        .map_err(|error| rational_error(error, pos))
+    }
+
+    fn with_rational_budget<T>(&mut self, action: impl FnOnce(&mut Budget) -> T) -> T {
         let available = (DOCUMENT_WORK - self.rational_spent).min(LITERAL_WORK);
         let mut work = Budget::new(available);
         let result = action(&mut work);
@@ -133,6 +147,20 @@ impl Scalars {
             let operators = self.shared.into_iter().map(|op| format!("$real.{op}"));
             declare_scalar(decls, "Real", self.real_literals, operators, self.ite_used);
         }
+        if self.real_division_used {
+            decls.push(function(
+                REAL_DIVISION_RANK.into(),
+                vec!["Real".into(), "Real".into()],
+                "Real",
+            ));
+        }
+        for conversion in self.conversions {
+            decls.push(function(
+                conversion.rank.into(),
+                vec![conversion.input.into()],
+                conversion.output,
+            ));
+        }
         let mut synthetic = decls.len();
         for decl in source {
             let conditional = (self.ite_used
@@ -147,6 +175,28 @@ impl Scalars {
         }
         synthetic
     }
+}
+
+fn signed_decimal(
+    spelling: &str,
+    negative: bool,
+    work: &mut Budget,
+) -> Result<Rational, RationalError> {
+    let value = Rational::parse(spelling, work)?;
+    if negative {
+        value.negate(work)
+    } else {
+        Ok(value)
+    }
+}
+
+fn rational_error(error: RationalError, pos: Pos) -> Error {
+    pos.error(match error {
+        RationalError::Invalid => "invalid Real decimal literal or arithmetic weight",
+        RationalError::Limit => {
+            "rational literal or arithmetic weight exceeds the size or work limit"
+        }
+    })
 }
 
 fn declare_scalar(

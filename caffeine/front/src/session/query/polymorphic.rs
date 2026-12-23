@@ -1,6 +1,7 @@
 //! R-SORT-01. Rigid proof sorts and schematic offers have distinct native names.
 use super::{
     BTreeSet, Decl, Document, Obligation, Query, SortNames, Write, facts::spec_binders, patterns,
+    scope::Selection,
 };
 use caffeine_kernel::syntax::{Applied, Pos};
 
@@ -13,6 +14,18 @@ fn offered_scheme<'a>(doc: &'a Document, id: &str) -> Option<&'a Decl> {
     doc.decls
         .iter()
         .find(|decl| decl.name == id && !decl.sort_params.is_empty())
+}
+
+pub(super) fn named_view(doc: &Document, formals: &[String], selection: &Selection<'_>) -> bool {
+    !formals.is_empty()
+        || selection
+            .declarations
+            .iter()
+            .any(|d| !d.sort_params.is_empty())
+        || selection
+            .offered
+            .iter()
+            .any(|(_, _, id)| offered_scheme(doc, id).is_some())
 }
 
 impl Query {
@@ -28,7 +41,7 @@ impl Query {
                     shown.push('_');
                 }
                 self.aliases.push(format!("sort {formal} → {shown}"));
-                self.displayed_rigids.insert(formal.clone(), shown.clone());
+                self.displayed_sorts.insert(formal.clone(), shown.clone());
             }
             writeln!(self.display, "sort {shown}").unwrap();
             self.declaration_origins
@@ -53,7 +66,11 @@ impl Query {
         term_names: impl IntoIterator<Item = &'a str>,
     ) -> SortNames {
         let term_names = term_names.into_iter().collect::<BTreeSet<_>>();
-        let mut names = SortNames::new();
+        let mut names = if self.source_document {
+            SortNames::new()
+        } else {
+            self.displayed_sorts.clone()
+        };
         let mut used = BTreeSet::new();
         for formal in parameters {
             let mut fresh = formal.clone();
@@ -80,8 +97,6 @@ impl Query {
             .iter()
             .filter_map(|(pos, name, id)| offered_scheme(doc, id).map(|decl| (*pos, *name, decl)))
             .collect::<Vec<_>>();
-        self.source_document =
-            !self.rigids.is_empty() || !self.schemes.is_empty() || !schemes.is_empty();
         if !self.display.is_empty() {
             self.display.push('\n');
         }
@@ -137,11 +152,15 @@ impl Query {
             .map(|formal| written[formal].clone())
             .collect::<Vec<_>>();
         let signature = Applied::key(id, &parameters);
-        writeln!(
-            self.display,
-            "spec {signature}() {{\n    {body}\n}}\npostulate {id}\n"
-        )
-        .unwrap();
+        let inline = doc.inline_postulates.contains(id);
+        if inline {
+            self.display.push_str("postulate ");
+        }
+        writeln!(self.display, "spec {signature}() {{\n    {body}\n}}").unwrap();
+        if !inline {
+            writeln!(self.display, "postulate {id}").unwrap();
+        }
+        self.display.push('\n');
         Ok(())
     }
 

@@ -104,6 +104,11 @@ pub(super) fn lex(source: &str) -> Result<Vec<Token<'_>>, Error> {
             Kind::Invalid(ch) => {
                 return Err(token.pos.error(format!("unexpected character {ch:?}")));
             }
+            Kind::Symbol("/") => {
+                return Err(token.pos.error(
+                    "slash division and fraction literals are retired; use divReal(a, b) with Real operands",
+                ));
+            }
             Kind::UnterminatedQuote => {
                 return Err(token.pos.error("unterminated quoted annotation"));
             }
@@ -237,7 +242,7 @@ impl<'a> Scanner<'a> {
     fn number(&mut self, start: usize) -> Kind<'a> {
         self.digits();
         let tail = &self.source.as_bytes()[self.end()..];
-        if let [b'.' | b'/', digit, ..] = tail
+        if let [b'.', digit, ..] = tail
             && digit.is_ascii_digit()
         {
             self.chars.next();

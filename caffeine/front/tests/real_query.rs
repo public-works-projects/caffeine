@@ -16,9 +16,9 @@ spec report(x: Real, n: Int) {
     Seen(Wrap(x))
     n >= -2
     x >= -2.0
-    x > -1/3
-    x <= 1/3
-    show x * 2.0 + 0.0 < 2/3
+    x > divReal(-1.0, 3.0)
+    x <= divReal(1.0, 3.0)
+    show x * 2.0 + 0.0 < divReal(2.0, 3.0)
 }
 proof report { close }
 ";
@@ -53,15 +53,15 @@ fn native_real_ranks_and_exact_literals_keep_source_sorts() {
         ])
     );
     let display = page["query"].as_str().unwrap();
-    assert!(display.contains("(x > (-1.0 / 3.0))"), "{display}");
+    assert!(display.contains("(x > divReal(-1.0, 3.0))"), "{display}");
     assert!(display.contains("(x >= -2.0)"), "{display}");
     assert!(!display.contains("sort Real"));
 }
 
 const TRIGGER: &str = "predicate P(Real)
 spec offered(x: Real) {
-    P(-(x + 1/3))
-    trigger P(-(x + 1/3))
+    P(-(x + divReal(1.0, 3.0)))
+    trigger P(-(x + divReal(1.0, 3.0)))
 }
 postulate offered
 spec demo(a: Real) { P(a) }
@@ -82,7 +82,7 @@ fn source_trigger_operators_are_typed_before_native_encoding() {
     );
     assert!(!smt.contains("$scalar."));
 
-    let mixed = TRIGGER.replace("trigger P(-(x + 1/3))", "trigger P(-(x + 1))");
+    let mixed = TRIGGER.replace("trigger P(-(x + divReal(1.0, 3.0)))", "trigger P(-(x + 1))");
     let page = inspect(&mixed).unwrap();
     assert_eq!(page["smt"], "");
     assert!(
@@ -104,17 +104,20 @@ fn a_mixed_sort_formula_never_reaches_the_query() {
 fn a_result_ascription_can_select_real_without_changing_its_identity() {
     let source = "constant seed[A]: A
 predicate Seen(Real)
-spec choose() { Seen(seed[Real] + 2/6) }
+spec choose() { Seen(seed[Real] + divReal(2.0, 6.0)) }
 proof choose { close }
 ";
     let page = inspect(source).unwrap();
     let smt = page["smt"].as_str().unwrap();
     assert!(
-        smt.contains("(assert (not (Seen (+ (as seed Real) (/ 1.0 3.0)))))"),
+        smt.contains("(assert (not (Seen (+ (as seed Real) (/ 2.0 6.0)))))"),
         "{smt}"
     );
     let display = page["query"].as_str().unwrap();
-    assert!(display.contains("Seen((seed[Real] + 1/3))"), "{display}");
+    assert!(
+        display.contains("Seen((seed[Real] + divReal(2.0, 6.0)))"),
+        "{display}"
+    );
     assert_eq!(inspect(display).unwrap()["smt"], smt);
 }
 
@@ -122,14 +125,14 @@ proof choose { close }
 fn real_literals_share_a_reopenable_query_with_signed_division() {
     let source = "function height(Int) -> Real
 spec target(x: Real, n: Int, d: Int) {
-    show x * -1/3 = height(divFloor(n, d))
+    show x * divReal(-1.0, 3.0) = height(divFloor(n, d))
 }
 proof target { close }
 ";
     let page = inspect(source).unwrap();
     let smt = page["smt"].as_str().unwrap();
     assert!(smt.contains("(* x (/ -1.0 3.0))"), "{smt}");
-    assert!(smt.contains("(height (ite (= d 0) (div n d)"), "{smt}");
+    assert!(smt.contains("(height (ite (= d 0) 0 (ite (> d 0)"), "{smt}");
     let reopened = inspect(page["query"].as_str().unwrap()).unwrap();
     assert_eq!(
         reopened["smt"]
@@ -139,7 +142,9 @@ proof target { close }
             .find(|l| l.starts_with("(assert ")),
         smt.lines().find(|l| l.starts_with("(assert ")),
     );
-    assert_eq!(reopened["warnings"], json!([]));
+    let warnings = reopened["warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 2);
+    assert!(warnings[0].as_str().unwrap().contains("native div and mod"));
 }
 
 #[test]
@@ -147,8 +152,8 @@ fn real_trigger_typing_preserves_rejection_of_nested_signed_division() {
     let source = "predicate P(Real)
 function height(Int) -> Real
 spec offered(n: Int, d: Int) {
-    P(height(divFloor(n, d)) + 1/3)
-    trigger P(height(divFloor(n, d)) + 1/3)
+    P(height(divFloor(n, d)) + divReal(1.0, 3.0))
+    trigger P(height(divFloor(n, d)) + divReal(1.0, 3.0))
 }
 postulate offered
 spec target(x: Real) {
@@ -168,18 +173,43 @@ proof target {
 }
 
 #[test]
-fn only_repeating_real_numerals_warn_about_the_reopened_term_shape() {
-    for (term, warns) in [("-1/3", true), ("-1/4", false), ("(-1.0 / 3.0)", false)] {
-        let source = format!("constant x: Real\nspec {{\n    x = {term}\n    show false\n}}\n");
-        let page = inspect(&source).unwrap();
-        let warnings = page["warnings"].as_array().unwrap();
-        assert_eq!(
-            warnings.iter().any(|msg| msg
-                .as_str()
-                .unwrap()
-                .contains("as an exact division application")),
-            warns,
-            "{source}\n{page}"
-        );
-    }
+fn explicit_quotient_in_a_raw_copy_keeps_its_term_shape() {
+    let source = "constant x: Real\nspec {\n    x = divReal(-1.0, 3.0)\n    show false\n}\n";
+    let page = inspect(source).unwrap();
+    let warnings = page["warnings"].as_array().unwrap();
+    assert!(
+        !warnings
+            .iter()
+            .any(|msg| msg.as_str().unwrap().contains("changes the Parsed"))
+    );
+    assert!(page["smt"].as_str().unwrap().contains("(/ -1.0 3.0)"));
+}
+
+#[test]
+fn real_zero_completion_is_explicit_and_copies_preserve_the_native_division() {
+    let source = "spec zero(x: Real, d: Real) {
+    show divReal(x, d) = divReal(x, 0.0)
+}
+proof zero { close }";
+    let page = inspect(source).unwrap();
+    let smt = page["smt"].as_str().unwrap();
+    assert!(smt.contains("(= (ite (= d 0.0) 0.0 (/ x d)) 0.0)"), "{smt}");
+    let copy = inspect(page["query"].as_str().unwrap()).unwrap();
+    let line = |p: &Value| {
+        p["smt"]
+            .as_str()
+            .unwrap()
+            .lines()
+            .find(|s| s.starts_with("(assert "))
+            .unwrap()
+            .to_owned()
+    };
+    assert_eq!(line(&page), line(&copy));
+    assert!(
+        copy["warnings"][0]
+            .as_str()
+            .unwrap()
+            .contains("native Z3 Real division")
+    );
+    assert!(page["warnings"].as_array().unwrap().is_empty());
 }

@@ -1,9 +1,11 @@
 //! Encode a checked obligation, retaining source binders where capture permits.
+mod division;
 pub(super) mod scalar;
-mod signed;
 mod sorts;
 mod view;
+mod word;
 
+use self::division::Division;
 use self::view::Text;
 use super::pattern::Prepared;
 use caffeine_kernel::syntax::{Expr, Param};
@@ -17,20 +19,37 @@ fn native_term(name: &str) -> &str {
     match name {
         "div" => "$caffeine.user.div",
         "mod" => "$caffeine.user.mod",
-        _ => name,
+        "to_real" => "$caffeine.user.to_real",
+        "to_int" => "$caffeine.user.to_int",
+        "is_int" => "$caffeine.user.is_int",
+        _ => caffeine_discovery::snapshot::word_solver_alias(name).unwrap_or(name),
     }
+}
+
+pub(super) fn requires_alias(name: &str) -> bool {
+    native_term(name) != name
 }
 
 pub(super) fn source_term(name: &str) -> &str {
     match name {
         "$caffeine.user.div" => "div",
         "$caffeine.user.mod" => "mod",
-        _ => name,
+        "$caffeine.user.to_real" => "to_real",
+        "$caffeine.user.to_int" => "to_int",
+        "$caffeine.user.is_int" => "is_int",
+        _ => caffeine_discovery::snapshot::word_surface_alias(name).unwrap_or(name),
     }
 }
 
 pub(super) fn term_symbol(name: &str) -> String {
     symbol(native_term(name))
+}
+
+pub(super) fn query_source_name(name: &str, anonymous: bool) -> String {
+    if anonymous && let Some(alias) = caffeine_discovery::snapshot::ordering_query_alias(name) {
+        return alias;
+    }
+    name.into()
 }
 
 pub(super) fn symbol(s: &str) -> String {
@@ -136,21 +155,29 @@ impl Formula<'_> {
             Expr::False => Text::name("false"),
             Expr::Name(n) => {
                 if let Some(bound) = scope.get(n) {
-                    Text::name(bound)
+                    Text::query_name(bound, view.metadata)
                 } else {
                     self.application(n, &[], view)?
                 }
             }
             Expr::App(f, args) => {
                 // Only trigger subtrees are encoded with labelling disabled.
-                if !labelled && let Some(division) = signed::Division::parse(f) {
+                let division = Division::parse(f).map(|op| (op, op.divisor(args)));
+                if let Some((op, divisor)) = division
+                    && !labelled
+                    && !op.native(divisor)
+                {
                     return Err(format!(
-                        "Trigger contains {}. Its conditional expansion is unsupported in Z3 patterns",
-                        division.source()
+                        "Trigger contains {}. Its division rewrite is unsupported in Z3 patterns",
+                        op.source()
                     ));
                 }
                 let args = args.iter().map(child).collect::<Result<Vec<_>, _>>()?;
-                self.application(f, &args, view)?
+                if let Some((op, divisor)) = division {
+                    op.expand(args, divisor, self.signed_bytes, view.metadata)?
+                } else {
+                    self.application(f, &args, view)?
+                }
             }
             Expr::Eq(a, b) => Text::infix("=", "=", &child(a)?, &child(b)?),
             Expr::Imp(a, b) if **b == Expr::False => child(a)?.negate(),
@@ -166,9 +193,7 @@ impl Formula<'_> {
         args: &[Text],
         view: &SortView<'_>,
     ) -> Result<Text, String> {
-        if let Some(division) = signed::Division::parse(name) {
-            division.expand(args, self.signed_bytes)
-        } else if let Some((head, source)) = self.ranks.application(name, view, args.len())? {
+        if let Some((head, source)) = self.ranks.application(name, view, args.len())? {
             Ok(Text::specialized(&source, &head, args))
         } else {
             self.uses_definition |= self.definitions.contains(name);
@@ -239,7 +264,13 @@ impl Formula<'_> {
             body = inner;
         }
         let text = self.expr(body, &scope, labelled, false, view)?;
-        let label = (labelled && !self.label.is_empty()).then_some(self.label);
+        // CF-007. Without an explicit ID the SMT reader uses a numeric
+        // source line. A second SMT read can only supply a text symbol.
+        let label = labelled.then_some(if self.label.is_empty() {
+            "$caffeine.anonymous"
+        } else {
+            self.label
+        });
         let mut groups = Vec::new();
         if root && label.is_some() {
             for group in &self.patterns.groups {

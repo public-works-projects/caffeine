@@ -1,0 +1,45 @@
+squares / Direct
+Open
+[Submitted proof]
+The goal remains open. `close` treats Real arithmetic as opaque. Supply the required `arith` steps before `close`.
+Z3 thinks the goal follows
+[Parsed]
+constant x: Real
+constant y: Real
+
+spec {
+    not (divReal(1.0, 2.0) * x) * x + (divReal(1.0, 4.0) * y) * y >= 0.0
+
+    show false
+}
+
+[Ordered facts]
+Fact 1 · Negated goal
+[Asserted]
+constant x: Real
+constant y: Real
+
+spec {
+    not 0.5 * (x * x) + 0.25 * (y * y) >= 0.0
+
+    show false
+}
+
+[Ordered facts]
+Fact 1 is new or changed since Parsed
+Parsed fact 1 no longer appears unchanged
+[Returned]
+constant x: Real
+constant y: Real
+
+spec {
+    not 0.5 * (x * x) + 0.25 * (y * y) >= 0.0
+
+    show false
+}
+
+[Ordered facts]
+All facts unchanged since Asserted
+[Observations]
+Linear conflict · 2 × (not (((divReal(1.0, 2.0) * (x * x)) + (divReal(1.0, 4.0) * (y * y))) >= 0.0))
+Linear conflict · 2 × (not (((divReal(1.0, 2.0) * (x * x)) + (divReal(1.0, 4.0) * (y * y))) >= 0.0))

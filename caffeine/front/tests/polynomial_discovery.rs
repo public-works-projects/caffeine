@@ -182,10 +182,19 @@ fn scale_references_the_written_definition_use() {
 fn references(rule: &Rule) -> Vec<&str> {
     match rule {
         Rule::Lin(weights) => weights.iter().map(|(_, source)| source.as_str()).collect(),
-        Rule::Product(a, b) | Rule::Antisymm(a, b) => vec![a, b],
+        Rule::Product(a, b) | Rule::Antisymm(a, b) | Rule::FloorUnique(a, b) => vec![a, b],
         Rule::Round(source, _) | Rule::Scale(source, _) => vec![source],
         Rule::Division(step) => step.guard.as_deref().into_iter().collect(),
-        Rule::Norm | Rule::Square(_) => vec![],
+        Rule::Cast(source) | Rule::Tighten(source) | Rule::IntegralFrom(source) => vec![source],
+        Rule::Split(step) => step
+            .left
+            .iter()
+            .chain(&step.right)
+            .filter(|(_, source)| source != "@guard")
+            .map(|(_, source)| source.as_str())
+            .collect(),
+        Rule::Integral => vec![],
+        Rule::Norm | Rule::Word | Rule::Square(_) | Rule::FloorBounds => vec![],
     }
 }
 

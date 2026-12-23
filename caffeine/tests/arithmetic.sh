@@ -157,8 +157,32 @@ done
 sed 's/remEuclid(y, 3) <= 6/remEuclid(y, 3) <= 5/' examples/euclidean.open.caf >"$scratch/too_strong.caf"
 expect_rejection "$caffeine_bin" prove "$scratch/too_strong.caf"
 
+expect_success "$caffeine_bin" prove "$examples/real.open.caf"
+cmp "$scratch/stdout" examples/real.caf
 expect_success env -i PATH='' "$standalone" check --independent examples/real.caf
 expect_text "$scratch/stdout" 'checked positive '
 sed 's/x - y >/x - y >=/' examples/real.caf >"$scratch/weak-real.caf"
 expect_rejection env -i PATH='' "$standalone" check --independent "$scratch/weak-real.caf"
 expect_text "$scratch/stderr" 'does not establish the stated conclusion'
+
+expect_success "$caffeine_bin" prove "$examples/mixed.open.caf"
+cmp "$scratch/stdout" examples/mixed.caf
+expect_success env -i PATH='' "$standalone" check --independent examples/mixed.caf
+expect_text "$scratch/stdout" 'checked wholeUnits '
+sed 's/n >= -1/n >= 0/g' examples/mixed.caf >"$scratch/over-tight.caf"
+expect_rejection env -i PATH='' "$standalone" check --independent "$scratch/over-tight.caf"
+expect_text "$scratch/stderr" 'mixed arithmetic rule does not establish'
+
+expect_success env -i PATH='' "$standalone" check --independent examples/mixed_cut.caf
+expect_text "$scratch/stdout" 'checked adjustment '
+sed 's/right 1 @guard/right 2 @guard/' examples/mixed_cut.caf >"$scratch/bad-split.caf"
+expect_rejection env -i PATH='' "$standalone" check --independent "$scratch/bad-split.caf"
+expect_text "$scratch/stderr" 'right split arm'
+
+for name in mixed_cut real_square; do
+    expect_success "$caffeine_bin" prove "$examples/$name.open.caf"
+    cmp "$scratch/stdout" "examples/$name.caf"
+    expect_success env -i PATH='' "$standalone" check --independent "examples/$name.caf"
+done
+sed 's/divReal(1.0, 4.0) working2/divReal(1.0, 2.0) working2/' examples/real_square.caf >"$scratch/bad-square.caf"
+expect_rejection env -i PATH='' "$standalone" check --independent "$scratch/bad-square.caf"

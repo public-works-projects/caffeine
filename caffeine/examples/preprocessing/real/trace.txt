@@ -1,9 +1,7 @@
 positive / Direct
 Open
 [Submitted proof]
-The ground facts still allow the goal to be false. Ground assignments include ((x + y) >= 1.0) is true, ((x + (-1.0 * y)) > 1.0) is true, (x > 1.0) is false. The source goal remains open. Unexpanded calls are treated as opaque.
-[Inspection]
-The observed instances are insufficient for independent replay. The theorem remains open.
+The goal remains open. `close` treats Real arithmetic as opaque. Supply the required `arith` steps before `close`.
 Z3 thinks the goal follows
 [Parsed]
 constant x: Real

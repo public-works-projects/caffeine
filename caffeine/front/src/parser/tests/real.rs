@@ -15,7 +15,7 @@ fn named_spec(document: &Document) -> &DeclKind {
 
 #[test]
 fn exact_real_numbers_keep_their_carrier_and_canonicalize() {
-    let source = "spec t { show f(2, 2.0, 02/01, -2/6, -0.00, -0.50) = f() }\ntodo t";
+    let source = "spec t { show f(2, 2.0, 02.00, -0.125, -0.00, -0.50) = f() }\ntodo t";
     let document = parse(source).unwrap();
     let DeclKind::Theorem {
         goal: Expr::Eq(left, _),
@@ -32,7 +32,7 @@ fn exact_real_numbers_keep_their_carrier_and_canonicalize() {
                 "$int.2",
                 "$real.2/1",
                 "$real.2/1",
-                "$real.-1/3",
+                "$real.-1/8",
                 "$real.0/1",
                 "$real.-1/2"
             ]
@@ -132,7 +132,7 @@ fn real_type_at_real_byte_positions_and_its_conditional_rank() {
 }
 
 #[test]
-fn lexer_keeps_rational_tokens_whole_and_preserves_comments_and_dots() {
+fn lexer_keeps_decimals_whole_and_separates_a_retired_slash() {
     let source = "// ℝ\r\n-01/03 0.5 2. 1//comment";
     let tokens = tokenize(source);
     assert_eq!(
@@ -140,7 +140,9 @@ fn lexer_keeps_rational_tokens_whole_and_preserves_comments_and_dots() {
         [
             (LexemeKind::Comment, "// ℝ"),
             (LexemeKind::Symbol, "-"),
-            (LexemeKind::Number, "01/03"),
+            (LexemeKind::Number, "01"),
+            (LexemeKind::Symbol, "/"),
+            (LexemeKind::Number, "03"),
             (LexemeKind::Number, "0.5"),
             (LexemeKind::Number, "2"),
             (LexemeKind::Symbol, "."),
@@ -148,14 +150,14 @@ fn lexer_keeps_rational_tokens_whole_and_preserves_comments_and_dots() {
             (LexemeKind::Comment, "//comment"),
         ]
     );
-    let fraction = tokens[2];
-    assert_eq!((fraction.line, fraction.column, fraction.length), (1, 1, 5));
-    assert_eq!(&source[fraction.start..fraction.end], "01/03");
+    let slash = tokens[3];
+    assert_eq!((slash.line, slash.column, slash.length), (1, 3, 1));
+    assert_eq!(&source[slash.start..slash.end], "/");
 }
 
 #[test]
 fn lin_reads_signed_exact_weights_without_activating_real_ranks() {
-    let source = "spec t { show 0 = 0 }\nproof t {\n    arith result: 1 = 1 by lin -2/6 h, +00 h, 0.250 h\n}";
+    let source = "spec t { show 0 = 0 }\nproof t {\n    arith result: 1 = 1 by lin divReal(-2.0, 6.0) h, +00 h, 0.250 h\n}";
     let document = parse(source).unwrap();
     let DeclKind::Theorem { proof, .. } = named_spec(&document) else {
         panic!("expected a theorem");
@@ -180,21 +182,8 @@ fn lin_reads_signed_exact_weights_without_activating_real_ranks() {
 }
 
 #[test]
-fn reject_invalid_rational_terms_rank_parameters_and_legacy_real_declarations() {
-    for input in [
-        "1/0",
-        "0/0",
-        "1/-2",
-        "1 / 3",
-        "1/ 3",
-        "1 /3",
-        "x/3",
-        "1.0 / 3.0",
-        ".5",
-        "1.",
-        "1e2",
-        "1.2.3",
-    ] {
+fn reject_invalid_decimals_rank_parameters_and_legacy_real_declarations() {
+    for input in [".5", "1.", "1e2", "1.2.3"] {
         let source = format!("spec t {{ show {input} = 0.0 }}\ntodo t");
         assert!(parse(&source).is_err(), "{input}");
     }
@@ -208,7 +197,7 @@ fn reject_invalid_rational_terms_rank_parameters_and_legacy_real_declarations() 
         let error = parse(source).unwrap_err();
         assert!(error.message.contains("built-in sort"), "{error:?}");
     }
-    for rule in ["lin 1/0 h", "round h 1/3", "round h 1.0"] {
+    for rule in ["round h divReal(1.0, 3.0)", "round h 1.0"] {
         let source =
             format!("spec t {{ show 0 = 0 }}\nproof t {{\n    arith result: 1 = 1 by {rule}\n}}");
         assert!(parse(&source).is_err(), "{rule}");
@@ -217,7 +206,7 @@ fn reject_invalid_rational_terms_rank_parameters_and_legacy_real_declarations() 
 
 #[test]
 fn rational_canonicalization_is_bounded_per_literal_and_across_the_document() {
-    let maximum = format!("1/1{}", "0".repeat(1233));
+    let maximum = format!("0.{}1", "0".repeat(1232));
     let mut work = Budget::new(1_000_000);
     Rational::parse(&maximum, &mut work).unwrap();
     let count = 16_000_000 / (1_000_000 - work.remaining());
@@ -231,7 +220,7 @@ fn rational_canonicalization_is_bounded_per_literal_and_across_the_document() {
     assert!(parse(&source(count)).is_ok());
     let error = parse(&source(count + 1)).unwrap_err();
     assert!(error.message.contains("size or work limit"));
-    let too_wide = format!("spec t {{ show 1/1{} = 1.0 }}\ntodo t", "0".repeat(1234));
+    let too_wide = format!("spec t {{ show 0.{}1 = 1.0 }}\ntodo t", "0".repeat(1233));
     let error = parse(&too_wide).unwrap_err();
     assert!(error.message.contains("size or work limit"));
 }

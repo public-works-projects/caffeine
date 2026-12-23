@@ -1,6 +1,6 @@
 use caffeine_kernel::syntax::Expr;
 
-pub(super) fn operator(name: &str) -> Option<&'static str> {
+pub(in crate::session) fn operator(name: &str) -> Option<&'static str> {
     match name {
         "$int.add" | "$real.add" => Some("+"),
         "$int.mul" | "$real.mul" => Some("*"),
@@ -14,13 +14,18 @@ pub(super) fn operator(name: &str) -> Option<&'static str> {
     }
 }
 
-pub(super) struct RealLiteral<'a> {
+pub(in crate::session) struct RealLiteral<'a> {
     numerator: &'a str,
     denominator: &'a str,
 }
 
 impl<'a> RealLiteral<'a> {
-    pub(super) fn parse(name: &'a str) -> Option<Self> {
+    pub(super) const ZERO: Self = Self {
+        numerator: "0",
+        denominator: "1",
+    };
+
+    pub(in crate::session) fn parse(name: &'a str) -> Option<Self> {
         let (numerator, denominator) = name.strip_prefix("$real.")?.split_once('/')?;
         let magnitude = numerator.strip_prefix('-').unwrap_or(numerator);
         if !digits(magnitude)
@@ -47,13 +52,15 @@ impl<'a> RealLiteral<'a> {
         }
     }
 
-    pub(super) fn source(&self, snapshot: bool) -> String {
+    pub(super) fn is_zero(&self) -> bool {
+        self.numerator == "0"
+    }
+
+    pub(in crate::session) fn source(&self) -> String {
         if self.denominator == "1" {
             format!("{}.0", self.numerator)
-        } else if snapshot {
-            format!("({}.0 / {}.0)", self.numerator, self.denominator)
         } else {
-            format!("{}/{}", self.numerator, self.denominator)
+            format!("divReal({}.0, {}.0)", self.numerator, self.denominator)
         }
     }
 }

@@ -19,7 +19,7 @@ fn replay(source: &str, expected: &str, queries: usize) {
     let proposal = reply["proposal"]
         .as_str()
         .unwrap_or_else(|| panic!("{reply}"));
-    if queries == 1 {
+    if queries == 1 || source == include_str!("../../examples/sign.open.caf") {
         assert_eq!(proposal, expected);
     } else {
         assert_eq!(
@@ -115,7 +115,7 @@ fn signed_values() {
     assert_eq!(page["solver_result"]["answer"], "unsat");
     assert_eq!(page["arithmetic_origin"]["kind"], "source");
     let parsed = page["snapshots"][0]["ordered"].as_str().unwrap();
-    assert!(parsed.contains("if 5 = 0 then divEuclid(-17, 5)"));
+    assert!(parsed.contains("if -17 >= 0 then divEuclid(-17, 5)"));
     let proposal = reply["proposal"].as_str().unwrap();
     assert_eq!(proposal, expected);
     let proof: Value = serde_json::from_str(&check_source(proposal)).unwrap();
@@ -135,6 +135,12 @@ fn real_bounds() {
         assert_eq!(reply["checked"], false);
         let page = &reply["cases"][0];
         assert_eq!(page["solver_result"]["answer"], answer);
+        if answer == "unsat" {
+            assert_eq!(page["arithmetic_origin"]["kind"], "solver");
+            assert_eq!(reply["proposal"], proof);
+        } else {
+            assert!(reply["proposal"].is_null());
+        }
         assert!(
             page["snapshots"][0]["ordered"]
                 .as_str()
@@ -169,8 +175,21 @@ fn main() {
             include_str!("../../examples/signed_divisor.caf"),
             1,
         );
+        replay(
+            include_str!("../../examples/sign.open.caf"),
+            include_str!("../../examples/sign.caf"),
+            3,
+        );
         signed_values();
+        word_values();
         real_bounds();
+        mixed_bounds();
+        mixed_split();
+        replay(
+            include_str!("../../examples/real_square.open.caf"),
+            include_str!("../../examples/real_square.caf"),
+            1,
+        );
         limited();
         twice();
         assert!(caffeine_z3::solve("; caffeine-close\n(invalid").is_err());
@@ -181,4 +200,80 @@ fn main() {
         assert_eq!(reply["checked"], false);
         assert_eq!(reply["proposal"], Value::Null);
     }
+}
+
+#[cfg(target_os = "emscripten")]
+fn mixed_bounds() {
+    let source = include_str!("../../examples/mixed.open.caf");
+    let proof = include_str!("../../examples/mixed.caf");
+    for (text, answer) in [
+        (source.to_owned(), "unsat"),
+        (source.replace(">= -1", ">= 0"), "sat"),
+    ] {
+        let reply: Value = serde_json::from_str(&caffeine_worker::suggest_source(&text)).unwrap();
+        let page = &reply["cases"][0];
+        assert_eq!(page["solver_result"]["answer"], answer);
+        assert_eq!(reply["checked"], false);
+        assert!(
+            page["snapshots"][0]["ordered"]
+                .as_str()
+                .unwrap()
+                .contains("toReal(n)")
+        );
+        if answer == "sat" {
+            assert!(reply["proposal"].is_null());
+        } else {
+            assert_eq!(reply["proposal"], proof);
+            assert_eq!(page["arithmetic_origin"]["kind"], "source");
+        }
+    }
+    let valid: Value = serde_json::from_str(&check_source(proof)).unwrap();
+    assert_eq!(valid["checked"], true);
+    println!("Replayed the mixed strict bound without rounding a continuous quantity");
+}
+
+#[cfg(target_os = "emscripten")]
+fn mixed_split() {
+    let source = include_str!("../../examples/mixed_cut.open.caf");
+    let proof = include_str!("../../examples/mixed_cut.caf");
+    let reply: Value = serde_json::from_str(&caffeine_worker::suggest_source(source)).unwrap();
+    let page = &reply["cases"][0];
+    assert_eq!(reply["proposal"], proof);
+    assert_eq!(page["arithmetic_origin"]["kind"], "source");
+    assert_eq!(page["solver_result"]["answer"], "unsat");
+    assert_eq!(reply["checked"], false);
+    let events = page["typed_events"].as_array().unwrap();
+    let sides: Vec<_> = events
+        .iter()
+        .filter(|e| e["data"]["kind"] == "linear_conflict")
+        .map(|e| e["data"]["rows"][0]["negated"].as_bool().unwrap())
+        .collect();
+    assert_eq!(sides, [true, false]);
+    let valid: Value = serde_json::from_str(&check_source(proof)).unwrap();
+    assert_eq!(valid["checked"], true);
+    let wrong = proof.replace("right 1 @guard", "right 2 @guard");
+    let invalid: Value = serde_json::from_str(&check_source(&wrong)).unwrap();
+    assert_eq!(invalid["status"], "input-error");
+    println!("Replayed both sides of the mixed split and rejected an altered right arm");
+}
+
+#[cfg(target_os = "emscripten")]
+fn word_values() {
+    let source = include_str!("../../examples/word.open.caf");
+    let reply: Value = serde_json::from_str(&caffeine_worker::suggest_source(source)).unwrap();
+    assert_eq!(reply["checked"], false);
+    let page = &reply["cases"][0];
+    assert_eq!(page["solver_result"]["answer"], "unsat");
+    assert_eq!(page["arithmetic_origin"]["kind"], "source");
+    assert!(
+        page["snapshots"][0]["ordered"]
+            .as_str()
+            .unwrap()
+            .contains("wordAdd(")
+    );
+    let proposal = reply["proposal"].as_str().unwrap();
+    assert_eq!(proposal, include_str!("../../examples/word.caf"));
+    let proof: Value = serde_json::from_str(&check_source(proposal)).unwrap();
+    assert_eq!(proof["checked"], true);
+    println!("Replayed a symbolic byte increment and its inverse");
 }

@@ -1,6 +1,11 @@
 use caffeine_kernel::syntax::{Error, Expr, Param, Pos};
 
-use super::{Kind, Parser};
+mod word;
+
+use super::{
+    Kind, Parser,
+    scalar::{DIV_REAL, REAL_DIVISION_RANK},
+};
 
 const IMPLIES: u8 = 1;
 const OR: u8 = 2;
@@ -131,12 +136,7 @@ impl Parser<'_> {
             }
             Kind::Number(_) | Kind::RealNumber(_) => self.literal(false, self.pos()),
             Kind::Symbol("-") => self.arithmetic_negation(indent),
-            Kind::Symbol("(") => self.parenthesized(|p| {
-                if let Some(quotient) = p.copied_real_quotient()? {
-                    return Ok(ParsedExpr::leaf(quotient));
-                }
-                p.parsed_expr(indent)
-            }),
+            Kind::Symbol("(") => self.parenthesized(|p| p.parsed_expr(indent)),
             _ => self.parsed_application(indent),
         }
     }
@@ -205,6 +205,35 @@ impl Parser<'_> {
 
     fn parsed_application(&mut self, indent: usize) -> Result<ParsedExpr, Error> {
         let pos = self.pos();
+        let start = self.current().start;
+        if let Kind::Word(source) = self.current().kind
+            && (source == "word" || caffeine_kernel::syntax::word::rank(source).is_some())
+        {
+            return self.word_call(source, indent);
+        }
+        if self.eat(Kind::Word(DIV_REAL)) {
+            self.require_continuation(indent)?;
+            let args = self.arguments(|p| p.parsed_expr(indent))?;
+            if args.len() != 2 {
+                return Err(pos.error("divReal requires two Real arguments"));
+            }
+            self.record_division(start);
+            self.scalars.real_division();
+            return application(REAL_DIVISION_RANK.into(), args, pos);
+        }
+        if let Kind::Word(word) = self.current().kind
+            && let Some(conversion) = super::mixed::source(word)
+        {
+            let token = self.bump();
+            self.require_continuation(indent)?;
+            let args = self.arguments(|p| p.parsed_expr(indent))?;
+            if args.len() != 1 {
+                return Err(pos.error(format!("{word} requires one {} argument", conversion.input)));
+            }
+            self.document.contextual.insert(token.start);
+            self.scalars.conversion(conversion);
+            return application(conversion.rank.into(), args, pos);
+        }
         if let Kind::Word(word) = self.current().kind
             && let Some(rank) = caffeine_kernel::syntax::division::rank(word)
         {
@@ -217,6 +246,7 @@ impl Parser<'_> {
             if args.len() != 2 {
                 return Err(pos.error(format!("{word} requires two integer arguments")));
             }
+            self.record_division(start);
             self.scalars.division(rank);
             return application(rank.into(), args, pos);
         }

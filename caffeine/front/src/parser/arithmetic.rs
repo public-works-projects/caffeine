@@ -2,9 +2,9 @@ use caffeine_kernel::syntax::{
     ArithmeticRule, ArithmeticStep, DivisionLaw, DivisionStep, Error, division::Convention,
 };
 
-use super::{Kind, Parser};
+use super::{Kind, Parser, scalar::DIV_REAL};
 
-impl Parser<'_> {
+impl<'a> Parser<'a> {
     pub(super) fn arithmetic_line(&mut self) -> Result<ArithmeticStep, Error> {
         let start = self.bump();
         let indent = start.indent;
@@ -36,6 +36,17 @@ impl Parser<'_> {
         self.bump();
         Ok(match rule {
             "norm" => Norm,
+            "word" => Word,
+            "cast" => Cast(self.arithmetic_reference(indent)?),
+            "tighten" => Tighten(self.arithmetic_reference(indent)?),
+            "floor_bounds" => FloorBounds,
+            "integral" => Integral,
+            "integral_from" => IntegralFrom(self.arithmetic_reference(indent)?),
+            "split" => self.split_rule(indent)?,
+            "floor_unique" => FloorUnique(
+                self.arithmetic_reference(indent)?,
+                self.arithmetic_reference(indent)?,
+            ),
             "lin" => Lin(self.comma_list(indent, |p| {
                 Ok((
                     p.signed_certificate_number(indent, true)?,
@@ -63,17 +74,52 @@ impl Parser<'_> {
         })
     }
 
+    fn split_rule(&mut self, indent: usize) -> Result<ArithmeticRule, Error> {
+        self.require_continuation(indent)?;
+        let (variable, threshold) = self.parenthesized(|p| {
+            let name = p.name("an integer variable")?;
+            p.expect(Kind::Symbol(","), "a comma before the split threshold")?;
+            Ok((name, p.certificate_number(indent)?))
+        })?;
+        let left = self.split_weights(indent, "left")?;
+        let right = self.split_weights(indent, "right")?;
+        Ok(ArithmeticRule::Split(Box::new(
+            caffeine_kernel::syntax::IntegerSplit {
+                variable,
+                threshold,
+                left,
+                right,
+            },
+        )))
+    }
+
+    fn split_weights(
+        &mut self,
+        indent: usize,
+        side: &'static str,
+    ) -> Result<Vec<(String, String)>, Error> {
+        self.require_continuation(indent)?;
+        self.expect(Kind::Word(side), "a split arm and its linear combination")?;
+        self.comma_list(indent, |p| {
+            let weight = p.signed_certificate_number(indent, true)?;
+            let name = p.reference(indent, true)?;
+            Ok((weight, name))
+        })
+    }
+
     fn division_rule(
         &mut self,
         indent: usize,
         convention: Convention,
     ) -> Result<ArithmeticRule, Error> {
         self.require_continuation(indent)?;
-        let Kind::Word(selector @ ("identity" | "lower" | "upper" | "quotient" | "remainder")) =
-            self.current().kind
+        let Kind::Word(
+            selector @ ("identity" | "lower" | "upper" | "quotient" | "remainder" | "zero_quotient"
+            | "zero_remainder"),
+        ) = self.current().kind
         else {
             return Err(self.expected(
-                "`identity`, `lower`, `upper`, `quotient`, or `remainder` after the division convention",
+                "`identity`, `lower`, `upper`, `quotient`, `remainder`, `zero_quotient`, or `zero_remainder` after the division convention",
             ));
         };
         self.bump();
@@ -84,6 +130,8 @@ impl Parser<'_> {
             let divisor = p.expr(indent)?;
             let law = match selector {
                 "identity" => DivisionLaw::Identity,
+                "zero_quotient" => DivisionLaw::ZeroQuotient,
+                "zero_remainder" => DivisionLaw::ZeroRemainder,
                 "lower" => DivisionLaw::Lower,
                 "upper" => DivisionLaw::Upper,
                 _ => {
@@ -113,6 +161,10 @@ impl Parser<'_> {
     }
 
     fn arithmetic_reference(&mut self, indent: usize) -> Result<String, Error> {
+        self.reference(indent, false)
+    }
+
+    fn reference(&mut self, indent: usize, local_guard: bool) -> Result<String, Error> {
         self.require_continuation(indent)?;
         if !self.at(Kind::Symbol("@")) {
             return self.name("an arithmetic reference");
@@ -121,6 +173,7 @@ impl Parser<'_> {
         let token = self.current();
         let label = match token.kind {
             Kind::Word("goal") => "goal",
+            Kind::Word("guard") if local_guard => "guard",
             Kind::Number(index) => index.trim_start_matches('0'),
             _ => "",
         };
@@ -144,10 +197,16 @@ impl Parser<'_> {
     ) -> Result<String, Error> {
         let start = self.current();
         self.require_continuation(indent)?;
-        let negative = self.eat(Kind::Symbol("-"));
-        if !negative {
-            self.eat(Kind::Symbol("+"));
+        if rational && self.eat(Kind::Word(DIV_REAL)) {
+            self.require_continuation(indent)?;
+            let (left, right) = self.parenthesized(|p| {
+                let left = p.signed_real_decimal(indent)?;
+                p.expect(Kind::Symbol(","), "`,` between the divReal weight operands")?;
+                Ok((left, p.signed_real_decimal(indent)?))
+            })?;
+            return self.scalars.rational_quotient(left, right, start.pos);
         }
+        let negative = self.certificate_sign();
         self.require_continuation(indent)?;
         let value = match self.current().kind {
             Kind::Number(digits) if negative => format!("-{digits}"),
@@ -160,5 +219,24 @@ impl Parser<'_> {
         };
         self.bump();
         Ok(value)
+    }
+
+    fn certificate_sign(&mut self) -> bool {
+        let negative = self.eat(Kind::Symbol("-"));
+        if !negative {
+            self.eat(Kind::Symbol("+"));
+        }
+        negative
+    }
+
+    fn signed_real_decimal(&mut self, indent: usize) -> Result<(&'a str, bool), Error> {
+        self.require_continuation(indent)?;
+        let negative = self.certificate_sign();
+        self.require_continuation(indent)?;
+        let Kind::RealNumber(digits) = self.current().kind else {
+            return Err(self.expected("a signed Real decimal literal in the divReal weight"));
+        };
+        self.bump();
+        Ok((digits, negative))
     }
 }
