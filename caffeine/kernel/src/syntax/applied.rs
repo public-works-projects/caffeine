@@ -31,17 +31,18 @@ impl<'a> Applied<'a> {
             .chain(std::iter::once((name.len(), "")))
         {
             let token = &name[start..end];
-            let replacement = if token.is_empty() || delimiter == "[" {
-                token
-            } else if let Some(&sort) = actuals.get(token) {
-                if sort.len() > Self::MAX_BYTES {
-                    return None;
-                }
-                Applied::parse(sort)?;
-                sort
-            } else {
-                token
-            };
+            let replacement =
+                if token.is_empty() || delimiter == "[" || token.as_bytes()[0].is_ascii_digit() {
+                    token
+                } else if let Some(&sort) = actuals.get(token) {
+                    if sort.len() > Self::MAX_BYTES {
+                        return None;
+                    }
+                    Applied::parse(sort)?;
+                    sort
+                } else {
+                    token
+                };
             if out.len() + replacement.len() + delimiter.len() > Self::MAX_BYTES {
                 return None;
             }
@@ -56,6 +57,9 @@ impl<'a> Applied<'a> {
 
     /// The owning declaration for scheduling. Replay validates the entire key.
     pub fn owner(name: &str) -> &str {
+        if super::word::width(name).is_some() {
+            return name;
+        }
         name.split_once('[').map_or(name, |(head, _)| head)
     }
 
@@ -70,6 +74,18 @@ impl<'a> Applied<'a> {
         }
         let end = input.find(['[', ']', ',']).unwrap_or(input.len());
         let (head, mut tail) = input.split_at(end);
+        if head == "Word" {
+            let (_, remaining) = tail.strip_prefix('[')?.split_once(']')?;
+            let head = &input[..input.len() - remaining.len()];
+            super::word::width(head)?;
+            return Some((
+                Self {
+                    head,
+                    args: Vec::new(),
+                },
+                remaining,
+            ));
+        }
         let mut chars = head.chars();
         let first = chars.next()?;
         if !(first.is_alphabetic() || first == '_')
@@ -161,5 +177,34 @@ mod tests {
         }
         let deep = format!("{}T{}", "f[".repeat(33), "]".repeat(33));
         assert!(Applied::parse(&deep).is_none());
+    }
+
+    #[test]
+    fn word_widths_are_part_of_an_indivisible_sort_leaf() {
+        let leaf = Applied::parse("Word[8]").unwrap();
+        assert_eq!(leaf.head, "Word[8]");
+        assert!(leaf.args.is_empty());
+        let rank = Applied::parse("f[Pair[A,Word[64]],Word[1]]").unwrap();
+        assert_eq!(rank.args, ["Pair[A,Word[64]]", "Word[1]"]);
+        let actuals = std::collections::BTreeMap::from([("A", "Word[32]"), ("8", "Bool")]);
+        assert_eq!(
+            Applied::substitute("f[A,Word[8]]", &actuals).as_deref(),
+            Some("f[Word[32],Word[8]]")
+        );
+        for bad in [
+            "Word",
+            "Word[0]",
+            "Word[01]",
+            "Word[65]",
+            "Word[+8]",
+            "Word[-1]",
+            "Word[8,9]",
+            "Word[A]",
+            "Word[Word[8]]",
+            "Pair[Word[8],1]",
+            "f[8]",
+        ] {
+            assert_eq!(Applied::parse(bad), None, "{bad}");
+        }
     }
 }

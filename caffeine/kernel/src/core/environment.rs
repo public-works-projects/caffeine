@@ -4,9 +4,11 @@ mod lowering;
 pub(super) mod mixed;
 mod numeric;
 mod ranks;
+#[cfg(test)]
+mod word_tests;
 
 use super::{BOOL, Term};
-use crate::syntax::{Constructor, Decl, DeclKind, Error, Pos};
+use crate::syntax::{Constructor, Decl, DeclKind, Error, Pos, word};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone)]
@@ -67,7 +69,7 @@ impl Env {
     }
 
     fn require_fresh(&self, name: &str, pos: Pos) -> Result<(), Error> {
-        if mixed::reserved_source(name) || name == "divReal" {
+        if mixed::reserved_source(name) || name == "divReal" || word::reserved(name) {
             Err(pos.error(format!("reserved term name `{name}`")))
         } else if self.known(name) {
             Err(pos.error(format!("name `{name}` is already declared")))
@@ -101,6 +103,9 @@ impl Env {
         }
         match kind {
             DeclKind::Sort => {
+                if !ranks::bare_name(name) {
+                    return Err(pos.error(format!("invalid sort name `{name}`")));
+                }
                 self.sorts.insert(name.clone());
             }
             DeclKind::Function(inputs, output) => {
@@ -124,4 +129,5 @@ fn reserved_rank_name(name: &str) -> bool {
         || name.starts_with("$real.")
         || mixed::reserved_rank(name)
         || numeric::scalar_name(name)
+        || word::reserved(name)
 }

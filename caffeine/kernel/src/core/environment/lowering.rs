@@ -1,6 +1,6 @@
 use super::Env;
 use crate::core::{BOOL, EXPRESSION_DEPTH, Kind, Locals, Term, expect_sort};
-use crate::syntax::{Error, Expr, Param, Pos};
+use crate::syntax::{Error, Expr, Param, Pos, word};
 
 impl Env {
     pub fn lower(&self, e: &Expr, locals: &Locals, pos: Pos) -> Result<Term, Error> {
@@ -120,6 +120,9 @@ impl Env {
         if let Some(operator) = name.strip_prefix("$scalar.") {
             return self.lower_scalar(operator, args, pos);
         }
+        if name == "$word" || name.starts_with("$word.") {
+            return lower_word(name, args, pos);
+        }
         self.lower_ranked_app(name, args, pos)
     }
 
@@ -175,6 +178,34 @@ impl Env {
         }
         self.lower_app(&format!("$ite.{}", yes.sort()), args, pos)
     }
+}
+
+fn lower_word(name: &str, args: Vec<Term>, pos: Pos) -> Result<Term, Error> {
+    if let Some((width, _)) = word::literal(name) {
+        if !args.is_empty() {
+            return Err(pos.error("a word literal takes no arguments"));
+        }
+        return Ok(Term::new(
+            format!("Word[{width}]"),
+            Kind::App(name.into(), args),
+        ));
+    }
+    let Some(operation) = word::operator(name) else {
+        return Err(pos.error("invalid fixed-width word literal or operator"));
+    };
+    let [left, right] = args.as_slice() else {
+        return Err(pos.error(format!("`{operation}` expects two word operands")));
+    };
+    if word::width(left.sort()).is_none() {
+        return Err(pos.error(format!("`{operation}` requires word operands")));
+    }
+    expect_sort(right, left.sort(), pos)?;
+    let sort = if matches!(name, "$word.add" | "$word.sub") {
+        left.sort()
+    } else {
+        BOOL
+    };
+    Ok(Term::new(sort.to_owned(), Kind::App(name.into(), args)))
 }
 
 fn lower_connective(expr: &Expr, left: Term, right: Term, pos: Pos) -> Result<Term, Error> {

@@ -1,7 +1,7 @@
 mod decrease;
 use super::environment::mixed;
 use super::{Kind, Term};
-use crate::syntax::{Expr, Param};
+use crate::syntax::{Expr, Param, word};
 use std::collections::BTreeSet;
 use std::fmt;
 
@@ -172,6 +172,10 @@ fn write_application(
     let name = crate::syntax::division::name(name).unwrap_or(name);
     let name = mixed::rank(name).map_or(name, |rank| rank.source);
     let name = if name == "$real.div" { "divReal" } else { name };
+    let name = word::operator(name).unwrap_or(name);
+    if args.is_empty() {
+        return write_atom(name, out);
+    }
     if let [left, right] = args
         && let Some(operator) = int_operator(name).or_else(|| real_operator(name))
     {
@@ -180,9 +184,6 @@ fn write_application(
         write!(out, " {operator} ")?;
         right.write_term(out, bound, names)?;
         return out.write_str(")");
-    }
-    if args.is_empty() {
-        return write_atom(name, out);
     }
     out.write_str(name)?;
     out.write_str("(")?;
@@ -196,6 +197,9 @@ fn write_application(
 }
 
 fn write_atom(name: &str, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+    if let Some((width, value)) = word::literal(name) {
+        return write!(out, "word({width}, {value})");
+    }
     if let Some(number) = int_literal(name) {
         return out.write_str(number);
     }
