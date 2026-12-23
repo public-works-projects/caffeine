@@ -2,7 +2,7 @@ use super::{
     Binder, Expr, Head, Id, Quant,
     datatypes::{self, sort_reference},
     declarations::{Role, Signature, logical_rank},
-    division, term_symbol,
+    division, real, term_symbol,
 };
 use serde_json::{Map, Value};
 
@@ -70,13 +70,21 @@ fn descend(
         [tag, symbol, kind, sort, args] if tag == "app" && kind.as_u64().is_some() => {
             let symbol = text(symbol)?;
             let sort = sort_name(sort, signature)?;
-            let (args, types) = array(args)?
+            let raw_args = array(args)?;
+            let (args, types) = raw_args
                 .iter()
                 .map(|arg| descend(arg, signature, scope, depth + 1))
                 .collect::<Result<Vec<_>, _>>()?
                 .into_iter()
                 .unzip::<_, _, Vec<_>, Vec<_>>();
-            let symbol = application(symbol, kind.as_u64().unwrap(), &types, &sort, signature)?;
+            let symbol = application(
+                symbol,
+                kind.as_u64().unwrap(),
+                raw_args,
+                &types,
+                &sort,
+                signature,
+            )?;
             Ok((Expr::app(symbol, args), sort))
         }
         [tag, index, sort] if tag == "var" => variable(index, sort, signature, scope),
@@ -99,36 +107,54 @@ fn descend(
 fn application(
     symbol: &str,
     kind: u64,
+    raw: &[Value],
     inputs: &[String],
     sort: &str,
     signature: &mut Signature,
 ) -> Result<String, String> {
-    let name = term_symbol(symbol);
     let role = match kind {
-        FORK_UNINTERPRETED | STOCK_4_13_3_UNINTERPRETED => {
-            signature.record_application(&name, inputs, sort)?;
-            return Ok(name);
-        }
+        FORK_UNINTERPRETED | STOCK_4_13_3_UNINTERPRETED => Role::Plain,
         CONSTRUCTOR => Role::Constructor,
         ACCESSOR => Role::Accessor,
-        RECOGNIZER | INDEXED_TESTER => {
-            let tester = datatypes::tester(&name);
-            signature.check_datatype_application(&tester, inputs, sort, &Role::Tester(name))?;
-            return Ok(tester);
-        }
-        _ => {
-            let symbol = super::interpreted_head(symbol, kind)?;
-            let division = division::captured(symbol, kind)?;
-            if logical_rank(symbol, inputs, sort)? {
-                return Ok(division.unwrap_or(symbol).into());
-            }
-            return Err(format!(
-                "unsupported interpreted snapshot symbol '{symbol}' of kind {kind}"
-            ));
-        }
+        RECOGNIZER | INDEXED_TESTER => Role::Tester(term_symbol(symbol)),
+        _ => return interpreted(symbol, kind, inputs, sort, raw),
     };
-    signature.check_datatype_application(&name, inputs, sort, &role)?;
+    real::check_declared_name(symbol, sort == "Real" || inputs.iter().any(|s| s == "Real"))?;
+    let name = match &role {
+        Role::Tester(constructor) => datatypes::tester(constructor),
+        _ => term_symbol(symbol),
+    };
+    if role == Role::Plain {
+        signature.record_application(&name, inputs, sort)?;
+    } else {
+        signature.check_datatype_application(&name, inputs, sort, &role)?;
+    }
     Ok(name)
+}
+
+fn interpreted(
+    symbol: &str,
+    kind: u64,
+    inputs: &[String],
+    sort: &str,
+    raw: &[Value],
+) -> Result<String, String> {
+    let symbol = super::interpreted_head(symbol, kind)?;
+    real::require_kind(
+        symbol,
+        kind,
+        sort == "Real" || inputs.iter().any(|s| s == "Real"),
+    )?;
+    if let Some(head) = real::special(symbol, kind, sort, raw)? {
+        return Ok(head);
+    }
+    let division = division::captured(symbol, kind)?;
+    if logical_rank(symbol, inputs, sort)? {
+        return Ok(division.unwrap_or(symbol).into());
+    }
+    Err(format!(
+        "unsupported interpreted snapshot symbol '{symbol}' of kind {kind}"
+    ))
 }
 
 fn variable(

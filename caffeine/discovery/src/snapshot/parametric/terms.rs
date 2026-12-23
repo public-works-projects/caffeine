@@ -10,7 +10,7 @@ use super::{
     sorts::{Sort, Sorts},
     symbol, term_symbol,
 };
-use crate::snapshot::{declarations::logical_rank, division};
+use crate::snapshot::{declarations::logical_rank, division, real};
 use caffeine_evidence::LIMIT;
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -72,8 +72,9 @@ impl<'a> Reader<'a> {
                 let head = name(head)?;
                 let kind = kind.as_u64().ok_or("invalid snapshot declaration kind")?;
                 let result = self.sorts.read(sort)?;
-                let args = self.arguments(array(args)?, scope, depth + 1)?;
-                self.application(head, kind, result, args)?
+                let raw_args = array(args)?;
+                let args = self.arguments(raw_args, scope, depth + 1)?;
+                self.application(head, kind, result, args, raw_args)?
             }
             [tag, index, sort] if tag == "var" => self.variable(index, sort, scope)?,
             [tag, binders, body, meta] if tag == "forall" || tag == "exists" => self.quantifier(
@@ -140,6 +141,7 @@ impl<'a> Reader<'a> {
         kind: u64,
         result: Sort<'a>,
         args: Vec<Term<'a>>,
+        raw: &[Value],
     ) -> Result<Term<'a>, String> {
         let (args, inputs): (Vec<_>, Vec<_>) = args.into_iter().map(|a| (a.text, a.sort)).unzip();
         let role = match kind {
@@ -147,8 +149,12 @@ impl<'a> Reader<'a> {
             CONSTRUCTOR => Role::Constructor,
             ACCESSOR => Role::Selector,
             RECOGNIZER | TESTER => Role::Tester(kind),
-            _ => return logical(head, kind, &inputs, &args, result),
+            _ => return logical(head, kind, &inputs, &args, result, raw),
         };
+        real::check_declared_name(
+            head,
+            result == Sort::Named("Real") || inputs.contains(&Sort::Named("Real")),
+        )?;
         let rank = Rank {
             name: head,
             role,
@@ -170,11 +176,26 @@ fn logical<'a>(
     inputs: &[Sort<'a>],
     args: &[String],
     result: Sort<'a>,
+    raw: &[Value],
 ) -> Result<Term<'a>, String> {
     let head = crate::snapshot::interpreted_head(head, kind)?;
+    real::require_kind(
+        head,
+        kind,
+        result == Sort::Named("Real") || inputs.contains(&Sort::Named("Real")),
+    )?;
+    let sort = result.to_string();
+    if let Some(special) = real::special(head, kind, &sort, raw)? {
+        let text = if special == real::QUOTIENT {
+            format!("({})", args.join(" / "))
+        } else {
+            real::surface(&special).ok_or("invalid captured Real numeral")?
+        };
+        return Ok(Term { text, sort: result });
+    }
     let division = division::captured(head, kind)?.and_then(division::surface);
     let inputs = inputs.iter().map(ToString::to_string).collect::<Vec<_>>();
-    if !logical_rank(head, &inputs, &result.to_string())? {
+    if !logical_rank(head, &inputs, &sort)? {
         return Err(format!(
             "unsupported interpreted snapshot symbol '{head}' of kind {kind}"
         ));

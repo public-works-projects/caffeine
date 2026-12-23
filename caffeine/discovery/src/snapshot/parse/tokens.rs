@@ -1,10 +1,12 @@
 use super::super::{Binder, name};
+use caffeine_rational::Budget;
 
 pub(super) struct Tokens<'a> {
     values: Vec<&'a str>,
     index: usize,
     pub(super) depth: usize,
     pub(super) operators: usize,
+    pub(super) rational: Budget,
 }
 
 impl<'a> Tokens<'a> {
@@ -25,6 +27,7 @@ impl<'a> Tokens<'a> {
             index: 0,
             depth: 0,
             operators: 0,
+            rational: Budget::new(1_000_000),
         })
     }
 
@@ -36,6 +39,10 @@ impl<'a> Tokens<'a> {
 
     pub(super) fn peek(&self) -> Option<&'a str> {
         self.values.get(self.index).copied()
+    }
+
+    pub(super) fn following(&self) -> Option<&'a str> {
+        self.values.get(self.index + 1).copied()
     }
 
     pub(super) fn eat(&mut self, expected: &str) -> bool {
@@ -106,10 +113,17 @@ fn token_length(text: &str, first: char) -> Result<usize, String> {
             first.len_utf8() + prefix_length(tail, |c| c == '_' || c == '!' || c.is_alphanumeric())
         );
     }
-    if first.is_ascii_digit()
-        || ((first == '#' || first == '-') && tail.starts_with(|c: char| c.is_ascii_digit()))
-    {
+    if first == '#' && tail.starts_with(|c: char| c.is_ascii_digit()) {
         return Ok(1 + prefix_length(tail, |c| c.is_ascii_digit()));
+    }
+    if first.is_ascii_digit() || (first == '-' && tail.starts_with(|c: char| c.is_ascii_digit())) {
+        let digits = 1 + prefix_length(tail, |c| c.is_ascii_digit());
+        if let Some(rest) = text[digits..].strip_prefix(['.', '/'])
+            && rest.as_bytes().first().is_some_and(u8::is_ascii_digit)
+        {
+            return Ok(digits + 1 + prefix_length(rest, |c| c.is_ascii_digit()));
+        }
+        return Ok(digits);
     }
     if text.starts_with("!=") || text.starts_with("<=") || text.starts_with(">=") {
         return Ok(2);
@@ -124,7 +138,7 @@ fn token_length(text: &str, first: char) -> Result<usize, String> {
         }
         return Err("unterminated snapshot metadata string".into());
     }
-    if "(){}:,=@.+<>*".contains(first) {
+    if "(){}:,=@.+<>*/".contains(first) {
         return Ok(1);
     }
     Err(format!("invalid snapshot token beginning with '{first}'"))

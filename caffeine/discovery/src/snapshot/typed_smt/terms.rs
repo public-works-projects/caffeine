@@ -8,7 +8,7 @@ use super::{
 };
 use crate::snapshot::{
     declarations::{integer, logical_rank},
-    division,
+    division, real,
 };
 use serde_json::{Map, Value};
 use std::collections::BTreeSet;
@@ -39,7 +39,8 @@ fn descend<'a>(
             let head = name(head)?;
             let output = Sort::read(sort, 0)?;
             catalog.sorts.record(&output, None)?;
-            let (terms, inputs) = array(args)?
+            let raw_args = array(args)?;
+            let (terms, inputs) = raw_args
                 .iter()
                 .map(|arg| descend(arg, catalog, scope, depth + 1))
                 .collect::<Result<Vec<_>, _>>()?
@@ -50,7 +51,7 @@ fn descend<'a>(
                     "snapshot application '{head}' is hidden by a binder"
                 ));
             }
-            let head = application(head, kind, &inputs, &output, catalog)?;
+            let head = application(head, kind, &inputs, &output, catalog, raw_args)?;
             let text = if terms.is_empty() {
                 head
             } else {
@@ -74,48 +75,68 @@ fn application<'a>(
     inputs: &[Sort<'a>],
     output: &Sort<'a>,
     catalog: &mut Catalog<'a>,
+    raw: &[Value],
 ) -> Result<String, String> {
+    let uses_real = output == &Sort::Builtin("Real") || inputs.contains(&Sort::Builtin("Real"));
     match kind {
-        FORK_UNINTERPRETED | STOCK_4_13_3_UNINTERPRETED => catalog.function(head, inputs, output),
+        FORK_UNINTERPRETED | STOCK_4_13_3_UNINTERPRETED => {
+            real::check_declared_name(head, uses_real)?;
+            catalog.function(head, inputs, output)
+        }
         CONSTRUCTOR | ACCESSOR | RECOGNIZER | INDEXED_TESTER => {
+            real::check_declared_name(head, uses_real)?;
             catalog.datatypes.application(kind, head, inputs, output)
         }
         _ => {
             let head = crate::snapshot::interpreted_head(head, kind)?;
-            let expected = match kind {
-                256 => "true",
-                257 => "false",
-                258 | 263 => "=",
-                260 => "ite",
-                261 => "and",
-                262 => "or",
-                265 => "not",
-                266 => "=>",
-                512 if integer(head) => head,
-                514 => "<=",
-                515 => ">=",
-                516 => "<",
-                517 => ">",
-                518 => "+",
-                521 => "*",
-                _ if division::captured(head, kind)?.is_some() => head,
-                _ => {
-                    return Err(format!(
-                        "unsupported typed snapshot symbol '{head}' of kind {kind}"
-                    ));
-                }
-            };
+            real::require_kind(head, kind, uses_real)?;
+            let sort = output.smt()?;
+            if let Some(special) = real::special(head, kind, &sort, raw)? {
+                return if special == real::QUOTIENT {
+                    Ok("/".into())
+                } else {
+                    real::smt_number(&special).ok_or_else(|| "invalid captured Real numeral".into())
+                };
+            }
+            let expected = interpreted_symbol(head, kind)?;
             let inputs = inputs
                 .iter()
                 .map(Sort::smt)
                 .collect::<Result<Vec<_>, _>>()?;
-            if expected == head && logical_rank(head, &inputs, &output.smt()?)? {
+            if expected == head && logical_rank(head, &inputs, &sort)? {
                 Ok(head.into())
             } else {
                 Err(format!("invalid interpreted snapshot rank for '{head}'"))
             }
         }
     }
+}
+
+fn interpreted_symbol(head: &str, kind: u64) -> Result<&str, String> {
+    let expected = match kind {
+        256 => "true",
+        257 => "false",
+        258 | 263 => "=",
+        260 => "ite",
+        261 => "and",
+        262 => "or",
+        265 => "not",
+        266 => "=>",
+        512 if integer(head) => head,
+        514 => "<=",
+        515 => ">=",
+        516 => "<",
+        517 => ">",
+        518 => "+",
+        521 => "*",
+        _ if division::captured(head, kind)?.is_some() => head,
+        _ => {
+            return Err(format!(
+                "unsupported typed snapshot symbol '{head}' of kind {kind}"
+            ));
+        }
+    };
+    Ok(expected)
 }
 
 fn variable<'a>(index: &Value, sort: &'a Value, scope: &[Binder<'a>]) -> Result<Term<'a>, String> {

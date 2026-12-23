@@ -17,7 +17,7 @@ impl<'a> Sort<'a> {
         }
         if let Some(text) = value.as_str() {
             return Ok(match text {
-                "Bool" | "Int" => Self::Builtin(text),
+                "Bool" | "Int" | "Real" => Self::Builtin(text),
                 _ => Self::Opaque(text, Vec::new()),
             });
         }

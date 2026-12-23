@@ -3,19 +3,25 @@ use super::{
     declarations::{Signature, integer, logical_rank},
     division, original_symbol, original_term_symbol,
     parse::Read,
+    real,
 };
 use caffeine_evidence::LIMIT;
 
 pub(super) fn script(Read { signature, facts }: Read) -> Result<String, String> {
     for (head, rank) in &signature.ranks {
+        let original = original_term_symbol(head)?;
         if !rank.inputs.is_empty()
             && rank.inputs.iter().all(|sort| sort == "Int")
-            && division::head(&original_term_symbol(head)?).is_some()
+            && division::head(&original).is_some()
         {
             return Err(format!(
                 "snapshot function '{head}' collides with a native integer rank"
             ));
         }
+        real::check_declared_name(
+            &original,
+            rank.output == "Real" || rank.inputs.iter().any(|s| s == "Real"),
+        )?;
     }
     let mut script = String::new();
     for sort in signature.opaque_sorts() {
@@ -55,7 +61,7 @@ pub(super) fn line(script: &mut String, command: String) -> Result<(), String> {
 }
 
 pub(super) fn sort_name(sort: &str) -> Result<String, String> {
-    if matches!(sort, "Bool" | "Int") {
+    if matches!(sort, "Bool" | "Int" | "Real") {
         Ok(sort.into())
     } else {
         source_name(sort)
@@ -136,33 +142,8 @@ fn application(
             None => term_name(head)?,
         };
         (symbol, rank.output.clone())
-    } else if let Some(operator) = division::operator(head) {
-        for binder in scope {
-            if original_term_symbol(&binder.name)? == operator {
-                return Err(format!(
-                    "native snapshot operator '{operator}' is hidden by a binder"
-                ));
-            }
-        }
-        logical_rank(operator, &inputs, "Int")?;
-        (operator.into(), "Int".into())
     } else {
-        if division::head(head).is_some() {
-            return Err(format!("undeclared snapshot symbol '{head}'"));
-        }
-        let sort = match head {
-            "ite" => inputs
-                .get(1)
-                .ok_or("malformed snapshot conditional")?
-                .as_str(),
-            "+" | "*" => "Int",
-            n if integer(n) => "Int",
-            _ => "Bool",
-        };
-        if !logical_rank(head, &inputs, sort)? {
-            return Err(format!("undeclared snapshot symbol '{head}'"));
-        }
-        (head.into(), sort.into())
+        builtin(head, &inputs, scope)?
     };
     let output = if !args.is_empty() {
         format!("({symbol} {})", args.join(" "))
@@ -172,6 +153,43 @@ fn application(
         symbol
     };
     Ok((output, sort))
+}
+
+fn builtin(head: &str, inputs: &[String], scope: &[Binder]) -> Result<(String, String), String> {
+    let (operator, sort) = if head == real::QUOTIENT && inputs == ["Real", "Real"] {
+        ("/", "Real")
+    } else if inputs.is_empty()
+        && let Some(numeral) = real::smt_number(head)
+    {
+        return Ok((numeral, "Real".into()));
+    } else if let Some(operator) = division::operator(head) {
+        logical_rank(operator, inputs, "Int")?;
+        (operator, "Int")
+    } else {
+        let sort = match head {
+            "ite" => inputs
+                .get(1)
+                .ok_or("malformed snapshot conditional")?
+                .as_str(),
+            "+" | "*" => inputs.first().ok_or("malformed snapshot arithmetic")?,
+            n if integer(n) => "Int",
+            _ => "Bool",
+        };
+        if division::head(head).is_some() || !logical_rank(head, inputs, sort)? {
+            return Err(format!("undeclared snapshot symbol '{head}'"));
+        }
+        (head, sort)
+    };
+    if head == real::QUOTIENT || division::operator(head).is_some() {
+        for binder in scope {
+            if original_term_symbol(&binder.name)? == operator {
+                return Err(format!(
+                    "native snapshot operator '{operator}' is hidden by a binder"
+                ));
+            }
+        }
+    }
+    Ok((operator.into(), sort.into()))
 }
 
 fn quantifier(quant: &Quant, signature: &Signature, parents: &[Binder]) -> Result<String, String> {

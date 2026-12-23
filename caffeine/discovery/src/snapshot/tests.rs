@@ -3,6 +3,8 @@ use serde_json::json;
 
 mod datatypes;
 mod division;
+#[path = "tests/real.rs"]
+mod real_cases;
 mod reopen;
 
 fn node(name: &str, sort: &str, args: Vec<Value>) -> Value {
