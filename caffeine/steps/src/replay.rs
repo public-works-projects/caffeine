@@ -20,6 +20,11 @@ pub(crate) struct Fact<'a> {
     pub origin: Origin<'a>,
 }
 
+pub(crate) struct Premise<'a> {
+    pub needed: Formula<'a>,
+    pub witnesses: Vec<usize>,
+}
+
 pub(crate) enum Origin<'a> {
     Part {
         source: usize,
@@ -29,11 +34,11 @@ pub(crate) enum Origin<'a> {
     Refl,
     Application {
         reason: Term<'a>,
-        premises: Vec<usize>,
+        premises: Vec<Premise<'a>>,
     },
     Implication {
         source: usize,
-        premises: Vec<usize>,
+        premises: Vec<Premise<'a>>,
     },
     Substitution {
         input: usize,
@@ -176,7 +181,7 @@ impl<'a> Proof<'a> {
 
     // R-STEPS-05. [Gentzen1935I] §II.2.21, FB. The local implication
     // supplies the instance directly. Require at least one elimination.
-    fn eliminate(&mut self, formula: Formula<'a>, reason: &Formula, span: Span) -> Result<()> {
+    fn eliminate(&mut self, formula: Formula<'a>, reason: &Formula<'a>, span: Span) -> Result<()> {
         let Some(source) = self.facts.iter().position(|fact| fact.formula == *reason) else {
             return fail("open", span, format!("Still need {reason} before using it"));
         };

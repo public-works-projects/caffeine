@@ -1,7 +1,7 @@
 //! R-POINT-01. Display the successful prefix at a source position. Only the
 //! completed replay decides status. Cursor selection cannot change a proof.
 use crate::program::Program;
-use crate::replay::{Fact, Origin, Proof};
+use crate::replay::{Fact, Origin, Premise, Proof};
 use crate::{Diagnostic, Span, syntax::Spec};
 use serde_json::{Value, json};
 
@@ -28,15 +28,26 @@ impl Program<'_> {
             Origin::Assume => ("assume", "assume".to_owned(), vec![]),
             Origin::Refl => ("reflexivity", "refl".to_owned(), vec![]),
             Origin::Application { reason, premises } => {
-                let mut inputs = premise_inputs(proof, premises);
-                inputs.push(input("rule", &self.book.specs[reason.name].span));
-                ("application", reason.to_string(), inputs)
+                let rule = &self.book.specs[reason.name];
+                return application(
+                    proof,
+                    fact,
+                    premises,
+                    "application",
+                    reason.to_string(),
+                    input("rule", &rule.span),
+                );
             }
             Origin::Implication { source, premises } => {
-                let mut inputs = premise_inputs(proof, premises);
                 let cited = &proof.facts[*source];
-                inputs.push(input("implication", &cited.span));
-                ("implication", cited.formula.to_string(), inputs)
+                return application(
+                    proof,
+                    fact,
+                    premises,
+                    "implication",
+                    cited.formula.to_string(),
+                    input("implication", &cited.span),
+                );
             }
             Origin::Substitution {
                 input: premise,
@@ -50,15 +61,8 @@ impl Program<'_> {
                 ],
             ),
         };
-        let witnesses = match &fact.origin {
-            Origin::Application { premises, .. } | Origin::Implication { premises, .. } => premises
-                .iter()
-                .map(|&i| proof.facts[i].formula.to_string())
-                .collect::<Vec<_>>(),
-            _ => vec![],
-        };
         json!({"formula":fact.formula.to_string(), "span":range(&fact.span),
-            "reason_kind":kind,"reason":reason, "inputs":inputs,"witnesses":witnesses})
+            "reason_kind":kind,"reason":reason, "inputs":inputs,"witnesses":[]})
     }
 
     fn scope(&self, source: &str, offset: usize) -> Option<Value> {
@@ -151,9 +155,29 @@ fn input(kind: &str, span: &Span) -> Value {
     json!({"kind":kind, "start":span.start, "end":span.end})
 }
 
-fn premise_inputs(proof: &Proof, premises: &[usize]) -> Vec<Value> {
-    premises
-        .iter()
-        .map(|i| input("premise", &proof.facts[*i].span))
-        .collect()
+fn application(
+    proof: &Proof,
+    fact: &Fact,
+    premises: &[Premise],
+    kind: &str,
+    reason: String,
+    citation: Value,
+) -> Value {
+    let mut inputs = Vec::new();
+    let mut needed = Vec::new();
+    let mut witnesses = Vec::new();
+    for premise in premises {
+        // One alternative of a disjunction may take several facts together.
+        // Null continues the same condition without repeating its entire text.
+        let mut condition = Some(premise.needed.to_string());
+        for &index in &premise.witnesses {
+            let witness = &proof.facts[index];
+            inputs.push(input("premise", &witness.span));
+            needed.push(condition.take());
+            witnesses.push(witness.formula.to_string());
+        }
+    }
+    inputs.push(citation);
+    json!({"formula":fact.formula.to_string(), "span":range(&fact.span),
+        "reason_kind":kind,"reason":reason,"inputs":inputs,"witnesses":witnesses,"needed":needed})
 }
