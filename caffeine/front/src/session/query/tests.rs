@@ -181,7 +181,7 @@ proof t {
     assert!(caffeine_kernel::check(&parser::parse(src).unwrap().decls, None).is_err());
     let more = src.replace(
         "spec t",
-        "sort Real\nconstant extra: A\nspec unrelated() { false }\npostulate unrelated\nspec t",
+        "sort String\nconstant extra: A\nspec unrelated() { false }\npostulate unrelated\nspec t",
     );
     assert_eq!(q.script, lower_example(&more, "t").script);
 }
