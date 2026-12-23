@@ -109,7 +109,7 @@ fn euclidean_calls_keep_user_names_and_multiplication_precedence() {
 }
 
 #[test]
-fn zero_divisor_terms_are_opaque_and_congruent() {
+fn zero_divisor_terms_are_congruent_and_require_explicit_working() {
     for operator in ["divEuclid", "remEuclid"] {
         checked(&proof(
             "    same: n = d",
@@ -135,10 +135,15 @@ fn zero_divisor_terms_are_opaque_and_congruent() {
             "n = divEuclid(n, 0) * 0 + remEuclid(n, 0)",
             "identity(n, 0)",
         ),
-        ("remEuclid(n, 0) >= 0", "lower(n, 0)"),
-        ("remEuclid(n, 0) < 0", "upper(n, 0)"),
         ("divEuclid(0, 0) = 0", "quotient(0, 0, 0, 0)"),
         ("remEuclid(0, 0) = 0", "remainder(0, 0, 0, 0)"),
+    ] {
+        let line = format!("    arith law: {conclusion} by euclid {certificate}");
+        checked(&proof("", conclusion, &line));
+    }
+    for (conclusion, certificate) in [
+        ("remEuclid(n, 0) >= 0", "lower(n, 0)"),
+        ("remEuclid(n, 0) < 0", "upper(n, 0)"),
     ] {
         let line = format!("    arith bad: {conclusion} by euclid {certificate}");
         rejected(&proof("", "n = n", &line));

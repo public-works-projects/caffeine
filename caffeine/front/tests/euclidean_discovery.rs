@@ -57,10 +57,14 @@ fn captured_examples_rediscover_without_solver_evidence() {
 }
 
 #[test]
-fn guard_may_be_symmetric_or_compound_and_a_sign_takes_priority() {
+fn identity_is_unguarded_and_bounds_use_exact_signs() {
     let id = "divEuclid(x, d) * d + remEuclid(x, d) = x";
     let edited = replay(&claim("    nz: not (0 = d)", id), 1);
-    assert!(edited.contains("by euclid identity(x, d) from nz"));
+    assert!(
+        edited
+            .lines()
+            .any(|line| line.ends_with("by euclid identity(x, d)"))
+    );
     let edited = replay(
         &claim(
             "    nz: not (d = 0)\n    pos: 0 < d",

@@ -120,14 +120,34 @@ def division_examples(name):
     return pages
 
 
+def fixed_zero():
+    for op, value, wrong in [
+        ("divEuclid", "0", "n"), ("remEuclid", "n", "0"),
+        ("divTrunc", "0", "n"), ("remTrunc", "n", "0"),
+        ("divFloor", "0", "n"), ("modFloor", "n", "0"),
+    ]:
+        for divisor in ["0", "d"]:
+            for rhs, answer in [(value, "unsat"), (wrong, "sat")]:
+                reply = inspect(f"""spec zero(n: Int, d: Int) {{
+    z: d = 0
+    show {op}(n, {divisor}) = {rhs}
+}}
+proof zero {{ close }}""")
+                page, = reply["cases"]
+                assert page["solver_result"]["answer"] == answer, page
+                assert not reply["checked"]
+                if answer == "sat":
+                    assert not reply["proposal"]
+                assert ("(ite (= d 0)" in page["smt"]) == (divisor == "d")
+                check_copies(page)
+
+
 def division_names_and_zero():
     declarations = "function div(Int, Int) -> Int\nfunction mod(Int, Int) -> Int\n"
     controls = [
         (declarations, "(n: Int) { div(n, 2) = divEuclid(n, 2) or mod(n, 2) = remEuclid(n, 2) }"),
         ("", "(div: Int, mod: Int) { remEuclid(div, mod) = 2 }"),
-        # Both the proposed values and alternatives must be possible at zero.
         ("", " { remEuclid(7, 0) = 0 or divEuclid(7, 0) = 7 }"),
-        ("", " { remEuclid(7, 0) != 0 or divEuclid(7, 0) != 7 }"),
     ]
     for prefix, body in controls:
         reply = inspect(f"{prefix}spec test{body}\nproof test {{ close }}")
@@ -262,6 +282,7 @@ if __name__ == "__main__":
         "signed_divisor": {"Direct": signed},
         "conventions": division_examples("conventions"),
     })
+    fixed_zero()
     division_names_and_zero()
     generated_symbols()
-    print("Copy checks passed for twenty-two example queries and a weakened bound, five division controls and two generated-symbol cases")
+    print("Copy checks passed for twenty-two example queries and a weakened bound, 28 division controls and two generated-symbol cases")

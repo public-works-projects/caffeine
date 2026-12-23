@@ -115,7 +115,7 @@ fn signed_values() {
     assert_eq!(page["solver_result"]["answer"], "unsat");
     assert_eq!(page["arithmetic_origin"]["kind"], "source");
     let parsed = page["snapshots"][0]["ordered"].as_str().unwrap();
-    assert!(parsed.contains("if 5 = 0 then divEuclid(-17, 5)"));
+    assert!(parsed.contains("if -17 >= 0 then divEuclid(-17, 5)"));
     let proposal = reply["proposal"].as_str().unwrap();
     assert_eq!(proposal, expected);
     let proof: Value = serde_json::from_str(&check_source(proposal)).unwrap();

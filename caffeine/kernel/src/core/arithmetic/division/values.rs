@@ -27,6 +27,21 @@ pub(super) fn number(spelling: &str, work: &mut Budget) -> Result<BigInt> {
     Ok(value)
 }
 
+pub(super) fn verify(
+    convention: Convention,
+    n: &Term,
+    d: &Term,
+    q: &str,
+    r: &str,
+    work: &mut Budget,
+) -> Result<()> {
+    let (dividend, _) = operand_literal(n, work)?;
+    let (divisor, _) = operand_literal(d, work)?;
+    let quotient = number(q, work)?;
+    let remainder = number(r, work)?;
+    validate_pair(convention, &dividend, &divisor, &quotient, &remainder, work)
+}
+
 #[derive(Clone, Copy)]
 enum Transform {
     Unchanged,
@@ -71,6 +86,15 @@ pub(super) fn validate_pair(
     r: &BigInt,
     work: &mut Budget,
 ) -> Result<()> {
+    // R-ARITH-06c. At zero the totalized pair is exactly (0, n).
+    if d.sign() == Sign::NoSign {
+        work.spend(words(q) + words(r) + words(n))?;
+        return if q.sign() == Sign::NoSign && r == n {
+            Ok(())
+        } else {
+            Err(pair_mismatch())
+        };
+    }
     let buffers = words(n) + words(d) + 2;
     work.cross(n, d)?;
     work.spend(2 * buffers)?;
@@ -100,11 +124,15 @@ pub(super) fn validate_pair(
     let actual_q = signed_value(q_negative, &quotient[..q_len]);
     let actual_r = signed_value(r_negative, &remainder[..r_len]);
     if (&actual_q, &actual_r) != (q, r) {
-        return Err(invalid(
-            "the proposed quotient and remainder do not match the literal operands for this division convention",
-        ));
+        return Err(pair_mismatch());
     }
     Ok(())
+}
+
+fn pair_mismatch() -> Failure {
+    invalid(
+        "the proposed quotient and remainder do not match the literal operands for this division convention",
+    )
 }
 
 fn signed_value(negative: bool, digits: &[u32]) -> BigInt {

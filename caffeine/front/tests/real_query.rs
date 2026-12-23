@@ -129,7 +129,7 @@ proof target { close }
     let page = inspect(source).unwrap();
     let smt = page["smt"].as_str().unwrap();
     assert!(smt.contains("(* x (/ -1.0 3.0))"), "{smt}");
-    assert!(smt.contains("(height (ite (= d 0) (div n d)"), "{smt}");
+    assert!(smt.contains("(height (ite (= d 0) 0 (ite (> d 0)"), "{smt}");
     let reopened = inspect(page["query"].as_str().unwrap()).unwrap();
     assert_eq!(
         reopened["smt"]
@@ -139,7 +139,9 @@ proof target { close }
             .find(|l| l.starts_with("(assert ")),
         smt.lines().find(|l| l.starts_with("(assert ")),
     );
-    assert_eq!(reopened["warnings"], json!([]));
+    let warnings = reopened["warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 1);
+    assert!(warnings[0].as_str().unwrap().contains("native div and mod"));
 }
 
 #[test]

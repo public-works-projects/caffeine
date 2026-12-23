@@ -26,15 +26,69 @@ pub(super) fn check(premise: &Term, divisor: &Term, work: &mut Budget) -> Result
     if actual.sort() != INT {
         return Err(mismatch());
     }
-    let premise_size = measured(premise, work)?;
-    let divisor_size = measured(divisor, work)?;
-    // Prepay the structural comparison even when the terms differ.
-    work.spend(premise_size + divisor_size)?;
-    if divisor == actual {
+    if matches_divisor(premise, divisor, actual, work)? {
         Ok(sign)
     } else {
         Err(mismatch())
     }
+}
+
+pub(super) fn identity(premise: &Term, divisor: &Term, work: &mut Budget) -> Result<()> {
+    if matches!(premise.kind(), Kind::Eq(..)) {
+        require_zero(Some(premise), divisor, work)
+    } else {
+        check(premise, divisor, work).map(|_| ())
+    }
+}
+
+pub(super) fn require_zero(
+    premise: Option<&Term>,
+    divisor: &Term,
+    work: &mut Budget,
+) -> Result<()> {
+    let mismatch = || {
+        invalid(
+            "expected a literal zero divisor or an earlier whole equality to zero for the divisor",
+        )
+    };
+    let Some(premise) = premise else {
+        return if zero(divisor) {
+            Ok(())
+        } else {
+            Err(mismatch())
+        };
+    };
+    let Kind::Eq(a, b) = premise.kind() else {
+        return Err(mismatch());
+    };
+    if premise.sort() != BOOL {
+        return Err(mismatch());
+    }
+    let actual = if zero(b) {
+        a
+    } else if zero(a) {
+        b
+    } else {
+        return Err(mismatch());
+    };
+    if actual.sort() == INT && matches_divisor(premise, divisor, actual, work)? {
+        Ok(())
+    } else {
+        Err(mismatch())
+    }
+}
+
+fn matches_divisor(
+    premise: &Term,
+    divisor: &Term,
+    actual: &Term,
+    work: &mut Budget,
+) -> Result<bool> {
+    let premise_size = measured(premise, work)?;
+    let divisor_size = measured(divisor, work)?;
+    // Prepay the structural comparison even when the terms differ.
+    work.spend(premise_size + divisor_size)?;
+    Ok(divisor == actual)
 }
 
 fn operands(premise: &Term) -> Option<(&Term, &Term, Sign, Sign)> {

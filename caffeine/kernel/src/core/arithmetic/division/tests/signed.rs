@@ -112,7 +112,7 @@ fn refuses_a_tampered_companion_even_when_the_row_uses_only_the_other_value() {
 }
 
 #[test]
-fn accepts_only_the_selected_conventions_identity_and_never_licenses_zero() {
+fn accepts_only_the_selected_conventions_identity_even_at_zero() {
     let n = local("n");
     let d = local("d");
     let zero = literal("0");
@@ -145,19 +145,18 @@ fn accepts_only_the_selected_conventions_identity_and_never_licenses_zero() {
             Err(Failure::Invalid(_))
         ));
         let at_zero = identity(convention, &n, &zero);
-        for guard in [None, Some(&false_guard)] {
-            assert!(matches!(
-                replay(
-                    convention,
-                    DivisionLaw::Identity,
-                    &n,
-                    &zero,
-                    guard,
-                    &at_zero
-                ),
-                Err(Failure::Invalid(_))
-            ));
-        }
+        replay(convention, DivisionLaw::Identity, &n, &zero, None, &at_zero).unwrap();
+        assert!(matches!(
+            replay(
+                convention,
+                DivisionLaw::Identity,
+                &n,
+                &zero,
+                Some(&false_guard),
+                &at_zero
+            ),
+            Err(Failure::Invalid(_))
+        ));
     }
 }
 

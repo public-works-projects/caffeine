@@ -112,11 +112,13 @@ impl Parser<'_> {
         convention: Convention,
     ) -> Result<ArithmeticRule, Error> {
         self.require_continuation(indent)?;
-        let Kind::Word(selector @ ("identity" | "lower" | "upper" | "quotient" | "remainder")) =
-            self.current().kind
+        let Kind::Word(
+            selector @ ("identity" | "lower" | "upper" | "quotient" | "remainder" | "zero_quotient"
+            | "zero_remainder"),
+        ) = self.current().kind
         else {
             return Err(self.expected(
-                "`identity`, `lower`, `upper`, `quotient`, or `remainder` after the division convention",
+                "`identity`, `lower`, `upper`, `quotient`, `remainder`, `zero_quotient`, or `zero_remainder` after the division convention",
             ));
         };
         self.bump();
@@ -127,6 +129,8 @@ impl Parser<'_> {
             let divisor = p.expr(indent)?;
             let law = match selector {
                 "identity" => DivisionLaw::Identity,
+                "zero_quotient" => DivisionLaw::ZeroQuotient,
+                "zero_remainder" => DivisionLaw::ZeroRemainder,
                 "lower" => DivisionLaw::Lower,
                 "upper" => DivisionLaw::Upper,
                 _ => {

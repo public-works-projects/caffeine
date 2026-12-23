@@ -9,7 +9,7 @@ pub(super) struct Rows<'a> {
 }
 
 impl Rows<'_> {
-    // R-ARITH-06. A sign guard must be public even when a refutation
+    // R-ARITH-06/06c. A division guard must be public even when a refutation
     // could otherwise use a private hypothesis. Generated branch labels
     // and anonymous facts have no source-level reference.
     pub(super) fn guard(&self, reference: &str, pos: Pos) -> Result<&Term, UseError> {
