@@ -127,6 +127,7 @@ fn initial(cx: &Context<'_>, goal: &Term, path: Vec<String>, reserved: &Names) -
     }
     ProofScope {
         path,
+        bindings: cx.locals.clone(),
         check: None,
         facts,
         goals: vec![goal.display_in(reserved).to_string()],
@@ -164,7 +165,11 @@ fn append(scope: &mut ProofScope, reserved: &Names, index: usize, event: Evidenc
         Evidence::Arithmetic(step, term, private) => {
             push("arithmetic", Some(step.name.clone()), term, private, None);
         }
-        Evidence::Application(_, instance, _) => {
+        Evidence::Application(item, instance, locals) => {
+            // Replay publishes the event only after the entire use succeeds.
+            for name in &item.witnesses {
+                scope.bindings.insert(name.clone(), locals[name].clone());
+            }
             for fact in &instance.facts {
                 push("use", None, fact, false, instance.licensed_by);
             }
