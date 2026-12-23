@@ -183,7 +183,13 @@ pub(crate) fn groups(proofs: &[&Decl]) -> Vec<Vec<usize>> {
         .map(|d| {
             globals(d)
                 .iter()
-                .filter_map(|item| index.get(item.name.as_str()).copied())
+                .filter_map(|item| {
+                    let head = item
+                        .name
+                        .split_once('[')
+                        .map_or(item.name.as_str(), |(head, _)| head);
+                    index.get(head).copied()
+                })
                 .collect()
         })
         .collect();

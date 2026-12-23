@@ -56,6 +56,7 @@ pub(super) fn read(parser: &mut Parser<'_>) -> Result<Decl, Error> {
         return Err(parser.expected("end of snapshot"));
     }
     Ok(Decl {
+        sort_params: Vec::new(),
         pos: start.pos,
         name,
         kind: DeclKind::Theorem {

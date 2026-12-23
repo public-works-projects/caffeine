@@ -1,0 +1,79 @@
+//! [BlanchettePaskevich2013] §§2–3. Read explicit rank-one sort tuples.
+//! Admission checks arities and binder scope separately.
+use super::{Kind, Parser};
+use caffeine_kernel::syntax::{Applied, Error};
+use std::collections::BTreeSet;
+
+impl Parser<'_> {
+    pub(super) fn sort_binders(&mut self, indent: usize) -> Result<Vec<String>, Error> {
+        if !self.at_sort_tuple(indent) {
+            return Ok(Vec::new());
+        }
+        let mut seen = BTreeSet::new();
+        self.sort_tuple(|p| {
+            let pos = p.pos();
+            let name = p.name("a sort parameter name")?;
+            if name == "Bool" {
+                return Err(pos.error("`Bool` is a built-in sort"));
+            }
+            if !seen.insert(name.clone()) {
+                return Err(pos.error(format!("duplicate sort parameter `{name}`")));
+            }
+            Ok(name)
+        })
+    }
+
+    pub(super) fn applied_name(&mut self, label: &str, indent: usize) -> Result<String, Error> {
+        let name = self.name(label)?;
+        self.apply_sorts(name, indent, 0)
+    }
+
+    pub(super) fn sort(&mut self) -> Result<String, Error> {
+        self.sort_on(self.current().indent)
+    }
+
+    pub(super) fn sort_on(&mut self, indent: usize) -> Result<String, Error> {
+        self.read_sort(indent, 0)
+    }
+
+    fn read_sort(&mut self, indent: usize, depth: usize) -> Result<String, Error> {
+        let head = if self.eat(Kind::Word("Int")) {
+            self.scalars.int_used = true;
+            "Int".into()
+        } else {
+            self.name("a sort name")?
+        };
+        self.apply_sorts(head, indent, depth)
+    }
+
+    pub(super) fn at_sort_tuple(&self, indent: usize) -> bool {
+        self.at(Kind::Symbol("[")) && self.continuing(indent)
+    }
+
+    fn apply_sorts(&mut self, head: String, indent: usize, depth: usize) -> Result<String, Error> {
+        if !self.at_sort_tuple(indent) {
+            return Ok(head);
+        }
+        if depth == Applied::MAX_DEPTH {
+            return Err(self.pos().error(format!(
+                "sort arguments exceed {} nested tuples",
+                Applied::MAX_DEPTH
+            )));
+        }
+        let args = self.sort_tuple(|p| p.read_sort(indent, depth + 1))?;
+        Ok(Applied::key(&head, &args))
+    }
+
+    fn sort_tuple<T>(
+        &mut self,
+        element: impl FnMut(&mut Self) -> Result<T, Error>,
+    ) -> Result<Vec<T>, Error> {
+        self.expect(Kind::Symbol("["), "`[` before sort tuple")?;
+        self.parens += 1;
+        let elements = self.comma_list(0, element);
+        self.parens -= 1;
+        let elements = elements?;
+        self.expect(Kind::Symbol("]"), "`]` after sort tuple")?;
+        Ok(elements)
+    }
+}
