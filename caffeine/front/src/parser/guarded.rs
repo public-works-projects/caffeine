@@ -7,6 +7,7 @@ use super::{
     Kind, Parser, Slot, Token,
     close::{ProofLines, insertion},
     edits::indent_before,
+    matching::MatchHeader,
     offers::{SearchHistory, SharedOffers},
     proofs::ParsedProof,
     spans::ScopeSpans,
@@ -25,8 +26,11 @@ impl Parser<'_> {
         anchor: Token<'_>,
         fallback_indent: &str,
         prefix: ProofLines,
+        matched: Option<MatchHeader<'_>>,
     ) -> Result<ParsedProof, Error> {
-        let start = self.bump();
+        let start = matched
+            .as_ref()
+            .map_or_else(|| self.bump(), |header| header.start);
         let (indent, own_line) = indent_before(self.source, start.start);
         let indent = if own_line { indent } else { fallback_indent };
         let inherited = prefix.search.inherit();
@@ -38,10 +42,12 @@ impl Parser<'_> {
             &mut prefix.search.slots(None),
         );
         let first_arm_slot = self.document.slots.len();
-        let GuardedArms { test, arms, guards } = match start.kind {
-            Kind::Word("cases") => self.ordered_arms(theorem, start, indent, inherited)?,
-            Kind::Word("match") => self.compare_arms(theorem, start, indent, inherited)?,
-            _ => self.if_arms(theorem, start, indent, inherited)?,
+        let GuardedArms { test, arms, guards } = match matched {
+            Some(header) => self.expression_match_arms(theorem, header, indent, inherited)?,
+            None if start.kind == Kind::Word("cases") => {
+                self.ordered_arms(theorem, start, indent, inherited)?
+            }
+            None => self.if_arms(theorem, start, indent, inherited)?,
         };
         let (arms, scopes) = arms.into_iter().unzip();
         let split_end = self.last_end();

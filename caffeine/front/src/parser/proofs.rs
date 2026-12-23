@@ -7,6 +7,7 @@ use super::{
     Kind, Parser, Token,
     datatypes::Datatype,
     edits::indent_before,
+    matching::ConstructorPattern,
     offers::{SearchHistory, SharedOffers},
     spans::ScopeSpans,
 };
@@ -14,6 +15,11 @@ use super::{
 pub(super) struct ParsedProof {
     pub proof: Proof,
     pub scope: ScopeSpans,
+}
+
+struct VariableSplit<'a> {
+    start: Token<'a>,
+    var: String,
 }
 
 impl Parser<'_> {
@@ -57,12 +63,28 @@ impl Parser<'_> {
     ) -> Result<ParsedProof, Error> {
         let body = self.current();
         let prefix = self.close_lines()?;
-        let compare = self.at_compare_match();
+        if prefix.lines.is_empty() && self.at(Kind::Word("induction")) {
+            let start = self.bump();
+            self.require_continuation(start.indent)?;
+            let var = self.name("a datatype parameter")?;
+            self.require_continuation(start.indent)?;
+            self.expect(Kind::Symbol("{"), "`{` before constructor arms")?;
+            let subject = VariableSplit { start, var };
+            return self.split_proof(theorem, params, requires, anchor, prefix.search, subject);
+        }
+        let matched = self
+            .at(Kind::Word("match"))
+            .then(|| self.match_header())
+            .transpose()?;
         if prefix.lines.is_empty()
-            && !compare
-            && matches!(self.current().kind, Kind::Word("match" | "induction"))
+            && let Some(header) = &matched
+            && let Some(var) = header.bare_parameter(params)
         {
-            return self.split_proof(theorem, params, requires, anchor, prefix.search);
+            let subject = VariableSplit {
+                start: header.start,
+                var: var.to_owned(),
+            };
+            return self.split_proof(theorem, params, requires, anchor, prefix.search, subject);
         }
         let (indent, own_line) = indent_before(self.source, anchor.start);
         let default_indent = if own_line {
@@ -70,8 +92,8 @@ impl Parser<'_> {
         } else {
             format!("{indent}    ")
         };
-        if compare || matches!(self.current().kind, Kind::Word("if" | "cases")) {
-            return self.guarded_proof(theorem, anchor, &default_indent, prefix);
+        if matched.is_some() || matches!(self.current().kind, Kind::Word("if" | "cases")) {
+            return self.guarded_proof(theorem, anchor, &default_indent, prefix, matched);
         }
         self.finish_close_proof(theorem, None, body, default_indent, None, prefix)
     }
@@ -83,13 +105,10 @@ impl Parser<'_> {
         requires: &[(String, Expr)],
         anchor: Token<'_>,
         search: SearchHistory,
+        subject: VariableSplit<'_>,
     ) -> Result<ParsedProof, Error> {
-        let start = self.bump();
+        let VariableSplit { start, var } = subject;
         let split = start.kind == Kind::Word("match");
-        self.require_continuation(start.indent)?;
-        let var = self.name("a datatype parameter")?;
-        self.require_continuation(start.indent)?;
-        self.expect(Kind::Symbol("{"), "`{` before constructor arms")?;
         let sort = params
             .iter()
             .find(|param| param.name == var)
@@ -184,21 +203,12 @@ impl Parser<'_> {
         visible: &BTreeSet<String>,
         inherited: Option<&SharedOffers>,
     ) -> Result<(Case, ScopeSpans), Error> {
-        let start = self.current();
-        let constructor = self.name("a constructor name")?;
-        if self.at_sort_tuple(start.indent) {
-            return Err(self.pos().error("write a bare constructor name in an arm; its sort comes from the matched parameter"));
-        }
-        let mut field_spans = Vec::new();
-        let fields = if self.continuing(start.indent) && self.at(Kind::Symbol("(")) {
-            self.arguments(|p| {
-                let token = p.current();
-                field_spans.push(token.start..token.end);
-                p.declared_name("a field name")
-            })?
-        } else {
-            Vec::new()
-        };
+        let ConstructorPattern {
+            start,
+            constructor,
+            fields,
+            field_spans,
+        } = self.constructor_pattern()?;
         let hypotheses = if self.continuing(start.indent) && self.eat(Kind::Word("with")) {
             Some(self.comma_list(start.indent, |p| {
                 p.require_continuation(start.indent)?;
