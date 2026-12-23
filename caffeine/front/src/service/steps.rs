@@ -5,7 +5,7 @@ mod write;
 
 use crate::{session, trace::Trace};
 use caffeine_discovery::Observation;
-use caffeine_steps::inspection::{self, Atom, Formula, Prefix, Term};
+use caffeine_steps::inspection::{self, Formula, Prefix, Term};
 use serde_json::{Value, json};
 use write::Line;
 
@@ -13,7 +13,7 @@ struct Task<'p, 'a> {
     source: &'p str,
     scope: &'p Prefix<'a>,
     facts: &'p [Formula<'a>],
-    opening: Option<&'p Atom<'a>>,
+    opening: Option<&'p Formula<'a>>,
     goal: &'p Formula<'a>,
 }
 
@@ -70,7 +70,7 @@ fn complete(
     solve: &mut dyn FnMut(String) -> Result<Observation, String>,
 ) -> Result<(), String> {
     let opening = match &prefix.target.statement {
-        Formula::Implies(h, _) if prefix.facts.is_empty() => Some(h),
+        Formula::Implies(h, _) if prefix.facts.is_empty() => Some(h.as_ref()),
         _ => None,
     };
     let task = Task {
@@ -121,6 +121,7 @@ fn search(
     page["facts"] = json!(
         task.opening
             .into_iter()
+            .flat_map(Formula::parts)
             .map(ToString::to_string)
             .chain(task.facts.iter().map(ToString::to_string))
             .collect::<Vec<_>>()

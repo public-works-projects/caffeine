@@ -3,6 +3,7 @@
 mod equality;
 mod forest;
 mod proof;
+mod structural;
 
 use super::{Task, query::Names};
 use crate::trace::Trace;
@@ -46,24 +47,33 @@ impl Line {
 
 fn application(
     pool: &mut Pool,
-    mut instance: &Formula,
+    instance: &Formula,
     goal: &Formula,
     reason: String,
     observed: Value,
     kind: &'static str,
 ) -> Result<Line> {
+    if matches!(instance, Formula::Implies(..)) {
+        structural::alternatives(pool, instance, goal, &reason, &observed, kind)?;
+    }
+    let mut instance = instance;
     let mut premises = vec![];
     while instance != goal {
         let Formula::Implies(h, tail) = instance else {
             break;
         };
-        pool.record(h)?;
-        premises.push(h.to_string());
+        let count = structural::partial(h, tail, goal);
+        for part in &h.parts()[..count.unwrap_or(h.parts().len())] {
+            pool.require(part)?;
+            premises.push(part.to_string());
+        }
+        if count.is_some() {
+            instance = goal;
+            break;
+        }
         instance = tail;
     }
-    if let Some(a) = instance.atom() {
-        pool.record(a)?;
-    }
+    pool.output(instance, goal)?;
     let formula = instance.to_string();
     let reason = format!("by {reason}");
     // Count both stored strings and the full line, even for an implication suffix.
@@ -119,7 +129,7 @@ fn candidates<'a>(
     let goal = task.goal;
     let mut lines = vec![];
     for fact in task.facts {
-        if fact.atom().is_none() && fact != goal {
+        if matches!(fact, Formula::Implies(..)) && fact != goal {
             lines.push(application(
                 pool,
                 fact,
@@ -189,20 +199,21 @@ pub(super) fn plan<'a>(
 ) -> Result<Vec<Line>> {
     let mut pool = Pool::default();
     let mut known: BTreeSet<_> = task.facts.iter().map(ToString::to_string).collect();
-    if let Some(h) = task.opening {
-        known.insert(h.to_string());
+    for part in task.opening.into_iter().flat_map(Formula::parts) {
+        known.insert(part.to_string());
     }
     for atom in task
         .facts
         .iter()
+        .chain(task.opening.into_iter().flat_map(Formula::parts))
         .filter_map(Formula::atom)
-        .chain(task.opening)
-        .chain(task.goal.atom())
     {
         pool.record(atom)?;
     }
+    pool.require(task.goal)?;
     let goal = task.goal.to_string();
-    let (available, skipped, limited) = candidates(&mut pool, task, names, events, trace)?;
+    let (mut available, skipped, limited) = candidates(&mut pool, task, names, events, trace)?;
+    available.append(&mut pool.structural);
     Proof::new(known, trace)
         .derive(available, &pool, &goal)
         .map_err(|mut e| {

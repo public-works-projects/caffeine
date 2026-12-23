@@ -125,6 +125,9 @@ impl<'a> Program<'a> {
             let at = p.here().start;
             let line = p.line()?;
             proof.step(&self.book, line, p.through(at), fuel)?;
+            if proof.close.is_none() {
+                proof.project();
+            }
         }
         p.expect("}")?;
         // A later rule may use only a fully checked, closed statement.

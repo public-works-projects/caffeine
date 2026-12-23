@@ -21,6 +21,10 @@ pub(crate) struct Fact<'a> {
 }
 
 pub(crate) enum Origin<'a> {
+    Part {
+        source: usize,
+        ordinal: usize,
+    },
     Assume,
     Refl,
     Application {
@@ -74,10 +78,10 @@ impl<'a> Proof<'a> {
             && self.facts.is_empty()
         {
             if let Line::Assume(atom) = line {
-                book.signature.atom(&atom, &spec.params, &span)?;
-                if atom == *h {
+                book.signature.formula(&atom, &spec.params, &span)?;
+                if atom == **h {
                     self.facts.push(Fact {
-                        formula: Formula::Atomic(atom),
+                        formula: atom,
                         span,
                         origin: Origin::Assume,
                     });
@@ -96,7 +100,7 @@ impl<'a> Proof<'a> {
             );
         }
         match line {
-            Line::Assume(_) if spec.goal().atom().is_none() => fail(
+            Line::Assume(_) if matches!(spec.goal(), Formula::Implies(..)) => fail(
                 "unsupported",
                 span,
                 "Steps supports only one assume per proof",
@@ -104,12 +108,13 @@ impl<'a> Proof<'a> {
             Line::Assume(_) => fail("invalid", span, "There is no implication to open here"),
             Line::By(formula, reason) => self.derive(book, formula, reason, span, fuel),
             Line::Close => {
-                if !self.facts.iter().any(|fact| &fact.formula == spec.goal()) {
-                    return fail(
-                        "open",
-                        span,
-                        format!("Still need {} before close", spec.goal()),
-                    );
+                if let Some(missing) = spec
+                    .goal()
+                    .parts()
+                    .iter()
+                    .find(|p| self.support(p).is_none())
+                {
+                    return fail("open", span, format!("Still need {missing} before close"));
                 }
                 self.close = Some(span);
                 Ok(())
@@ -129,6 +134,13 @@ impl<'a> Proof<'a> {
         book.signature.formula(&formula, locals, &span)?;
         let Formula::Atomic(reason) = reason else {
             book.signature.formula(&reason, locals, &span)?;
+            if !matches!(reason, Formula::Implies(..)) {
+                return fail(
+                    "invalid",
+                    span,
+                    "Cite a rule, an implication, an equation or refl",
+                );
+            }
             return self.eliminate(formula, &reason, span);
         };
         match reason {
@@ -253,40 +265,5 @@ impl<'a> Proof<'a> {
             origin: Origin::Application { reason, premises },
         });
         Ok(())
-    }
-
-    // R-STEPS-04. [Gentzen1935I] §II.2.21, repeated implication elimination.
-    // Validate the requested suffix before looking up any of its conditions.
-    fn inputs(
-        &self,
-        instance: &Formula,
-        written: &Formula,
-        reason: &impl std::fmt::Display,
-        span: &Span,
-    ) -> Result<Vec<usize>> {
-        let mut rest = instance;
-        let mut required = Vec::new();
-        while rest != written {
-            let Formula::Implies(h, tail) = rest else {
-                let message = if written.atom().is_some() {
-                    format!("{reason} concludes {rest}, not {written}")
-                } else {
-                    format!(
-                        "Remove only leading conditions from {instance}. This cannot give {written}"
-                    )
-                };
-                return fail("invalid", span.clone(), message);
-            };
-            required.push(h);
-            rest = tail;
-        }
-        let mut inputs = Vec::new();
-        for h in required {
-            let Some(index) = self.find_atom(h) else {
-                return fail("open", span.clone(), format!("{reason} needs {h}"));
-            };
-            inputs.push(index);
-        }
-        Ok(inputs)
     }
 }

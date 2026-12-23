@@ -289,3 +289,18 @@ fn steps_equality_keeps_congruence_out_of_replay() {
         assert_eq!(reply["lines"].as_array().unwrap().len(), count, "{reply}");
     }
 }
+
+#[test]
+#[ignore = "requires native discovery build ID"]
+fn steps_splits_conjunctive_outputs_without_new_reasons() {
+    let source = include_str!("../../examples/steps/parts.open.caf");
+    let raw = caffeine_front::service::suggest_steps_source(source, |script| {
+        Ok(observe(script.strip_prefix("; caffeine-close\n").unwrap()))
+    });
+    let r: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(
+        r["proposal"],
+        include_str!("../../examples/steps/parts.caf"),
+        "{r}"
+    );
+}

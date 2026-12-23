@@ -100,8 +100,24 @@ impl<'a> Names<'a> {
     fn formula(&self, f: &Formula, vars: &BTreeMap<&str, String>) -> String {
         match f {
             Formula::Atomic(a) => self.atom(a, vars),
+            Formula::And(parts) | Formula::Or(parts) => {
+                let op = if matches!(f, Formula::And(_)) {
+                    "and"
+                } else {
+                    "or"
+                };
+                let args = parts
+                    .iter()
+                    .map(|p| self.formula(p, vars))
+                    .collect::<Vec<_>>();
+                format!("({op} {})", args.join(" "))
+            }
             Formula::Implies(h, tail) => {
-                format!("(=> {} {})", self.atom(h, vars), self.formula(tail, vars))
+                format!(
+                    "(=> {} {})",
+                    self.formula(h, vars),
+                    self.formula(tail, vars)
+                )
             }
         }
     }
@@ -174,7 +190,7 @@ impl<'a> Names<'a> {
         if let Some(h) = task.opening {
             q.display += &format!("    assume {h} // From the outer condition\n");
             q.assert(
-                self.atom(h, &vars),
+                self.formula(h, &vars),
                 format!("Outer condition of {}", target.name),
                 &target.head_span,
             );
@@ -188,7 +204,9 @@ impl<'a> Names<'a> {
             } else {
                 "Checked fact"
             };
-            q.display += &format!("    {line}\n");
+            if i == 0 || prefix.fact_origins[i - 1].span != *span {
+                q.display += &format!("    {line}\n");
+            }
             q.assert(self.formula(fact, &vars), format!("{kind} · {fact}"), span);
         }
         q.display += &format!(
