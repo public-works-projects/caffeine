@@ -25,6 +25,7 @@ impl<'a> Names<'a> {
                 return None;
             }
             "(" | ")" | ":" | "," | "->" | "=" => return None,
+            "refl" if prev == "by" && !matches!(next, "(" | "=") => return Some("keyword"),
             "true" | "false" => return Some("boolean"),
             _ if lex::reserved(text) => return Some("keyword"),
             _ if text.chars().all(|c| c.is_ascii_digit()) => return Some("number"),

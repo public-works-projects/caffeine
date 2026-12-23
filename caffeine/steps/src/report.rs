@@ -20,17 +20,15 @@ impl Program<'_> {
     fn fact(&self, proof: &Proof, fact: &Fact) -> Value {
         let (kind, reason, inputs) = match &fact.origin {
             Origin::Assume => ("assume", "assume".to_owned(), vec![]),
-            Origin::Application {
-                reason,
-                input: premise,
-            } => (
-                "application",
-                reason.to_string(),
-                vec![
-                    input("premise", &proof.facts[*premise].span),
-                    input("rule", &self.book.specs[reason.name].span),
-                ],
-            ),
+            Origin::Refl => ("reflexivity", "refl".to_owned(), vec![]),
+            Origin::Application { reason, premise } => {
+                let mut inputs = Vec::new();
+                if let Some(index) = premise {
+                    inputs.push(input("premise", &proof.facts[*index].span));
+                }
+                inputs.push(input("rule", &self.book.specs[reason.name].span));
+                ("application", reason.to_string(), inputs)
+            }
             Origin::Substitution {
                 input: premise,
                 equation,

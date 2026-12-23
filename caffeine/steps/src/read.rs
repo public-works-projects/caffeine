@@ -188,7 +188,7 @@ impl<'a> Reader<'a> {
                 return fail(
                     "unsupported",
                     self.here(),
-                    "Steps expects `assume F`, `F by rule(args)`, `F by s = t` or `close`",
+                    "Steps expects `assume F`, `F by rule(args)`, `t = t by refl`, `F by s = t` or `close`",
                 );
             }
             _ => {
