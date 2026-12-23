@@ -8,7 +8,26 @@ fn and(a: Term, b: Term) -> Term {
 }
 
 fn matches(earlier: &[Term], decrease: &Term) -> bool {
-    Lookup::default().matches(earlier, decrease).unwrap()
+    Lookup::default()
+        .first_match(earlier.iter(), decrease)
+        .unwrap()
+        .is_some()
+}
+
+#[test]
+fn the_first_matching_occurrence_stops_the_comparison() {
+    let goal = comparison("lt", local("x", "Int"), int("0"));
+    let other = comparison("le", local("x", "Int"), int("0"));
+    let reversed = comparison("gt", int("0"), local("x", "Int"));
+    let mut over_limit = other.clone();
+    for _ in 0..130 {
+        over_limit = Term::disj(over_limit, other.clone());
+    }
+    let earlier = [other, reversed, goal.clone(), over_limit];
+    assert!(matches!(
+        Lookup::default().first_match(earlier.iter(), &goal),
+        Ok(Some(1))
+    ));
 }
 
 #[test]
@@ -141,7 +160,7 @@ fn formula_and_key_bounds_fail_closed() {
     }
     for over_limit in [large, deep, large_key] {
         assert!(matches!(
-            Lookup::default().matches(std::slice::from_ref(&goal), &over_limit),
+            Lookup::default().first_match(std::iter::once(&goal), &over_limit),
             Err(Failure::Limit)
         ));
     }
@@ -155,15 +174,15 @@ fn the_lookup_work_budget_is_cumulative_across_calls() {
     let proof = [target.clone()];
     let mut lookup = Lookup::default();
     for _ in 0..1_000 {
-        match lookup.matches(&earlier, &target) {
-            Ok(false) => (),
+        match lookup.first_match(earlier.iter(), &target) {
+            Ok(None) => (),
             Err(Failure::Limit) => {
                 assert!(matches!(
-                    lookup.matches(&proof, &target),
+                    lookup.first_match(proof.iter(), &target),
                     Err(Failure::Limit)
                 ));
                 assert!(matches!(
-                    lookup.clone().matches(&proof, &target),
+                    lookup.clone().first_match(proof.iter(), &target),
                     Err(Failure::Limit)
                 ));
                 assert!(matches(&proof, &target));

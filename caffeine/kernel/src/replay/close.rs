@@ -96,6 +96,7 @@ enum Evidence<'a> {
 struct Instance {
     arguments: Vec<Term>,
     facts: Vec<Term>,
+    licensed_by: Option<Pos>,
 }
 
 // R-TERM-04 SCOPE-CLOSE. A shared check covers each pending leaf.

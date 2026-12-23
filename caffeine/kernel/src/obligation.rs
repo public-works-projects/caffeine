@@ -73,6 +73,8 @@ pub struct VisibleFact {
     pub text: String,
     pub local_to_goal: bool,
     pub origin: FactOrigin,
+    /// Position of the first committed statement that matches this use's decrease.
+    pub licensed_by: Option<Pos>,
 }
 
 /// An unproved decrease at a particular recursive use.

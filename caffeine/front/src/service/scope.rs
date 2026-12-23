@@ -4,7 +4,7 @@ use caffeine_kernel::{
     syntax::{Error, Pos},
 };
 use serde_json::{Value, json};
-use std::ops::Range;
+use std::{collections::BTreeMap, ops::Range};
 
 /// Inspect the proof state at a zero-based UTF-8 byte offset in the submitted source.
 pub fn scope_source(source: &str, offset: usize) -> String {
@@ -42,11 +42,7 @@ fn inspect(source: &str, offset: usize) -> Result<Option<Value>, Error> {
             closed: point.closed,
         },
     )?;
-    let facts = scope
-        .facts
-        .into_iter()
-        .map(|fact| fact_json(source, &doc, &point.theorem, &point.path, fact))
-        .collect::<Vec<_>>();
+    let facts = facts_json(source, &doc, &point, scope.facts);
     let decreases = scope.decreases.into_iter().filter_map(|goal| {
         let use_span = stopped(source, &doc, goal.pos)?;
         (use_span.start <= offset).then(
@@ -89,12 +85,50 @@ fn stopped(source: &str, doc: &parser::Document, pos: Pos) -> Option<Range<usize
     Some(span)
 }
 
+fn facts_json(
+    source: &str,
+    doc: &parser::Document,
+    point: &parser::SourcePoint,
+    facts: Vec<VisibleFact>,
+) -> Vec<Value> {
+    let mut licenses: BTreeMap<_, _> = facts
+        .iter()
+        .filter_map(|fact| fact.licensed_by)
+        .map(|pos| ((pos.line, pos.column), None))
+        .collect();
+    // Resolve all positions in one pass even when many calls reuse a statement.
+    if !licenses.is_empty() {
+        for token in parser::tokenize(source) {
+            if token.text == "close"
+                && let Some(span) = licenses.get_mut(&(token.line + 1, token.column + 1))
+            {
+                *span = doc
+                    .point_at(token.start)
+                    .map(|point| point.span)
+                    .filter(|span| span.start == token.start && !span.is_empty());
+            }
+        }
+    }
+    facts
+        .into_iter()
+        .map(|fact| {
+            let license = fact
+                .licensed_by
+                .and_then(|pos| licenses.get(&(pos.line, pos.column)))
+                .cloned()
+                .flatten();
+            fact_json(source, doc, &point.theorem, &point.path, fact, license)
+        })
+        .collect()
+}
+
 fn fact_json(
     source: &str,
     doc: &parser::Document,
     theorem: &str,
     path: &[usize],
     fact: VisibleFact,
+    license: Option<Range<usize>>,
 ) -> Value {
     let span = match fact.origin {
         FactOrigin::Premise => fact
@@ -112,11 +146,12 @@ fn fact_json(
     });
     // A definition call may elaborate to a clause with different arguments.
     // Keep its authored head and operands separate from the checked formula.
-    if fact.kind == "use"
-        && let Some((name, args)) = span.and_then(|s| doc.use_site(s.start))
-    {
-        row["use_name"] = json!(name);
-        row["arguments"] = args.iter().map(|arg| json!(&source[arg.clone()])).collect();
+    if fact.kind == "use" {
+        row["licensed_by"] = json!(license.map(range));
+        if let Some((name, args)) = span.and_then(|s| doc.use_site(s.start)) {
+            row["use_name"] = json!(name);
+            row["arguments"] = args.iter().map(|arg| json!(&source[arg.clone()])).collect();
+        }
     }
     row
 }

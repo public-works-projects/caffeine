@@ -122,6 +122,7 @@ fn initial(cx: &Context<'_>, goal: &Term, path: Vec<String>, reserved: &Names) -
             } else {
                 FactOrigin::Induction
             },
+            licensed_by: None,
         });
     }
     ProofScope {
@@ -136,13 +137,14 @@ fn initial(cx: &Context<'_>, goal: &Term, path: Vec<String>, reserved: &Names) -
 }
 
 fn append(scope: &mut ProofScope, reserved: &Names, index: usize, event: Evidence<'_>) {
-    let mut push = |kind, label, value: &Term, local_to_goal| {
+    let mut push = |kind, label, value: &Term, local_to_goal, licensed_by| {
         scope.facts.push(VisibleFact {
             kind,
             label,
             text: value.display_in(reserved).to_string(),
             local_to_goal,
             origin: FactOrigin::Line(index),
+            licensed_by,
         });
     };
     match event {
@@ -156,14 +158,15 @@ fn append(scope: &mut ProofScope, reserved: &Names, index: usize, event: Evidenc
                 text: claim.display_in(reserved).to_string(),
                 local_to_goal: false,
                 origin: FactOrigin::Line(index),
+                licensed_by: None,
             });
         }
         Evidence::Arithmetic(step, term, private) => {
-            push("arithmetic", Some(step.name.clone()), term, private);
+            push("arithmetic", Some(step.name.clone()), term, private, None);
         }
         Evidence::Application(_, instance, _) => {
             for fact in &instance.facts {
-                push("use", None, fact, false);
+                push("use", None, fact, false, instance.licensed_by);
             }
         }
     }
