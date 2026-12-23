@@ -52,6 +52,7 @@ pub struct Equation {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Decl {
+    pub sort_params: Vec<String>,
     pub pos: Pos,
     pub name: String,
     pub kind: DeclKind,
@@ -180,6 +181,9 @@ pub struct Case {
     pub hypotheses: Vec<String>,
     pub proof: Proof,
 }
+
+mod applied;
+pub use applied::Applied;
 
 mod measure;
 pub use measure::{Level, Measure};

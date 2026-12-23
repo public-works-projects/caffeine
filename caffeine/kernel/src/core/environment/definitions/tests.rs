@@ -3,6 +3,7 @@ use crate::syntax::{Constructor, Equation, Expr};
 
 fn decl(name: &str, kind: DeclKind) -> Decl {
     Decl {
+        sort_params: Vec::new(),
         name: name.into(),
         pos: Pos::default(),
         kind,

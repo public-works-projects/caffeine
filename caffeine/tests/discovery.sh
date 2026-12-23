@@ -291,6 +291,24 @@ expect_rejection "$caffeine_bin" prove "$scratch/stronger.caf"
 expect_success env -i PATH='' "$standalone" check --independent examples/arithmetic.caf
 expect_text "$scratch/stdout" 'checked cancel '
 
+# An offered sort scheme stays schematic. Its ground specialization can
+# guide discovery, but an erased proof remains open without a source use.
+expect_success env -i PATH='' "$standalone" check --independent examples/polymorphic.caf
+expect_text "$scratch/stdout" 'checked boolean '
+sed '/use id\[Int\](n)/d' examples/polymorphic.caf >"$scratch/scheme.caf"
+expect_rejection env -i PATH='' "$standalone" check --independent "$scratch/scheme.caf" integer
+expect_success "$caffeine_bin" inspect "$scratch/scheme.caf" integer --stage json
+python3 - "$scratch/stdout" <<'PY'
+import json, sys
+
+reply = json.load(open(sys.argv[1]))
+assert reply["checked"] is False
+case = next(c for c in reply["cases"] if c["theorem"] == "integer")
+assert case["solver_result"]["answer"] == "unsat"
+assert "specialize" in case["event_kinds"]
+assert "requested" in case["event_kinds"]
+PY
+
 # An unsatisfiable query with no observed instantiations does not grant a proof.
 cat >"$scratch/unsupported.caf" <<'CASE'
 spec product() {

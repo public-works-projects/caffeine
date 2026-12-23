@@ -1,9 +1,11 @@
 //! Encode a checked obligation, retaining source binders where capture permits.
+mod sorts;
 mod view;
 
 use self::view::Text;
 use super::pattern::Prepared;
 use caffeine_kernel::syntax::{Expr, Param};
+pub(super) use sorts::{Ranks, Scheme, SortNames, SortView, sort_smt, sort_source};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) fn symbol(s: &str) -> String {
@@ -48,6 +50,7 @@ pub(super) struct Formula<'a> {
     label: &'a str,
     source: &'a [Param],
     patterns: &'a Prepared<'a>,
+    ranks: &'a Ranks,
     pub order: Vec<String>,
     pub aliases: Vec<String>,
     pub uses_definition: bool,
@@ -72,6 +75,7 @@ impl Formula<'_> {
         label: &'a str,
         source: &'a [Param],
         patterns: &'a Prepared<'a>,
+        ranks: &'a Ranks,
     ) -> Formula<'a> {
         Formula {
             reserved,
@@ -79,43 +83,69 @@ impl Formula<'_> {
             label,
             source,
             patterns,
+            ranks,
             order: Vec::new(),
             aliases: Vec::new(),
             uses_definition: false,
         }
     }
 
-    pub fn encode(&mut self, expr: &Expr) -> (String, String) {
-        let text = self.expr(expr, &Scope::new(), true, true);
-        (text.smt, text.caffeine)
+    pub fn encode(&mut self, expr: &Expr, view: &SortView<'_>) -> Result<(String, String), String> {
+        let text = self.expr(expr, &Scope::new(), true, true, view)?;
+        Ok((text.smt, text.caffeine))
     }
 
-    fn expr(&mut self, expr: &Expr, scope: &Scope, labelled: bool, root: bool) -> Text {
-        let mut child = |x| self.expr(x, scope, labelled, false);
-        match expr {
+    fn expr(
+        &mut self,
+        expr: &Expr,
+        scope: &Scope,
+        labelled: bool,
+        root: bool,
+        view: &SortView<'_>,
+    ) -> Result<Text, String> {
+        let mut child = |x| self.expr(x, scope, labelled, false, view);
+        Ok(match expr {
             Expr::False => Text::name("false"),
             Expr::Name(n) => {
                 if let Some(bound) = scope.get(n) {
                     Text::name(bound)
                 } else {
-                    self.uses_definition |= self.definitions.contains(n);
-                    Text::name(n)
+                    self.application(n, &[], view)?
                 }
             }
             Expr::App(f, args) => {
-                let args = args.iter().map(child).collect::<Vec<_>>();
-                self.uses_definition |= self.definitions.contains(f);
-                Text::application(f, &args)
+                let args = args.iter().map(child).collect::<Result<Vec<_>, _>>()?;
+                self.application(f, &args, view)?
             }
-            Expr::Eq(a, b) => Text::infix("=", "=", child(a), child(b)),
-            Expr::Imp(a, b) if **b == Expr::False => child(a).negate(),
-            Expr::Imp(a, b) => Text::infix("=>", "implies", child(a), child(b)),
-            Expr::Or(a, b) => Text::infix("or", "or", child(a), child(b)),
-            Expr::Forall(..) => self.quantifier(expr, scope, labelled, root),
+            Expr::Eq(a, b) => Text::infix("=", "=", child(a)?, child(b)?),
+            Expr::Imp(a, b) if **b == Expr::False => child(a)?.negate(),
+            Expr::Imp(a, b) => Text::infix("=>", "implies", child(a)?, child(b)?),
+            Expr::Or(a, b) => Text::infix("or", "or", child(a)?, child(b)?),
+            Expr::Forall(..) => self.quantifier(expr, scope, labelled, root, view)?,
+        })
+    }
+
+    fn application(
+        &mut self,
+        name: &str,
+        args: &[Text],
+        view: &SortView<'_>,
+    ) -> Result<Text, String> {
+        if let Some((head, source)) = self.ranks.application(name, view, args.len())? {
+            Ok(Text::specialized(&source, &head, args))
+        } else {
+            self.uses_definition |= self.definitions.contains(name);
+            Ok(Text::application(name, args))
         }
     }
 
-    fn binder(&mut self, param: &Param, body: &Expr, triggers: &mut Scope) -> String {
+    fn binder(
+        &mut self,
+        param: &Param,
+        body: &Expr,
+        triggers: &mut Scope,
+        source_sorts: &SortNames,
+    ) -> String {
         let index = self.order.len();
         let source = self
             .patterns
@@ -129,6 +159,7 @@ impl Formula<'_> {
         // Snapshots declare case locals at file scope. Alpha-rename before
         // solving so copying the capture never shadows those declarations.
         while self.reserved.contains(&fresh)
+            || source_sorts.values().any(|name| name == &fresh)
             || self.order.contains(&fresh)
             || (fresh != param.name && free(body, &fresh))
         {
@@ -144,7 +175,14 @@ impl Formula<'_> {
         fresh
     }
 
-    fn quantifier(&mut self, mut body: &Expr, parent: &Scope, labelled: bool, root: bool) -> Text {
+    fn quantifier(
+        &mut self,
+        mut body: &Expr,
+        parent: &Scope,
+        labelled: bool,
+        root: bool,
+        view: &SortView<'_>,
+    ) -> Result<Text, String> {
         let mut scope = parent.clone();
         let mut binders = Vec::new();
         let mut triggers = Scope::new();
@@ -157,12 +195,12 @@ impl Formula<'_> {
         while let Expr::Forall(p, inner) = body
             && binders.len() < max
         {
-            let name = self.binder(p, body, &mut triggers);
+            let name = self.binder(p, body, &mut triggers, view.source);
             scope.insert(p.name.clone(), name.clone());
             binders.push((name, p.sort.as_str()));
             body = inner;
         }
-        let text = self.expr(body, &scope, labelled, false);
+        let text = self.expr(body, &scope, labelled, false, view)?;
         let label = (labelled && !self.label.is_empty()).then_some(self.label);
         let mut groups = Vec::new();
         if root && label.is_some() {
@@ -170,11 +208,11 @@ impl Formula<'_> {
                 groups.push(
                     group
                         .iter()
-                        .map(|p| self.expr(p, &triggers, false, false))
-                        .collect(),
+                        .map(|p| self.expr(p, &triggers, false, false, view))
+                        .collect::<Result<Vec<_>, _>>()?,
                 );
             }
         }
-        text.forall(&binders, label, &groups)
+        Ok(text.forall(&binders, label, &groups, view))
     }
 }

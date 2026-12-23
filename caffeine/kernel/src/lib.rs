@@ -40,6 +40,7 @@ pub struct Report {
 }
 
 struct Fact {
+    sort_params: Vec<String>,
     statement: Term,
     // None marks an axiom. A theorem may have an empty set of premises.
     premises: Option<Names>,
@@ -50,6 +51,15 @@ struct Theory {
     env: Env,
     facts: BTreeMap<String, Fact>,
     definitions: BTreeMap<String, Vec<String>>,
+}
+
+fn statement_text(statement: &Term, params: &[String], reserved: &Names) -> String {
+    if params.is_empty() {
+        return statement.display_in(reserved).to_string();
+    }
+    let mut names = reserved.clone();
+    names.extend(params.iter().cloned());
+    format!("[{}] {}", params.join(", "), statement.display_in(&names))
 }
 
 impl Theory {
@@ -67,7 +77,7 @@ impl Theory {
                 None => {
                     lines.push(format!(
                         "axiom {name} : {}",
-                        fact.statement.display_in(reserved)
+                        statement_text(&fact.statement, &fact.sort_params, reserved)
                     ));
                     axioms.push(name);
                 }
@@ -107,7 +117,10 @@ impl Theory {
                 return Err(pos.error(format!("unknown sort '{}'", param.sort)));
             }
             let name = &param.name;
-            if self.known(name) || locals.insert(name.clone(), param.sort.clone()).is_some() {
+            if name.contains(['[', ']', ','])
+                || self.known(name)
+                || locals.insert(name.clone(), param.sort.clone()).is_some()
+            {
                 return Err(pos.error(format!("parameter '{name}' is already declared")));
             }
         }

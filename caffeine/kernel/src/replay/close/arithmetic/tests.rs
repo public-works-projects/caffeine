@@ -14,6 +14,7 @@ fn theory() -> Theory {
         ("$int.mul", binary("Int")),
     ] {
         let decl = Decl {
+            sort_params: Vec::new(),
             name: name.into(),
             pos: POS,
             kind,

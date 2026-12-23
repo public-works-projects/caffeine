@@ -225,7 +225,8 @@ fn prepare_statement<'a>(
 
 impl Context<'_> {
     fn fresh(&self, name: &str, pos: Pos) -> Result<()> {
-        if self.locals.contains_key(name)
+        if name.contains(['[', ']', ','])
+            || self.locals.contains_key(name)
             || self.proofs.contains_key(name)
             || self.theory.known(name)
             || self

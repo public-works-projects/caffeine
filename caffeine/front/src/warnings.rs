@@ -71,11 +71,13 @@ fn unused(doc: &Document, theorem: &str, result: &mut Vec<String>) {
                 .get(&name)
                 .map_or_else(|| std::slice::from_ref(&name), Vec::as_slice);
             let matched = case.open.is_some()
-                || case
-                    .goal
-                    .instances
-                    .iter()
-                    .any(|(at, id, _)| pos.line < at.line && at.line < end && ids.contains(id));
+                || case.goal.instances.iter().any(|(at, id, _)| {
+                    pos.line < at.line
+                        && at.line < end
+                        && ids
+                            .iter()
+                            .any(|s| s == caffeine_kernel::syntax::Applied::owner(id))
+                });
             *used.entry((pos.line, name)).or_insert(false) |= matched;
         }
     }

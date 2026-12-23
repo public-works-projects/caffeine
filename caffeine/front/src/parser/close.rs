@@ -168,7 +168,13 @@ impl Parser<'_> {
         let start = self.bump();
         let name = if start.kind == Kind::Word("allow") {
             self.require_continuation(start.indent)?;
-            Some(self.name("a spec or definition name")?)
+            let name = self.name("a spec or definition name")?;
+            if self.at_sort_tuple(start.indent) {
+                return Err(self
+                    .pos()
+                    .error("`allow` takes a bare spec or definition name"));
+            }
+            Some(name)
         } else {
             None
         };
@@ -183,7 +189,7 @@ impl Parser<'_> {
     fn use_line(&mut self) -> Result<Use, Error> {
         let start = self.bump();
         self.require_continuation(start.indent)?;
-        let name = self.name("an instance source")?;
+        let name = self.applied_name("an instance source", start.indent)?;
         let mut arg_spans = Vec::new();
         let args = if self.continuing(start.indent) && self.at(Kind::Symbol("(")) {
             self.arguments(|p| {

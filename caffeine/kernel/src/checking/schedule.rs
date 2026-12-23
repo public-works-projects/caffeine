@@ -76,7 +76,11 @@ fn call_edges(units: &[&[Decl]]) -> Vec<Vec<usize>> {
                                 !local.contains(&call.name)
                                     && !requires.iter().any(|(n, _)| n == &call.name)
                             })
-                            .filter_map(|call| by_name.get(call.name.as_str()).copied()),
+                            .filter_map(|call| {
+                                by_name
+                                    .get(crate::syntax::Applied::owner(&call.name))
+                                    .copied()
+                            }),
                     );
                 });
             }

@@ -24,6 +24,7 @@ impl Theory {
                 let locals = self.context(params, d.pos)?;
                 let body = self.formula(formula, &locals, d.pos)?;
                 Fact {
+                    sort_params: d.sort_params.clone(),
                     statement: close(params, body, d.pos)?,
                     premises: None,
                 }
@@ -40,6 +41,7 @@ impl Theory {
                     self.facts.insert(
                         d.name.clone(),
                         Fact {
+                            sort_params: d.sort_params.clone(),
                             statement,
                             premises: None,
                         },
@@ -86,7 +88,7 @@ impl Theory {
         let (axioms, dependencies) = self.dependencies(&checked.direct, &reserved);
         let report = Report {
             name: decl.name.clone(),
-            statement: checked.statement.display_in(&reserved).to_string(),
+            statement: crate::statement_text(&checked.statement, &decl.sort_params, &reserved),
             direct: checked.direct.iter().cloned().collect(),
             axioms,
             dependencies,
@@ -95,6 +97,7 @@ impl Theory {
         self.facts.insert(
             decl.name.clone(),
             Fact {
+                sort_params: decl.sort_params.clone(),
                 statement: checked.statement,
                 premises: Some(checked.direct),
             },
@@ -113,6 +116,7 @@ impl Theory {
                 (
                     label,
                     Fact {
+                        sort_params: Vec::new(),
                         statement,
                         premises: Some(Names::new()),
                     },

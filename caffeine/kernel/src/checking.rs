@@ -1,4 +1,5 @@
 //! Schedule proof components and share the checked prefix across entry points.
+mod parameters;
 mod schedule;
 
 use crate::syntax::{Decl, Pos};
@@ -84,6 +85,7 @@ fn with_target<T>(
     let mut theory = Theory::default();
     for unit in schedule(declarations) {
         if let Some(target) = unit.find(selected) {
+            theory.open_parameters(&unit)?;
             if theory.known(&target.name) {
                 return Err(target
                     .pos
@@ -101,6 +103,13 @@ fn with_target<T>(
 }
 
 fn admit(theory: &mut Theory, unit: Unit<'_>) -> CheckResult<Vec<Report>> {
+    theory.open_parameters(&unit)?;
+    let result = admit_open(theory, unit);
+    theory.env.set_rigids(&[]);
+    result
+}
+
+fn admit_open(theory: &mut Theory, unit: Unit<'_>) -> CheckResult<Vec<Report>> {
     match unit {
         Unit::Ordinary(decls) => theory
             .declare_group(decls)

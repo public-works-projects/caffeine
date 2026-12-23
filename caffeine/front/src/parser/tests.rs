@@ -12,6 +12,7 @@ mod native_snapshots;
 mod numeric_measures;
 mod ordered_cases;
 mod redesign;
+mod sort_parameters;
 mod spans;
 mod split_close;
 

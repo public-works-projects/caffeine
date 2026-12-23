@@ -16,11 +16,20 @@ impl DefinitionGroup {
         let start = parser.bump();
         parser.require_continuation(start.indent)?;
         let name = parser.name("the function being defined")?;
+        if parser.at_sort_tuple(start.indent) {
+            return Err(parser
+                .pos()
+                .error("`defined` cannot bind or apply sort parameters"));
+        }
         parser.require_continuation(start.indent)?;
         parser.expect(Kind::Word("by"), "`by` before the defining specs")?;
         let clauses = parser.comma_list(start.indent, |p| {
             p.require_continuation(start.indent)?;
-            p.name("a defining spec name")
+            let name = p.name("a defining spec name")?;
+            if p.at_sort_tuple(start.indent) {
+                return Err(p.pos().error("a defining spec cannot have sort arguments"));
+            }
+            Ok(name)
         })?;
         parser.statement_break(start.indent)?;
         Ok(Self {
@@ -38,6 +47,11 @@ impl DefinitionGroup {
         specs: &BTreeMap<String, usize>,
     ) -> Result<(usize, DeclKind), Error> {
         let (index, rank) = self.rank(declarations, functions)?;
+        if !rank.sort_params.is_empty() {
+            return Err(self
+                .pos
+                .error("`defined` requires a function without sort parameters"));
+        }
         let DeclKind::Function(inputs, output) = &rank.kind else {
             return Err(self
                 .pos
@@ -49,6 +63,11 @@ impl DefinitionGroup {
         for label in &self.clauses {
             let spec = specs[label];
             let decl = &declarations[spec];
+            if !decl.sort_params.is_empty() {
+                return Err(decl
+                    .pos
+                    .error("a defining spec cannot bind sort parameters"));
+            }
             if spec <= index {
                 return Err(decl.pos.error(format!(
                     "declare function `{}` before spec `{label}`",

@@ -183,7 +183,11 @@ pub(crate) fn groups(proofs: &[&Decl]) -> Vec<Vec<usize>> {
         .map(|d| {
             globals(d)
                 .iter()
-                .filter_map(|item| index.get(item.name.as_str()).copied())
+                .filter_map(|item| {
+                    index
+                        .get(caffeine_kernel::syntax::Applied::owner(&item.name))
+                        .copied()
+                })
                 .collect()
         })
         .collect();

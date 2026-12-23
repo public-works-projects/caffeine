@@ -16,6 +16,7 @@ fn param(name: &str, sort: &str) -> Param {
 
 fn decl(name: &str, kind: DeclKind) -> Decl {
     Decl {
+        sort_params: Vec::new(),
         name: name.into(),
         kind,
         pos: POS,

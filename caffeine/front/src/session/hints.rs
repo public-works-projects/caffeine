@@ -223,7 +223,10 @@ fn record_proposal(
     slot: &Slot,
     q: &super::query::Query,
 ) {
-    let kept = retained.iter().map(|item| item.fact.as_str()).collect();
+    let kept = retained
+        .iter()
+        .map(|item| caffeine_kernel::syntax::Applied::owner(&item.fact))
+        .collect();
     search.unused_allows = Some(unused_allows(slot, &q.allowed, &kept, &q.plan.targets));
     let aliases = hints.aliases(&retained);
     let lines = retained

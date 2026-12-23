@@ -205,6 +205,8 @@ impl<'a> Scanner<'a> {
         match ch {
             '(' => Symbol("("),
             ')' => Symbol(")"),
+            '[' => Symbol("["),
+            ']' => Symbol("]"),
             '{' => Symbol("{"),
             '}' => Symbol("}"),
             ',' => Symbol(","),

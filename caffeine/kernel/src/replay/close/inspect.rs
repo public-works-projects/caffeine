@@ -101,6 +101,7 @@ impl Context<'_> {
         }
         exported.check = check;
         exported.hypotheses.extend(established);
+        self.export_applied_ranks(&mut exported);
         exported.reserved.extend(labels);
         let (open, decrease, interrupted_at) = match outcome {
             Outcome::Checked(_) => (None, None, None),

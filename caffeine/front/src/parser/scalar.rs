@@ -53,6 +53,7 @@ impl Scalars {
         let source = std::mem::take(decls);
         if self.int_used {
             decls.push(Decl {
+                sort_params: Vec::new(),
                 pos: Pos::default(),
                 name: "Int".into(),
                 kind: DeclKind::Sort,
@@ -101,6 +102,7 @@ fn ite(sort: &str) -> Decl {
 
 fn function(name: String, inputs: Vec<String>, output: &str) -> Decl {
     Decl {
+        sort_params: Vec::new(),
         pos: Pos::default(),
         name,
         kind: DeclKind::Function(inputs, output.into()),

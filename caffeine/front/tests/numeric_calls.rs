@@ -205,3 +205,14 @@ proof cheap {
     let missing = inspect(&source.replace("        use step(n)\n", ""), &[]);
     assert!(missing["proposal"].is_null());
 }
+
+#[test]
+fn recursive_suggestion_retains_the_tuple_and_accounts_for_the_bare_offer() {
+    let src = COUNT
+        .replace("spec countUp(", "spec countUp[A](")
+        .replace("use countUp(i + 1, limit)", "allow countUp");
+    let result = inspect(&src, &[]);
+    let proposal = result["proposal"].as_str().unwrap();
+    assert!(proposal.contains("use countUp[A](i + 1, limit)"));
+    assert_eq!(result["cases"][1]["unused_allows"], serde_json::json!([]));
+}

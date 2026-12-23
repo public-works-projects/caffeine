@@ -58,13 +58,13 @@ impl Query {
             let origin = format!("allow {name} at line {} · {id}", pos.line);
             if goal.definitions.values().flatten().any(|n| n == id) {
                 if doc.triggers.contains_key(id) {
-                    let groups = patterns(doc, id, expr, goal, None)?;
-                    self.assert(origin, id, groups.binders, &groups, expr);
+                    let groups = patterns(doc, id, expr, goal, None, &self.schemes)?;
+                    self.assert(origin, id, groups.binders, &groups, expr)?;
                     continue;
                 }
                 let (vars, mut groups) = equation(expr, id);
                 groups.binders = &vars;
-                self.assert(origin, id, &vars, &groups, expr);
+                self.assert(origin, id, &vars, &groups, expr)?;
                 continue;
             }
             let decl = doc
@@ -72,32 +72,17 @@ impl Query {
                 .iter()
                 .find(|d| d.name == id)
                 .ok_or("Missing allowed spec")?;
-            let (params, body) = match &decl.kind {
-                DeclKind::Axiom(params, body) => (params, binders(body)),
-                DeclKind::Theorem {
-                    params,
-                    requires,
-                    goal,
-                    ..
-                } => (
-                    params,
-                    requires
-                        .iter()
-                        .map(|(_, expr)| expr)
-                        .chain([goal])
-                        .flat_map(binders)
-                        .collect(),
-                ),
-                _ => return Err(format!("'{id}' is not a spec")),
-            };
-            let src = params.iter().cloned().chain(body).collect();
-            let groups = patterns(doc, id, expr, goal, None)?;
-            self.assert(origin, id, &super::align_binders(src, expr), &groups, expr);
+            if !decl.sort_params.is_empty() {
+                continue;
+            }
+            let source = spec_binders(decl, expr)?;
+            let groups = patterns(doc, id, expr, goal, None, &self.schemes)?;
+            self.assert(origin, id, &source, &groups, expr)?;
         }
         Ok(())
     }
 
-    pub(super) fn instances(&mut self, goal: &Obligation) {
+    pub(super) fn instances(&mut self, goal: &Obligation) -> Result<(), String> {
         let calls = std::mem::take(&mut self.plan.calls);
         for call in &calls {
             let kind = if self.plan.numeric {
@@ -112,7 +97,7 @@ impl Query {
                     &[],
                     &Prepared::default(),
                     fact,
-                );
+                )?;
             }
         }
         self.plan.calls = calls;
@@ -124,8 +109,32 @@ impl Query {
                     &[],
                     &Prepared::default(),
                     fact,
-                );
+                )?;
             }
         }
+        Ok(())
     }
+}
+
+pub(super) fn spec_binders(decl: &super::Decl, expr: &Expr) -> Result<Vec<Param>, String> {
+    let (params, body) = match &decl.kind {
+        DeclKind::Axiom(params, body) => (params, binders(body)),
+        DeclKind::Theorem {
+            params,
+            requires,
+            goal,
+            ..
+        } => (
+            params,
+            requires
+                .iter()
+                .map(|(_, expr)| expr)
+                .chain([goal])
+                .flat_map(binders)
+                .collect(),
+        ),
+        _ => return Err(format!("'{}' is not a spec", decl.name)),
+    };
+    let source = params.iter().cloned().chain(body).collect();
+    Ok(super::align_binders(source, expr))
 }

@@ -1,4 +1,13 @@
 use super::{BTreeSet, Decl, DeclKind, Obligation, Query, Write, symbol};
+use crate::session::encode::{Scheme, sort_smt, sort_source};
+use caffeine_kernel::syntax::Applied;
+
+pub(super) fn native_sort(name: &str) -> bool {
+    matches!(
+        name,
+        "Real" | "String" | "Array" | "Seq" | "RegEx" | "BitVec" | "FloatingPoint" | "RoundingMode"
+    )
+}
 
 impl Query {
     pub(super) fn copied_declarations(&mut self, declarations: &[Decl]) {
@@ -23,19 +32,7 @@ impl Query {
         goal: &Obligation,
     ) -> Result<(), String> {
         for decl in prefix {
-            if matches!(decl.kind, DeclKind::Data(_) | DeclKind::Sort)
-                && matches!(
-                    decl.name.as_str(),
-                    "Real"
-                        | "String"
-                        | "Array"
-                        | "Seq"
-                        | "RegEx"
-                        | "BitVec"
-                        | "FloatingPoint"
-                        | "RoundingMode"
-                )
-            {
+            if matches!(decl.kind, DeclKind::Data(_) | DeclKind::Sort) && native_sort(&decl.name) {
                 return Err(format!(
                     "Sort '{}' conflicts with a built-in Z3 sort. Rename it for discovery.",
                     decl.name
@@ -53,8 +50,11 @@ impl Query {
             if matches!(decl.kind, DeclKind::Function(..) | DeclKind::Def(..))
                 && let Some(origin) = declaration_origin(decl)
             {
-                let (args, out) = &goal.signatures[&decl.name];
-                self.signature(&decl.name, args, out, origin);
+                let (args, out) = goal
+                    .signatures
+                    .get(&decl.name)
+                    .ok_or_else(|| format!("Missing checked rank for '{}'", decl.name))?;
+                self.signature(decl, args, out, origin)?;
                 if matches!(decl.kind, DeclKind::Def(..)) {
                     self.definitions.insert(decl.name.clone());
                 }
@@ -77,6 +77,11 @@ impl Query {
                 && let Some(origin) = declaration_origin(decl)
             {
                 let name = &decl.name;
+                if !decl.sort_params.is_empty() {
+                    return Err(format!(
+                        "Parameterized datatype '{name}' is unsupported in queries"
+                    ));
+                }
                 for field in constructors.iter().flat_map(|c| &c.fields) {
                     if !sorts.contains(field.as_str()) {
                         return Err(format!(
@@ -106,23 +111,60 @@ impl Query {
         Ok(())
     }
 
-    fn signature(&mut self, f: &str, args: &[String], out: &str, origin: String) {
-        let domain = args.iter().map(|a| symbol(a)).collect::<Vec<_>>().join(" ");
-        let rank = if args.is_empty() {
-            format!("constant {f}: {out}")
-        } else if out == "Bool" {
-            format!("predicate {f}({})", args.join(", "))
+    fn signature(
+        &mut self,
+        decl: &Decl,
+        args: &[String],
+        out: &str,
+        origin: String,
+    ) -> Result<(), String> {
+        let sorts = if decl.sort_params.is_empty() {
+            Default::default()
         } else {
-            format!("function {f}({}) -> {out}", args.join(", "))
+            if !matches!(decl.kind, DeclKind::Function(..)) {
+                return Err(format!(
+                    "Parameterized definition '{}' is unsupported in queries",
+                    decl.name
+                ));
+            }
+            let rank = Scheme::new(&decl.name, &decl.sort_params, args, out)?;
+            self.schemes.insert(decl.name.clone(), rank);
+            self.sort_variables(&decl.sort_params)
+        };
+        let domain = args
+            .iter()
+            .map(|a| sort_smt(a, &sorts))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let display_sorts = self.source_sort_variables(&decl.sort_params, []);
+        let display_params = decl
+            .sort_params
+            .iter()
+            .map(|formal| display_sorts[formal].clone())
+            .collect::<Vec<_>>();
+        let f = Applied::key(&decl.name, &display_params);
+        let out_display = sort_source(out, &display_sorts);
+        let args_display = args
+            .iter()
+            .map(|arg| sort_source(arg, &display_sorts))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let rank = if args.is_empty() {
+            format!("constant {f}: {out_display}")
+        } else if out == "Bool" {
+            format!("predicate {f}({args_display})")
+        } else {
+            format!("function {f}({args_display}) -> {out_display}")
         };
         self.display_declaration(rank, origin);
         writeln!(
             self.script,
             "(declare-fun {} ({domain}) {})",
-            symbol(f),
-            symbol(out)
+            symbol(&decl.name),
+            sort_smt(out, &sorts)
         )
         .unwrap();
+        Ok(())
     }
 
     pub(super) fn locals(&mut self, goal: &Obligation, order: &[&str]) {
@@ -139,11 +181,14 @@ impl Query {
                     self.script,
                     "(declare-const {} {})",
                     symbol(n),
-                    symbol(sort)
+                    sort_smt(sort, &self.rigids)
                 )
                 .unwrap();
                 self.display_declaration(
-                    format!("constant {n}: {sort}"),
+                    format!(
+                        "constant {n}: {}",
+                        sort_source(sort, &self.displayed_rigids)
+                    ),
                     format!("Local {n} of sort {sort}"),
                 );
             }
@@ -202,6 +247,7 @@ mod tests {
             })
             .collect();
         Decl {
+            sort_params: Vec::new(),
             pos: Pos::default(),
             name: name.into(),
             kind: DeclKind::Data(constructors),

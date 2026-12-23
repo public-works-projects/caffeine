@@ -44,7 +44,8 @@ pub(crate) fn attach(doc: &Document, value: &mut Value, trace: &crate::trace::Tr
         let mut deps = Assumptions::default();
         for &i in &group {
             for item in elaborate::globals(proofs[i]) {
-                if let Some(used) = by_name.get(item.name.as_str()) {
+                if let Some(used) = by_name.get(caffeine_kernel::syntax::Applied::owner(&item.name))
+                {
                     deps.todo.extend(&used.todo);
                     deps.postulates.extend(&used.postulates);
                 }

@@ -17,7 +17,7 @@ pub(crate) use inspect::{collect_cases, collect_group_cases};
 
 use super::Context;
 use crate::core::{Locals, Term, ground};
-use crate::syntax::{ArithmeticStep, Error, Pos, Proof, ProofKind, ProofLine, Use};
+use crate::syntax::{Applied, ArithmeticStep, Error, Pos, Proof, ProofKind, ProofLine, Use};
 use crate::{GroundAssignment, Names, Result};
 
 const USE_NODES: usize = 500_000;
@@ -166,13 +166,30 @@ impl Context<'_> {
         used: &mut Names,
         budget: &mut usize,
     ) -> std::result::Result<PreparedUse, UseError> {
+        let call = if item.name.contains(['[', ']', ',']) {
+            Applied::parse(&item.name)
+                .ok_or_else(|| item.pos.error("invalid sort arguments on use"))?
+        } else {
+            Applied {
+                head: &item.name,
+                args: Vec::new(),
+            }
+        };
         let mut recursive = false;
         let formula = if let Some(formula) = self.proofs.get(&item.name) {
             formula.clone()
-        } else if let Some(fact) = self.theory.facts.get(&item.name) {
-            used.insert(item.name.clone());
-            fact.statement.clone()
-        } else if let Some(statement) = self.group.as_ref().and_then(|g| g.statement(&item.name)) {
+        } else if let Some(fact) = self.theory.facts.get(call.head) {
+            used.insert(call.head.into());
+            self.theory
+                .env
+                .specialize(&fact.statement, &fact.sort_params, &call, item.pos)?
+        } else if let Some(statement) = self.group.as_ref().and_then(|g| g.statement(call.head)) {
+            if call.args != self.theory.env.rigids() {
+                return Err(item
+                    .pos
+                    .error("recursive use must preserve the sort parameters in order")
+                    .into());
+            }
             recursive = true;
             statement.clone()
         } else {
@@ -187,7 +204,7 @@ impl Context<'_> {
             self.group
                 .as_ref()
                 .expect("recursive application scope")
-                .application(&item.name, &arguments, item.pos, false)?
+                .application(call.head, &arguments, item.pos, false)?
         } else {
             None
         };

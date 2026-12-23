@@ -8,6 +8,7 @@ const POS: Pos = Pos { line: 1, column: 1 };
 
 fn decl(name: &str, kind: DeclKind) -> Decl {
     Decl {
+        sort_params: Vec::new(),
         name: name.into(),
         kind,
         pos: POS,

@@ -4,6 +4,7 @@ mod binding;
 mod environment;
 pub(crate) mod ground;
 mod printing;
+mod specialization;
 #[cfg(test)]
 mod tests;
 

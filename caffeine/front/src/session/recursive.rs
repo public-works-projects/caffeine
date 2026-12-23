@@ -15,7 +15,7 @@ use crate::{
 };
 use caffeine_kernel::{
     Obligation,
-    syntax::{Decl, DeclKind, Expr, Level, Param, ProofKind},
+    syntax::{Applied, Decl, DeclKind, Expr, Level, Param, ProofKind},
 };
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
@@ -44,7 +44,10 @@ fn targets(doc: &Document, caller: &str) -> BTreeSet<String> {
     let mut incoming = BTreeMap::<&str, Vec<&str>>::new();
     for proof in crate::termination::proofs(doc) {
         for item in elaborate::globals(proof) {
-            incoming.entry(&item.name).or_default().push(&proof.name);
+            incoming
+                .entry(Applied::owner(&item.name))
+                .or_default()
+                .push(&proof.name);
         }
     }
     let mut found = BTreeSet::new();
@@ -137,11 +140,12 @@ impl Plan {
                 self.limited = true;
                 continue;
             }
+            let key = Applied::key(&target.name, &target.sort_params);
             let tuples = candidates(probe.goal, params, formal, body, trials + 1, self.numeric);
             self.limited |= tuples.len() > trials;
             for (generator, args) in tuples.into_iter().take(trials) {
                 trials -= 1;
-                probe.candidate(self, &target.name, generator, &args, &mut reserved);
+                probe.candidate(self, &key, generator, &args, &mut reserved);
             }
         }
         TRIALS - trials

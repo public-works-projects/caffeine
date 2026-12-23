@@ -73,7 +73,9 @@ fn attach_groups(
 
 fn recursive(d: &Decl) -> bool {
     matches!(&d.kind, DeclKind::Theorem{proof,..} if matches!(proof.kind,ProofKind::Induction{..}|ProofKind::Measured{..}))
-        || elaborate::globals(d).iter().any(|item| item.name == d.name)
+        || elaborate::globals(d)
+            .iter()
+            .any(|item| caffeine_kernel::syntax::Applied::owner(&item.name) == d.name)
 }
 
 fn has_numeric_measure(decl: &Decl) -> bool {
