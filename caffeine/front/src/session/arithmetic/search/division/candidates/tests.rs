@@ -107,8 +107,13 @@ fn strict_sign_precedes_disequality_and_sets_the_exact_upper_bound() {
     obligation.instances.push(instance(vec![sign]));
     let rows = candidates(&obligation);
     assert_eq!(rows.len(), 3);
-    assert!(rows.iter().all(|row| row.working.ends_with(" from @2")));
+    assert!(
+        rows[..2]
+            .iter()
+            .all(|row| row.working.ends_with(" from @2"))
+    );
     assert_eq!(rows[1].working, "euclid upper(n, d) from @2");
+    assert_eq!(rows[2].working, "euclid identity(n, d)");
     assert_eq!(
         rows[1].conclusion,
         binary(
@@ -128,7 +133,7 @@ fn strict_sign_precedes_disequality_and_sets_the_exact_upper_bound() {
 }
 
 #[test]
-fn exact_named_disequality_licenses_only_identity_and_lower() {
+fn exact_named_disequality_licenses_only_the_lower_bound() {
     let mut obligation = goal(upper(local("d")));
     obligation
         .hypotheses
@@ -138,15 +143,12 @@ fn exact_named_disequality_licenses_only_identity_and_lower() {
         rows.iter()
             .map(|row| row.working.as_str())
             .collect::<Vec<_>>(),
-        [
-            "euclid lower(n, d) from nonzero",
-            "euclid identity(n, d) from nonzero"
-        ]
+        ["euclid lower(n, d) from nonzero", "euclid identity(n, d)"]
     );
 }
 
 #[test]
-fn unaddressable_or_nonmatching_facts_do_not_license_division() {
+fn unaddressable_or_nonmatching_facts_do_not_license_bounds() {
     let c = binary("$int.lt", literal("0"), local("d"));
     let mut obligation = goal(Expr::Imp(Box::new(c.clone()), Box::new(upper(local("d")))));
     obligation.hypotheses.insert("$guard".into(), c.clone());
@@ -162,7 +164,9 @@ fn unaddressable_or_nonmatching_facts_do_not_license_division() {
         .insert("weak".into(), binary("$int.le", literal("0"), local("d")));
     obligation.globals.insert("global".into(), c.clone());
     obligation.instances.push(instance(vec![c, Expr::False]));
-    assert!(candidates(&obligation).is_empty());
+    let rows = candidates(&obligation);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].working, "euclid identity(n, d)");
 }
 
 #[test]
@@ -183,13 +187,14 @@ fn guards_and_pairs_ignore_bound_terms() {
     obligation
         .instances
         .push(instance(vec![bind(different(local("d"), literal("0")))]));
-    assert!(candidates(&obligation).is_empty());
+    let rows = candidates(&obligation);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].working, "euclid identity(n, d)");
 }
 
 #[test]
 fn impossible_and_excessive_operands_are_skipped() {
     for divisor in [
-        literal("0"),
         literal("-0"),
         literal("05"),
         literal(&"9".repeat(117)),

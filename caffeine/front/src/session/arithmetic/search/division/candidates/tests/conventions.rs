@@ -92,9 +92,10 @@ fn negative_and_positive_floor_guards_select_their_exact_intervals() {
         assert_eq!(rows.len(), 3);
         assert_eq!(rows[0].conclusion, lower);
         assert_eq!(rows[1].conclusion, upper);
-        for (row, law) in rows.iter().zip(["lower", "upper", "identity"]) {
+        for (row, law) in rows.iter().zip(["lower", "upper"]) {
             assert_eq!(row.working, format!("floor {law}(n, d) from {label}"));
         }
+        assert_eq!(rows[2].working, "floor identity(n, d)");
     }
 }
 
@@ -108,19 +109,21 @@ fn floor_needs_sign_for_bounds_and_truncation_offers_only_identity_for_symbolic_
             .insert("nz".into(), different(local("d"), literal("0")));
         let rows = candidates(&obligation);
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].working, format!("{keyword} identity(n, d) from nz"));
+        assert_eq!(rows[0].working, format!("{keyword} identity(n, d)"));
         if c == Convention::Trunc {
             obligation
                 .instances
                 .push(instance(vec![binary("$int.lt", local("d"), literal("0"))]));
             let rows = candidates(&obligation);
             assert_eq!(rows.len(), 1);
-            assert_eq!(rows[0].working, "trunc identity(n, d) from @1");
+            assert_eq!(rows[0].working, "trunc identity(n, d)");
         }
-        for zero in ["0", "-0"] {
-            let term = application(c, true, literal("-17"), literal(zero));
-            assert!(candidates(&goal(equal(term, literal("0")))).is_empty());
-        }
+        let term = application(c, true, literal("-17"), literal("0"));
+        let rows = candidates(&goal(equal(term, literal("0"))));
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0].working, format!("{keyword} zero_quotient(-17, 0)"));
+        assert_eq!(rows[1].working, format!("{keyword} zero_remainder(-17, 0)"));
+        assert_eq!(rows[2].working, format!("{keyword} identity(-17, 0)"));
     }
 }
 
