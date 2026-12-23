@@ -1,6 +1,6 @@
 // These descriptions are projections of captures, separate from proof syntax.
 // Keep exact trees in the event data even when their descriptions are abbreviated.
-use crate::session::encode::source_term;
+use crate::{parser::mixed, session::encode::source_term};
 use serde_json::Value;
 
 mod scalar;
@@ -51,7 +51,7 @@ fn term_symbol(value: &Value) -> Option<String> {
 
 fn head(value: &Value, kind: u64) -> Option<String> {
     // An opaque solver symbol may collide with a source conversion.
-    if matches!(value.as_str(), Some("real" | "floor" | "is_integer")) {
+    if value.as_str().and_then(mixed::source).is_some() {
         return Some(value.to_string());
     }
     match kind {

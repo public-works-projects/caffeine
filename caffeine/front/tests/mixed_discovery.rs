@@ -44,25 +44,29 @@ fn checked_proposal(source: &str, expected: &str) -> String {
 #[test]
 fn direct_scalar_steps_replay_with_no_solver_evidence() {
     for (premises, conclusion, rule) in [
-        ("    working1: n < m", "real(m) > real(n)", "cast working1"),
-        ("    h: real(n) >= real(m + 1)", "m + 1 <= n", "cast h"),
-        ("    h: real(n) > -1.3", "n >= -1", "tighten h"),
-        ("    h: -2.0 > real(n)", "n <= -3", "tighten h"),
-        ("    h: not (real(n) <= -2.0)", "n >= -1", "tighten h"),
-        ("", "real(floor(x)) <= x", "floor_bounds"),
-        ("", "not (x >= real(floor(x) + 1))", "floor_bounds"),
         (
-            "    first: x < real(n + 1)\n    second: x >= real(n)",
-            "n = floor(x)",
+            "    working1: n < m",
+            "toReal(m) > toReal(n)",
+            "cast working1",
+        ),
+        ("    h: toReal(n) >= toReal(m + 1)", "m + 1 <= n", "cast h"),
+        ("    h: toReal(n) > -1.3", "n >= -1", "tighten h"),
+        ("    h: -2.0 > toReal(n)", "n <= -3", "tighten h"),
+        ("    h: not (toReal(n) <= -2.0)", "n >= -1", "tighten h"),
+        ("", "toReal(floorToInt(x)) <= x", "floor_bounds"),
+        ("", "not (x >= toReal(floorToInt(x) + 1))", "floor_bounds"),
+        (
+            "    first: x < toReal(n + 1)\n    second: x >= toReal(n)",
+            "n = floorToInt(x)",
             "floor_unique second first",
         ),
         (
-            "    lo: real(floor(x)) <= y\n    hi: y < real(floor(x) + 1)",
-            "floor(x) = floor(y)",
+            "    lo: toReal(floorToInt(x)) <= y\n    hi: y < toReal(floorToInt(x) + 1)",
+            "floorToInt(x) = floorToInt(y)",
             "floor_unique lo hi",
         ),
-        ("", "floor(-17/5) = -4", "norm"),
-        ("", "real(n + 1) = real(n) + 1.0", "norm"),
+        ("", "floorToInt(-17/5) = -4", "norm"),
+        ("", "toReal(n + 1) = toReal(n) + 1.0", "norm"),
     ] {
         let edit = checked_proposal(&problem(premises, conclusion), &format!("by {rule}"));
         if rule == "cast working1" {
@@ -73,7 +77,7 @@ fn direct_scalar_steps_replay_with_no_solver_evidence() {
 
 #[test]
 fn a_whole_earlier_use_has_its_written_slot_number() {
-    let source = "spec threshold(n: Int) { real(n) > -1.3 }
+    let source = "spec threshold(n: Int) { toReal(n) > -1.3 }
 postulate threshold
 spec example(n: Int) { n >= -1 }
 proof example {
@@ -88,26 +92,26 @@ proof example {
 #[test]
 fn mismatched_operands_and_endpoints_cannot_authorize_edits() {
     for (premises, conclusion) in [
-        ("    h: n <= m", "real(n) < real(m)"),
-        ("    h: real(n) > -1.3", "n >= 0"),
-        ("    h: real(n) > -1.3", "m >= -1"),
-        ("    h: real(n) > x", "n >= -1"),
+        ("    h: n <= m", "toReal(n) < toReal(m)"),
+        ("    h: toReal(n) > -1.3", "n >= 0"),
+        ("    h: toReal(n) > -1.3", "m >= -1"),
+        ("    h: toReal(n) > x", "n >= -1"),
         ("    h: x > -1.3", "n >= -1"),
-        ("", "real(floor(x)) < x"),
-        ("", "x < real(floor(y) + 1)"),
+        ("", "toReal(floorToInt(x)) < x"),
+        ("", "x < toReal(floorToInt(y) + 1)"),
         (
-            "    lo: real(n) <= x\n    hi: x <= real(n + 1)",
-            "floor(x) = n",
+            "    lo: toReal(n) <= x\n    hi: x <= toReal(n + 1)",
+            "floorToInt(x) = n",
         ),
         (
-            "    lo: real(n) <= x\n    hi: y < real(n + 1)",
-            "floor(x) = n",
+            "    lo: toReal(n) <= x\n    hi: y < toReal(n + 1)",
+            "floorToInt(x) = n",
         ),
         (
-            "    lo: real(n) <= x\n    hi: x < real(m + 1)",
-            "floor(x) = n",
+            "    lo: toReal(n) <= x\n    hi: x < toReal(m + 1)",
+            "floorToInt(x) = n",
         ),
-        ("", "floor(x + y) = floor(x) + floor(y)"),
+        ("", "floorToInt(x + y) = floorToInt(x) + floorToInt(y)"),
     ] {
         let source = problem(premises, conclusion);
         let reply = suggest(&source);

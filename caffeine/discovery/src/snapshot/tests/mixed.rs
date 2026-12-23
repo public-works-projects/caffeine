@@ -23,7 +23,9 @@ fn copies_nested_mixed_applications_at_their_native_ranks() {
     );
     let raw = json!([fact.clone()]);
     let text = run(raw.clone());
-    assert!(text.contains("is_integer(real(floor(x))) and real(floor(x)) = x and floor(x) = n"));
+    assert!(text.contains(
+        "isInt(toReal(floorToInt(x))) and toReal(floorToInt(x)) = x and floorToInt(x) = n"
+    ));
     let assertion =
         "(assert (and (is_int (to_real (to_int x))) (= (to_real (to_int x)) x) (= (to_int x) n)))";
     assert!(reopen(&text).unwrap().contains(assertion));
@@ -35,7 +37,7 @@ fn copies_nested_mixed_applications_at_their_native_ranks() {
     let typed = with_scheme(fact);
     let view = display_parametric(&typed).unwrap().unwrap();
     assert!(
-        view.contains("is_integer(real(floor((x: Real))))"),
+        view.contains("isInt(toReal(floorToInt((x: Real))))"),
         "{view}"
     );
     assert!(replay_parametric(&typed).unwrap().contains(assertion));
@@ -44,9 +46,9 @@ fn copies_nested_mixed_applications_at_their_native_ranks() {
 #[test]
 fn mixed_builtins_do_not_take_over_user_aliases() {
     for (surface, native, kind, input, output) in [
-        ("real", "to_real", 526, "Int", "Real"),
-        ("floor", "to_int", 527, "Real", "Int"),
-        ("is_integer", "is_int", 528, "Real", "Bool"),
+        ("toReal", "to_real", 526, "Int", "Real"),
+        ("floorToInt", "to_int", 527, "Real", "Int"),
+        ("isInt", "is_int", 528, "Real", "Bool"),
     ] {
         let x = node("x", input, vec![]);
         let alias = format!("$caffeine.user.{native}");
@@ -76,12 +78,25 @@ fn mixed_builtins_do_not_take_over_user_aliases() {
 
 #[test]
 fn opaque_solver_names_that_match_source_calls_are_escaped() {
-    for name in ["real", "floor", "is_integer"] {
+    for name in ["toReal", "floorToInt", "isInt"] {
         let authored = format!("constant {name}: Real\nspec {{\n    show false\n}}\n");
         assert!(reopen(&authored).is_err());
         let opaque = node(name, "Real", vec![]);
         let text = run(json!([logic("=", vec![opaque, node("x", "Real", vec![])])]));
         assert_eq!(aliases(&text).unwrap().len(), 1);
+        let smt = reopen(&text).unwrap();
+        assert!(smt.contains(&format!("(declare-fun {name} () Real)")));
+        assert!(smt.contains(&format!("(assert (= {name} x))")));
+    }
+}
+
+#[test]
+fn opaque_solver_names_with_former_source_spellings_need_no_alias() {
+    for name in ["real", "floor", "is_integer"] {
+        let opaque = node(name, "Real", vec![]);
+        let text = run(json!([logic("=", vec![opaque, node("x", "Real", vec![])])]));
+        assert!(text.contains(&format!("constant {name}: Real")), "{text}");
+        assert!(aliases(&text).unwrap().is_empty());
         let smt = reopen(&text).unwrap();
         assert!(smt.contains(&format!("(declare-fun {name} () Real)")));
         assert!(smt.contains(&format!("(assert (= {name} x))")));
@@ -118,18 +133,18 @@ fn rejects_wrong_kinds_arities_and_same_sort_cast_overloads() {
 #[test]
 fn reentry_rejects_wrong_source_ranks_and_native_shadowing() {
     for invalid in [
-        "real(1.0) = 1.0",
-        "floor(1) = 1",
-        "is_integer(1)",
-        "is_integer()",
-        "floor(1.0, 2.0) = 1",
+        "toReal(1.0) = 1.0",
+        "floorToInt(1) = 1",
+        "isInt(1)",
+        "isInt()",
+        "floorToInt(1.0, 2.0) = 1",
     ] {
         let input = format!("spec {{\n    {invalid}\n    show false\n}}\n");
         assert!(reopen(&input).is_err(), "{input}");
     }
     let binder = super::super::term_symbol("to_real");
     let input =
-        format!("spec {{\n    forall {binder}: Real. {binder} = real(1)\n    show false\n}}\n");
+        format!("spec {{\n    forall {binder}: Real. {binder} = toReal(1)\n    show false\n}}\n");
     assert!(
         reopen(&input)
             .unwrap_err()

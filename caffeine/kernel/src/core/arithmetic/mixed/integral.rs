@@ -13,7 +13,7 @@ pub(super) fn check(work: &mut Budget, target: &Term, fact: Option<&Term>) -> Re
         follows(target, fact)
     } else {
         let (x, positive) =
-            predicate(target).ok_or_else(|| invalid("expected is_integer or its negation"))?;
+            predicate(target).ok_or_else(|| invalid("expected isInt or its negation"))?;
         if embedded(x).is_some() {
             positive
         } else if matches!(x.kind(), Kind::App(head, args)
