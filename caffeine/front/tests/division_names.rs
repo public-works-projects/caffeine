@@ -157,7 +157,10 @@ fn observations_distinguish_a_user_application_from_native_infix() {
         ..Observation::default()
     };
     let report = describe_observation(&observation).unwrap();
-    assert_eq!(report["typed_events"][0]["data"], record);
+    let data = &report["typed_events"][0]["data"];
+    assert_eq!(data["terms"], record["terms"]);
+    assert_eq!(data["before_text"], "(3 mod 3)");
+    assert_eq!(data["after_text"], "mod(3, 3)");
     assert_eq!(
         report["observations"][0],
         "Integer rewrite · (3 mod 3) → mod(3, 3)"

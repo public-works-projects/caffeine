@@ -59,6 +59,7 @@ pub(super) fn read_file(parser: &mut Parser<'_>) -> Result<(), Error> {
         }
     }
     specs.finish(parser)?;
+    parser.document.source_index.index_uses(&parser.tokens);
     parser.document.slots.sort_by_key(|slot| slot.insert);
     Ok(())
 }
@@ -218,14 +219,16 @@ impl Parser<'_> {
         requires: &mut Vec<(String, Expr)>,
     ) -> Result<Expr, Error> {
         if self.at(Kind::Word("show")) {
-            let indent = self.bump().indent;
-            let goal = self.expr(indent)?;
-            self.statement_break(indent)?;
+            let start = self.bump();
+            let goal = self.expr(start.indent)?;
+            self.statement_break(start.indent)?;
+            let span = start.start..self.last_end();
+            self.document.source_index.add_goal(theorem, span);
             return Ok(goal);
         }
         if requires.len() == 1 && requires[0].0 == "$fact.0" {
             let (label, goal) = requires.pop().expect("one statement");
-            self.document.source_index.remove_premise(theorem, &label);
+            self.document.source_index.promote_goal(theorem, &label);
             return Ok(goal);
         }
         Err(self.expected("one statement or `show` after the spec premises"))

@@ -85,7 +85,10 @@ pub(super) fn typed_events(events: &[String]) -> Vec<Value> {
         .iter()
         .enumerate()
         .filter_map(|(index, raw)| {
-            let (kind, data) = typed_event(raw)?;
+            let (kind, mut data) = typed_event(raw)?;
+            if kind == "arithmetic" {
+                typed::display_fields(&mut data);
+            }
             Some(json!({"index": index, "kind": kind, "data": data}))
         })
         .collect()

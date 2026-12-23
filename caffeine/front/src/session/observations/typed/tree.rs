@@ -292,6 +292,21 @@ fn arithmetic_at(node: &Value, depth: usize) -> Option<String> {
                 .take(ITEMS)
                 .map(render)
                 .collect::<Option<Vec<_>>>()?;
+            if args.len() <= ITEMS
+                && matches!((name.as_str(), kind), ("+", 518) | ("*", 521))
+                && (ty == "Int" || ty == "Real")
+                && args.iter().all(|arg| arg.get(3) == Some(ty))
+            {
+                // Match the source polynomial printer's variable order while
+                // preserving coefficients, grouping and repeated operands.
+                let mut positions = (0..args.len()).collect::<Vec<_>>();
+                positions
+                    .sort_by_cached_key(|&i| order_key(&args[i], &operands[i], kind, depth - 1));
+                operands = positions
+                    .into_iter()
+                    .map(|i| std::mem::take(&mut operands[i]))
+                    .collect();
+            }
             if args.len() > ITEMS {
                 operands.push("…".into());
             }
@@ -299,4 +314,33 @@ fn arithmetic_at(node: &Value, depth: usize) -> Option<String> {
         }
         _ => Some(format!("{name}({})", items(args.iter().map(render))?)),
     }
+}
+
+fn order_key(node: &Value, text: &str, operation: u64, depth: usize) -> (bool, String, String) {
+    let constant = node[2] == 512;
+    let key = if operation == 518 && node[2] == 521 && node[1] == "*" {
+        node[4]
+            .as_array()
+            .filter(|args| args.len() <= ITEMS)
+            .and_then(|args| {
+                let mut factors = args
+                    .iter()
+                    .filter(|a| a[2] != 512)
+                    .map(|a| arithmetic_at(a, depth.checked_sub(1)?))
+                    .collect::<Option<Vec<_>>>()?;
+                factors.sort();
+                Some(factors.join(" * "))
+            })
+    } else {
+        None
+    };
+    (
+        if operation == 518 {
+            constant
+        } else {
+            !constant
+        },
+        key.unwrap_or_else(|| text.into()),
+        text.into(),
+    )
 }

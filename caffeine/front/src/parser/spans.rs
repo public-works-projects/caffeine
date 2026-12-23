@@ -6,7 +6,7 @@
 use caffeine_kernel::syntax::Pos;
 use std::{collections::BTreeMap, ops::Range};
 
-use super::{Parser, offers::SearchHistory};
+use super::{Parser, Token, offers::SearchHistory};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct SourcePoint {
@@ -30,8 +30,10 @@ pub(super) struct SourceIndex {
     proofs: Vec<(String, ScopeSpans)>,
     by_name: BTreeMap<String, usize>,
     premises: BTreeMap<String, BTreeMap<String, Range<usize>>>,
+    goals: BTreeMap<String, Range<usize>>,
     parameters: BTreeMap<String, Vec<Range<usize>>>,
     uses: BTreeMap<usize, UseSite>,
+    use_positions: BTreeMap<(usize, usize), usize>,
     continuation_bytes: Vec<usize>,
 }
 
@@ -93,10 +95,14 @@ impl SourceIndex {
             .or_insert(span);
     }
 
-    pub fn remove_premise(&mut self, theorem: &str, label: &str) {
-        if let Some(premises) = self.premises.get_mut(theorem) {
-            premises.remove(label);
+    pub fn promote_goal(&mut self, theorem: &str, label: &str) {
+        if let Some(span) = self.premises.get_mut(theorem).and_then(|p| p.remove(label)) {
+            self.add_goal(theorem, span);
         }
+    }
+
+    pub fn add_goal(&mut self, theorem: &str, span: Range<usize>) {
+        self.goals.insert(theorem.to_owned(), span);
     }
 
     pub fn premise(&self, theorem: &str, label: &str) -> Option<Range<usize>> {
@@ -127,6 +133,18 @@ impl SourceIndex {
     pub fn use_site(&self, start: usize) -> Option<(&str, &[Range<usize>])> {
         let site = self.uses.get(&start)?;
         Some((&site.head, &site.args))
+    }
+
+    pub fn index_uses(&mut self, tokens: &[Token<'_>]) {
+        if self.uses.is_empty() {
+            return;
+        }
+        for token in tokens {
+            if self.uses.contains_key(&token.start) {
+                self.use_positions
+                    .insert((token.pos.line, token.pos.column), token.start);
+            }
+        }
     }
 
     pub fn scope(&self, theorem: &str, path: &[usize]) -> Option<&ScopeSpans> {
@@ -216,6 +234,36 @@ impl ScopeSpans {
 }
 
 impl super::Document {
+    pub(crate) fn goal_span(&self, theorem: &str) -> Option<Range<usize>> {
+        self.source_index.goals.get(theorem).cloned()
+    }
+
+    pub(crate) fn checkpoint_span(
+        &self,
+        theorem: &str,
+        case: Option<&str>,
+        check: usize,
+    ) -> Option<Range<usize>> {
+        self.slots
+            .iter()
+            .find(|slot| {
+                slot.theorem == theorem && slot.case.as_deref() == case && slot.check == Some(check)
+            })
+            .map(|slot| slot.body_start..slot.body_end)
+    }
+
+    pub(crate) fn use_span(&self, pos: Pos) -> Option<Range<usize>> {
+        let start = *self
+            .source_index
+            .use_positions
+            .get(&(pos.line, pos.column))?;
+        // A use of a defined function elaborates to its equation name.
+        // The exact authored use token identifies either spelling.
+        self.use_site(start)?;
+        let span = self.point_at(start)?.span;
+        (span.start == start && !span.is_empty()).then_some(span)
+    }
+
     /// Only the kernel decides which names are visible. Associate its locals
     /// with the authored binders on this path, including successful use lines.
     pub(crate) fn binding_spans<'s>(

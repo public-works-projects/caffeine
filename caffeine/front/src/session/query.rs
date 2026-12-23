@@ -17,6 +17,18 @@ use caffeine_kernel::{
 };
 use std::collections::BTreeSet;
 use std::fmt::Write;
+use std::ops::Range;
+
+struct Origin {
+    label: String,
+    span: Option<Range<usize>>,
+}
+
+impl From<String> for Origin {
+    fn from(label: String) -> Self {
+        Self { label, span: None }
+    }
+}
 
 #[derive(Default)]
 pub struct Query {
@@ -29,6 +41,8 @@ pub struct Query {
     /// One reason per declaration in the displayed Caffeine preamble.
     pub declaration_origins: Vec<String>,
     pub origins: Vec<String>,
+    /// Assertion-aligned spans in the parsed document's coordinates.
+    pub(super) origin_spans: Vec<Option<Range<usize>>>,
     pub warnings: Vec<String>,
     definitions: BTreeSet<String>,
     uses_definition: bool,
@@ -51,7 +65,7 @@ impl Query {
     }
     fn assert(
         &mut self,
-        origin: String,
+        origin: impl Into<Origin>,
         name: &str,
         src: &[Param],
         patterns: &Prepared<'_>,
@@ -64,21 +78,22 @@ impl Query {
 
     fn assertion(
         &mut self,
-        origin: String,
+        origin: impl Into<Origin>,
         name: &str,
         src: &[Param],
         patterns: &Prepared<'_>,
         expr: &Expr,
         sorts: Option<(&SortNames, &SortNames)>,
     ) -> Result<String, String> {
-        let (formula, display) = self.encode_assertion(origin, name, src, patterns, expr, sorts)?;
+        let (formula, display) =
+            self.encode_assertion(origin.into(), name, src, patterns, expr, sorts)?;
         writeln!(self.script, "(assert {formula})").unwrap();
         Ok(display)
     }
 
     fn encode_assertion(
         &mut self,
-        origin: String,
+        origin: Origin,
         name: &str,
         src: &[Param],
         patterns: &Prepared<'_>,
@@ -109,10 +124,11 @@ impl Query {
             sender
                 .aliases
                 .into_iter()
-                .map(|alias| format!("{origin} · {alias}")),
+                .map(|alias| format!("{} · {alias}", origin.label)),
         );
         self.uses_definition |= sender.uses_definition;
-        self.origins.push(origin);
+        self.origins.push(origin.label);
+        self.origin_spans.push(origin.span);
         Ok((formula, display))
     }
 }
@@ -172,6 +188,7 @@ pub(super) fn prepare(
             .enumerate()
             .map(|(i, _)| format!("Copied assertion {}", i + 1))
             .collect();
+        q.origin_spans.resize(q.origins.len(), None);
         if doc
             .annotations
             .iter()
@@ -219,7 +236,7 @@ fn ordinary(doc: &Document, goal: &Obligation, mut q: Query) -> Result<Query, St
     q.locals(goal, &scope.order);
     let display = q.open_display(doc, goal, &selection.offered)?;
     q.offered(doc, goal, &selection.offered)?;
-    q.instances(goal)?;
+    q.instances(doc, goal)?;
     q.hypotheses(doc, goal, requires, scope)?;
     let source = if goal.check.is_some() {
         vec![]
@@ -227,7 +244,13 @@ fn ordinary(doc: &Document, goal: &Obligation, mut q: Query) -> Result<Query, St
         align_binders(binders(source_goal), &goal.goal)
     };
     let (smt, shown) = q.encode_assertion(
-        "Negated goal".into(),
+        Origin {
+            label: "Negated goal".into(),
+            span: match goal.check {
+                Some(check) => doc.checkpoint_span(&goal.theorem, goal.case.as_deref(), check),
+                None => doc.goal_span(&goal.theorem),
+            },
+        },
         "",
         &source,
         &Prepared::default(),

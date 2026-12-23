@@ -207,7 +207,10 @@ if __name__ == "__main__":
     signed, = inspect(example("signed_divisor"))["cases"]
     assert signed["solver_result"]["answer"] == "unsat"
     check_copies(signed)
-    preprocessing_examples({**guided(), "euclidean": euclidean(), "signed_divisor": {"Direct": signed}})
+    watched, = inspect(example("derived_bound"))["cases"]
+    assert watched["solver_result"]["answer"] == "sat"
+    check_copies(watched)
+    preprocessing_examples({**guided(), "derived_bound": {"Direct":watched}, "euclidean": euclidean(), "signed_divisor": {"Direct": signed}})
     division_names_and_zero()
     generated_symbols()
-    print("Copy checks passed for fifteen example queries, five division controls and two generated-symbol cases")
+    print("Copy checks passed for sixteen example queries, five division controls and two generated-symbol cases")
