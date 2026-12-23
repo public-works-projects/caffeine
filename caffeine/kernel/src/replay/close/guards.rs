@@ -3,9 +3,10 @@
 //! Neither a source position nor a caller-supplied assumption selects
 //! the proof obligation. Even an omitted else has a negative obligation.
 use super::{Context, Evidence, Instance, Leaf, Open, Replay, Result, Term};
-use crate::syntax::{
-    ArithmeticStep, BranchTest, Comparison, Expr, GuardArm, Pos, Proof, ProofKind, ProofLine, Use,
-};
+use crate::core::Locals;
+use crate::syntax::{ArithmeticStep, BranchTest, GuardArm, Proof, ProofKind, ProofLine, Use};
+
+mod matching;
 
 pub(super) struct Start<'p> {
     replay: Replay<'p, 'p>,
@@ -87,9 +88,12 @@ pub(super) struct Arm<'p> {
     pub name: String,
     pub source: &'p GuardArm,
     pub guards: Vec<Term>,
+    pub fields: Locals,
+    /// Checked theorem used to derive an additional guard.
+    pub dependency: Option<String>,
 }
 
-pub(super) fn resolve<'p>(cx: &Context<'_>, proof: &'p Proof) -> Result<Vec<Arm<'p>>> {
+pub(super) fn resolve<'p>(start: &Replay<'_, '_>, proof: &'p Proof) -> Result<Vec<Arm<'p>>> {
     let ProofKind::Guarded { test, arms, .. } = &proof.kind else {
         return Err(proof.pos.error("expected a statement split"));
     };
@@ -99,8 +103,8 @@ pub(super) fn resolve<'p>(cx: &Context<'_>, proof: &'p Proof) -> Result<Vec<Arm<
     let tests = match test {
         BranchTest::If(expr) => std::slice::from_ref(expr),
         BranchTest::Cases(tests) => tests.as_slice(),
-        BranchTest::Compare { left, right, order } => {
-            return comparison(cx, proof.pos, left, right, order, arms, &mut remaining);
+        BranchTest::Match { value, patterns } => {
+            return matching::resolve(start, proof.pos, value, patterns, arms, &mut remaining);
         }
     };
     if tests.is_empty() || arms.len() != tests.len() + 1 {
@@ -118,6 +122,7 @@ pub(super) fn resolve<'p>(cx: &Context<'_>, proof: &'p Proof) -> Result<Vec<Arm<
     }
     let mut missed = Vec::new();
     let mut result = Vec::with_capacity(arms.len());
+    let cx = &start.scope;
     // R-TERM-04, Ordered.lean Arms.compile. At iteration i, missed
     // contains exactly the negations of tests 0..i in the prefix scope.
     for (i, source) in arms.iter().enumerate() {
@@ -129,67 +134,28 @@ pub(super) fn resolve<'p>(cx: &Context<'_>, proof: &'p Proof) -> Result<Vec<Arm<
             guards.push(condition);
         }
         let name = test.arm_name(i).expect("validated guard count");
-        result.push(arm(name, source, guards, &mut remaining)?);
+        let arm = Arm {
+            name,
+            source,
+            guards,
+            fields: Locals::new(),
+            dependency: None,
+        };
+        result.push(arm.bounded(&mut remaining)?);
     }
     Ok(result)
 }
 
-fn arm<'p>(
-    name: String,
-    source: &'p GuardArm,
-    guards: Vec<Term>,
-    remaining: &mut usize,
-) -> Result<Arm<'p>> {
-    if !guards.iter().all(|t| t.fits(0, remaining)) {
-        return Err(source
-            .pos
-            .error("combined branch guard size limit exceeded"));
+impl Arm<'_> {
+    fn bounded(self, remaining: &mut usize) -> Result<Self> {
+        if !self.guards.iter().all(|t| t.fits(0, remaining)) {
+            return Err(self
+                .source
+                .pos
+                .error("combined branch guard size limit exceeded"));
+        }
+        Ok(self)
     }
-    Ok(Arm {
-        name,
-        source,
-        guards,
-    })
-}
-
-// R-TERM-04 TERM-COMPARE, Ordered.lean equal_case. Split on a < b,
-// then b < a. If neither holds, integer antisymmetry gives a = b.
-// Each branch sees only its own positive fact, regardless of position.
-fn comparison<'p>(
-    cx: &Context<'_>,
-    pos: Pos,
-    left: &Expr,
-    right: &Expr,
-    order: &[Comparison],
-    arms: &'p [GuardArm],
-    remaining: &mut usize,
-) -> Result<Vec<Arm<'p>>> {
-    use Comparison::*;
-    if arms.len() != 3
-        || order.len() != 3
-        || ![Less, Equal, Greater].iter().all(|t| order.contains(t))
-    {
-        return Err(pos.error("comparison requires Less, Equal and Greater exactly once each"));
-    }
-    let env = &cx.theory.env;
-    let a = env.lower(left, &cx.locals, pos)?;
-    let b = env.lower(right, &cx.locals, pos)?;
-    // The reserved rank checks both operand sorts before building equality.
-    let less = env.int_less(a.clone(), b.clone(), pos)?;
-    let greater = env.int_less(b.clone(), a.clone(), pos)?;
-    let equal = Term::eq(a, b);
-    order
-        .iter()
-        .zip(arms)
-        .map(|(tag, source)| {
-            let fact = match tag {
-                Less => &less,
-                Equal => &equal,
-                Greater => &greater,
-            };
-            arm(tag.name().into(), source, vec![fact.clone()], remaining)
-        })
-        .collect()
 }
 
 impl Context<'_> {
@@ -219,13 +185,11 @@ impl Context<'_> {
             };
             return visit(self, None, leaf, goal, log);
         }
-        let arms = resolve(&start.replay.scope, proof)?;
+        let arms = resolve(&start.replay, proof)?;
         for arm in arms {
             let source = arm.source;
             let mut leaf = Leaf::new(&source.proof, close.then_some(source.pos))?;
-            let replay = start
-                .replay
-                .branch(leaf.lines, &arm.name, &arm.guards, source.pos)?;
+            let replay = start.replay.branch(leaf.lines, &arm)?;
             let context = replay.scope.clone();
             leaf.start = Some(Box::new(Start {
                 replay,

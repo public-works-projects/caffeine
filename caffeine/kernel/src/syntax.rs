@@ -115,28 +115,11 @@ pub enum BranchTest {
     If(Expr),
     /// One expression per tested arm. The last arm is the default.
     Cases(Vec<Expr>),
-    Compare {
-        left: Box<Expr>,
-        right: Box<Expr>,
-        order: Vec<Comparison>,
+    Match {
+        value: Box<Expr>,
+        /// Constructor names and fresh fields in the order of the proof arms.
+        patterns: Vec<(String, Vec<String>)>,
     },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Comparison {
-    Less,
-    Equal,
-    Greater,
-}
-
-impl Comparison {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Less => "Less",
-            Self::Equal => "Equal",
-            Self::Greater => "Greater",
-        }
-    }
 }
 
 impl BranchTest {
@@ -154,7 +137,7 @@ impl BranchTest {
             Self::Cases(tests) if index < tests.len() => Some(Self::case_name(index)),
             Self::Cases(tests) if index == tests.len() => Some("_".into()),
             Self::Cases(_) => None,
-            Self::Compare { order, .. } => order.get(index).map(|tag| tag.name().into()),
+            Self::Match { patterns, .. } => patterns.get(index).map(|(name, _)| name.clone()),
         }
     }
 }
