@@ -98,6 +98,16 @@ fn symbol(name: &str) -> String {
     serde_json::to_string(name).expect("serializing a string")
 }
 
+fn term_symbol(name: &str) -> String {
+    if let Some(surface) = super::division::surface_alias(name) {
+        return surface.into();
+    }
+    if super::division::head(name).is_some() {
+        return serde_json::to_string(name).expect("serializing a string");
+    }
+    symbol(name)
+}
+
 fn append(output: &mut String, text: &str) -> Result<(), String> {
     if output.len() + text.len() > LIMIT {
         return Err("parametric snapshot display exceeds the observation limit".into());

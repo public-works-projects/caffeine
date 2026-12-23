@@ -3,6 +3,7 @@ mod aliases;
 mod capture;
 mod datatypes;
 mod declarations;
+mod division;
 mod parametric;
 pub use parametric::display as display_parametric;
 mod parse;
@@ -123,6 +124,20 @@ fn source_symbol(symbol: &str) -> String {
     {
         return symbol.into();
     }
+    escaped_symbol(symbol)
+}
+
+fn term_symbol(symbol: &str) -> String {
+    if let Some(surface) = division::surface_alias(symbol) {
+        return surface.into();
+    }
+    if division::head(symbol).is_some() {
+        return escaped_symbol(symbol);
+    }
+    source_symbol(symbol)
+}
+
+fn escaped_symbol(symbol: &str) -> String {
     use std::fmt::Write;
     let mut alias = ALIAS_PREFIX.to_owned();
     for byte in symbol.as_bytes() {
@@ -132,6 +147,17 @@ fn source_symbol(symbol: &str) -> String {
 }
 
 fn original_symbol(surface: &str) -> Result<String, String> {
+    decode_symbol(surface, source_symbol)
+}
+
+fn original_term_symbol(surface: &str) -> Result<String, String> {
+    if let Some(raw) = division::solver_alias(surface) {
+        return Ok(raw.into());
+    }
+    decode_symbol(surface, term_symbol)
+}
+
+fn decode_symbol(surface: &str, canonical: fn(&str) -> String) -> Result<String, String> {
     let Some(hex) = surface.strip_prefix(ALIAS_PREFIX) else {
         return Ok(surface.into());
     };
@@ -142,7 +168,7 @@ fn original_symbol(surface: &str) -> Result<String, String> {
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| "invalid snapshot symbol alias")?;
     let decoded = String::from_utf8(decoded).map_err(|_| "invalid snapshot symbol alias")?;
-    if !remainder.is_empty() || source_symbol(&decoded) != surface {
+    if !remainder.is_empty() || canonical(&decoded) != surface {
         return Err("noncanonical snapshot symbol alias".into());
     }
     Ok(decoded)

@@ -325,6 +325,7 @@ pub(super) fn logical_rank(symbol: &str, inputs: &[String], output: &str) -> Res
         ("ite", [g, a, b]) => g == "Bool" && a == b && a == output,
         ("=" | "ite", _) => false,
         ("+" | "*", _) => inputs.len() >= 2 && arithmetic("Int"),
+        ("div" | "mod", _) => inputs.len() == 2 && arithmetic("Int"),
         ("<" | "<=" | ">" | ">=", _) => inputs.len() == 2 && arithmetic("Bool"),
         (n, _) if integer(n) => output == "Int" && inputs.is_empty(),
         _ => return Ok(false),

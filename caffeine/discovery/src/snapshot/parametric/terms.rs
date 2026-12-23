@@ -8,9 +8,9 @@ use super::{
     },
     name,
     sorts::{Sort, Sorts},
-    symbol,
+    symbol, term_symbol,
 };
-use crate::snapshot::declarations::logical_rank;
+use crate::snapshot::{declarations::logical_rank, division};
 use caffeine_evidence::LIMIT;
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -171,6 +171,7 @@ fn logical<'a>(
     args: &[String],
     result: Sort<'a>,
 ) -> Result<Term<'a>, String> {
+    division::captured(head, kind)?;
     let inputs = inputs.iter().map(ToString::to_string).collect::<Vec<_>>();
     if !logical_rank(head, &inputs, &result.to_string())? {
         return Err(format!(
