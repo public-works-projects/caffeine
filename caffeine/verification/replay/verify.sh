@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # From caffeine: nix develop --no-write-lock-file ./verification/replay -c ./verification/replay/verify.sh
-# Proves the row operations called by replay. Map resolution and surrounding state transitions
-# are checked by the Rust tests and are outside the extracted Lean contracts.
+# Proves leaf operations called by arithmetic replay and ground propagation.
+# The Rust gate exercises callers. Map resolution, whole-clause construction,
+# and the outer propagation and search loops are outside the Lean contracts.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -34,7 +35,10 @@ for target in "${targets[@]}"; do
     mkdir -p "$translation"
     export CARGO_TARGET_DIR="$translation/build"
     "$kit/charon" cargo --preset=aeneas --sysroot=default --targets "$target" \
-        --start-from-attribute=caffeine_verify::row --dest-file "$translation/kernel.llbc" -- \
+        --start-from-attribute=caffeine_verify::row \
+        --start-from 'caffeine_kernel::core::ground::search::inspect' \
+        --start-from 'caffeine_kernel::core::ground::search::assign_unit' \
+        --dest-file "$translation/kernel.llbc" -- \
         --locked --offline
     "$kit/aeneas" -backend lean -loops-to-rec -split-files -warnings-as-errors -no-progress-bar \
         -dest "$translation/Kernel" "$translation/kernel.llbc"
@@ -51,18 +55,48 @@ for target in "${targets[@]:1}"; do
         cmp "Kernel/$module.lean" "$work/$target/Kernel/$module.lean"
     done
 done
-cp "$here/Rows.lean" .
+proofs=(Rows GroundInspect GroundSound GroundPropagation)
+for module in "${proofs[@]}"; do
+    cp "$here/$module.lean" .
+done
 export LEAN_PATH="$PWD:$LEAN_PATH"
 for module in Kernel/Types Kernel/Funs; do
     "$lean_exe" -DwarningAsError=true -o "$module.olean" "$module.lean"
 done
-"$lean_exe" -DwarningAsError=true Rows.lean | tee actual.audit
+for module in "${proofs[@]}"; do
+    "$lean_exe" -DwarningAsError=true -o "$module.olean" "$module.lean"
+done | tee actual.audit
 cat > expected.audit <<'EXPECTED'
 'Caffeine.ReplayRows.classification' depends on axioms: [propext, Quot.sound]
 'Caffeine.ReplayRows.retire_exact' depends on axioms: [propext, Quot.sound]
 'Caffeine.ReplayRows.retire_then_classify' depends on axioms: [propext, Classical.choice, Quot.sound]
 'Caffeine.ReplayRows.lookup_exact' depends on axioms: [propext, Quot.sound]
 'Caffeine.ReplayRows.retire_then_lookup' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Caffeine.GroundReplay.inspect_refines' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Caffeine.GroundReplay.classify_sound' depends on axioms: [propext, Quot.sound]
+'Caffeine.GroundReplay.inspect_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Caffeine.GroundReplay.write_preserves_extensions' depends on axioms: [propext, Classical.choice]
+'Caffeine.GroundReplay.assign_inspected_unit' depends on axioms: [propext, Classical.choice, Quot.sound]
 EXPECTED
 diff -u expected.audit actual.audit
-echo 'Verified 5 replay row contracts on native and both Wasm extraction targets'
+echo 'Verified 5 replay row and 5 ground propagation contracts on native and both Wasm extraction targets'
+
+cd "$work/source/kernel"
+cp "$workspace/kernel/src/lib.rs" src/lib.rs
+cp "$workspace/kernel/$rows" "$rows"
+export CARGO_TARGET_DIR="$work/rust-tests"
+cargo test --locked --offline -p caffeine-kernel
+
+# A return of Unit on (p or q) with both variables unset would add an
+# unjustified assignment. Exercise the actual production branch in the copy.
+search=src/core/ground/search.rs
+test "$(grep -Fc 'Some(_) => return Clause::NoAction,' "$search")" -eq 1
+sed -i 's/Some(_) => return Clause::NoAction,/Some(_) => (),/' "$search"
+control=two_unset_literals_and_budget_exhaustion_are_not_conflicts
+if cargo test --locked --offline -p caffeine-kernel "$control" > "$work/mutation.log" 2>&1; then
+    echo 'Expected the weakened search to fail the two-unset-literals control' >&2
+    exit 1
+fi
+grep -F 'assertion failed: matches!(inspect(&problem.clauses[0], &assignment), Clause::NoAction)' \
+    "$work/mutation.log"
+echo 'Ground propagation mutation rejected at the expected assertion'
