@@ -6,13 +6,15 @@
 //! number of times here, and the result is drawn at exactly its own size in
 //! device pixels.
 //!
-//! `Kind::file` is the one place that says which drawing stands for what.
+//! `Kind::file` is the one place that says which drawing stands for what,
+//! and `Kind::drawing` which kinds have a second drawing laid over theirs.
+//! The two are put together here, pixel on pixel, and no file is changed.
 //! The files and their licences are in `ui/assets/icons`.
 
 use std::{cell::RefCell, collections::HashMap, sync::Arc};
 
 use gpui_kit::{component::tooltip::Tooltip, prelude::*, *};
-use image::{Frame, ImageFormat, RgbaImage};
+use image::{Frame, ImageFormat, RgbaImage, imageops};
 
 /// The side of every icon, in the pixels it was drawn in.
 const SIDE: u32 = 16;
@@ -32,9 +34,12 @@ pub enum Kind {
     /// A call that has to come out smaller.
     Decrease,
     Allowed,
-    Spec,
-    Postulate,
+    /// The states of a proof: finished, begun and still open, and not
+    /// begun at all.
+    Proved,
+    Unfinished,
     Todo,
+    Postulate,
     Checked,
     Open,
     Rejected,
@@ -53,29 +58,62 @@ macro_rules! file {
     };
 }
 
+/// A drawing laid over another, and how far right and down it is moved.
+type Over = (&'static [u8], (i64, i64));
+
+/// How a kind is drawn: a file, what is laid over it, and whether the
+/// colours of the file are inverted.
+struct Drawing {
+    base: &'static [u8],
+    over: Option<Over>,
+    inverted: bool,
+}
+
 impl Kind {
-    /// The drawing for the kind.
+    /// The drawing for the kind, and for some a second drawing laid over
+    /// it, moved by whole pixels right and down from where its author
+    /// placed it in the square.
+    ///
+    /// A drawing made in black for a light ground is shown with its
+    /// colours inverted, and only its colours: what is see-through stays
+    /// as see-through as it was.
+    fn drawing(self) -> Drawing {
+        let over: Option<Over> = match self {
+            // In the middle the tick hides the seal; here it sits on the
+            // lower right corner.
+            Self::Proved => Some((file!("fugue", "tick-small"), (4, 4))),
+            _ => None,
+        };
+        Drawing {
+            base: self.file(),
+            over,
+            inverted: matches!(self, Self::Arithmetic),
+        }
+    }
+
+    /// The one place that says which drawing stands for what.
     fn file(self) -> &'static [u8] {
         match self {
             Self::Premise => file!("sharpdevelop", "Icons.16x16.Parameter"),
             Self::Induction => file!("fugue", "arrow-repeat"),
             Self::Use => file!("sharpdevelop", "Icons.16x16.Reference"),
-            Self::Arithmetic => file!("fugue", "calculator"),
+            Self::Arithmetic => file!("fugue", "edit-mathematics"),
             Self::Statement => file!("fugue", "tick-small"),
             Self::Guard => file!("fugue", "arrow-split"),
             Self::Goal | Self::StatementGoal => file!("fugue", "target"),
-            Self::Decrease => file!("fugue", "hourglass"),
+            Self::Decrease => file!("fugue", "counter"),
             Self::Allowed => file!("fugue", "book-open-text"),
-            Self::Spec => file!("sharpdevelop", "Icons.16x16.Interface"),
-            Self::Postulate => file!("fugue", "anchor"),
-            Self::Todo => file!("fugue", "sticky-note-pin"),
-            Self::Checked => file!("fugue", "tick"),
+            Self::Proved => file!("fugue", "certificate"),
+            Self::Unfinished => file!("fugue", "sticky-note--pencil"),
+            Self::Todo => file!("fugue", "sticky-note"),
+            Self::Postulate => file!("fugue", "church"),
+            Self::Checked => file!("fugue", "tick-circle"),
             Self::Open => file!("fugue", "status-offline"),
-            Self::Rejected => file!("fugue", "cross"),
-            Self::Unknown => file!("fugue", "question"),
-            Self::Example => file!("fugue", "document"),
-            Self::ByCaffeine => file!("fugue", "wrench"),
-            Self::BySolver => file!("fugue", "gear"),
+            Self::Rejected => file!("fugue", "cross-circle"),
+            Self::Unknown => file!("fugue", "balloon-smiley-sad"),
+            Self::Example => file!("fugue", "chalkboard-text"),
+            Self::ByCaffeine => file!("fugue", "cup"),
+            Self::BySolver => file!("fugue", "flask"),
         }
     }
 
@@ -92,9 +130,10 @@ impl Kind {
             Self::StatementGoal => "statement to check",
             Self::Decrease => "decrease a recursive use needs",
             Self::Allowed => "allowed spec",
-            Self::Spec => "spec",
+            Self::Proved => "proof finished",
+            Self::Unfinished => "proof unfinished",
+            Self::Todo => "proof not started (todo)",
             Self::Postulate => "postulate",
-            Self::Todo => "todo",
             Self::Checked => "checked",
             Self::Open => "open",
             Self::Rejected => "rejected",
@@ -140,8 +179,25 @@ fn drawn(kind: Kind, factor: u32) -> Option<Arc<RenderImage>> {
     if let Some(image) = DRAWN.with_borrow(|drawn| drawn.get(&(kind, factor)).cloned()) {
         return Some(image);
     }
-    let source = image::load_from_memory_with_format(kind.file(), ImageFormat::Png).ok()?;
-    let source = source.into_rgba8();
+    let read = |file| {
+        Some(
+            image::load_from_memory_with_format(file, ImageFormat::Png)
+                .ok()?
+                .into_rgba8(),
+        )
+    };
+    let drawing = kind.drawing();
+    let mut source = read(drawing.base)?;
+    if drawing.inverted {
+        for pixel in source.pixels_mut() {
+            for colour in &mut pixel.0[..3] {
+                *colour = 255 - *colour;
+            }
+        }
+    }
+    if let Some((over, (right, down))) = drawing.over {
+        imageops::overlay(&mut source, &read(over)?, right, down);
+    }
     let mut scaled =
         RgbaImage::from_fn(source.width() * factor, source.height() * factor, |x, y| {
             *source.get_pixel(x / factor, y / factor)

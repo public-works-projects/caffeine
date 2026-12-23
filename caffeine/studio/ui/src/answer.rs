@@ -179,6 +179,8 @@ impl Render for AnswerEditor {
         let answered = document.answered();
         let mut notes: Notes = waiting(document.state()).into_iter().collect();
         let mut headline = None;
+        // The spec whose proof was begun and is still open.
+        let mut unfinished = None;
         // After the headline and the open arms: the area is short and the
         // message is long.
         let mut after = Notes::new();
@@ -198,9 +200,15 @@ impl Render for AnswerEditor {
                     .text_color(color)
                     .child(line),
             );
+            let open = (answered.reply.error.as_ref()).filter(|_| answered.reply.is_open());
+            unfinished = open.and_then(|error| error.theorem.clone());
             after.extend(message.map(|message| (message, Tone::Plain)));
             warnings(answered.reply, &mut after);
         }
+        let unfinished = unfinished.map(|spec: String| {
+            (row(1, Kind::Unfinished, window).px_2())
+                .child(format!("spec {spec} · proof unfinished"))
+        });
         let (mono, dim) = (
             cx.theme().mono_font_family.clone(),
             cx.theme().muted_foreground,
@@ -221,7 +229,8 @@ impl Render for AnswerEditor {
                 .map(|(at, (kind, rests))| {
                     row(at, kind, window).gap_x_1().text_color(dim).child(rests)
                 });
-            row(at, Kind::Spec, window)
+            // Every spec the reply lists has a proof that was checked.
+            row(at, Kind::Proved, window)
                 .child(format!("spec {}", spec.name))
                 .child(statement)
                 .children(rests)
@@ -238,6 +247,7 @@ impl Render for AnswerEditor {
                 pane.child(cases::block(notes, cx).border_b_0())
             })
             .children(headline)
+            .children(unfinished)
             .children(arms)
             .when(!after.is_empty(), |pane| {
                 pane.child(cases::block(after, cx).border_b_0())
