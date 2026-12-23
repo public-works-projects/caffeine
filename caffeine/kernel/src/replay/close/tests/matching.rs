@@ -201,7 +201,7 @@ fn fields_cannot_be_used_in_a_sibling_and_nondatatypes_cannot_split() {
     else {
         unreachable!();
     };
-    *value = Box::new(name("a"));
+    **value = name("a");
     rejected(&source, "requires a finite-tree datatype");
 }
 
@@ -223,7 +223,7 @@ fn a_prefix_witness_can_be_matched_only_after_its_use_commits() {
     else {
         unreachable!();
     };
-    *value = Box::new(name("w"));
+    **value = name("w");
     rejected(&source, "unknown term");
     let ProofKind::Guarded { prefix, .. } = &mut proof(&mut source).kind else {
         unreachable!()
