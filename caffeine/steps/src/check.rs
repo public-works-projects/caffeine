@@ -6,16 +6,16 @@ use crate::syntax::{Atom, Formula, Parameter, Spec, Term};
 use crate::{Result, Span, fail};
 use std::collections::{BTreeMap, BTreeSet};
 
-struct Rank<'a> {
-    inputs: Vec<&'a str>,
-    output: Option<&'a str>,
+pub(crate) struct Rank<'a> {
+    pub(crate) inputs: Vec<&'a str>,
+    pub(crate) output: Option<&'a str>,
 }
 
 #[derive(Default)]
 pub(crate) struct Signature<'a> {
     names: BTreeSet<&'a str>,
-    sorts: BTreeSet<&'a str>,
-    symbols: BTreeMap<&'a str, Rank<'a>>,
+    pub(crate) sorts: BTreeSet<&'a str>,
+    pub(crate) symbols: BTreeMap<&'a str, Rank<'a>>,
 }
 
 impl<'a> Signature<'a> {
@@ -178,7 +178,7 @@ pub(crate) fn arity(term: &Term, got: usize, expected: usize, span: &Span) -> Re
 }
 
 impl<'a> Formula<'a> {
-    pub fn instantiate(
+    pub(crate) fn instantiate(
         &self,
         args: &BTreeMap<&str, &Term<'a>>,
         fuel: &mut usize,
@@ -195,7 +195,7 @@ impl<'a> Formula<'a> {
 }
 
 impl<'a> Atom<'a> {
-    pub fn instantiate(
+    pub(crate) fn instantiate(
         &self,
         args: &BTreeMap<&str, &Term<'a>>,
         fuel: &mut usize,
@@ -212,7 +212,7 @@ impl<'a> Atom<'a> {
 }
 
 impl<'a> Term<'a> {
-    pub fn instantiate(
+    pub(crate) fn instantiate(
         &self,
         args: &BTreeMap<&str, &Self>,
         fuel: &mut usize,

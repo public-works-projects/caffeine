@@ -29,3 +29,9 @@ fn solve(script: String) -> Result<Observation, String> {
 pub fn specialization_example() -> Result<String, String> {
     caffeine_front::service::specialization_example(solve)
 }
+
+/// Suggest explicit Steps lines in a disposable solver host. The ordinary
+/// Steps checker replays the full proposed source without solver access.
+pub fn suggest_steps_source(source: &str) -> String {
+    caffeine_front::service::suggest_steps_source(source, solve)
+}
