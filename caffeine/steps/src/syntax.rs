@@ -1,0 +1,51 @@
+use crate::Span;
+use std::fmt::{self, Display};
+
+pub(crate) type Params<'a> = Vec<(&'a str, &'a str)>;
+
+#[derive(Clone, Eq, PartialEq, Ord, PartialOrd)]
+pub(crate) struct Term<'a> {
+    pub name: &'a str,
+    // None is a local. Even a nullary symbol has an argument list.
+    pub args: Option<Vec<Self>>,
+}
+
+impl Display for Term<'_> {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        out.write_str(self.name)?;
+        if let Some(args) = &self.args {
+            out.write_str("(")?;
+            for (i, arg) in args.iter().enumerate() {
+                if i > 0 {
+                    out.write_str(", ")?;
+                }
+                write!(out, "{arg}")?;
+            }
+            out.write_str(")")?;
+        }
+        Ok(())
+    }
+}
+
+pub(crate) struct Spec<'a> {
+    pub name: &'a str,
+    pub params: Params<'a>,
+    pub premise: Option<Term<'a>>,
+    pub conclusion: Term<'a>,
+    pub span: Span,
+}
+
+impl Display for Spec<'_> {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Some(premise) = &self.premise {
+            write!(out, "{premise} implies ")?;
+        }
+        write!(out, "{}", self.conclusion)
+    }
+}
+
+pub(crate) enum Line<'a> {
+    Assume(Term<'a>),
+    By(Term<'a>, Term<'a>),
+    Close,
+}

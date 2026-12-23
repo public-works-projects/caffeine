@@ -75,6 +75,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "caffeine-steps"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "caffeine-worker"
 version = "0.1.0"
 dependencies = [

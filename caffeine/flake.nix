@@ -11,7 +11,7 @@
         src = pkgs.lib.cleanSource ./.;
         cargoLock.lockFile = ./Cargo.lock;
         cargoBuildFlags = [ "-p" "caffeine-front" ];
-        cargoTestFlags = [ "-p" "caffeine-rational" "-p" "caffeine-front" "-p" "caffeine-kernel" "-p" "caffeine-evidence" "-p" "caffeine-discovery" ];
+        cargoTestFlags = [ "-p" "caffeine-rational" "-p" "caffeine-front" "-p" "caffeine-kernel" "-p" "caffeine-steps" "-p" "caffeine-evidence" "-p" "caffeine-discovery" ];
         meta.mainProgram = "caffeine";
       };
     in {

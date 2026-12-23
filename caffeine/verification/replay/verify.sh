@@ -19,7 +19,7 @@ rustc --version | grep -F 'rustc 1.102.0-nightly (739adecd4 '
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 mkdir "$work/source"
-cp -r "$workspace"/{Cargo.toml,Cargo.lock,kernel,limbs,ordered,rational,front,evidence,discovery,z3,worker} \
+cp -r "$workspace"/{Cargo.toml,Cargo.lock,kernel,steps,limbs,ordered,rational,front,evidence,discovery,z3,worker} \
     "$work/source/"
 cd "$work/source/kernel"
 # Select the production functions without editing their bodies or enabling nightly features in the kernel.

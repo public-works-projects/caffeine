@@ -1,0 +1,13 @@
+sort A
+function f(A) -> A
+predicate P(A)
+
+postulate spec step(x: A) { P(x) implies P(f(x)) }
+
+spec twice(a: A) { P(a) implies P(f(f(a))) }
+proof twice {
+    assume P(a)
+    P(f(a)) by step(a)
+    P(f(f(a))) by step(f(a))
+    close
+}

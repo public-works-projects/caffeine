@@ -1,0 +1,195 @@
+//! R-STEPS-01. Sorted terms and capture-free simultaneous specialization.
+//! [PopescuRosu2015] Popescu and Roșu, Term-Generic Logic, §2.3, Lemma 2.7(1–2).
+//! The fragment has only header binders. An actual belongs to the caller's
+//! context, so substitution never descends into an inserted term.
+use crate::syntax::{Params, Spec, Term};
+use crate::{Result, Span, fail};
+use std::collections::{BTreeMap, BTreeSet};
+
+struct Rank<'a> {
+    inputs: Vec<&'a str>,
+    output: Option<&'a str>,
+}
+
+#[derive(Default)]
+pub(crate) struct Signature<'a> {
+    names: BTreeSet<&'a str>,
+    sorts: BTreeSet<&'a str>,
+    symbols: BTreeMap<&'a str, Rank<'a>>,
+}
+
+impl<'a> Signature<'a> {
+    fn fresh(&mut self, name: &'a str, span: &Span) -> Result<()> {
+        if self.names.insert(name) {
+            return Ok(());
+        }
+        fail(
+            "invalid",
+            span.clone(),
+            format!("Duplicate declaration `{name}`"),
+        )
+    }
+
+    pub fn sort(&mut self, name: &'a str, span: Span) -> Result<()> {
+        self.fresh(name, &span)?;
+        self.sorts.insert(name);
+        Ok(())
+    }
+
+    fn known(&self, sort: &str, span: &Span) -> Result<()> {
+        if self.sorts.contains(sort) {
+            return Ok(());
+        }
+        fail("invalid", span.clone(), format!("Unknown sort `{sort}`"))
+    }
+
+    pub fn symbol(
+        &mut self,
+        name: &'a str,
+        inputs: Vec<&'a str>,
+        output: Option<&'a str>,
+        span: Span,
+    ) -> Result<()> {
+        self.fresh(name, &span)?;
+        for sort in inputs.iter().copied().chain(output) {
+            self.known(sort, &span)?;
+        }
+        self.symbols.insert(name, Rank { inputs, output });
+        Ok(())
+    }
+
+    pub fn statement(&mut self, spec: &Spec<'a>) -> Result<()> {
+        self.fresh(spec.name, &spec.span)?;
+        let mut locals = BTreeSet::new();
+        for &(name, sort) in &spec.params {
+            self.known(sort, &spec.span)?;
+            if self.names.contains(name) || !locals.insert(name) {
+                return fail(
+                    "invalid",
+                    spec.span.clone(),
+                    format!("Parameter `{name}` is already in use"),
+                );
+            }
+        }
+        for atom in spec.premise.iter().chain([&spec.conclusion]) {
+            self.check(atom, &spec.params, None, &spec.span)?;
+        }
+        Ok(())
+    }
+
+    pub fn check(
+        &self,
+        term: &Term,
+        locals: &Params,
+        expected: Option<&str>,
+        span: &Span,
+    ) -> Result<()> {
+        let actual = match &term.args {
+            None => {
+                let Some((_, sort)) = locals.iter().find(|(name, _)| *name == term.name) else {
+                    return fail(
+                        "invalid",
+                        span.clone(),
+                        format!("Unknown parameter `{term}`"),
+                    );
+                };
+                Some(*sort)
+            }
+            Some(args) => {
+                let Some(rank) = self.symbols.get(term.name) else {
+                    return fail(
+                        "invalid",
+                        span.clone(),
+                        format!("Unknown symbol `{}`", term.name),
+                    );
+                };
+                arity(term, args.len(), rank.inputs.len(), span)?;
+                for (arg, sort) in args.iter().zip(&rank.inputs) {
+                    self.check(arg, locals, Some(sort), span)?;
+                }
+                rank.output
+            }
+        };
+        if actual != expected {
+            let wanted = expected.unwrap_or("a predicate");
+            let found = actual.unwrap_or("a predicate");
+            return fail(
+                "invalid",
+                span.clone(),
+                format!("Expected {wanted}, found {found} in `{term}`"),
+            );
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn arity(term: &Term, got: usize, expected: usize, span: &Span) -> Result<()> {
+    if got != expected {
+        return fail(
+            "invalid",
+            span.clone(),
+            format!(
+                "Expected {expected} {} for `{}`, found {got}",
+                if expected == 1 {
+                    "argument"
+                } else {
+                    "arguments"
+                },
+                term.name
+            ),
+        );
+    }
+    Ok(())
+}
+
+impl<'a> Term<'a> {
+    pub fn instantiate(
+        &self,
+        args: &BTreeMap<&str, &Self>,
+        fuel: &mut usize,
+        span: &Span,
+    ) -> Result<Self> {
+        if let Some(children) = &self.args {
+            charge(fuel, span)?;
+            let children = children
+                .iter()
+                .map(|t| t.instantiate(args, fuel, span))
+                .collect::<Result<_>>()?;
+            return Ok(Self {
+                name: self.name,
+                args: Some(children),
+            });
+        }
+        let Some(value) = args.get(self.name) else {
+            return fail(
+                "invalid",
+                span.clone(),
+                format!("Missing argument for `{self}`"),
+            );
+        };
+        value.charge_copy(fuel, span)?;
+        Ok((*value).clone())
+    }
+
+    fn charge_copy(&self, fuel: &mut usize, span: &Span) -> Result<()> {
+        charge(fuel, span)?;
+        if let Some(args) = &self.args {
+            for child in args {
+                child.charge_copy(fuel, span)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn charge(fuel: &mut usize, span: &Span) -> Result<()> {
+    if *fuel == 0 {
+        return fail(
+            "unsupported",
+            span.clone(),
+            "Steps instantiation limit exceeded",
+        );
+    }
+    *fuel -= 1;
+    Ok(())
+}
