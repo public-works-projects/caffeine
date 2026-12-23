@@ -11,6 +11,8 @@ use gpui_kit::{
 };
 use serde_json::Value;
 
+mod arithmetic;
+
 use crate::{
     cases::{self, Tone},
     document::Document,
@@ -57,13 +59,14 @@ impl Focusable for SuggestionsEditor {
 /// file does not know is named, not explained.
 fn came_from(origin: &ArithmeticOrigin) -> String {
     match (origin.kind.as_str(), origin.event) {
-        ("solver", Some(event)) => format!(
-            "The arith line was made from solver event {}; Preprocessing marks that \
-             event in its list.",
-            event + 1
-        ),
-        ("source", _) => "The arith line was reconstructed from the source, not from a \
-                          solver event."
+        ("solver", Some(event)) => {
+            format!(
+                "The arith lines were made from event {} of Z3, below.",
+                event + 1
+            )
+        }
+        ("source", _) => "The arith lines were found by Caffeine from the text, not from \
+                          anything Z3 reported."
             .to_owned(),
         (kind, _) => format!("The arith line has an origin of kind {kind}."),
     }
@@ -87,7 +90,13 @@ fn own_split<'a>(case: &Case, trace: &'a Trace) -> Option<Option<&'a Step>> {
     Some(guards.next().map(|(_, step)| step))
 }
 
-fn case_block(case: &Case, trace: Option<&Trace>, window: &Window, cx: &App) -> Div {
+fn case_block(
+    (case, at): (&Case, usize),
+    trace: Option<&Trace>,
+    document: &Entity<Document>,
+    window: &Window,
+    cx: &App,
+) -> Div {
     // What the page is after: a statement on the way, or the arm's result.
     let after_what = match (&case.decrease, case.check_index) {
         (Some(_), _) => Kind::Decrease,
@@ -146,11 +155,20 @@ fn case_block(case: &Case, trace: Option<&Trace>, window: &Window, cx: &App) -> 
         )
     });
     let lines = case.lines.iter().map(|line| div().child(line.clone()));
+    // Lines made from the text alone are the language's own finding,
+    // whatever Z3 answered about the query.
     let origin = (case.arithmetic_origin.as_ref()).map(|origin| {
-        div()
+        let by = match origin.kind.as_str() {
+            "source" => Some(Kind::ByCaffeine),
+            "solver" => Some(Kind::BySolver),
+            _ => None,
+        };
+        (div().flex().gap_x_1())
             .text_color(theme.muted_foreground)
+            .children(by.map(|by| icons::icon("origin", by, window)))
             .child(came_from(origin))
     });
+    let evidence = arithmetic::block(case, at, document, window, cx);
     let notes = case.notes.iter().map(|note| div().child(note.clone()));
     div()
         .flex()
@@ -178,6 +196,7 @@ fn case_block(case: &Case, trace: Option<&Trace>, window: &Window, cx: &App) -> 
                 .children(lines),
         )
         .children(origin)
+        .children(evidence)
         .child(
             div()
                 .flex()
@@ -281,9 +300,10 @@ impl Render for SuggestionsEditor {
         // A session failure has said this already, in the failure's place.
         let told = observed.iter().filter(|seen| seen.reply.error.is_none());
         notes.extend(told.flat_map(|seen| cases::submitted(&seen.reply)));
-        let open: Vec<&Case> = (observed.iter())
-            .flat_map(|observed| &observed.reply.cases)
-            .filter(|case| !case.checked)
+        let open: Vec<(&Case, usize)> = (observed.iter())
+            .flat_map(|observed| observed.reply.cases.iter().enumerate())
+            .map(|(at, case)| (case, at))
+            .filter(|(case, _)| !case.checked)
             .collect();
         let failed = observed.iter().any(|seen| seen.reply.error.is_some());
         if observed.is_some() && open.is_empty() && !failed {
@@ -295,13 +315,14 @@ impl Render for SuggestionsEditor {
             .as_ref()
             .and_then(|observed| observed.reply.trace.as_ref());
         let blocks: Vec<Div> = (open.iter())
-            .map(|case| {
+            .map(|&(case, at)| {
                 // A page chosen for every view is the one marked.
                 let held = match chosen {
                     Some(chosen) => Some(chosen.is(case)),
                     None => focus.map(|focus| focus.holds(&case.theorem, Some(&case.name))),
                 };
-                cases::marked(case_block(case, trace, window, cx), held, cx)
+                let block = case_block((case, at), trace, &self.document, window, cx);
+                cases::marked(block, held, cx)
             })
             .collect();
         let stale = observed.as_ref().is_some_and(|observed| observed.stale);

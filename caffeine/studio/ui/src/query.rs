@@ -146,11 +146,12 @@ impl QueryEditor {
 
 /// Why each assertion and each declaration is in the query, as the reply
 /// gives it. Both lists are numbered in the order of the text.
-fn reasons(case: &Case, cx: &App) -> Stateful<Div> {
+fn reasons(case: &Case, pointed: Option<usize>, cx: &App) -> Stateful<Div> {
     let theme = cx.theme();
-    let list = |heading: String, reasons: &[String]| {
+    let list = |heading: String, reasons: &[String], pointed: Option<usize>| {
         let rows = reasons.iter().enumerate().map(|(at, reason)| {
             (div().flex().gap_x_2())
+                .when(pointed == Some(at), |row| row.bg(theme.selection))
                 .child(cases::raw(format!("{:>3}", at + 1), cx))
                 .child(reason.clone())
         });
@@ -176,8 +177,8 @@ fn reasons(case: &Case, cx: &App) -> Stateful<Div> {
         .text_xs()
         .border_t_1()
         .border_color(theme.border)
-        .child(list(assertions, &case.origins))
-        .child(list(declarations, &case.declaration_origins))
+        .child(list(assertions, &case.origins, pointed))
+        .child(list(declarations, &case.declaration_origins, None))
 }
 
 impl Focusable for QueryEditor {
@@ -223,6 +224,8 @@ impl Render for QueryEditor {
             .flex_col()
             .child(cases::block(notes, cx))
             .child(body)
-            .children(case.map(|case| reasons(case, cx).when(stale, |list| list.opacity(0.5))))
+            .children(case.map(|case| {
+                reasons(case, document.assertion(), cx).when(stale, |list| list.opacity(0.5))
+            }))
     }
 }

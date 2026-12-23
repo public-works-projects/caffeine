@@ -20,7 +20,7 @@ use crate::commands::{
 };
 use crate::document::Document;
 use crate::editor::{Control, EditorTypes};
-use crate::examples;
+use crate::examples::{self, Topic};
 use crate::icons::{self, Kind};
 
 /// Where the built site keeps the credits of the bundled icons.
@@ -86,14 +86,24 @@ fn example_label(name: &str, window: &Window) -> Div {
         .child(format!("Load example: {name}"))
 }
 
-/// Every example after the first, which has a command and a key of its own.
-fn example_items(menu: PopupMenu, document: &Entity<Document>) -> PopupMenu {
-    let rest = examples::ALL.iter().enumerate().skip(examples::FIRST + 1);
-    let menu = rest.fold(menu, |menu, (index, (name, _, _))| {
+/// The examples of one topic. The first of all has a command and a key of
+/// its own; the inspection example is listed with the sorts it is about.
+fn example_items(menu: PopupMenu, topic: Topic, document: &Entity<Document>) -> PopupMenu {
+    let listed = examples::ALL.iter().enumerate();
+    let listed = listed.filter(|(_, example)| example.0 == topic);
+    let menu = listed.fold(menu, |menu, (index, (_, name, _, _))| {
+        if index == examples::FIRST {
+            return menu.menu_element(Box::new(LoadExample), |window, _| {
+                example_label(examples::ALL[examples::FIRST].1, window)
+            });
+        }
         let document = document.clone();
         let item = PopupMenuItem::element(move |window, _| example_label(name, window));
         menu.item(item.on_click(move |_, _, cx| examples::load(&document, index, cx)))
     });
+    if topic != Topic::Data {
+        return menu;
+    }
     // Not a text: the solver's views show it and the text stays as it is.
     let document = document.clone();
     let inspect = PopupMenuItem::new("Specialization (inspection, read-only)");
@@ -208,23 +218,21 @@ impl Area {
                 .menu("Close area", Box::new(CloseArea))
                 .separator()
                 .menu("Reset layout", Box::new(ResetLayout))
-                .separator();
-                // The examples are a menu of their own, so that this one fits
-                // a window of ordinary height without scrolling.
-                let share = window.viewport_size().height * MENU_SHARE;
-                let target = target.clone();
-                let document = document.clone();
-                menu.submenu("Examples", window, cx, move |menu, _, _| {
-                    let menu = (menu.max_h(share).scrollable(true))
-                        .action_context(target.clone())
-                        .menu_element(Box::new(LoadExample), |window, _| {
-                            example_label("twice", window)
-                        });
-                    example_items(menu, &document)
-                })
-                // The icons' authors and licences, as the site serves them.
                 .separator()
-                .link("Icon credits", CREDITS)
+                .label("Examples");
+                // Each topic's examples are a menu of their own, so that
+                // this one fits a window of ordinary height without scrolling.
+                let share = window.viewport_size().height * MENU_SHARE;
+                let menu = Topic::ALL.iter().fold(menu, |menu, &(topic, name)| {
+                    let (target, document) = (target.clone(), document.clone());
+                    menu.submenu(name, window, cx, move |menu, _, _| {
+                        let menu =
+                            (menu.max_h(share).scrollable(true)).action_context(target.clone());
+                        example_items(menu, topic, &document)
+                    })
+                });
+                // The icons' authors and licences, as the site serves them.
+                menu.separator().link("Icon credits", CREDITS)
             })
     }
 

@@ -11,6 +11,7 @@ mod commands;
 mod controls;
 mod document;
 mod editor;
+mod evidence;
 mod examples;
 mod facts;
 mod focus;
@@ -56,7 +57,7 @@ const SOURCE_FONT: &str = "Source Code Pro";
 /// The example source, for the `?selftest` mode of start.js.
 #[wasm_bindgen]
 pub fn example_source() -> String {
-    examples::ALL[examples::FIRST].2.to_owned()
+    examples::ALL[examples::FIRST].3.to_owned()
 }
 
 /// Open the studio on `source`; without one, on the text kept from the last
@@ -77,7 +78,7 @@ pub fn run(source: Option<String>) {
     let (source, old, name) = match source {
         Some(source) => (source, false, UNTITLED.to_owned()),
         None => kept().unwrap_or_else(|| {
-            let (_, file, text) = examples::ALL[examples::FIRST];
+            let (_, _, file, text) = examples::ALL[examples::FIRST];
             (text.to_owned(), false, file.to_owned())
         }),
     };

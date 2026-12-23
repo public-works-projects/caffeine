@@ -215,18 +215,17 @@ impl RunEditor {
                 .document
                 .update(cx, |document, cx| document.choose_case(case, cx)),
             // A step of the search for measures leads to its group's first
-            // member, and points out where that member's measure goes.
+            // member: to its measure, or to where one would go, and to its
+            // spec when the reply places neither.
             (true, (_, Some(group)), Search::Answered(_, places)) => {
                 let Some(Some(place)) = places.get(group).cloned() else {
                     return;
                 };
-                self.document.update(cx, |document, cx| {
-                    document.go_to(place.line, place.column, cx);
-                    if let Some(range) = place.measure_range {
-                        document.hover(None, cx);
-                        document.pin(range, cx);
-                    }
-                });
+                self.document
+                    .update(cx, |document, cx| match place.measure_range {
+                        Some(range) => document.go_to_offset(range.start, cx),
+                        None => document.go_to(place.line, place.column, cx),
+                    });
             }
             _ => {}
         }
@@ -360,6 +359,12 @@ impl RunEditor {
             format!("{} {}", before + 1, words::of(kind.unwrap_or_default()).1)
         });
         let after: Vec<String> = after.collect();
+        let started = (step.cost.start_us).map(|start| {
+            div().child(format!(
+                "started {} into the run",
+                trace::milliseconds(start)
+            ))
+        });
         let after =
             (!after.is_empty()).then(|| div().child(format!("after step {}", after.join(", "))));
         let produced = trace.produced(row.step).into_iter().map(|(edit, lines)| {
@@ -384,6 +389,7 @@ impl RunEditor {
             .pb_1()
             .font_family(theme.mono_font_family.clone())
             .text_color(dim)
+            .children(started)
             .children(payloads)
             .children(after)
             .children(produced)

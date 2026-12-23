@@ -10,8 +10,9 @@ use crate::document::Document;
 pub const FIRST: usize = 0;
 
 macro_rules! example {
-    ($name:literal, $file:literal) => {
+    ($topic:ident, $name:literal, $file:literal) => {
         (
+            Topic::$topic,
             $name,
             $file,
             include_str!(concat!("../../../examples/", $file)),
@@ -19,36 +20,59 @@ macro_rules! example {
     };
 }
 
-/// Name, file name and text, in the order of the menu.
-pub const ALL: [(&str, &str, &str); 16] = [
-    example!("twice", "twice.caf"),
-    example!("mutual", "mutual.caf"),
-    example!("evalAgree", "evalAgree.caf"),
-    example!("evalAgree (open)", "evalAgree.open.caf"),
-    example!("arithmetic", "arithmetic.caf"),
-    example!("arithmetic (open)", "arithmetic.open.caf"),
-    example!("swap", "swap.caf"),
-    example!("swap (open)", "swap.open.caf"),
-    example!("segments (close P and a dot)", "segments.caf"),
-    example!("count up", "count_up.caf"),
-    example!("choice", "choice.caf"),
-    example!("conditional", "conditional.caf"),
-    example!("ordered", "ordered.caf"),
-    example!("compare", "compare.caf"),
-    example!("sort parameters", "polymorphic.caf"),
-    example!("rose tree", "rose.caf"),
+/// What an example is mostly about: the menu lists the examples of each
+/// topic together.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Topic {
+    Basics,
+    Recursion,
+    Arithmetic,
+    Data,
+}
+
+impl Topic {
+    pub const ALL: [(Topic, &str); 4] = [
+        (Topic::Basics, "Basics"),
+        (Topic::Recursion, "Recursion"),
+        (Topic::Arithmetic, "Arithmetic"),
+        (Topic::Data, "Sorts and data"),
+    ];
+}
+
+/// Topic, name, file name and text, in the order of the menu.
+pub const ALL: [(Topic, &str, &str, &str); 20] = [
+    example!(Basics, "twice", "twice.caf"),
+    example!(Recursion, "mutual", "mutual.caf"),
+    example!(Basics, "evalAgree", "evalAgree.caf"),
+    example!(Basics, "evalAgree (open)", "evalAgree.open.caf"),
+    example!(Arithmetic, "arithmetic", "arithmetic.caf"),
+    example!(Arithmetic, "arithmetic (open)", "arithmetic.open.caf"),
+    example!(Recursion, "swap", "swap.caf"),
+    example!(Recursion, "swap (open)", "swap.open.caf"),
+    example!(Basics, "segments (close P and a dot)", "segments.caf"),
+    example!(Recursion, "count up", "count_up.caf"),
+    example!(Recursion, "choice", "choice.caf"),
+    example!(Basics, "conditional", "conditional.caf"),
+    example!(Basics, "ordered", "ordered.caf"),
+    example!(Basics, "compare", "compare.caf"),
+    example!(Arithmetic, "integer cut (open)", "integer_cut.open.caf"),
+    example!(Arithmetic, "parity (open)", "parity.open.caf"),
+    example!(Arithmetic, "polynomial", "polynomial.caf"),
+    example!(Arithmetic, "polynomial (open)", "polynomial.open.caf"),
+    example!(Data, "sort parameters", "polymorphic.caf"),
+    example!(Data, "rose tree", "rose.caf"),
 ];
 
 /// The text of the example kept in `file`, as it is bundled.
 pub fn text(file: &str) -> Option<&'static str> {
-    let found = ALL.iter().find(|(_, name, _)| *name == file);
-    found.map(|(_, _, text)| *text)
+    let found = ALL.iter().find(|(_, _, name, _)| *name == file);
+    found.map(|(_, _, _, text)| *text)
 }
 
 /// Put an example in place of the text, under its file's name. Every Source
 /// view takes it as one edit, so undo there brings the replaced text back.
 pub fn load(document: &Entity<Document>, example: usize, cx: &mut App) {
-    let Some((name, file, text)) = ALL.get(example) else {
+    let Some((_, name, file, text)) = ALL.get(example) else {
         return;
     };
     document.update(cx, |document, cx| document.load(file, (*text).into(), cx));

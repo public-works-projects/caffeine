@@ -48,6 +48,9 @@ pub(super) struct Place {
     /// The page of the solver's reply chosen for every view of its cases,
     /// and how many times one was. It holds until the focus moves.
     chosen: (u64, Option<Choice>),
+    /// An assertion of the chosen page's query that a view points at,
+    /// zero-based. It holds as long as the choice does.
+    assertion: Option<usize>,
     /// Where the source cursor is asked to go, and how many times it was.
     jump: (u64, usize),
     /// The question in flight. Replacing it abandons the older one.
@@ -125,9 +128,23 @@ impl Document {
         (self.place.chosen.0, self.place.chosen.1.as_ref())
     }
 
+    /// The assertion pointed at in the chosen page's query, zero-based.
+    pub fn assertion(&self) -> Option<usize> {
+        self.place
+            .assertion
+            .filter(|_| self.place.chosen.1.is_some())
+    }
+
+    /// Point at an assertion of the page chosen with it.
+    pub(super) fn mark_assertion(&mut self, assertion: usize, cx: &mut Context<Self>) {
+        self.place.assertion = Some(assertion);
+        cx.notify();
+    }
+
     /// Choose a page for every view, and point its part of the text out.
     pub(super) fn choose(&mut self, choice: Choice, span: Option<Span>, cx: &mut Context<Self>) {
         self.place.chosen = (self.place.chosen.0 + 1, Some(choice));
+        self.place.assertion = None;
         self.place.pinned = span;
         cx.notify();
     }
@@ -142,6 +159,11 @@ impl Document {
         let rest = &self.source[start.min(self.source.len())..];
         let within = rest.char_indices().nth(column.saturating_sub(1));
         let offset = start + within.map_or(0, |(at, _)| at);
+        self.go_to_offset(offset, cx);
+    }
+
+    /// Ask the source editor in use to put its cursor at a byte offset.
+    pub fn go_to_offset(&mut self, offset: usize, cx: &mut Context<Self>) {
         self.place.jump = (self.place.jump.0 + 1, offset.min(self.source.len()));
         cx.notify();
     }
@@ -193,6 +215,7 @@ impl Document {
                     console::log_1(&note.into());
                     // What was chosen gives way to where the cursor now is.
                     self.place.chosen.1 = None;
+                    self.place.assertion = None;
                 }
                 self.place.scope = Some((scope, revision));
                 Standing::Inside

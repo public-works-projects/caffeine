@@ -11,7 +11,10 @@ use gpui_kit::{
     *,
 };
 
-use crate::suggestion::{Case, Snapshot, TypedEvent};
+use crate::{
+    evidence::{self, Evidence},
+    suggestion::{Case, Snapshot, TypedEvent},
+};
 
 /// The bridge's tags for what Z3 does before it searches.
 const PREPROCESSING: [&str; 2] = ["der", "skolem"];
@@ -99,35 +102,46 @@ fn events(case: &Case, list: &[(usize, &str, &String)]) -> Vec<Row> {
     rows
 }
 
-/// For a linear conflict, each weighted row the reply ties to an assertion
-/// of the query, with that assertion's reason, then how many rows it ties
-/// to none. The terms of those are left to the event's own sentence: no
-/// origin is claimed for a row the reply gives none for.
+/// What the reply ties an arithmetic event to: each row with the reason
+/// the query has the assertion it is tied to, then how many rows are tied
+/// to none. The terms are left to the event's own sentence: no origin is
+/// claimed for a row the reply gives none for.
 fn details(case: &Case, event: &TypedEvent) -> Vec<String> {
-    let conflict = event.kind == "arithmetic" && event.data["kind"] == "linear_conflict";
-    let Some(rows) = event.data["rows"].as_array().filter(|_| conflict) else {
+    let sentence = case.observations.get(event.index);
+    let read = sentence
+        .filter(|_| event.kind == "arithmetic")
+        .and_then(|sentence| evidence::read(sentence, &event.data));
+    let Some(read) = read else {
         return Vec::new();
     };
+    let reason = |assertion: usize| match case.origins.get(assertion) {
+        Some(reason) => reason.clone(),
+        None => format!("assertion {}", assertion + 1),
+    };
+    if let Evidence::Rewrite { assertion, .. } = &read {
+        let rewritten = assertion.map(|assertion| format!("rewrites {}", reason(assertion)));
+        return rewritten.into_iter().collect();
+    }
+    let rows = read.rows();
     let tied = rows.iter().filter_map(|row| {
-        let assertion = row["assertion"].as_u64()? as usize;
-        let reason = match case.origins.get(assertion) {
-            Some(reason) => reason.clone(),
-            None => format!("assertion {}", assertion + 1),
-        };
+        let reason = reason(row.assertion?);
         // A normalized binding is a match the reply found afterwards, not a
         // record of which assertion Z3 used.
-        let tie = match row["binding"].as_str() {
-            Some("normalized") => format!("matches {reason}"),
+        let tie = match row.binding.as_deref() {
+            Some("normalized") => format!("matches {reason} (for inspection only)"),
             Some(other) => format!("{reason} ({other})"),
             None => reason,
         };
-        Some(format!("{} × {tie}", row["coefficient"].as_str()?))
+        Some(match &row.coefficient {
+            Some(number) => format!("{number} × {tie}"),
+            None => tie,
+        })
     });
     let mut said: Vec<String> = tied.collect();
     let loose = rows.len() - said.len();
     if loose > 0 {
         said.push(format!(
-            "{loose} of {} weighted rows: the reply ties them to no assertion of the query",
+            "{loose} of {} rows: the reply ties them to no assertion of the query",
             rows.len()
         ));
     }

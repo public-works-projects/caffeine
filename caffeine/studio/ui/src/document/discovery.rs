@@ -48,6 +48,13 @@ impl Document {
         self.choose(choice, span, cx);
     }
 
+    /// Choose the page of the case at `index` and point at one of the
+    /// assertions of its query, zero-based.
+    pub fn point_assertion(&mut self, index: usize, assertion: usize, cx: &mut Context<Self>) {
+        self.choose_case(index, cx);
+        self.mark_assertion(assertion, cx);
+    }
+
     /// Whether what the solver's views show is the inspection example and
     /// not a reply about the text.
     pub fn inspection(&self) -> bool {

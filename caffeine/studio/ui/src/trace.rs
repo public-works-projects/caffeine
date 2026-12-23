@@ -93,6 +93,9 @@ pub struct Row {
     /// Whether steps are nested in it.
     pub parent: bool,
     pub elapsed_us: Option<u64>,
+    /// Microseconds from the start of the run to the start of the step:
+    /// with the time it took, where it lies on a line of the whole run.
+    pub start_us: Option<u64>,
 }
 
 /// What the header says of a run.
@@ -181,6 +184,7 @@ impl Trace {
             depth: self.depth(at),
             parent: parents[at],
             elapsed_us: step.cost.elapsed_us,
+            start_us: step.cost.start_us,
         });
         rows.collect()
     }
