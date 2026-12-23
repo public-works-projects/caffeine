@@ -19,20 +19,16 @@ struct Symbols {
 
 impl Symbols {
     fn sort(&mut self, sort: &str, formals: &[String]) {
-        if formals.iter().any(|formal| formal == sort) {
-            return;
-        }
-        if let Some(sort) = Applied::parse(sort) {
-            self.sorts.insert(sort.head.into());
-            for arg in sort.args {
-                self.sort(arg, formals);
-            }
-        } else {
-            self.sorts.insert(sort.into());
-        }
+        sort_heads(sort, formals, &mut |head| {
+            self.sorts.insert(head.into());
+        });
     }
 
     fn head(&mut self, name: &str, formals: &[String]) {
+        if let Some(range) = name.strip_prefix("$ite.") {
+            self.sort(range, formals);
+            return;
+        }
         if name.contains('[')
             && let Some(applied) = Applied::parse(name)
         {
@@ -87,14 +83,22 @@ impl Symbols {
     }
 
     fn close(&mut self, decls: &[Decl], goal: &Obligation) {
-        let schemes: BTreeMap<_, _> = decls
-            .iter()
-            .filter(|d| !d.sort_params.is_empty())
-            .map(|d| (d.name.as_str(), d.sort_params.as_slice()))
-            .collect();
+        let declarations: BTreeMap<_, _> = decls.iter().map(|d| (d.name.as_str(), d)).collect();
+        let mut owners = BTreeMap::new();
+        for decl in decls {
+            if let DeclKind::Data(constructors) = &decl.kind {
+                owners.extend(constructors.iter().map(|ctor| (ctor.name.as_str(), decl)));
+            }
+        }
         let heads = std::mem::take(&mut self.heads);
         for head in &heads {
-            let formals = schemes.get(head.as_str()).copied().unwrap_or_default();
+            let owner = owners.get(head.as_str());
+            if let Some(owner) = owner {
+                self.sorts.insert(owner.name.clone());
+            }
+            let formals = owner
+                .or_else(|| declarations.get(head.as_str()))
+                .map_or(&[][..], |decl| decl.sort_params.as_slice());
             if let Some((domain, range)) = goal.signatures.get(head) {
                 for sort in domain.iter().chain([range]) {
                     self.sort(sort, formals);
@@ -102,23 +106,26 @@ impl Symbols {
             }
         }
         self.heads = heads;
-        let data: BTreeMap<_, _> = decls
-            .iter()
-            .filter_map(|d| match &d.kind {
-                DeclKind::Data(ctors) => Some((&d.name, ctors)),
-                _ => None,
-            })
-            .collect();
+        self.close_fields(&declarations);
+    }
+
+    fn close_fields(&mut self, declarations: &BTreeMap<&str, &Decl>) {
         let mut pending: Vec<_> = self.sorts.iter().cloned().collect();
         while let Some(sort) = pending.pop() {
-            if let Some(ctors) = data.get(&sort) {
-                for c in *ctors {
-                    self.heads.insert(c.name.clone());
-                    for s in &c.fields {
-                        if self.sorts.insert(s.clone()) {
-                            pending.push(s.clone());
+            let Some(decl) = declarations.get(sort.as_str()) else {
+                continue;
+            };
+            let DeclKind::Data(constructors) = &decl.kind else {
+                continue;
+            };
+            for ctor in constructors {
+                self.heads.insert(ctor.name.clone());
+                for field in &ctor.fields {
+                    sort_heads(field, &decl.sort_params, &mut |head| {
+                        if self.sorts.insert(head.into()) {
+                            pending.push(head.into());
                         }
-                    }
+                    });
                 }
             }
         }
@@ -130,6 +137,20 @@ impl Symbols {
             DeclKind::Function(..) | DeclKind::Def(..) => self.heads.contains(&decl.name),
             _ => false,
         }
+    }
+}
+
+fn sort_heads(sort: &str, formals: &[String], take: &mut impl FnMut(&str)) {
+    if formals.iter().any(|formal| formal == sort) {
+        return;
+    }
+    if let Some(sort) = Applied::parse(sort) {
+        take(sort.head);
+        for arg in sort.args {
+            sort_heads(arg, formals, take);
+        }
+    } else {
+        take(sort);
     }
 }
 
@@ -180,6 +201,7 @@ impl Query {
         doc: &'a Document,
         goal: &'a Obligation,
         formals: &[String],
+        scrutinee: Option<(&str, &str)>,
     ) -> Result<Selection<'a>, String> {
         let mut symbols = Symbols::default();
         for sort in goal.locals.values() {
@@ -189,6 +211,14 @@ impl Query {
         for (name, formula) in &goal.hypotheses {
             symbols.collect(formula, &mut vec![], formals);
             symbols.triggers(doc, &format!("{}/{name}", goal.theorem), formals);
+        }
+        // The lowered hypothesis can omit a scrutinee that survives in
+        // its authored trigger. Pattern replay reconstructs that case
+        // constructor at the original applied sort.
+        if let Some((name, sort)) = scrutinee
+            && symbols.heads.contains(name)
+        {
+            symbols.sort(sort, formals);
         }
         for (_, _, facts) in &goal.instances {
             for fact in facts {

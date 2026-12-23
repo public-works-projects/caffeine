@@ -50,8 +50,10 @@ impl Theory {
         if d.sort_params.is_empty() || matches!(d.kind, DeclKind::Function(..)) {
             return Ok(());
         }
-        if !matches!(d.kind, DeclKind::Theorem { .. } | DeclKind::Axiom(..))
-            || Applied::parse(&d.name).is_none()
+        if !matches!(
+            d.kind,
+            DeclKind::Theorem { .. } | DeclKind::Axiom(..) | DeclKind::Data(_)
+        ) || Applied::parse(&d.name).is_none()
         {
             return Err(d.pos.error("unsupported declaration with sort parameters"));
         }

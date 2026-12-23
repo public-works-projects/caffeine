@@ -9,6 +9,50 @@ pub struct Applied<'a> {
 impl<'a> Applied<'a> {
     pub const MAX_DEPTH: usize = 32;
     pub const MAX_ARITY: usize = 96;
+    pub const MAX_BYTES: usize = 4096;
+
+    /// SORT-APP. [BlanchettePaskevich2013] Blanchette & Paskevich, TFF1
+    /// (2013), §§2–3. Only sort leaves change. Never traverse an actual
+    /// in the caller's namespace as if it belonged to this scheme.
+    pub fn substitute(
+        name: &str,
+        actuals: &std::collections::BTreeMap<&str, &str>,
+    ) -> Option<String> {
+        if name.len() > Self::MAX_BYTES {
+            return None;
+        }
+        Applied::parse(name)?;
+        let mut out = String::new();
+        let mut start = 0;
+        // Delimiters are single-byte ASCII. A token immediately followed
+        // by '[' names a constructor or function, never a formal sort.
+        for (end, delimiter) in name
+            .match_indices(['[', ',', ']'])
+            .chain(std::iter::once((name.len(), "")))
+        {
+            let token = &name[start..end];
+            let replacement = if token.is_empty() || delimiter == "[" {
+                token
+            } else if let Some(&sort) = actuals.get(token) {
+                if sort.len() > Self::MAX_BYTES {
+                    return None;
+                }
+                Applied::parse(sort)?;
+                sort
+            } else {
+                token
+            };
+            if out.len() + replacement.len() + delimiter.len() > Self::MAX_BYTES {
+                return None;
+            }
+            out.push_str(replacement);
+            out.push_str(delimiter);
+            start = end + delimiter.len();
+        }
+        // Composition can exceed the nesting limit even if both inputs fit.
+        Applied::parse(&out)?;
+        Some(out)
+    }
 
     /// The owning declaration for scheduling. Replay validates the entire key.
     pub fn owner(name: &str) -> &str {
@@ -63,6 +107,40 @@ impl<'a> Applied<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn simultaneous_substitution_only_rewrites_sort_leaves() {
+        let args = std::collections::BTreeMap::from([("A", "Pair[B,A]"), ("B", "A")]);
+        assert_eq!(
+            Applied::substitute("A[B,List[A]]", &args).as_deref(),
+            Some("A[A,List[Pair[B,A]]]")
+        );
+        assert_eq!(
+            Applied::substitute("A", &args).as_deref(),
+            Some("Pair[B,A]")
+        );
+        assert_eq!(
+            Applied::substitute("f[A]", &std::collections::BTreeMap::from([("A", "X,Y")])),
+            None
+        );
+    }
+
+    #[test]
+    fn substitution_bounds_the_result_even_when_inputs_fit() {
+        let limit = format!(
+            "{}A{}",
+            "F[".repeat(Applied::MAX_DEPTH),
+            "]".repeat(Applied::MAX_DEPTH)
+        );
+        let long = "A".repeat(Applied::MAX_BYTES / 2);
+        for actual in [limit, long] {
+            assert!(Applied::parse(&actual).is_some());
+            let args = std::collections::BTreeMap::from([("A", actual.as_str())]);
+            assert_eq!(Applied::substitute("F[A,A]", &args), None);
+        }
+        let wide = format!("F[{}A]", "A,".repeat(Applied::MAX_ARITY));
+        assert_eq!(Applied::substitute(&wide, &Default::default()), None);
+    }
 
     #[test]
     fn canonical_tuple_with_nested_commas() {

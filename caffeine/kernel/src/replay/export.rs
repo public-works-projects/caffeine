@@ -50,6 +50,11 @@ impl Context<'_> {
     // Keep the declared schemes and the concrete ranks needed for term
     // rendering. Every occurrence here belongs to this proof environment.
     pub(super) fn export_applied_ranks(&self, ob: &mut Obligation) {
+        for name in &self.arm_heads {
+            if let Some(rank) = self.theory.env.applied_rank(name) {
+                ob.signatures.insert(name.clone(), rank);
+            }
+        }
         let mut pending = ob
             .hypotheses
             .values()

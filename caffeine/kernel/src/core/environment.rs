@@ -20,16 +20,20 @@ pub struct Env {
     signatures: BTreeMap<String, Signature>,
     rank_params: BTreeMap<String, Vec<String>>,
     datatypes: BTreeMap<String, Vec<Constructor>>,
+    datatype_params: BTreeMap<String, Vec<String>>,
     rigids: Vec<String>,
 }
 
 impl Env {
     pub fn known(&self, name: &str) -> bool {
-        self.is_sort(name) || self.signatures.contains_key(name) || name == "false"
+        self.is_sort(name)
+            || self.signatures.contains_key(name)
+            || self.datatype_params.contains_key(name)
+            || name == "false"
     }
 
     pub fn is_sort(&self, name: &str) -> bool {
-        self.is_declared_sort(name) || self.rigids.iter().any(|sort| sort == name)
+        self.sort_in(name, |leaf| self.rigids.iter().any(|rigid| rigid == leaf))
     }
 
     fn is_declared_sort(&self, name: &str) -> bool {
@@ -44,10 +48,6 @@ impl Env {
         &self.rigids
     }
 
-    pub fn constructors(&self, sort: &str) -> Option<&[Constructor]> {
-        self.datatypes.get(sort).map(Vec::as_slice)
-    }
-
     pub(crate) fn signatures(&self) -> BTreeMap<String, (Vec<String>, String)> {
         self.signatures
             .iter()
@@ -59,6 +59,7 @@ impl Env {
         self.signatures
             .keys()
             .chain(&self.sorts)
+            .chain(self.datatype_params.keys())
             .chain(&self.rigids)
     }
 
@@ -90,7 +91,7 @@ impl Env {
         } = decl;
         self.require_fresh(name, *pos)?;
         validate_reserved_rank(name, kind, *pos)?;
-        if !sort_params.is_empty() && !matches!(kind, DeclKind::Function(..)) {
+        if !sort_params.is_empty() && !matches!(kind, DeclKind::Function(..) | DeclKind::Data(_)) {
             return Err(pos.error("sort parameters are not supported for this declaration"));
         }
         match kind {

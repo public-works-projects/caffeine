@@ -1,4 +1,5 @@
 use super::{BTreeMap, BTreeSet, Expr, Obligation};
+use caffeine_kernel::syntax::Applied;
 
 pub(super) fn application(name: &str, args: &[String]) -> String {
     if args.is_empty() {
@@ -58,8 +59,12 @@ fn argument<'a>(
         Expr::Name(name) => bindings
             .remove(name.as_str())
             .map(str::to_owned)
-            .or_else(|| constructors.contains(name.as_str()).then(|| name.clone())),
-        Expr::App(ctor, fields) if constructors.contains(ctor.as_str()) => {
+            .or_else(|| {
+                constructors
+                    .contains(Applied::owner(name))
+                    .then(|| name.clone())
+            }),
+        Expr::App(ctor, fields) if constructors.contains(Applied::owner(ctor)) => {
             let fields = fields
                 .iter()
                 .map(|field| match field {

@@ -7,6 +7,7 @@ mod theory;
 
 use super::{BOOL, EXPRESSION_DEPTH, Env, Kind, Term};
 use crate::{GroundAssignment, GroundValue};
+use datatypes::Carriers;
 use std::collections::BTreeMap;
 
 type Id = usize;
@@ -71,16 +72,18 @@ impl From<&'static str> for Failure {
 /// Only exhaustion of all branches by sound conflicts proves the goal.
 pub(crate) fn refute(env: &Env, facts: &[Term], goal: &Term) -> Result<(), Failure> {
     let mut budget = Budget(1_000_000);
+    let mut carriers = Carriers::new(env);
     let mut problem = Problem::new();
     for (formula, sign) in facts.iter().map(|fact| (fact, true)).chain([(goal, false)]) {
         budget.spend(1)?;
         if formula.sort() != BOOL {
             return Err("ground check needs Boolean facts and goal".into());
         }
-        let id = problem.lower(env, formula, 0, &mut budget)?;
+        let id = problem.lower(&mut carriers, formula, 0, &mut budget)?;
         problem.clauses.push(vec![Lit(id, sign)]);
     }
-    problem.exhaustiveness(env, &mut budget)?;
+    carriers.prepare(problem.terms.iter().map(|&(sort, ..)| sort), &mut budget)?;
+    problem.exhaustiveness(&carriers, &mut budget)?;
     match problem.search(&mut budget)? {
         None => Ok(()),
         // A surviving Boolean valuation can be impossible over the integers.
@@ -116,7 +119,7 @@ impl<'a> Problem<'a> {
 
     fn lower(
         &mut self,
-        env: &Env,
+        carriers: &mut Carriers<'_>,
         term: &'a Term,
         depth: usize,
         budget: &mut Budget,
@@ -134,13 +137,13 @@ impl<'a> Problem<'a> {
                 }
                 let arguments = args
                     .iter()
-                    .map(|arg| self.lower(env, arg, depth + 1, budget))
+                    .map(|arg| self.lower(carriers, arg, depth + 1, budget))
                     .collect::<Checked<_>>()?;
-                self.application(env, name, term.sort(), arguments, budget)?
+                self.application(carriers, name, term.sort(), arguments, budget)?
             }
             Kind::Eq(a, b) | Kind::Or(a, b) | Kind::Imp(a, b) => {
-                let a = self.lower(env, a, depth + 1, budget)?;
-                let b = self.lower(env, b, depth + 1, budget)?;
+                let a = self.lower(carriers, a, depth + 1, budget)?;
+                let b = self.lower(carriers, b, depth + 1, budget)?;
                 match term.kind() {
                     Kind::Eq(..) => Node::Eq(a, b),
                     Kind::Or(..) => Node::Or(a, b),
@@ -156,7 +159,7 @@ impl<'a> Problem<'a> {
 
     fn application(
         &self,
-        env: &Env,
+        carriers: &mut Carriers<'_>,
         name: &'a str,
         sort: &str,
         arguments: Vec<Id>,
@@ -175,12 +178,7 @@ impl<'a> Problem<'a> {
             }
             return Ok(Node::Ite(guard, yes, no));
         }
-        let is_constructor = if let Some(constructors) = env.constructors(sort) {
-            budget.spend(constructors.len())?;
-            constructors.iter().any(|ctor| ctor.name == name)
-        } else {
-            false
-        };
+        let is_constructor = carriers.is_constructor(sort, name, budget)?;
         Ok(Node::App(name, arguments, is_constructor))
     }
 

@@ -49,15 +49,25 @@ impl<'a> Sort<'a> {
     }
 
     pub(super) fn smt(&self) -> Result<String, String> {
+        self.smt_with(&symbol)
+    }
+
+    pub(super) fn smt_with(
+        &self,
+        formal: &impl Fn(&str) -> Result<String, String>,
+    ) -> Result<String, String> {
         match self {
             Self::Builtin(name) => Ok((*name).into()),
-            Self::Variable(name) => symbol(name),
+            Self::Variable(name) => formal(name),
             Self::Opaque(name, args) | Self::Data(name, args) => {
                 let head = symbol(name)?;
                 if args.is_empty() {
                     return Ok(head);
                 }
-                let types = args.iter().map(Self::smt).collect::<Result<Vec<_>, _>>()?;
+                let types = args
+                    .iter()
+                    .map(|arg| arg.smt_with(formal))
+                    .collect::<Result<Vec<_>, _>>()?;
                 Ok(format!("({head} {})", types.join(" ")))
             }
         }
@@ -96,12 +106,18 @@ pub(super) struct Sorts<'a> {
 }
 
 impl<'a> Sorts<'a> {
+    pub(super) fn contains_name(&self, name: &str) -> bool {
+        self.datatypes.contains_key(name)
+            || self.opaque.contains_key(name)
+            || self.variables.contains(name)
+    }
+
     pub(super) fn record(
         &mut self,
         sort: &Sort<'a>,
         formals: Option<&[&str]>,
     ) -> Result<(), String> {
-        let (head, args) = match sort {
+        let args = match sort {
             Sort::Builtin(_) => return Ok(()),
             Sort::Variable(v) => {
                 if let Some(formals) = formals {
@@ -121,18 +137,15 @@ impl<'a> Sorts<'a> {
                 if *self.opaque.entry(head).or_insert(args.len()) != args.len() {
                     return Err(format!("inconsistent sort arity for '{head}'"));
                 }
-                (head, args)
+                args
             }
             Sort::Data(head, args) => {
                 if self.datatypes.get(head) != Some(&args.len()) {
                     return Err(format!("unknown datatype or arity mismatch for '{head}'"));
                 }
-                (head, args)
+                args
             }
         };
-        if formals.is_some_and(|params| params.contains(head)) {
-            return Err(format!("datatype formal shadows sort '{head}'"));
-        }
         for arg in args {
             self.record(arg, formals)?;
         }

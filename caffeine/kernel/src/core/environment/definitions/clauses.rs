@@ -56,10 +56,10 @@ impl Env {
                 if matched.is_some() {
                     return Err(pos.error("equations may match only one constructor argument"));
                 }
-                let fields = self.constructor_fields(ctor, fields, &mut locals, pos)?;
+                let fields = self.constructor_fields(&ctor, fields, &mut locals, pos)?;
                 matched = Some(MatchedConstructor {
                     index,
-                    name: ctor.name.clone(),
+                    name: ctor.name,
                 });
                 parameters.extend(fields);
             } else {
@@ -85,9 +85,13 @@ impl Env {
         expr: &'a Expr,
         sort: &str,
         pos: Pos,
-    ) -> Result<Option<(&Constructor, &'a [Expr])>, Error> {
-        let constructors = self.constructors(sort).unwrap_or(&[]);
-        let lookup = |name: &str| constructors.iter().find(|item| item.name == name);
+    ) -> Result<Option<(Constructor, &'a [Expr])>, Error> {
+        let constructors = self.constructors(sort);
+        if constructors.is_none() && self.is_datatype(sort) {
+            return Err(pos.error("constructor specialization exceeds the replay budget"));
+        }
+        let constructors = constructors.as_deref().unwrap_or_default();
+        let lookup = |name: &str| constructors.iter().find(|item| item.name == name).cloned();
         match expr {
             Expr::App(name, fields) => {
                 let ctor = lookup(name).ok_or_else(|| {

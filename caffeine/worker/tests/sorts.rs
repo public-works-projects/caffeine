@@ -197,3 +197,29 @@ fn specialization_example_is_live_and_inspection_only() {
         );
     }
 }
+
+#[test]
+#[ignore = "requires a matched discovery build"]
+fn nested_carriers_reopen_and_seedless_families_never_reach_the_worker() {
+    use caffeine_front::service::suggest_source;
+    let no_search = |_| panic!("unexpected solver invocation");
+    let invalid = "data Box[A] = Pack(A)
+data Tree = Node(Box[Tree])
+spec empty(t: Tree) { true }
+proof empty { close }";
+    let reply: Value = serde_json::from_str(&suggest_source(invalid, no_search)).unwrap();
+    assert_eq!(reply["status"], "input-error", "{reply}");
+    assert!(reply["cases"].as_array().unwrap().is_empty());
+
+    let source = "data List[A] = Nil | Cons(A, List[A])
+data Tree = Node(List[Tree])
+spec finite(t: Tree) { not (t = Node(Cons[Tree](t, Nil[Tree]))) }
+proof finite { close }";
+    let reply: Value = serde_json::from_str(&suggest_source(source, no_search)).unwrap();
+    assert_eq!(reply["checked"], true, "{reply}");
+    let script = reply["cases"][0]["smt"].as_str().unwrap();
+    let leaf = script.replace("(Cons t (as Nil (List Tree)))", "(as Nil (List Tree))");
+    assert_ne!(script, leaf, "{script}");
+    round_trip(script, "unsat");
+    round_trip(&leaf, "sat");
+}

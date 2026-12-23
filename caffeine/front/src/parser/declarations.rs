@@ -14,7 +14,7 @@ impl Parser<'_> {
         self.bump();
         self.require_continuation(indent)?;
         let name = self.name("a declaration name")?;
-        let sort_params = if matches!(keyword, "constant" | "function" | "predicate") {
+        let sort_params = if matches!(keyword, "constant" | "function" | "predicate" | "data") {
             self.sort_binders(indent)?
         } else if self.at_sort_tuple(indent) {
             return Err(self

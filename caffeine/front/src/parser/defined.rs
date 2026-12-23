@@ -1,8 +1,11 @@
 //! Match explicit equation specs to the facts ordinary definition admission generates.
-use caffeine_kernel::syntax::{Constructor, Decl, DeclKind, Equation, Error, Expr, Param, Pos};
-use std::collections::{BTreeMap, BTreeSet};
+use caffeine_kernel::syntax::{Applied, Decl, DeclKind, Equation, Error, Expr, Param, Pos};
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, BTreeSet},
+};
 
-use super::{Kind, Parser};
+use super::{Kind, Parser, datatypes::Datatype};
 
 pub(super) struct DefinitionGroup {
     pub(super) pos: Pos,
@@ -122,7 +125,7 @@ impl DefinitionGroup {
 }
 
 struct Shapes<'a> {
-    datatypes: BTreeMap<&'a str, &'a [Constructor]>,
+    datatypes: BTreeMap<&'a str, &'a Decl>,
 }
 
 struct Pattern {
@@ -134,10 +137,8 @@ impl<'a> Shapes<'a> {
     fn new(prefix: &'a [Decl]) -> Self {
         let datatypes = prefix
             .iter()
-            .filter_map(|decl| match &decl.kind {
-                DeclKind::Data(constructors) => Some((decl.name.as_str(), constructors.as_slice())),
-                _ => None,
-            })
+            .filter(|decl| matches!(&decl.kind, DeclKind::Data(_)))
+            .map(|decl| (decl.name.as_str(), decl))
             .collect();
         Self { datatypes }
     }
@@ -205,20 +206,22 @@ impl<'a> Shapes<'a> {
         let mut params = Vec::new();
         let mut constructor = None;
         for (index, (arg, sort)) in args.iter().zip(inputs).enumerate() {
-            if let Some((ctor, fields)) = self.constructor(arg, sort) {
-                if constructor.replace((index, ctor.name.clone())).is_some() {
+            if let Some((head, fields)) = application(arg)
+                && let Some(sorts) = self.constructor_fields(head, sort)
+            {
+                let base = Applied::owner(head);
+                if constructor.replace((index, base.to_owned())).is_some() {
                     return Err(
                         pos.error("a defining spec may match only one constructor argument")
                     );
                 }
-                if fields.len() != ctor.fields.len() {
+                if fields.len() != sorts.len() {
                     return Err(pos.error(format!(
-                        "constructor `{}` expects {} fields",
-                        ctor.name,
-                        ctor.fields.len()
+                        "constructor `{head}` expects {} fields",
+                        sorts.len()
                     )));
                 }
-                for (field, sort) in fields.iter().zip(&ctor.fields) {
+                for (field, sort) in fields.iter().zip(sorts.iter()) {
                     params.push(pattern_variable(field, sort, pos)?);
                 }
             } else {
@@ -235,14 +238,8 @@ impl<'a> Shapes<'a> {
         })
     }
 
-    fn constructor<'b>(&self, expr: &'b Expr, sort: &str) -> Option<(&Constructor, &'b [Expr])> {
-        let (head, fields) = application(expr)?;
-        let constructor = self
-            .datatypes
-            .get(sort)?
-            .iter()
-            .find(|ctor| ctor.name == head)?;
-        Some((constructor, fields))
+    fn constructor_fields<'b>(&'b self, head: &str, sort: &'b str) -> Option<Cow<'b, [String]>> {
+        Datatype::new(self.datatypes.get(Applied::owner(sort))?, sort)?.term_fields(head)
     }
 }
 
@@ -260,6 +257,11 @@ fn pattern_variable(expr: &Expr, sort: &str, pos: Pos) -> Result<Param, Error> {
             "a defining pattern needs a variable or a flat constructor of the argument sort",
         ));
     };
+    if name.contains('[') {
+        return Err(
+            pos.error("a defining pattern must use a constructor of the exact argument sort")
+        );
+    }
     Ok(Param {
         name: name.clone(),
         sort: sort.into(),

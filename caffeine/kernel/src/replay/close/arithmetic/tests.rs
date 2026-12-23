@@ -54,6 +54,7 @@ fn scope(theory: &Theory) -> Context<'_> {
         locals: BTreeMap::from([("x".into(), "Int".into()), ("y".into(), "Int".into())]),
         proofs: BTreeMap::new(),
         premise_order: Vec::new(),
+        arm_heads: Default::default(),
         group: None,
     };
     for (label, formula) in [

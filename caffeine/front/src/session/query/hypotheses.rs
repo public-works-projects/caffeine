@@ -1,12 +1,13 @@
 use super::{
-    BTreeSet, Case, Document, Expr, Obligation, Param, Query, align_binders, binders, patterns,
+    BTreeSet, Document, Expr, Obligation, Param, Query, align_binders, binders, pattern::Arm,
+    patterns,
 };
 use caffeine_kernel::syntax::ProofKind;
 
 pub(super) struct CaseScope<'a> {
     pub(super) order: Vec<&'a str>,
     labels: Vec<&'a String>,
-    arm: Option<(&'a str, &'a Case)>,
+    pub(super) arm: Option<Arm<'a>>,
 }
 
 impl<'a> CaseScope<'a> {
@@ -25,8 +26,9 @@ impl<'a> CaseScope<'a> {
             && let Some(case) = cases
                 .iter()
                 .find(|c| Some(&c.constructor) == goal.case.as_ref())
+            && let Some(scrutinee) = params.iter().find(|param| param.name == *var)
         {
-            case_scope.arm = Some((var, case));
+            case_scope.arm = Some(Arm { scrutinee, case });
             case_scope
                 .order
                 .extend(case.fields.iter().map(String::as_str));
@@ -96,7 +98,7 @@ fn hypothesis_origin(name: &str, goal: &Obligation, scope: &CaseScope<'_>) -> St
         "Unlabelled premise".into()
     } else if scope
         .arm
-        .is_some_and(|(_, arm)| arm.hypotheses.iter().any(|label| label == name))
+        .is_some_and(|arm| arm.case.hypotheses.iter().any(|label| label == name))
     {
         format!("Induction hypothesis {name}")
     } else {

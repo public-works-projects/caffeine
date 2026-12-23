@@ -10,6 +10,7 @@ struct Substitution<'a> {
     sorts: BTreeMap<&'a str, &'a str>,
     env: &'a Env,
     pos: Pos,
+    bytes_left: usize,
 }
 
 impl Env {
@@ -36,7 +37,8 @@ impl Env {
                 return Err(pos.error(format!("unknown sort '{sort}'")));
             }
         }
-        let substitution = Substitution {
+        let mut substitution = Substitution {
+            bytes_left: 1024 * 1024,
             sorts: formals
                 .iter()
                 .map(String::as_str)
@@ -52,25 +54,19 @@ impl Env {
 }
 
 impl Substitution<'_> {
-    fn sort(&self, name: &str) -> String {
-        self.sorts.get(name).copied().unwrap_or(name).to_owned()
+    // R-SORT-01. Bound the sum of expanded keys as well as each sort.
+    // A repeated formal can otherwise amplify one small application.
+    fn substitute(&mut self, name: &str) -> Result<String> {
+        let expanded = Applied::substitute(name, &self.sorts)
+            .ok_or_else(|| self.pos.error("invalid or oversized sort specialization"))?;
+        self.bytes_left = self.bytes_left.checked_sub(expanded.len()).ok_or_else(|| {
+            self.pos
+                .error("sort specialization exceeds the replay budget")
+        })?;
+        Ok(expanded)
     }
 
-    fn symbol(&self, name: &str) -> Result<String> {
-        if !name.contains('[') {
-            return Ok(name.to_owned());
-        }
-        let applied = Applied::parse(name)
-            .ok_or_else(|| self.pos.error("invalid sort arguments on a function"))?;
-        let args = applied
-            .args
-            .iter()
-            .map(|a| self.sort(a))
-            .collect::<Vec<_>>();
-        Ok(Applied::key(applied.head, &args))
-    }
-
-    fn term(&self, t: &Term) -> Result<Term> {
+    fn term(&mut self, t: &Term) -> Result<Term> {
         let kind = match t.kind() {
             Kind::Local(_) => return Err(self.pos.error("free local in an admitted scheme")),
             Kind::Bound(i) => Kind::Bound(*i),
@@ -78,7 +74,9 @@ impl Substitution<'_> {
             Kind::Eq(x, y) => Kind::Eq(self.term(x)?, self.term(y)?),
             Kind::Imp(x, y) => Kind::Imp(self.term(x)?, self.term(y)?),
             Kind::Or(x, y) => Kind::Or(self.term(x)?, self.term(y)?),
-            Kind::Forall(sort, body) => Kind::Forall(self.sort(sort).into(), self.term(body)?),
+            Kind::Forall(sort, body) => {
+                Kind::Forall(self.substitute(sort)?.into(), self.term(body)?)
+            }
             Kind::App(name, terms) => {
                 let args = terms
                     .iter()
@@ -88,9 +86,16 @@ impl Substitution<'_> {
                 if name.starts_with("$ite.") {
                     return self.env.lower_conditional(args, self.pos);
                 }
-                Kind::App(self.symbol(name)?, args)
+                // Bare function names and internal primitive keys never
+                // denote formal sorts.
+                let name = if name.contains('[') {
+                    self.substitute(name)?
+                } else {
+                    name.to_owned()
+                };
+                Kind::App(name, args)
             }
         };
-        Ok(Term::new(self.sort(t.sort()), kind))
+        Ok(Term::new(self.substitute(t.sort())?, kind))
     }
 }

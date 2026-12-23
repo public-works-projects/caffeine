@@ -2,7 +2,7 @@
 use super::encode::Ranks;
 use caffeine_kernel::{
     Obligation,
-    syntax::{Case, Expr, Param},
+    syntax::{Applied, Case, Expr, Param},
 };
 use std::collections::BTreeSet;
 
@@ -12,12 +12,18 @@ pub(super) struct Prepared<'a> {
     pub groups: Vec<Vec<Expr>>,
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct Arm<'a> {
+    pub scrutinee: &'a Param,
+    pub case: &'a Case,
+}
+
 pub(super) fn prepare<'a>(
     groups: &[Vec<Expr>],
     source: &'a [Param],
     formula: &Expr,
     goal: &Obligation,
-    case: Option<(&str, &Case)>,
+    case: Option<Arm<'_>>,
     local: bool,
     ranks: &Ranks,
 ) -> Result<Prepared<'a>, String> {
@@ -65,7 +71,7 @@ fn infer(
     expr: &mut Expr,
     source: &[Param],
     goal: &Obligation,
-    case: Option<(&str, &Case)>,
+    case: Option<Arm<'_>>,
     local: bool,
     ranks: &Ranks,
     names: &mut BTreeSet<String>,
@@ -75,14 +81,12 @@ fn infer(
             names.insert(n.clone());
             return Ok(p.sort.clone());
         }
-        if let Some((var, arm)) = case
-            && n == var
+        if let Some(arm) = case
+            && *n == arm.scrutinee.name
         {
-            *expr = Expr::App(
-                arm.constructor.clone(),
-                arm.fields.iter().cloned().map(Expr::Name).collect(),
-            );
-            return Ok(goal.signatures[&arm.constructor].1.clone());
+            let (instance, range) = case_instance(arm, goal, ranks)?;
+            *expr = instance;
+            return Ok(range);
         }
         if local && let Some(sort) = goal.locals.get(n) {
             return Ok(sort.clone());
@@ -108,6 +112,40 @@ fn infer(
         }
     }
     Ok(range)
+}
+
+fn case_instance(arm: Arm<'_>, goal: &Obligation, ranks: &Ranks) -> Result<(Expr, String), String> {
+    let sort = &arm.scrutinee.sort;
+    let applied = Applied::parse(sort).ok_or("Invalid match scrutinee sort")?;
+    let actuals = applied
+        .args
+        .iter()
+        .copied()
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    let head = Applied::key(&arm.case.constructor, &actuals);
+    let (domain, range) = rank(goal, ranks, &head)?
+        .ok_or_else(|| format!("Missing checked rank for case constructor '{head}'"))?;
+    let fields = &arm.case.fields;
+    if &range != sort
+        || fields.len() != domain.len()
+        || fields
+            .iter()
+            .zip(&domain)
+            .any(|(field, ty)| goal.locals.get(field) != Some(ty))
+    {
+        return Err(format!(
+            "Invalid specialization of case constructor '{head}'"
+        ));
+    }
+    // The query declares each case field as a constant. Use a nullary
+    // application so the encoder keeps it free when a trigger binder
+    // has the same source spelling.
+    let fields = fields
+        .iter()
+        .map(|field| Expr::App(field.clone(), Vec::new()))
+        .collect();
+    Ok((Expr::App(head, fields), range))
 }
 
 fn rank(

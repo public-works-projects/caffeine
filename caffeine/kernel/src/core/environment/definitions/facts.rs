@@ -1,7 +1,7 @@
 use super::CheckedEquation;
 use crate::close;
 use crate::core::{BOOL, Kind, Term};
-use crate::syntax::Error;
+use crate::syntax::{Applied, Error};
 
 impl CheckedEquation {
     // DEF-SPEC. [BarrettEtAlSMTLIB27] §4.2.3 uses universally closed
@@ -10,7 +10,7 @@ impl CheckedEquation {
         let wrap = |body| close(&self.parameters, body, self.pos);
         let stem = self.constructor.as_ref().map_or_else(
             || name.to_owned(),
-            |constructor| format!("{name}_{constructor}"),
+            |constructor| format!("{name}_{}", Applied::owner(constructor)),
         );
         if self.rhs.sort() == BOOL && self.rhs.has_quantifier() {
             return Ok(vec![
