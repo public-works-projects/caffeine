@@ -22,7 +22,7 @@ impl FactsEditor {
         if !current {
             return row;
         }
-        let (span, with) = (fact.span, fact.inputs.clone());
+        let (span, with) = (fact.span, fact.inputs());
         let pointed = self.document.read(cx).pointed() == Some(span);
         let from = with.clone();
         let over = cx.listener(move |this, over: &bool, _, cx| {
@@ -44,7 +44,7 @@ impl FactsEditor {
     }
 
     /// Where a fact came from, as the line has it. An application leads to
-    /// the statement of its rule, which is the second of its inputs.
+    /// the declaration of its rule.
     fn reason(
         &self,
         at: usize,
@@ -53,10 +53,10 @@ impl FactsEditor {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let reason = div().id(("reason", at));
-        if fact.assumed() {
+        if !fact.applied() {
             return reason.child(fact.reason.clone());
         }
-        let rule: Option<Span> = fact.inputs.get(1).copied().filter(|_| current);
+        let rule: Option<Span> = fact.rule().filter(|_| current);
         let link = cx.theme().link;
         let name = div().id(("rule", at)).child(fact.reason.clone());
         let name = match rule {
@@ -74,6 +74,34 @@ impl FactsEditor {
         reason.flex().gap_x_1().child("by").child(name)
     }
 
+    /// A row that is a place in the text: it points the place out under
+    /// the pointer and puts the source cursor there when clicked.
+    fn leading(
+        &self,
+        row: Stateful<Div>,
+        span: Option<Span>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let Some(span) = span else {
+            return row;
+        };
+        let over = cx.listener(move |this, over: &bool, _, cx| {
+            this.over.0 = over.then_some(span);
+            let span = this.over.0;
+            this.document
+                .update(cx, |document, cx| document.hover(span, cx));
+        });
+        let go = cx.listener(move |this, _, _, cx| {
+            this.document
+                .update(cx, |document, cx| document.go_to_offset(span.start, cx));
+        });
+        let hovered = cx.theme().secondary;
+        row.cursor_pointer()
+            .hover(move |row| row.bg(hovered))
+            .on_hover(over)
+            .on_click(go)
+    }
+
     fn step_lists(&self, scope: &Scope, current: bool, cx: &mut Context<Self>) -> Vec<Div> {
         let (mono, dim) = {
             let theme = cx.theme();
@@ -81,16 +109,19 @@ impl FactsEditor {
         };
         let formula = |text: &str| div().font_family(mono.clone()).child(text.to_owned());
         let variables = scope.parameters.iter().enumerate().map(|(at, parameter)| {
-            (div().id(("variable", at)).flex().flex_wrap().gap_x_2())
+            let row = div().id(("variable", at)).flex().flex_wrap().gap_x_2();
+            (self.leading(row, parameter.span.filter(|_| current), cx))
                 .font_family(mono.clone())
                 .child(format!("{}:", parameter.name))
                 .child(div().text_color(dim).child(parameter.sort.clone()))
         });
         let variables: Vec<_> = variables.collect();
         let facts = scope.facts.iter().enumerate().map(|(at, fact)| {
-            let icon = match fact.assumed() {
-                true => icons::named("kind", Kind::Premise, "assumed".to_owned()),
-                false => icons::named("kind", Kind::Use, "got by a rule".to_owned()),
+            // The checker says which; a kind it may add later has no drawing.
+            let icon = match (fact.assumed(), fact.applied()) {
+                (true, _) => icons::named("kind", Kind::Premise, "assumed".to_owned()),
+                (_, true) => icons::named("kind", Kind::Use, "got by a rule".to_owned()),
+                _ => icons::named("kind", Kind::Unknown, fact.reason.clone()),
             };
             let reason = (self.reason(at, fact, current, cx).font_family(mono.clone()))
                 .min_w_0()
@@ -105,7 +136,8 @@ impl FactsEditor {
         let facts: Vec<_> = facts.collect();
         let goals: Vec<Stateful<Div>> = (scope.goal.iter())
             .map(|goal| {
-                (div().id(("goal", 0usize)).flex().flex_wrap().gap_x_2())
+                let row = div().id(("goal", 0usize)).flex().flex_wrap().gap_x_2();
+                (self.leading(row, scope.goal_span.filter(|_| current), cx))
                     .child(icons::icon("kind", Kind::Goal))
                     .child(formula(goal))
             })

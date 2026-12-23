@@ -46,38 +46,6 @@ pub fn tokens_json(source: &str) -> String {
     json!({ "unit": "scalar", "resolved": names.is_some(), "tokens": tokens }).to_string()
 }
 
-/// The one word the Steps checker reads as a keyword that the language's
-/// tokenizer takes for a name. Its `by` and `close` are reserved already.
-const STEPS_WORD: &str = "assume";
-
-/// The same for a text the Steps checker is to read. Its crate offers no
-/// tokenizer and the language's parser does not read its proofs, so the
-/// kinds are the lexical ones alone: no name is looked up, and nothing
-/// here knows the shape of a line.
-pub fn steps_tokens_json(source: &str) -> String {
-    let tokens: Vec<Value> = tokenize(source)
-        .into_iter()
-        .filter_map(|lexeme| {
-            let kind = match lexeme.kind {
-                LexemeKind::Comment => "comment",
-                LexemeKind::Number => "number",
-                LexemeKind::Attribute => "string",
-                LexemeKind::Invalid => "invalid",
-                LexemeKind::Symbol => return None,
-                LexemeKind::Name if lexeme.text == STEPS_WORD => "keyword",
-                LexemeKind::Name => word_kind(lexeme.text, None)?,
-            };
-            Some(json!({
-                "line": lexeme.line,
-                "start": lexeme.column,
-                "length": lexeme.length,
-                "kind": kind,
-            }))
-        })
-        .collect();
-    json!({ "unit": "scalar", "resolved": false, "tokens": tokens }).to_string()
-}
-
 /// `true` and `false` are reserved words too, so they are tested first.
 fn word_kind(word: &str, names: Option<&Names>) -> Option<&'static str> {
     match word {
@@ -213,12 +181,13 @@ mod tests {
         assert_eq!(kind_at(twice, "x: A").as_deref(), Some("parameter"));
     }
 
-    /// The words of a Steps proof are keywords, and the language's own
-    /// reading of such a text has no `assume` and resolves no name.
+    /// The words of a Steps proof are keywords to the Steps checker's own
+    /// tokens, and the language's own reading of such a text has no
+    /// `assume` and resolves no name.
     #[test]
     fn the_words_of_a_steps_proof_are_keywords() {
         let twice = include_str!("../../../examples/steps/twice.caf");
-        let reply: Value = serde_json::from_str(&steps_tokens_json(twice)).unwrap();
+        let reply: Value = serde_json::from_str(&caffeine_steps::tokens_json(twice)).unwrap();
         let keywords: Vec<&str> = (reply["tokens"].as_array().unwrap().iter())
             .filter(|token| token["kind"] == "keyword")
             .map(|token| {

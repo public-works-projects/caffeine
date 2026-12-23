@@ -137,8 +137,22 @@ impl AnswerEditor {
                 let part = format!("{} {}", form.words().1, names.join(", "));
                 (rest(("rests", at), Kind::Postulate, Some(form)).text_color(dim)).child(part)
             });
+            // The row leads to the spec's declaration.
+            let place = spec.spec_span.filter(|_| !stale);
+            let heading = row(("spec", at), Kind::Proved);
+            let heading = match place.map(|span| span.start) {
+                Some(offset) => {
+                    heading
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.document
+                                .update(cx, |document, cx| document.go_to_offset(offset, cx));
+                        }))
+                }
+                None => heading,
+            };
             // Every spec the reply lists has a proof Steps completed.
-            row(("spec", at), Kind::Proved)
+            heading
                 .child(format!("spec {}", spec.heading()))
                 .child(statement)
                 .children(rests)

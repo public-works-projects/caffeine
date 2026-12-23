@@ -46,6 +46,8 @@ pub struct Spec {
     #[serde(default)]
     pub parameters: Vec<Parameter>,
     pub statement: String,
+    /// The whole declaration of the spec.
+    pub spec_span: Option<Span>,
     /// What the proof rests on, through everything it uses.
     #[serde(default)]
     pub postulates: Vec<String>,
@@ -55,6 +57,8 @@ pub struct Spec {
 pub struct Parameter {
     pub name: String,
     pub sort: String,
+    /// The name where the spec binds it.
+    pub span: Option<Span>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -66,6 +70,8 @@ pub struct Scope {
     pub span: Span,
     /// What is still to be shown; none once `close` was accepted.
     pub goal: Option<String>,
+    /// The part of the spec's statement the goal is.
+    pub goal_span: Option<Span>,
     /// In the order the proof's lines gave them.
     #[serde(default)]
     pub facts: Vec<Fact>,
@@ -76,12 +82,22 @@ pub struct Fact {
     pub formula: String,
     /// `assume`, or the rule applied as the line has it.
     pub reason: String,
+    /// `assume` or `application`.
+    reason_kind: String,
     /// The line that gave the fact.
     pub span: Span,
-    /// What an application was given: first the earlier fact it took as
-    /// its premise, then the statement of the rule. None for `assume`.
+    /// What an application was given, each said to be a premise or the
+    /// rule. None for `assume`.
     #[serde(default)]
-    pub inputs: Vec<Span>,
+    inputs: Vec<Input>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct Input {
+    #[serde(flatten)]
+    span: Span,
+    /// `premise`, a line of the proof, or `rule`, a declaration.
+    kind: String,
 }
 
 /// What the checker says of the whole text.
@@ -157,9 +173,24 @@ impl Spec {
 }
 
 impl Fact {
-    /// Whether the fact was assumed, which is the one reason the checker
-    /// names that is not an application.
+    /// Whether the checker says the fact was assumed.
     pub fn assumed(&self) -> bool {
-        self.reason == "assume"
+        self.reason_kind == "assume"
+    }
+
+    /// Whether the checker says the fact was got by applying a rule.
+    pub fn applied(&self) -> bool {
+        self.reason_kind == "application"
+    }
+
+    /// Everything the fact was got from.
+    pub fn inputs(&self) -> Vec<Span> {
+        self.inputs.iter().map(|input| input.span).collect()
+    }
+
+    /// The declaration of the rule an application applied.
+    pub fn rule(&self) -> Option<Span> {
+        let rule = self.inputs.iter().find(|input| input.kind == "rule")?;
+        Some(rule.span)
     }
 }

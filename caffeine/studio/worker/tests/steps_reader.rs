@@ -67,12 +67,15 @@ fn the_facts_grow_line_by_line() {
         .map(|fact| fact.reason.as_str())
         .collect();
     assert_eq!(reasons, ["assume", "step(a)", "step(f(a))"]);
-    assert!(scope.facts[0].assumed() && scope.facts[0].inputs.is_empty());
+    assert!(scope.facts[0].assumed() && scope.facts[0].inputs().is_empty());
     // An application leads first to its premise, then to the rule.
     let last = &scope.facts[2];
     assert_eq!(text(TWICE, last.span), "P(f(f(a))) by step(f(a))");
-    assert_eq!(text(TWICE, last.inputs[0]), "P(f(a)) by step(a)");
-    assert!(text(TWICE, last.inputs[1]).starts_with("postulate spec step"));
+    assert!(last.applied() && !last.assumed());
+    assert_eq!(text(TWICE, last.inputs()[0]), "P(f(a)) by step(a)");
+    assert!(text(TWICE, last.rule().unwrap()).starts_with("postulate spec step"));
+    assert_eq!(text(TWICE, scope.goal_span.unwrap()), "P(f(f(a)))");
+    assert_eq!(text(TWICE, scope.parameters[0].span.unwrap()), "a");
     // Once `close` is accepted nothing is outstanding.
     let closed = after(TWICE, "    close").scope.unwrap();
     assert_eq!(closed.goal, None);
@@ -86,6 +89,7 @@ fn a_checked_text_lists_its_proofs_and_what_they_assume() {
     let spec = &reply.specs[0];
     assert_eq!(spec.heading(), "twice(a: A)");
     assert_eq!(spec.statement, "P(a) implies P(f(f(a)))");
+    assert!(text(TWICE, spec.spec_span.unwrap()).starts_with("spec twice(a: A)"));
     assert_eq!(
         reply.by_form(&spec.postulates),
         [(Form::Inline, vec!["step"])]

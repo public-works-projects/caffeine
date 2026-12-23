@@ -68,12 +68,12 @@ pub unsafe extern "C" fn caffeine_steps(ptr: *mut u8, len: usize, offset: usize)
 }
 
 /// Highlighting tokens for a source the Steps checker is to read, freeing
-/// that buffer.
+/// that buffer. Returns the JSON of `caffeine_steps::tokens_json`.
 ///
 /// # Safety
 /// `ptr` must come from `caffeine_alloc(len)` and must not be used again.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn caffeine_steps_tokens(ptr: *mut u8, len: usize) -> *mut c_char {
     // SAFETY: the caller upholds the contract of `reply`.
-    unsafe { abi::reply(ptr, len, tokens::steps_tokens_json) }
+    unsafe { abi::reply(ptr, len, caffeine_steps::tokens_json) }
 }
