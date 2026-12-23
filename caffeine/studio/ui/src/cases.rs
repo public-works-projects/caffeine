@@ -28,6 +28,8 @@ pub struct Choice {
     check: Option<Option<usize>>,
     /// The focus this choice last gave way to.
     followed: Option<Focus>,
+    /// The last of the document's own choices this one took.
+    heeded: u64,
 }
 
 impl Choice {
@@ -37,6 +39,7 @@ impl Choice {
             name: case.name.clone(),
             check: Some(case.check_index),
             followed: None,
+            heeded: 0,
         }
     }
 
@@ -47,6 +50,7 @@ impl Choice {
             name: text("name"),
             check: None,
             followed: None,
+            heeded: 0,
         }
     }
 
@@ -66,6 +70,25 @@ impl Choice {
             self.check = None;
         }
         self.followed = Some(focus.clone());
+    }
+
+    /// Give way to the focus, then to a page chosen for every view since
+    /// this one last looked.
+    pub fn heed(&mut self, document: &Document) {
+        self.follow(document.focus());
+        let (asked, chosen) = document.chosen();
+        if asked != self.heeded {
+            self.heeded = asked;
+            if let Some(chosen) = chosen {
+                self.choose(chosen.clone());
+            }
+        }
+    }
+
+    /// Whether this is the choice of exactly the page `case`.
+    pub fn is(&self, case: &Case) -> bool {
+        (self.theorem == case.theorem && self.name == case.name)
+            && self.check == Some(case.check_index)
     }
 
     /// Take the user's choice, which holds until the focus next moves.

@@ -75,6 +75,26 @@ impl FactsEditor {
         Some(div().flex().child(name).child(rest))
     }
 
+    /// Beside a recursive use: a way to the statement check that licensed
+    /// it, when the language names one.
+    fn licence(&self, at: usize, fact: &Fact, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        let span = fact
+            .licensed_by
+            .filter(|_| self.document.read(cx).scope_current())?;
+        let show = cx.listener(move |this, _, _, cx| {
+            cx.stop_propagation();
+            this.document
+                .update(cx, |document, cx| document.pin(span, cx));
+        });
+        Some(
+            (div().id(("licence", at)).cursor_pointer())
+                .text_color(cx.theme().link)
+                .hover(|tag| tag.underline())
+                .on_click(show)
+                .child("licensed by a check above"),
+        )
+    }
+
     fn section(&self, heading: String, rows: Vec<Stateful<Div>>, cx: &App) -> Div {
         let theme = cx.theme();
         div()
@@ -115,6 +135,7 @@ impl FactsEditor {
                 .child(kind(Kind::of_fact(&fact.kind), &fact.kind)))
             .children(label)
             .children(origin)
+            .children(self.licence(at, fact, cx))
             // Dimmed and tagged: later steps may not use it.
             .child(text.when(fact.local_to_goal, |text| text.text_color(dim)))
             .children(

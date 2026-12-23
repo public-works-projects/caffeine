@@ -11,7 +11,12 @@ use gpui_kit::{Context, SharedString};
 use web_sys::console;
 
 use super::{CheckState, Discovery, Document, Observed, Watch};
-use crate::{module::Outcome, solver::SOLVE_TIMEOUT, suggestion::Suggestion};
+use crate::{
+    cases::{self, Choice},
+    module::Outcome,
+    solver::SOLVE_TIMEOUT,
+    suggestion::Suggestion,
+};
 
 impl Document {
     pub fn discovery(&self) -> &Discovery {
@@ -26,6 +31,21 @@ impl Document {
             }),
             _ => (self.outdated.as_ref()).map(|reply| Observed { reply, stale: true }),
         }
+    }
+
+    /// Show the page at `index` of the reply for the text as it stands in
+    /// every view of the cases, and point its part of the text out.
+    pub fn choose_case(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Discovery::Answered(reply) = &self.discovery else {
+            return;
+        };
+        let Some(case) = reply.cases.get(index) else {
+            return;
+        };
+        let (choice, span) = (Choice::of(case), case.source_range);
+        let note = format!("studio-ui: case chosen: {}", cases::label(case));
+        console::log_1(&note.into());
+        self.choose(choice, span, cx);
     }
 
     /// Whether what the solver's views show is the inspection example and

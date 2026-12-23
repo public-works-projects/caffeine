@@ -57,6 +57,8 @@ pub struct Fact {
     pub local_to_goal: bool,
     /// Of a use: what the text names, a spec or a hypothesis, and each
     /// argument as written.
+    /// Of a recursive use: the statement check that licensed it.
+    pub licensed_by: Option<Span>,
     pub use_name: Option<String>,
     #[serde(default)]
     pub arguments: Vec<String>,

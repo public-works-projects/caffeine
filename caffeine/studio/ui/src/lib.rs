@@ -22,6 +22,7 @@ mod query;
 mod readout;
 mod recursion;
 mod reply;
+mod run;
 mod skin;
 mod solver;
 mod source;
@@ -31,6 +32,7 @@ mod suggestions;
 mod termination;
 mod theme;
 mod tokens;
+mod trace;
 mod workspace;
 
 use std::{borrow::Cow, rc::Rc};

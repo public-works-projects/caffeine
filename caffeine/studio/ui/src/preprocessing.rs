@@ -129,7 +129,7 @@ impl PreprocessingEditor {
 
     /// Put the text of the shown stage into the readout.
     fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.choice.follow(self.document.read(cx).focus());
+        self.choice.heed(self.document.read(cx));
         let (text, source, headings, rows) = {
             let observed = self.document.read(cx).observed();
             let case = observed.and_then(|observed| self.choice.pick(&observed.reply.cases));

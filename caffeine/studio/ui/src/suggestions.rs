@@ -17,6 +17,7 @@ use crate::{
     editor::{Editor, EditorCtx},
     icons::{self, Kind},
     suggestion::{ArithmeticOrigin, Case, Suggestion},
+    trace::{Step, Trace},
 };
 
 pub struct SuggestionsEditor {
@@ -69,7 +70,24 @@ fn came_from(origin: &ArithmeticOrigin) -> String {
 }
 
 /// One case: its verdict and counts on a line, then its lines and notes.
-fn case_block(case: &Case, window: &Window, cx: &App) -> Div {
+/// The accepted guard of a split the language made by itself for the page,
+/// when its lines are such a split: the page's steps then have a rebuilding
+/// that was accepted in the form of a conditional. The guard is the step
+/// nested in it that tried a guard and had it accepted, when it is kept.
+fn own_split<'a>(case: &Case, trace: &'a Trace) -> Option<Option<&'a Step>> {
+    let rebuilt = case.trace_steps.iter().copied().find(|step| {
+        trace.steps.get(*step).is_some_and(|step| {
+            (step.kind == "reconstruction" && step.outcome == "accepted")
+                && step.output.get("form").and_then(Value::as_str) == Some("conditional")
+        })
+    })?;
+    let mut guards = trace.steps.iter().enumerate().filter(|(at, step)| {
+        step.kind == "recursive_guard" && step.outcome == "accepted" && trace.within(*at, rebuilt)
+    });
+    Some(guards.next().map(|(_, step)| step))
+}
+
+fn case_block(case: &Case, trace: Option<&Trace>, window: &Window, cx: &App) -> Div {
     // What the page is after: a statement on the way, or the arm's result.
     let after_what = match (&case.decrease, case.check_index) {
         (Some(_), _) => Kind::Decrease,
@@ -90,10 +108,23 @@ fn case_block(case: &Case, window: &Window, cx: &App) -> Div {
         case.observations.len(),
         case.snapshots.len()
     );
+    let split = trace.and_then(|trace| own_split(case, trace));
     let by = by.map(|by| icons::icon("by", by, window));
-    let verdict = (div().flex().gap_x_1())
-        .children(by)
-        .child(verdict.to_owned());
+    let verdict = match split {
+        // Z3 was asked before the split and its answer is about that query.
+        Some(_) => format!("Z3 on the query before the split: {verdict}"),
+        None => verdict.to_owned(),
+    };
+    let verdict = (div().flex().gap_x_1()).children(by).child(verdict);
+    let split = split.map(|guard| {
+        let part = |key: &str| guard.and_then(|guard| guard.input.get(key)?.as_str());
+        let mono = theme.mono_font_family.clone();
+        (div().flex().flex_wrap().gap_x_1())
+            .child(icons::icon("split", Kind::ByCaffeine, window))
+            .child("The split was found by Caffeine's fallback, no further Z3 call")
+            .children(part("guard").map(|guard| div().font_family(mono).child(guard.to_owned())))
+            .children(part("source").map(|source| format!("from {source}")))
+    });
     // What a use waits for, in the language's words, and where the use is.
     let decrease = case.decrease.as_ref().map(|decrease| {
         let place = match (decrease.line, decrease.column) {
@@ -135,6 +166,7 @@ fn case_block(case: &Case, window: &Window, cx: &App) -> Div {
                         .children(cases::raw_answer(case).map(|(raw, _)| cases::raw(raw, cx))),
                 ),
         )
+        .children(split)
         .children(decrease)
         .children(after.map(|after| div().text_color(theme.muted_foreground).child(after)))
         .child(
@@ -258,10 +290,18 @@ impl Render for SuggestionsEditor {
             notes.push(("No case is open.".to_owned(), Tone::Muted));
         }
         let focus = document.focus();
+        let chosen = document.chosen().1;
+        let trace = observed
+            .as_ref()
+            .and_then(|observed| observed.reply.trace.as_ref());
         let blocks: Vec<Div> = (open.iter())
             .map(|case| {
-                let held = focus.map(|focus| focus.holds(&case.theorem, Some(&case.name)));
-                cases::marked(case_block(case, window, cx), held, cx)
+                // A page chosen for every view is the one marked.
+                let held = match chosen {
+                    Some(chosen) => Some(chosen.is(case)),
+                    None => focus.map(|focus| focus.holds(&case.theorem, Some(&case.name))),
+                };
+                cases::marked(case_block(case, trace, window, cx), held, cx)
             })
             .collect();
         let stale = observed.as_ref().is_some_and(|observed| observed.stale);

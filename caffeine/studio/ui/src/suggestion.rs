@@ -2,7 +2,7 @@
 
 use serde::Deserialize;
 
-use crate::reply::Diagnostic;
+use crate::{focus::Span, reply::Diagnostic, trace::Trace};
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct Suggestion {
@@ -19,6 +19,8 @@ pub struct Suggestion {
     /// The solver module must not be used again.
     #[serde(default)]
     pub solver_failed: bool,
+    /// The record of the run, step by step.
+    pub trace: Option<Trace>,
 }
 
 /// One case of one theorem. Only the parts some view shows are kept.
@@ -31,6 +33,11 @@ pub struct Case {
     pub check_index: Option<usize>,
     #[serde(default)]
     pub checked: bool,
+    /// The part of the submitted text the page is about.
+    pub source_range: Option<Span>,
+    /// The steps of the run that worked on this page, by index.
+    #[serde(default)]
+    pub trace_steps: Vec<usize>,
     /// Set when the page is for a decrease a recursive use needs.
     pub decrease: Option<Decrease>,
     /// What Z3 said, in words; empty when it was not asked.

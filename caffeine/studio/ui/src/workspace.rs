@@ -22,6 +22,7 @@ use crate::{
     module::{CHECKER, Module},
     preprocessing::PreprocessingEditor,
     query::QueryEditor,
+    run::RunEditor,
     skin::Skin,
     source::SourceEditor,
     storage,
@@ -73,6 +74,7 @@ fn editor_types() -> EditorTypes {
         .with::<QueryEditor>()
         .with::<PreprocessingEditor>()
         .with::<TerminationEditor>()
+        .with::<RunEditor>()
 }
 
 impl Workspace {

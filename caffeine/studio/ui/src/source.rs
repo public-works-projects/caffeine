@@ -172,7 +172,7 @@ impl SourceEditor {
                 stopped: document.stopped(),
             },
             None => Marked {
-                pointed: None,
+                pointed: document.pointed(),
                 stopped: document.stopped(),
                 ..std::mem::take(&mut self.marked)
             },

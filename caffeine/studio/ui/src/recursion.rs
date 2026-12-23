@@ -4,6 +4,8 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
+use crate::trace::Trace;
+
 #[derive(Clone, Debug, Deserialize)]
 pub struct Recursion {
     /// Why the text could not be read at all.
@@ -16,6 +18,8 @@ pub struct Recursion {
     /// text is Checked. Both absent when the reply proposes no edit.
     pub edited: Option<String>,
     pub edited_checked: Option<bool>,
+    /// The record of the search, step by step.
+    pub trace: Option<Trace>,
 }
 
 #[derive(Clone, Debug, Deserialize)]

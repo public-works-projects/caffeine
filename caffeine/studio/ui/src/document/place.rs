@@ -10,6 +10,7 @@ use web_sys::console;
 
 use super::Document;
 use crate::{
+    cases::Choice,
     focus::{self, Answer, Focus, Point, Scope, Span},
     module::Ask,
 };
@@ -44,6 +45,9 @@ pub(super) struct Place {
     /// and one it was asked to keep pointing at.
     hovered: Option<Span>,
     pinned: Option<Span>,
+    /// The page of the solver's reply chosen for every view of its cases,
+    /// and how many times one was. It holds until the focus moves.
+    chosen: (u64, Option<Choice>),
     /// Where the source cursor is asked to go, and how many times it was.
     jump: (u64, usize),
     /// The question in flight. Replacing it abandons the older one.
@@ -93,9 +97,11 @@ impl Document {
         self.locate(cx);
     }
 
-    /// The part of the text the source editors are to point out.
+    /// The part of the text the source editors are to point out. It is
+    /// always a place in the text as it stands: a change of the text
+    /// lets go of it.
     pub fn pointed(&self) -> Option<Span> {
-        (self.place.hovered.or(self.place.pinned)).filter(|_| self.scope_current())
+        self.place.hovered.or(self.place.pinned)
     }
 
     /// Point `span` out while the pointer is over what it belongs to.
@@ -110,6 +116,19 @@ impl Document {
     pub fn pin(&mut self, span: Span, cx: &mut Context<Self>) {
         let pinned = Some(span).filter(|_| self.place.pinned != Some(span));
         self.place.pinned = pinned;
+        cx.notify();
+    }
+
+    /// The page chosen for every view of the solver's cases, and the
+    /// number of that choice.
+    pub fn chosen(&self) -> (u64, Option<&Choice>) {
+        (self.place.chosen.0, self.place.chosen.1.as_ref())
+    }
+
+    /// Choose a page for every view, and point its part of the text out.
+    pub(super) fn choose(&mut self, choice: Choice, span: Option<Span>, cx: &mut Context<Self>) {
+        self.place.chosen = (self.place.chosen.0 + 1, Some(choice));
+        self.place.pinned = span;
         cx.notify();
     }
 
@@ -172,6 +191,8 @@ impl Document {
                 if !before.is_some_and(|before| before.same_place(&scope.focus)) {
                     let note = format!("studio-ui: focus: {}", scope.focus.label());
                     console::log_1(&note.into());
+                    // What was chosen gives way to where the cursor now is.
+                    self.place.chosen.1 = None;
                 }
                 self.place.scope = Some((scope, revision));
                 Standing::Inside
