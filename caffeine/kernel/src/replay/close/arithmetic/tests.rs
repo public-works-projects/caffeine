@@ -14,6 +14,7 @@ fn theory() -> Theory {
         ("$int.mul", binary("Int")),
     ] {
         let decl = Decl {
+            sort_params: Vec::new(),
             name: name.into(),
             pos: POS,
             kind,
@@ -53,6 +54,7 @@ fn scope(theory: &Theory) -> Context<'_> {
         locals: BTreeMap::from([("x".into(), "Int".into()), ("y".into(), "Int".into())]),
         proofs: BTreeMap::new(),
         premise_order: Vec::new(),
+        arm_heads: Default::default(),
         group: None,
     };
     for (label, formula) in [

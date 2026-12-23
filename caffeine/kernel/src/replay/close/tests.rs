@@ -5,6 +5,7 @@ const POS: Pos = Pos { line: 1, column: 1 };
 
 fn decl(name: &str, kind: DeclKind) -> Decl {
     Decl {
+        sort_params: Vec::new(),
         name: name.into(),
         pos: POS,
         kind,
@@ -209,3 +210,5 @@ mod diagnostics;
 mod structured;
 
 mod equations;
+
+mod schemes;

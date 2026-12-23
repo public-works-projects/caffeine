@@ -5,13 +5,7 @@ use serde_json::Value;
 const ITEMS: usize = 6;
 const DEPTH: usize = 4;
 
-pub(super) fn roots(data: &Value) -> Option<&[Value]> {
-    let roots = data.as_array()?.as_slice();
-    match roots.split_last() {
-        Some((last, terms)) if last.is_object() => Some(terms),
-        _ => Some(roots),
-    }
-}
+pub(super) use super::super::roots;
 
 pub(super) fn single(data: &Value) -> Option<&Value> {
     let [node] = roots(data)? else { return None };

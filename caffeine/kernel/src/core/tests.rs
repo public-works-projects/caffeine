@@ -5,6 +5,7 @@ const POS: Pos = Pos { line: 1, column: 1 };
 
 fn declaration(name: &str, kind: DeclKind) -> Decl {
     Decl {
+        sort_params: Vec::new(),
         pos: POS,
         name: name.into(),
         kind,

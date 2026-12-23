@@ -1,11 +1,23 @@
-use super::{Env, Signature, reserved_rank_name};
-use crate::syntax::{Constructor, Decl, DeclKind, Error, Pos};
+mod closure;
+mod schemes;
+mod sorts;
+
+use super::{Env, Signature, ranks::bare_name, reserved_rank_name};
+use crate::syntax::{Applied, Constructor, Decl, DeclKind, Error, Pos};
 use std::collections::{BTreeMap, BTreeSet};
 
+#[derive(Clone, Copy)]
 struct Datatype<'a> {
     name: &'a str,
     pos: Pos,
+    params: &'a [String],
     constructors: &'a [Constructor],
+}
+
+struct Group<'e, 'd> {
+    env: &'e Env,
+    declarations: Vec<Datatype<'d>>,
+    members: BTreeMap<&'d str, usize>,
 }
 
 impl Env {
@@ -14,145 +26,182 @@ impl Env {
         declarations: &[Decl],
         fact_exists: impl Fn(&str) -> bool,
     ) -> Result<(), Error> {
-        let datatypes = declarations
-            .iter()
-            .map(|decl| {
-                let DeclKind::Data(constructors) = &decl.kind else {
-                    return Err(decl.pos.error("expected a datatype declaration"));
-                };
-                Ok(Datatype {
-                    name: &decl.name,
-                    pos: decl.pos,
-                    constructors,
-                })
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        let sorts = self.group_sorts(&datatypes, &fact_exists)?;
-        self.validate_group_constructors(&datatypes, &sorts, &fact_exists)?;
-        require_inhabitants(&datatypes, &sorts)?;
-        for datatype in datatypes {
-            self.sorts.insert(datatype.name.into());
-            self.datatypes
-                .insert(datatype.name.into(), datatype.constructors.to_vec());
-            for constructor in datatype.constructors {
-                self.signatures.insert(
-                    constructor.name.clone(),
-                    Signature {
-                        inputs: constructor.fields.clone(),
-                        output: datatype.name.into(),
-                    },
-                );
-            }
+        let admitted = {
+            let group = Group::new(self, declarations, &fact_exists)?;
+            group.validate(&fact_exists)?;
+            schemes::check(&group)?;
+            let concrete = group
+                .declarations
+                .iter()
+                .enumerate()
+                .filter(|(_, d)| d.params.is_empty())
+                .map(|(index, d)| (d.name.to_owned(), index));
+            closure::check(&group, concrete)?;
+            group.declarations
+        };
+        for datatype in admitted {
+            self.remember_datatype(datatype);
         }
         Ok(())
     }
 
-    fn group_sorts<'a>(
-        &self,
-        datatypes: &[Datatype<'a>],
-        fact_exists: &impl Fn(&str) -> bool,
-    ) -> Result<BTreeMap<&'a str, usize>, Error> {
-        let mut sorts = BTreeMap::new();
-        for (index, Datatype { name, pos, .. }) in datatypes.iter().enumerate() {
-            if fact_exists(name) || sorts.insert(*name, index).is_some() {
-                return Err(pos.error(format!("duplicate declaration '{name}'")));
-            }
-            self.require_fresh(name, *pos)?;
-            if *name == "Int" {
-                return Err(
-                    pos.error("Int denotes the mathematical integers and cannot be a datatype")
-                );
-            }
-            if reserved_rank_name(name) {
-                return Err(pos.error("reserved builtin symbol requires a function rank"));
-            }
+    fn remember_datatype(&mut self, datatype: Datatype<'_>) {
+        let Datatype {
+            name,
+            params,
+            constructors,
+            ..
+        } = datatype;
+        if params.is_empty() {
+            self.sorts.insert(name.into());
+        } else {
+            self.datatype_params.insert(name.into(), params.to_vec());
         }
-        Ok(sorts)
-    }
-
-    fn validate_group_constructors(
-        &self,
-        datatypes: &[Datatype<'_>],
-        sorts: &BTreeMap<&str, usize>,
-        fact_exists: &impl Fn(&str) -> bool,
-    ) -> Result<(), Error> {
-        let mut seen = BTreeSet::new();
-        for Datatype {
-            pos, constructors, ..
-        } in datatypes
-        {
-            for constructor in *constructors {
-                let name = constructor.name.as_str();
-                if fact_exists(name) {
-                    return Err(pos.error(format!("duplicate declaration '{name}'")));
-                }
-                if reserved_rank_name(name) {
-                    return Err(pos.error("reserved builtin symbol cannot be a constructor"));
-                }
-                self.require_fresh(name, *pos)?;
-                if sorts.contains_key(name) || !seen.insert(name) {
-                    return Err(pos.error(format!("duplicate constructor `{name}`")));
-                }
-                for field in &constructor.fields {
-                    if !sorts.contains_key(field.as_str()) {
-                        self.require_sort(field, *pos)?;
-                    }
-                }
+        let output = Applied::key(name, params);
+        for constructor in constructors {
+            if !params.is_empty() {
+                self.rank_params
+                    .insert(constructor.name.clone(), params.to_vec());
             }
+            self.signatures.insert(
+                constructor.name.clone(),
+                Signature {
+                    inputs: constructor.fields.clone(),
+                    output: output.clone(),
+                },
+            );
         }
-        Ok(())
+        self.datatypes.insert(name.into(), constructors.to_vec());
     }
 }
 
-// DT-GROUP. [BarrettEtAlSMTLIB27] §4.2.3 and Definition 9. A constructor
-// supplies an inhabitant once every field of a group sort is inhabited.
-fn require_inhabitants(
-    datatypes: &[Datatype<'_>],
-    sorts: &BTreeMap<&str, usize>,
-) -> Result<(), Error> {
-    let mut dependent_clauses = vec![Vec::new(); datatypes.len()];
-    let mut pending = Vec::new();
-    let mut ready = Vec::new();
-    for (index, datatype) in datatypes.iter().enumerate() {
-        for constructor in datatype.constructors {
-            let mut count = 0;
-            for field in &constructor.fields {
-                if let Some(&field_sort) = sorts.get(field.as_str()) {
-                    dependent_clauses[field_sort].push(pending.len());
-                    count += 1;
+impl<'e, 'd> Group<'e, 'd> {
+    fn new(
+        env: &'e Env,
+        declarations: &'d [Decl],
+        fact_exists: &impl Fn(&str) -> bool,
+    ) -> Result<Self, Error> {
+        let mut members = BTreeMap::new();
+        let mut parsed = Vec::new();
+        for decl in declarations {
+            let DeclKind::Data(constructors) = &decl.kind else {
+                return Err(decl.pos.error("expected a datatype declaration"));
+            };
+            let name = decl.name.as_str();
+            if fact_exists(name) || members.insert(name, parsed.len()).is_some() {
+                return Err(decl.pos.error(format!("duplicate declaration '{name}'")));
+            }
+            env.require_fresh(name, decl.pos)?;
+            if name == "Int" {
+                return Err(decl
+                    .pos
+                    .error("Int denotes the mathematical integers and cannot be a datatype"));
+            }
+            if reserved_rank_name(name) {
+                return Err(decl
+                    .pos
+                    .error("reserved builtin symbol requires a function rank"));
+            }
+            if !bare_name(name)
+                || decl.sort_params.len() > Applied::MAX_ARITY
+                || sorts::key(name, &decl.sort_params).is_none()
+            {
+                return Err(decl
+                    .pos
+                    .error(format!("invalid datatype name or rank '{name}'")));
+            }
+            parsed.push(Datatype {
+                name,
+                pos: decl.pos,
+                params: &decl.sort_params,
+                constructors,
+            });
+        }
+        Ok(Self {
+            env,
+            declarations: parsed,
+            members,
+        })
+    }
+
+    fn validate(&self, fact_exists: &impl Fn(&str) -> bool) -> Result<(), Error> {
+        let mut labels = BTreeSet::new();
+        for datatype in &self.declarations {
+            for ctor in datatype.constructors {
+                self.validate_constructor(datatype, ctor, &mut labels, fact_exists)?;
+            }
+        }
+        for datatype in &self.declarations {
+            let mut params = BTreeSet::new();
+            for param in datatype.params {
+                if !bare_name(param)
+                    || param == "Int"
+                    || self.env.known(param)
+                    || self.members.contains_key(param.as_str())
+                    || labels.contains(param.as_str())
+                    || fact_exists(param)
+                    || !params.insert(param.as_str())
+                {
+                    return Err(datatype
+                        .pos
+                        .error(format!("invalid or duplicate sort parameter `{param}`")));
                 }
             }
-            if count == 0 {
-                ready.push(index);
-            }
-            pending.push((index, count));
-        }
-    }
-    let mut inhabited = vec![false; datatypes.len()];
-    while let Some(sort) = ready.pop() {
-        if std::mem::replace(&mut inhabited[sort], true) {
-            continue;
-        }
-        for &clause in &dependent_clauses[sort] {
-            let (result, count) = &mut pending[clause];
-            *count -= 1;
-            if *count == 0 {
-                ready.push(*result);
+            let mut arity = |head: &str| self.field_arity(head, &params);
+            for field in datatype.constructors.iter().flat_map(|ctor| &ctor.fields) {
+                if !sorts::sort_form(field, &mut arity) {
+                    return Err(datatype.pos.error(format!("unknown sort `{field}`")));
+                }
             }
         }
+        Ok(())
     }
-    if let Some(index) = inhabited.iter().position(|inhabited| !inhabited) {
-        let Datatype { name, pos, .. } = datatypes[index];
-        if datatypes.len() == 1 {
-            return Err(pos.error(format!(
-                "datatype `{name}` needs a constructor with no recursive fields"
-            )));
+
+    fn validate_constructor(
+        &self,
+        datatype: &Datatype<'d>,
+        ctor: &'d Constructor,
+        labels: &mut BTreeSet<&'d str>,
+        fact_exists: &impl Fn(&str) -> bool,
+    ) -> Result<(), Error> {
+        let pos = datatype.pos;
+        let name = ctor.name.as_str();
+        if fact_exists(name) {
+            return Err(pos.error(format!("duplicate declaration '{name}'")));
         }
-        return Err(pos.error(format!(
-            "datatype `{name}` has no finite constructor inhabitant"
-        )));
+        if reserved_rank_name(name) {
+            return Err(pos.error("reserved builtin symbol cannot be a constructor"));
+        }
+        self.env.require_fresh(name, pos)?;
+        if self.members.contains_key(name) || !labels.insert(name) {
+            return Err(pos.error(format!("duplicate constructor `{name}`")));
+        }
+        if !bare_name(name) || name == "Int" || sorts::key(name, datatype.params).is_none() {
+            return Err(pos.error(format!("invalid constructor name or rank `{name}`")));
+        }
+        Ok(())
     }
-    Ok(())
+
+    fn field_arity(&self, head: &str, params: &BTreeSet<&str>) -> Option<usize> {
+        if params.contains(head) {
+            return Some(0);
+        }
+        if let Some(&index) = self.members.get(head) {
+            return Some(self.declarations[index].params.len());
+        }
+        self.env.sort_arity(head)
+    }
+
+    fn template(&self, head: &str) -> Option<(&[Constructor], &[String])> {
+        if let Some(&index) = self.members.get(head) {
+            let data = self.declarations[index];
+            return Some((data.constructors, data.params));
+        }
+        Some((
+            self.env.datatypes.get(head)?,
+            self.env.datatype_params.get(head)?,
+        ))
+    }
 }
 
 #[cfg(test)]

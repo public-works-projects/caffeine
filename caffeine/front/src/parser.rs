@@ -2,6 +2,7 @@
 mod arithmetic;
 mod close;
 mod compare;
+mod datatypes;
 mod declarations;
 mod defined;
 mod edits;
@@ -14,6 +15,7 @@ mod offers;
 mod proofs;
 mod scalar;
 mod snapshots;
+mod sorts;
 mod spans;
 mod specs;
 #[cfg(test)]
@@ -82,7 +84,7 @@ impl Document {
             .cloned()
     }
 
-    /// Returns the authored head and UTF-8 byte ranges of its arguments.
+    /// Returns the authored head in canonical notation and UTF-8 byte ranges of its arguments.
     /// Supply the offset of the step's `use` keyword.
     pub fn use_site(&self, start: usize) -> Option<(&str, &[Range<usize>])> {
         self.source_index.use_site(start)
@@ -245,15 +247,6 @@ impl<'a> Parser<'a> {
         Ok(word.into())
     }
 
-    fn sort(&mut self) -> Result<String, Error> {
-        if self.eat(Kind::Word("Int")) {
-            self.scalars.int_used = true;
-            Ok("Int".into())
-        } else {
-            self.name("a sort name")
-        }
-    }
-
     fn param(&mut self) -> Result<Param, Error> {
         self.param_on(self.current().indent)
     }
@@ -264,7 +257,7 @@ impl<'a> Parser<'a> {
         self.require_continuation(indent)?;
         self.expect(Kind::Symbol(":"), "`:` after binder name")?;
         self.require_continuation(indent)?;
-        let sort = self.sort()?;
+        let sort = self.sort_on(indent)?;
         Ok(Param { name, sort })
     }
 

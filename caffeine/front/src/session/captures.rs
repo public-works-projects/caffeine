@@ -173,7 +173,7 @@ pub(super) fn snapshots(assertions: &[String], origins: &[String]) -> Result<Vec
                     snapshot::aliases(&text).unwrap_or_default()
                 } else {
                     vec![
-                        "Typed observation. The editable language cannot yet read sort parameters."
+                        "This read-only view preserves solver sort annotations. Copy the source query to edit it."
                             .into(),
                     ]
                 };

@@ -141,7 +141,7 @@ impl<'a> Catalog<'a> {
     pub(super) fn declarations(&self) -> Result<String, String> {
         let mut script = String::new();
         self.sorts.emit_opaque(&mut script)?;
-        self.datatypes.emit(&mut script)?;
+        self.datatypes.emit(&self.sorts, &mut script)?;
         self.sorts.emit_variables(&mut script)?;
         for (head, rank) in &self.functions {
             rank.declare(head, &mut script)?;

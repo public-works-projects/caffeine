@@ -39,7 +39,9 @@ impl Env {
         fact_exists: impl Fn(&str) -> bool,
     ) -> Result<(), Error> {
         for decl in declarations {
-            let Decl { name, kind, pos } = decl;
+            let Decl {
+                name, kind, pos, ..
+            } = decl;
             let DeclKind::Def(params, output, _) = kind else {
                 return Err(pos.error("expected a definition"));
             };
@@ -64,7 +66,9 @@ impl Env {
     }
 
     fn check_definition<'a>(&self, decl: &'a Decl) -> Result<Definition<'a>, Error> {
-        let Decl { name, kind, pos } = decl;
+        let Decl {
+            name, kind, pos, ..
+        } = decl;
         let DeclKind::Def(params, _, equations) = kind else {
             return Err(pos.error("expected a definition"));
         };

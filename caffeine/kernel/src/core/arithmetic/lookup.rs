@@ -18,30 +18,34 @@ pub(crate) struct Lookup {
 }
 
 impl Lookup {
-    /// The caller supplies the visible, successfully checked statement occurrences.
-    pub(crate) fn matches(&mut self, earlier: &[Term], decrease: &Term) -> Result<bool> {
+    /// Return the first matching index among the visible, checked statement occurrences.
+    pub(crate) fn first_match<'a>(
+        &mut self,
+        earlier: impl ExactSizeIterator<Item = &'a Term>,
+        decrease: &Term,
+    ) -> Result<Option<usize>> {
         self.work.spend(1)?;
-        if earlier.is_empty() {
-            return Ok(false);
+        if earlier.len() == 0 {
+            return Ok(None);
         }
         let mut normal = Normalizer::new(&mut self.work);
         let Some(target) = statement_key(decrease, &mut normal)? else {
-            return Ok(false);
+            return Ok(None);
         };
         // Each candidate shares the target's atom IDs. Candidates cannot
         // exhaust the per-comparison atom table by leaving old atoms behind.
         let target_atoms = normal.atom_count();
-        for occurrence in earlier {
+        for (index, occurrence) in earlier.enumerate() {
             normal.work.spend(1)?;
             let candidate = statement_key(occurrence, &mut normal)?;
             normal.truncate_atoms(target_atoms);
             if let Some(key) = candidate
                 && target.compare(&key, normal.work)? == Ordering::Equal
             {
-                return Ok(true);
+                return Ok(Some(index));
             }
         }
-        Ok(false)
+        Ok(None)
     }
 }
 

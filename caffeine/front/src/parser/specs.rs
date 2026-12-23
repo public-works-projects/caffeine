@@ -80,6 +80,11 @@ impl Specs {
         let start = parser.bump();
         parser.require_continuation(start.indent)?;
         let name = parser.name("the spec being justified")?;
+        if parser.at_sort_tuple(start.indent) {
+            return Err(parser
+                .pos()
+                .error("justify a spec by its bare name to inherit its sort parameters"));
+        }
         let kind = match start.kind {
             Kind::Word("proof") => {
                 parser.require_continuation(start.indent)?;
@@ -162,6 +167,7 @@ impl Parser<'_> {
         let start = self.bump();
         self.require_continuation(start.indent)?;
         let name = self.name("a spec name")?;
+        let sort_params = self.sort_binders(start.indent)?;
         self.require_continuation(start.indent)?;
         let mut params = if self.at(Kind::Symbol("(")) {
             self.arguments(Self::param)?
@@ -178,6 +184,7 @@ impl Parser<'_> {
         self.add_triggers(name.clone(), &params, &annotations)?;
         self.statement_break(start.indent)?;
         Ok(Decl {
+            sort_params,
             pos: start.pos,
             name,
             kind: DeclKind::Theorem {

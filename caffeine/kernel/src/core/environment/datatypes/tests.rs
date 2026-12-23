@@ -14,6 +14,7 @@ fn constructor(name: &str, fields: &[&str]) -> Constructor {
 
 fn datatype(name: &str, constructors: Vec<Constructor>) -> Decl {
     Decl {
+        sort_params: Vec::new(),
         pos: POS,
         name: name.into(),
         kind: DeclKind::Data(constructors),
@@ -65,6 +66,7 @@ fn a_base_constructor_seeds_a_mutual_group_in_either_order() {
 fn old_nonempty_sorts_supply_fields_without_named_values() {
     let mut env = Env::default();
     let old = Decl {
+        sort_params: Vec::new(),
         pos: POS,
         name: "Old".into(),
         kind: DeclKind::Sort,
@@ -189,6 +191,7 @@ fn existing_ground_rules_check_reflexivity_and_detect_cross_sort_cycles() {
 fn checking_and_inspection_admit_the_same_consecutive_group() {
     let mut source = tree_and_forest().to_vec();
     source.push(Decl {
+        sort_params: Vec::new(),
         pos: POS,
         name: "identity".into(),
         kind: DeclKind::Theorem {
@@ -215,6 +218,7 @@ fn checking_and_inspection_admit_the_same_consecutive_group() {
     source.insert(
         1,
         Decl {
+            sort_params: Vec::new(),
             pos: POS,
             name: "Divider".into(),
             kind: DeclKind::Sort,
@@ -225,3 +229,5 @@ fn checking_and_inspection_admit_the_same_consecutive_group() {
     assert!(checked.message.contains("unknown sort `Forest`"));
     assert_eq!(checked.message, inspected.message);
 }
+
+mod parameters;

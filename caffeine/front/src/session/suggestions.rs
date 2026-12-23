@@ -201,6 +201,15 @@ fn event_note(event: hints::EventDrop) -> Value {
         "unsupported_specialization" => {
             "The supplied arguments do not match a supported use of this fact."
         }
+        "typed_event_limit" => "The sort records exceeded the search budget.",
+        "explicit_sort_arguments_required" => "This fact needs explicit sort arguments.",
+        "specialization_without_supported_request" => {
+            "No supported request used this sort specialization."
+        }
+        "missing_specialization" => "No earlier sort specialization matches this request.",
+        "ambiguous_specialization" => "Several sort specializations match this request.",
+        "unsupported_sort_substitution" => "The recorded sorts cannot be used in this scope.",
+        "specialization_shape_changed" => "The specialized formula changed beyond its sorts.",
         "sort_application_not_yet_supported" => {
             "Caffeine cannot yet turn this sort specialization into a proof line."
         }

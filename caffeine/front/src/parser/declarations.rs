@@ -1,4 +1,4 @@
-use caffeine_kernel::syntax::{Constructor, Decl, DeclKind, Equation, Error, Param};
+use caffeine_kernel::syntax::{Constructor, Decl, DeclKind, Equation, Error, Expr, Param};
 
 use super::{Kind, Parser};
 
@@ -14,6 +14,15 @@ impl Parser<'_> {
         self.bump();
         self.require_continuation(indent)?;
         let name = self.name("a declaration name")?;
+        let sort_params = if matches!(keyword, "constant" | "function" | "predicate" | "data") {
+            self.sort_binders(indent)?
+        } else if self.at_sort_tuple(indent) {
+            return Err(self
+                .pos()
+                .error(format!("`{keyword}` cannot bind sort parameters")));
+        } else {
+            Vec::new()
+        };
         if keyword != "sort" {
             self.require_continuation(indent)?;
         }
@@ -22,7 +31,7 @@ impl Parser<'_> {
             "constant" => {
                 self.expect(Kind::Symbol(":"), "`:` after constant name")?;
                 self.require_continuation(indent)?;
-                DeclKind::Function(Vec::new(), self.sort()?)
+                DeclKind::Function(Vec::new(), self.sort_on(indent)?)
             }
             "function" | "predicate" => self.signature(keyword, indent)?,
             "data" => self.datatype(indent)?,
@@ -30,7 +39,12 @@ impl Parser<'_> {
             _ => unreachable!("declaration keyword checked"),
         };
         self.statement_break(indent)?;
-        Ok(Decl { pos, name, kind })
+        Ok(Decl {
+            pos,
+            name,
+            kind,
+            sort_params,
+        })
     }
 
     fn signature(&mut self, keyword: &str, indent: usize) -> Result<DeclKind, Error> {
@@ -39,7 +53,7 @@ impl Parser<'_> {
             self.require_continuation(indent)?;
             self.expect(Kind::Symbol("->"), "`->` after function input sorts")?;
             self.require_continuation(indent)?;
-            self.sort()?
+            self.sort_on(indent)?
         } else {
             "Bool".into()
         };
@@ -85,7 +99,7 @@ impl Parser<'_> {
         self.require_continuation(header)?;
         self.expect(Kind::Symbol("->"), "`->` after definition parameters")?;
         self.require_continuation(header)?;
-        let output = self.sort()?;
+        let output = self.sort_on(header)?;
         self.require_continuation(header)?;
         self.expect(Kind::Symbol("{"), "`{` before definition equations")?;
         let mut equations = Vec::new();
@@ -93,6 +107,11 @@ impl Parser<'_> {
             let pos = self.pos();
             let indent = self.current().indent;
             let lhs = self.application(indent)?;
+            if matches!(&lhs, Expr::Name(head) | Expr::App(head, _) if head.contains('[')) {
+                return Err(
+                    pos.error("a defining equation cannot apply sort arguments to its head")
+                );
+            }
             self.require_continuation(indent)?;
             self.expect(Kind::Symbol("="), "`=` in defining equation")?;
             let rhs = self.expr(indent)?;

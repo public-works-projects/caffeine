@@ -4,6 +4,7 @@ use super::{
 };
 
 use crate::syntax::{Expr, Pos};
+use std::ops::ControlFlow;
 
 // R-TERM-04 TERM-PREFIX. Facts, witnesses, and application indices
 // advance together. Each budget belongs to the entire proof path.
@@ -213,7 +214,7 @@ impl<'a, 'p> Replay<'a, 'p> {
         self.last = None;
         self.frozen = None;
         observe(Evidence::Statement(self.next, &claim));
-        self.descent.commit(&claim);
+        self.descent.commit(pos, &claim);
         self.facts.push(claim);
         self.next += 1;
         if self.next == self.claims.len()
@@ -241,12 +242,15 @@ impl<'a, 'p> Replay<'a, 'p> {
         let prepared = self
             .scope
             .prepare_use(item, &mut self.used, &mut self.budget)?;
-        if let Some(decrease) = prepared.decrease {
+        let licensed_by = if let Some(decrease) = prepared.decrease {
             super::account(&decrease, &mut self.budget)?;
-            if let Some(open) = self.descent.blocked(item, decrease) {
-                return Ok(Some(open));
+            match self.descent.license(item, decrease) {
+                ControlFlow::Continue(pos) => Some(pos),
+                ControlFlow::Break(open) => return Ok(Some(open)),
             }
-        }
+        } else {
+            None
+        };
         let facts = super::witness::introduce(&mut self.scope, item, prepared.formula)?;
         for fact in &facts {
             super::account(fact, &mut self.budget)?;
@@ -254,6 +258,7 @@ impl<'a, 'p> Replay<'a, 'p> {
         let instance = super::Instance {
             arguments: prepared.arguments,
             facts,
+            licensed_by,
         };
         observe(Evidence::Application(item, &instance, &self.scope.locals));
         self.applications.push(arithmetic::whole_fact(&instance));

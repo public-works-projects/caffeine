@@ -3,6 +3,7 @@ use super::{
     sorts::{Sort, Sorts, validate_sort_name},
     symbol,
 };
+use caffeine_kernel::components;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
@@ -115,25 +116,46 @@ impl<'a> Datatypes<'a> {
         }
     }
 
-    pub(super) fn emit(&self, output: &mut String) -> Result<(), String> {
-        if self.entries.is_empty() {
-            return Ok(());
+    pub(super) fn emit(&self, sorts: &Sorts<'_>, output: &mut String) -> Result<(), String> {
+        let entries: Vec<_> = self.entries.values().collect();
+        let indices: BTreeMap<_, _> = entries
+            .iter()
+            .enumerate()
+            .map(|(i, d)| (d.name, i))
+            .collect();
+        let edges: Vec<_> = entries
+            .iter()
+            .map(|entry| entry.dependencies(&indices))
+            .collect();
+        // Z3 treats each command as one potentially mutual family. An
+        // external parametric datatype must already be committed before a
+        // new datatype can embed it at its own sort, as in List(Tree).
+        for group in components(&edges) {
+            emit_group(group.into_iter().map(|i| entries[i]), sorts, output)?;
         }
-        let mut heads = Vec::new();
-        let mut bodies = Vec::new();
-        for entry in self.entries.values() {
-            heads.push(format!("({} {})", symbol(entry.name)?, entry.formals.len()));
-            bodies.push(entry.body()?);
-        }
-        smt::line(
-            output,
-            format!(
-                "(declare-datatypes ({}) ({}))",
-                heads.join(" "),
-                bodies.join(" ")
-            ),
-        )
+        Ok(())
     }
+}
+
+fn emit_group<'a>(
+    entries: impl Iterator<Item = &'a Datatype<'a>>,
+    sorts: &Sorts<'_>,
+    output: &mut String,
+) -> Result<(), String> {
+    let mut heads = Vec::new();
+    let mut bodies = Vec::new();
+    for entry in entries {
+        heads.push(format!("({} {})", symbol(entry.name)?, entry.formals.len()));
+        bodies.push(entry.body(sorts)?);
+    }
+    smt::line(
+        output,
+        format!(
+            "(declare-datatypes ({}) ({}))",
+            heads.join(" "),
+            bodies.join(" ")
+        ),
+    )
 }
 
 impl<'a> Datatype<'a> {
@@ -191,12 +213,32 @@ impl<'a> Datatype<'a> {
         Ok((ctor, fields))
     }
 
-    fn body(&self) -> Result<String, String> {
+    fn formal_aliases(&self, sorts: &Sorts<'_>) -> BTreeMap<&'a str, String> {
+        let mut candidates = (0..).map(|i| format!("$caffeine.snapshot.formal.{i}"));
+        let mut aliases = BTreeMap::new();
+        for &formal in &self.formals {
+            if sorts.contains_name(formal) {
+                let alias = candidates
+                    .find(|name| {
+                        !sorts.contains_name(name) && !self.formals.contains(&name.as_str())
+                    })
+                    .expect("a finite sort catalog leaves fresh names");
+                aliases.insert(formal, alias);
+            }
+        }
+        aliases
+    }
+
+    fn body(&self, sorts: &Sorts<'_>) -> Result<String, String> {
+        // Captures distinguish formal occurrences from native sort heads even
+        // when their spellings coincide. SMT-LIB needs distinct spellings.
+        let aliases = self.formal_aliases(sorts);
+        let formal = |name: &str| symbol(aliases.get(name).map_or(name, String::as_str));
         let mut constructors = Vec::new();
         for (name, fields) in &self.constructors {
             let mut text = format!("({}", symbol(name)?);
             for (selector, ty) in fields {
-                write!(text, " ({} {})", symbol(selector)?, ty.smt()?).unwrap();
+                write!(text, " ({} {})", symbol(selector)?, ty.smt_with(&formal)?).unwrap();
             }
             text.push(')');
             constructors.push(text);
@@ -208,9 +250,37 @@ impl<'a> Datatype<'a> {
         let formals = self
             .formals
             .iter()
-            .map(|formal| symbol(formal))
+            .copied()
+            .map(formal)
             .collect::<Result<Vec<_>, _>>()?;
         Ok(format!("(par ({}) {body})", formals.join(" ")))
+    }
+
+    fn dependencies(&self, indices: &BTreeMap<&str, usize>) -> Vec<usize> {
+        let mut edges = Vec::new();
+        for (_, fields) in &self.constructors {
+            for (_, sort) in fields {
+                collect_dependencies(sort, indices, &mut edges);
+            }
+        }
+        edges.sort_unstable();
+        edges.dedup();
+        edges
+    }
+}
+
+fn collect_dependencies(sort: &Sort<'_>, indices: &BTreeMap<&str, usize>, edges: &mut Vec<usize>) {
+    let arguments = match sort {
+        Sort::Data(head, args) => {
+            // Catalogue validation has already resolved this head and arity.
+            edges.push(indices[head]);
+            args
+        }
+        Sort::Opaque(_, args) => args,
+        _ => return,
+    };
+    for arg in arguments {
+        collect_dependencies(arg, indices, edges);
     }
 }
 

@@ -4,6 +4,14 @@ use serde_json::{Value, json};
 
 mod typed;
 
+pub(super) fn roots(data: &Value) -> Option<&[Value]> {
+    let roots = data.as_array()?.as_slice();
+    match roots.split_last() {
+        Some((last, terms)) if last.is_object() => Some(terms),
+        _ => Some(roots),
+    }
+}
+
 fn atom<'a>(node: &SExpr<'a>) -> Option<&'a str> {
     let raw = node.atom()?;
     let text = raw

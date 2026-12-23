@@ -6,8 +6,9 @@
 //! schema to finite trees and keeps the other parameters fixed.
 use super::Context;
 use crate::core::Term;
-use crate::syntax::{Case, Constructor, Expr, Pos, Proof, ProofKind};
+use crate::syntax::{Applied, Case, Constructor, Expr, Pos, Proof, ProofKind};
 use crate::{Names, Result};
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 struct Split<'a, 'p> {
@@ -16,7 +17,7 @@ struct Split<'a, 'p> {
     property: Option<Term>,
     operation: &'static str,
     sort: &'a str,
-    constructors: &'a [Constructor],
+    constructors: Cow<'a, [Constructor]>,
 }
 
 impl Context<'_> {
@@ -44,7 +45,7 @@ impl Context<'_> {
             let label = &case.constructor;
             let ctor = constructors
                 .iter()
-                .find(|c| &c.name == label)
+                .find(|c| Applied::owner(&c.name) == label)
                 .ok_or_else(|| {
                     case.pos
                         .error(format!("'{label}' is not a constructor of {sort}"))
@@ -68,12 +69,12 @@ impl Context<'_> {
             ));
             log.extend(branch.into_iter().map(|line| format!("  {line}")));
         }
-        for ctor in constructors {
-            if !seen.contains(&ctor.name) {
-                return Err(proof.pos.error(format!(
-                    "missing case '{}' in {operation} on {var}",
-                    ctor.name
-                )));
+        for ctor in constructors.iter() {
+            let label = Applied::owner(&ctor.name);
+            if !seen.contains(label) {
+                return Err(proof
+                    .pos
+                    .error(format!("missing case '{label}' in {operation} on {var}")));
             }
         }
         Ok(())
@@ -119,7 +120,7 @@ impl Context<'_> {
         let ctor = split
             .constructors
             .iter()
-            .find(|c| c.name == case.constructor)
+            .find(|c| Applied::owner(&c.name) == case.constructor)
             .ok_or_else(|| {
                 case.pos.error(format!(
                     "'{}' is not a constructor of {}",
@@ -142,7 +143,7 @@ impl Context<'_> {
         var: &str,
         pos: Pos,
         operation: &str,
-    ) -> Result<(&str, &[Constructor])> {
+    ) -> Result<(&str, Cow<'_, [Constructor]>)> {
         let sort = self
             .locals
             .get(var)
@@ -197,7 +198,7 @@ impl Context<'_> {
             cx.locals.insert(field.clone(), ty.clone());
             let arg = Expr::Name(field.clone());
             let is_child = property.is_some() && ty == sort;
-            let is_measured = cx.group.is_some() && self.theory.env.constructors(ty).is_some();
+            let is_measured = cx.group.is_some() && self.theory.env.is_datatype(ty);
             if is_child || is_measured {
                 let field = self.theory.env.lower(&arg, &cx.locals, pos)?;
                 if is_child {
@@ -210,6 +211,11 @@ impl Context<'_> {
             args.push(arg);
         }
         cx.locals.remove(var);
+        // R-SORT-02. Branch labels are local to a split. Its constructor
+        // and fields retain the full applied rank, including at a leaf.
+        if ctor.name.contains('[') {
+            cx.arm_heads.insert(ctor.name.clone());
+        }
         let pattern = Expr::App(ctor.name.clone(), args);
         let instance = self.theory.env.lower(&pattern, &cx.locals, pos)?;
         if let Some(group) = &mut cx.group {

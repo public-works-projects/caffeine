@@ -3,12 +3,14 @@ use crate::core::{BOOL, Env, Locals, Term};
 use crate::syntax::{Constructor, Decl, DeclKind, Expr, Param, Pos};
 
 mod extended;
+mod parameterized;
 
 const POS: Pos = Pos { line: 1, column: 1 };
 
 fn declare(env: &mut Env, name: &str, kind: DeclKind) {
     env.declare(
         &Decl {
+            sort_params: Vec::new(),
             name: name.into(),
             kind,
             pos: POS,

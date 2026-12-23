@@ -122,6 +122,7 @@ fn add_guard(scope: &mut ProofScope, arm: &Arm<'_>, reserved: &Names) {
             text: fact.guard_text(reserved),
             local_to_goal: false,
             origin: FactOrigin::Guard(i),
+            licensed_by: None,
         });
     }
 }

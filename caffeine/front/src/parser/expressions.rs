@@ -194,7 +194,7 @@ impl Parser<'_> {
 
     fn parsed_application(&mut self, indent: usize) -> Result<ParsedExpr, Error> {
         let pos = self.pos();
-        let name = self.name("an expression")?;
+        let name = self.applied_name("an expression", indent)?;
         if self.at(Kind::Symbol("(")) && self.continuing(indent) {
             application(name, self.arguments(|p| p.parsed_expr(indent))?, pos)
         } else {

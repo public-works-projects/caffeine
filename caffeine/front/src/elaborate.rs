@@ -2,7 +2,7 @@
 //! and proof declarations reach replay. No search hint is a dependency.
 use crate::parser::Document;
 use caffeine_kernel::syntax::{
-    Decl, DeclKind, Equation, Error, Expr, Proof, ProofKind, ProofLine, Use,
+    Applied, Decl, DeclKind, Equation, Error, Expr, Proof, ProofKind, ProofLine, Use,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -139,7 +139,7 @@ fn expand(
         let mut args = vec![];
         for (pat, arg) in pats.iter().zip(&item.args) {
             if let Some((c, fields)) = parts(pat)
-                && constructors.contains(c)
+                && constructors.contains(Applied::owner(c))
             {
                 let Some((actual, xs)) = parts(arg) else {
                     continue 'clause;
@@ -147,7 +147,7 @@ fn expand(
                 if c != actual || fields.len() != xs.len() {
                     continue 'clause;
                 }
-                suffix = Some(c);
+                suffix = Some(Applied::owner(c));
                 args.extend_from_slice(xs);
             } else {
                 args.push(arg.clone());
@@ -183,7 +183,7 @@ pub(crate) fn groups(proofs: &[&Decl]) -> Vec<Vec<usize>> {
         .map(|d| {
             globals(d)
                 .iter()
-                .filter_map(|item| index.get(item.name.as_str()).copied())
+                .filter_map(|item| index.get(Applied::owner(&item.name)).copied())
                 .collect()
         })
         .collect();

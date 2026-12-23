@@ -291,6 +291,59 @@ expect_rejection "$caffeine_bin" prove "$scratch/stronger.caf"
 expect_success env -i PATH='' "$standalone" check --independent examples/arithmetic.caf
 expect_text "$scratch/stdout" 'checked cancel '
 
+# An offered sort scheme stays schematic. Its ground specialization can
+# guide discovery, but an erased proof remains open without a source use.
+expect_success env -i PATH='' "$standalone" check --independent examples/polymorphic.caf
+expect_text "$scratch/stdout" 'checked boolean '
+sed '/use id\[Int\](n)/d' examples/polymorphic.caf >"$scratch/scheme.caf"
+expect_rejection env -i PATH='' "$standalone" check --independent "$scratch/scheme.caf" integer
+expect_success "$caffeine_bin" inspect "$scratch/scheme.caf" --stage json
+python3 - "$scratch/stdout" <<'PY'
+import json, sys
+
+reply = json.load(open(sys.argv[1]))
+assert reply["checked"] is False
+case = next(c for c in reply["cases"] if c["theorem"] == "integer")
+assert case["solver_result"]["answer"] == "unsat"
+assert reply["proposal"] == open("examples/polymorphic.caf").read()
+[use] = [item for step in reply["trace"]["steps"] if step["kind"] == "hint_candidates"
+         for item in step["input"]["candidates"] if item["fact"] == "id"]
+assert use["lines"] == ["use id[Int](n)"]
+assert [case["event_kinds"][i] for i in use["event_indices"]] == ["specialize", "requested"]
+PY
+expect_success "$caffeine_bin" prove "$scratch/scheme.caf"
+cmp "$scratch/stdout" examples/polymorphic.caf
+cp "$scratch/stdout" "$scratch/reconstructed.caf"
+expect_success env -i PATH='' "$standalone" check --independent "$scratch/reconstructed.caf"
+expect_text "$scratch/stdout" 'checked boolean '
+
+# R-SORT-02. Exercise the actual fork with a cycle through an applied list.
+expect_success env -i PATH='' "$standalone" check --independent examples/rose.caf
+expect_text "$scratch/stdout" 'checked forestIdentity '
+cat >"$scratch/tree.caf" <<'CASE'
+data List[A] = Nil | Cons(A, List[A])
+data Tree = Node(List[Tree])
+spec finite(t: Tree) { not (t = Node(Cons[Tree](t, Nil[Tree]))) }
+proof finite { close }
+spec leaf(t: Tree) { not (t = Node(Nil[Tree])) }
+proof leaf { close }
+CASE
+expect_success "$caffeine_bin" inspect "$scratch/tree.caf" --stage json
+python3 - "$scratch/stdout" <<'PY'
+import json, sys
+
+reply = json.load(open(sys.argv[1]))
+finite, leaf = reply["cases"]
+assert finite["checked"] and not leaf["checked"]
+# Checked cases skip search. worker/tests/sorts.rs separately submits
+# the checked cycle to the fork and reopens its captures.
+assert finite["solver_result"] is None
+assert leaf["solver_result"]["answer"] == "sat"
+for case in (finite, leaf):
+    assert case["smt"].count("(declare-datatypes") == 2
+    assert "List[Tree]" in case["query"]
+PY
+
 # An unsatisfiable query with no observed instantiations does not grant a proof.
 cat >"$scratch/unsupported.caf" <<'CASE'
 spec product() {

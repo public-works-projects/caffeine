@@ -53,6 +53,7 @@ impl Scalars {
         let source = std::mem::take(decls);
         if self.int_used {
             decls.push(Decl {
+                sort_params: Vec::new(),
                 pos: Pos::default(),
                 name: "Int".into(),
                 kind: DeclKind::Sort,
@@ -79,6 +80,7 @@ impl Scalars {
         let mut synthetic = decls.len();
         for decl in source {
             let conditional = (self.ite_used
+                && decl.sort_params.is_empty()
                 && matches!(decl.kind, DeclKind::Sort | DeclKind::Data(_)))
             .then(|| ite(&decl.name));
             decls.push(decl);
@@ -101,6 +103,7 @@ fn ite(sort: &str) -> Decl {
 
 fn function(name: String, inputs: Vec<String>, output: &str) -> Decl {
     Decl {
+        sort_params: Vec::new(),
         pos: Pos::default(),
         name,
         kind: DeclKind::Function(inputs, output.into()),

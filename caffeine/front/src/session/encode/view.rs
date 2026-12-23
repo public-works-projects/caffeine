@@ -1,4 +1,4 @@
-use super::symbol;
+use super::{SortView, sort_smt, sort_source, symbol};
 use std::fmt::Write;
 
 pub(super) struct Text {
@@ -50,6 +50,19 @@ impl Text {
         Self { smt, caffeine }
     }
 
+    pub(super) fn specialized(name: &str, head: &str, args: &[Self]) -> Self {
+        if args.is_empty() {
+            return Self {
+                smt: head.into(),
+                caffeine: name.into(),
+            };
+        }
+        Self {
+            smt: format!("({head} {})", join(args, " ", |x| &x.smt)),
+            caffeine: format!("{name}({})", join(args, ", ", |x| &x.caffeine)),
+        }
+    }
+
     pub(super) fn infix(operator: &str, display: &str, left: Self, right: Self) -> Self {
         Self {
             smt: format!("({operator} {} {})", left.smt, right.smt),
@@ -69,31 +82,36 @@ impl Text {
         binders: &[(String, &str)],
         label: Option<&str>,
         groups: &[Vec<Self>],
+        view: &SortView<'_>,
     ) -> Self {
         let Self { mut smt, caffeine } = self;
         let mut metadata = String::new();
         if let Some(label) = label {
             let mut attrs = String::new();
-            write!(metadata, " @qid({label})").unwrap();
+            if view.metadata {
+                write!(metadata, " @qid({label})").unwrap();
+            }
             for group in groups {
                 write!(attrs, " :pattern ({})", join(group, " ", |x| &x.smt)).unwrap();
-                write!(
-                    metadata,
-                    " @trigger({})",
-                    join(group, ", ", |x| &x.caffeine)
-                )
-                .unwrap();
+                if view.metadata {
+                    write!(
+                        metadata,
+                        " @trigger({})",
+                        join(group, ", ", |x| &x.caffeine)
+                    )
+                    .unwrap();
+                }
             }
             smt = format!("(! {smt}{attrs} :qid {})", symbol(label));
         }
         let smt_binders = binders
             .iter()
-            .map(|(name, sort)| format!("({} {})", symbol(name), symbol(sort)))
+            .map(|(name, sort)| format!("({} {})", symbol(name), sort_smt(sort, view.native)))
             .collect::<Vec<_>>()
             .join(" ");
         let caf_binders = binders
             .iter()
-            .map(|(name, sort)| format!("{name}: {sort}"))
+            .map(|(name, sort)| format!("{name}: {}", sort_source(sort, view.source)))
             .collect::<Vec<_>>()
             .join(", ");
         Self {

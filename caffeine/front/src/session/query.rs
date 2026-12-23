@@ -1,16 +1,19 @@
 mod facts;
+mod hypotheses;
+use hypotheses::CaseScope;
+mod polymorphic;
 mod ranks;
 mod scope;
 #[cfg(test)]
 mod tests;
 
-use super::encode::{Formula, binders, symbol};
+use super::encode::{Formula, Ranks, SortNames, SortView, binders, symbol};
 use super::pattern::{self, Prepared};
 use crate::parser::Document;
 use caffeine_discovery::snapshot;
 use caffeine_kernel::{
     Obligation,
-    syntax::{Case, Decl, DeclKind, Expr, Param, ProofKind},
+    syntax::{Decl, DeclKind, Expr, Param},
 };
 use std::collections::BTreeSet;
 use std::fmt::Write;
@@ -30,39 +33,13 @@ pub struct Query {
     definitions: BTreeSet<String>,
     uses_definition: bool,
     reserved: BTreeSet<String>,
-}
-
-struct CaseScope<'a> {
-    order: Vec<&'a str>,
-    labels: Vec<&'a String>,
-    arm: Option<(&'a str, &'a Case)>,
-}
-
-impl<'a> CaseScope<'a> {
-    fn read(
-        goal: &Obligation,
-        params: &'a [Param],
-        requires: &'a [(String, Expr)],
-        proof: &'a ProofKind,
-    ) -> Self {
-        let mut case_scope = Self {
-            order: params.iter().map(|p| p.name.as_str()).collect(),
-            labels: requires.iter().map(|(n, _)| n).collect(),
-            arm: None,
-        };
-        if let ProofKind::Induction { var, cases, .. } | ProofKind::Match { var, cases, .. } = proof
-            && let Some(case) = cases
-                .iter()
-                .find(|c| Some(&c.constructor) == goal.case.as_ref())
-        {
-            case_scope.arm = Some((var, case));
-            case_scope
-                .order
-                .extend(case.fields.iter().map(String::as_str));
-            case_scope.labels.extend(&case.hypotheses);
-        }
-        case_scope
-    }
+    schemes: Ranks,
+    pub(super) rigids: SortNames,
+    // Native type variables for each admitted offer in source binder order.
+    pub(super) sort_offers: std::collections::BTreeMap<String, Vec<String>>,
+    displayed_rigids: SortNames,
+    next_sort_variable: usize,
+    source_document: bool,
 }
 
 impl Query {
@@ -79,9 +56,52 @@ impl Query {
         src: &[Param],
         patterns: &Prepared<'_>,
         expr: &Expr,
-    ) {
-        let mut sender = Formula::new(&self.reserved, &self.definitions, name, src, patterns);
-        let (formula, display) = sender.encode(expr);
+    ) -> Result<(), String> {
+        let display = self.assertion(origin, name, src, patterns, expr, None)?;
+        writeln!(self.display, "    {display}").unwrap();
+        Ok(())
+    }
+
+    fn assertion(
+        &mut self,
+        origin: String,
+        name: &str,
+        src: &[Param],
+        patterns: &Prepared<'_>,
+        expr: &Expr,
+        sorts: Option<(&SortNames, &SortNames)>,
+    ) -> Result<String, String> {
+        let (formula, display) = self.encode_assertion(origin, name, src, patterns, expr, sorts)?;
+        writeln!(self.script, "(assert {formula})").unwrap();
+        Ok(display)
+    }
+
+    fn encode_assertion(
+        &mut self,
+        origin: String,
+        name: &str,
+        src: &[Param],
+        patterns: &Prepared<'_>,
+        expr: &Expr,
+        sorts: Option<(&SortNames, &SortNames)>,
+    ) -> Result<(String, String), String> {
+        let mut sender = Formula::new(
+            &self.reserved,
+            &self.definitions,
+            name,
+            src,
+            patterns,
+            &self.schemes,
+        );
+        let (native, source) = sorts.unwrap_or((&self.rigids, &self.displayed_rigids));
+        let (formula, display) = sender.encode(
+            expr,
+            &SortView {
+                native,
+                source,
+                metadata: !self.source_document,
+            },
+        )?;
         if !name.is_empty() {
             self.order.insert(name.into(), sender.order);
         }
@@ -93,91 +113,8 @@ impl Query {
         );
         self.uses_definition |= sender.uses_definition;
         self.origins.push(origin);
-        writeln!(self.script, "(assert {formula})").unwrap();
-        writeln!(self.display, "    {display}").unwrap();
+        Ok((formula, display))
     }
-
-    fn hypotheses(
-        &mut self,
-        doc: &Document,
-        goal: &Obligation,
-        requires: &[(String, Expr)],
-        scope: CaseScope<'_>,
-    ) -> Result<(), String> {
-        let mut extra = goal.hypotheses.keys().collect::<Vec<_>>();
-        extra.sort_unstable_by_key(|name| {
-            guard_index(name).map_or((name.as_str(), 0), |index| ("$guard.", index))
-        });
-        let mut seen = BTreeSet::new();
-        for n in scope.labels.iter().copied().chain(extra) {
-            if let Some(expr) = goal.hypotheses.get(n)
-                && seen.insert(n)
-            {
-                let source = hypothesis_binders(requires, n, expr);
-                let key = format!("{}/{n}", goal.theorem);
-                let label = if n.starts_with('$') { "" } else { n };
-                let origin = hypothesis_origin(n, goal, &scope);
-                let groups = patterns(doc, &key, expr, goal, scope.arm)?;
-                self.assert(origin, label, &source, &groups, expr);
-            }
-        }
-        Ok(())
-    }
-}
-
-fn guard_index(name: &str) -> Option<usize> {
-    name.strip_prefix("$guard.")?.parse().ok()
-}
-
-fn hypothesis_origin(name: &str, goal: &Obligation, scope: &CaseScope<'_>) -> String {
-    for (prefix, kind) in [
-        ("$check.", "Checked statement"),
-        ("$prefix.", "Shared checked statement"),
-    ] {
-        if let Some(index) = name
-            .strip_prefix(prefix)
-            .and_then(|s| s.parse::<usize>().ok())
-            .and_then(|index| index.checked_add(1))
-        {
-            return format!("{kind} {index}");
-        }
-    }
-    if let (Some(index), Some(arm)) = (guard_index(name), goal.case.as_deref()) {
-        if matches!(arm, "Less" | "Equal" | "Greater") {
-            return format!("Comparison · {arm}");
-        }
-        return if matches!(arm, "if" | "else") {
-            format!("Branch guard · {arm}")
-        } else {
-            format!("Branch guard {} · {arm}", index + 1)
-        };
-    }
-    if name.starts_with('$') {
-        "Unlabelled premise".into()
-    } else if scope
-        .arm
-        .is_some_and(|(_, arm)| arm.hypotheses.iter().any(|label| label == name))
-    {
-        format!("Induction hypothesis {name}")
-    } else {
-        format!("Premise {name}")
-    }
-}
-
-fn hypothesis_binders(requires: &[(String, Expr)], name: &str, expr: &Expr) -> Vec<Param> {
-    let source = requires
-        .iter()
-        .find(|(key, _)| key == name)
-        .map(|(_, expr)| binders(expr))
-        .unwrap_or_else(|| {
-            requires
-                .iter()
-                .flat_map(|(_, expr)| binders(expr))
-                .collect()
-        });
-    // A normalized substitution can introduce or duplicate binders. In a
-    // different-length sequence the source position is not a naming hint.
-    align_binders(source, expr)
 }
 
 fn align_binders(source: Vec<Param>, expr: &Expr) -> Vec<Param> {
@@ -193,7 +130,8 @@ fn patterns<'a>(
     key: &str,
     expr: &Expr,
     goal: &Obligation,
-    arm: Option<(&str, &Case)>,
+    arm: Option<pattern::Arm<'_>>,
+    ranks: &Ranks,
 ) -> Result<Prepared<'a>, String> {
     let Some(groups) = doc.triggers.get(key) else {
         return Ok(Prepared::default());
@@ -202,7 +140,7 @@ fn patterns<'a>(
         .trigger_binders
         .get(key)
         .ok_or("Missing trigger binder scope")?;
-    pattern::prepare(groups, source, expr, goal, arm, key.contains('/'))
+    pattern::prepare(groups, source, expr, goal, arm, key.contains('/'), ranks)
 }
 
 #[cfg(test)]
@@ -267,31 +205,40 @@ fn ordinary(doc: &Document, goal: &Obligation, mut q: Query) -> Result<Query, St
         return Err("expected theorem".into());
     };
     let scope = CaseScope::read(goal, params, requires, &proof.body().kind);
-    let selection = q.select(doc, goal)?;
+    let selection = q.select(
+        doc,
+        goal,
+        &d.sort_params,
+        scope
+            .arm
+            .map(|arm| (arm.scrutinee.name.as_str(), arm.scrutinee.sort.as_str())),
+    )?;
     q.reserved = selection.reserved;
+    q.rigid_sorts(&d.sort_params);
     q.declarations(&selection.declarations, goal)?;
     q.locals(goal, &scope.order);
-    if !q.display.is_empty() {
-        q.display.push('\n');
-    }
-    q.display.push_str("spec {\n");
+    let display = q.open_display(doc, goal, &selection.offered)?;
     q.offered(doc, goal, &selection.offered)?;
-    q.instances(goal);
+    q.instances(goal)?;
     q.hypotheses(doc, goal, requires, scope)?;
     let source = if goal.check.is_some() {
         vec![]
     } else {
         align_binders(binders(source_goal), &goal.goal)
     };
-    let neg = Expr::Imp(Box::new(goal.goal.clone()), Box::new(Expr::False));
-    q.assert(
+    let (smt, shown) = q.encode_assertion(
         "Negated goal".into(),
         "",
         &source,
         &Prepared::default(),
-        &neg,
-    );
-    q.display.push_str("\n    show false\n}\n");
+        &goal.goal,
+        None,
+    )?;
+    writeln!(q.script, "(assert (not {smt}))").unwrap();
+    if display.is_none() {
+        writeln!(q.display, "    (not {shown})").unwrap();
+    }
+    q.finish_display(display, &shown);
     if q.uses_definition {
         q.warnings
             .push("Only explicit equations constrain definition calls in this query.".into());

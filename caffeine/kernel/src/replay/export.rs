@@ -17,7 +17,7 @@ impl Context<'_> {
         reserved.extend(locals.keys().cloned());
         // Reification reserves the names in each term. The larger namespace
         // guards fresh edits without altering formulas when it grows.
-        let term_names = Names::new();
+        let term_names = self.theory.env.rigids().iter().cloned().collect();
         let hypotheses = self
             .proofs
             .iter()
@@ -32,15 +32,51 @@ impl Context<'_> {
                 .theory
                 .facts
                 .iter()
-                .map(|(name, fact)| (name.clone(), fact.statement.to_expr(&term_names)))
+                .map(|(name, fact)| {
+                    let formals = fact.sort_params.iter().cloned().collect();
+                    (name.clone(), fact.statement.to_expr(&formals))
+                })
                 .collect(),
             definitions: self.theory.definitions.clone(),
             instances,
             hypotheses,
             goal: goal.to_expr(&term_names),
-            original: self.pretty_sequent(goal),
+            original: self.pretty_sequent(&goal.display_in(&term_names)),
             signatures: self.theory.env.signatures(),
             reserved,
+        }
+    }
+
+    // Keep the declared schemes and the concrete ranks needed for term
+    // rendering. Every occurrence here belongs to this proof environment.
+    pub(super) fn export_applied_ranks(&self, ob: &mut Obligation) {
+        for name in &self.arm_heads {
+            if let Some(rank) = self.theory.env.applied_rank(name) {
+                ob.signatures.insert(name.clone(), rank);
+            }
+        }
+        let mut pending = ob
+            .hypotheses
+            .values()
+            .chain([&ob.goal])
+            .chain(ob.instances.iter().flat_map(|(_, _, facts)| facts))
+            .collect::<Vec<_>>();
+        while let Some(expr) = pending.pop() {
+            match expr {
+                Expr::Name(name) | Expr::App(name, _) => {
+                    if !ob.signatures.contains_key(name)
+                        && let Some(rank) = self.theory.env.applied_rank(name)
+                    {
+                        ob.signatures.insert(name.clone(), rank);
+                    }
+                    if let Expr::App(_, args) = expr {
+                        pending.extend(args);
+                    }
+                }
+                Expr::Eq(a, b) | Expr::Imp(a, b) | Expr::Or(a, b) => pending.extend([&**a, &**b]),
+                Expr::Forall(_, body) => pending.push(body),
+                Expr::False => (),
+            }
         }
     }
 
@@ -63,6 +99,7 @@ impl Context<'_> {
     }
 
     pub(super) fn pretty_sequent(&self, goal: &impl std::fmt::Display) -> String {
+        let rigids = self.theory.env.rigids().iter().cloned().collect();
         let assumptions = self
             .locals
             .iter()
@@ -70,7 +107,7 @@ impl Context<'_> {
             .chain(
                 self.proofs
                     .iter()
-                    .map(|(name, fact)| format!("{name}: {fact}")),
+                    .map(|(name, fact)| format!("{name}: {}", fact.display_in(&rigids))),
             )
             .collect::<Vec<_>>()
             .join(", ");

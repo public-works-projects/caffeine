@@ -1,10 +1,12 @@
 //! Diagnostics and on-demand search. Only the kernel checks certificates.
 mod edits;
+#[cfg(test)]
+mod partial_tests;
 mod search;
 use crate::{elaborate, parser::Document, trace::Trace};
 use caffeine_kernel::{
     CallRow, check,
-    syntax::{Decl, DeclKind, Error, Expr, Level, Measure, Param, ProofKind},
+    syntax::{Applied, Decl, DeclKind, Error, Expr, Level, Measure, Param, ProofKind},
     termination::Relation,
     termination_rows,
 };
@@ -73,7 +75,9 @@ fn attach_groups(
 
 fn recursive(d: &Decl) -> bool {
     matches!(&d.kind, DeclKind::Theorem{proof,..} if matches!(proof.kind,ProofKind::Induction{..}|ProofKind::Measured{..}))
-        || elaborate::globals(d).iter().any(|item| item.name == d.name)
+        || elaborate::globals(d)
+            .iter()
+            .any(|item| caffeine_kernel::syntax::Applied::owner(&item.name) == d.name)
 }
 
 fn has_numeric_measure(decl: &Decl) -> bool {
@@ -247,7 +251,7 @@ pub(crate) fn partial(doc: &Document) -> impl Iterator<Item = (&str, Vec<&str>)>
         .decls
         .iter()
         .filter_map(|d| match &d.kind {
-            DeclKind::Data(cs) => Some((&d.name, cs)),
+            DeclKind::Data(cs) => Some((d.name.as_str(), (d.sort_params.len(), cs))),
             _ => None,
         })
         .collect();
@@ -259,22 +263,28 @@ pub(crate) fn partial(doc: &Document) -> impl Iterator<Item = (&str, Vec<&str>)>
             return None;
         };
         for (i, (p, arg)) in params.iter().zip(args).enumerate() {
-            let Some(cs) = types.get(&p.sort) else {
+            let Some(sort) = Applied::parse(&p.sort) else {
                 continue;
             };
-            if !cs.iter().any(|c| head(arg) == Some(&c.name)) {
+            let Some(&(arity, cs)) = types.get(sort.head) else {
+                continue;
+            };
+            if sort.args.len() != arity
+                || !matching_head(arg, &sort.args)
+                    .is_some_and(|first| cs.iter().any(|c| c.name == first))
+            {
                 continue;
             }
             let seen: BTreeSet<_> = eqs
                 .iter()
                 .filter_map(|e| match &e.lhs {
-                    Expr::App(_, args) => head(args.get(i)?),
+                    Expr::App(_, args) => matching_head(args.get(i)?, &sort.args),
                     _ => None,
                 })
                 .collect();
             let missing: Vec<_> = cs
                 .iter()
-                .filter(|c| !seen.contains(&c.name))
+                .filter(|c| !seen.contains(c.name.as_str()))
                 .map(|c| c.name.as_str())
                 .collect();
             return (!missing.is_empty()).then_some((d.name.as_str(), missing));
@@ -283,9 +293,10 @@ pub(crate) fn partial(doc: &Document) -> impl Iterator<Item = (&str, Vec<&str>)>
     })
 }
 
-fn head(e: &Expr) -> Option<&String> {
-    match e {
-        Expr::App(name, _) | Expr::Name(name) => Some(name),
-        _ => None,
-    }
+fn matching_head<'a>(e: &'a Expr, sorts: &[&str]) -> Option<&'a str> {
+    let (Expr::App(name, _) | Expr::Name(name)) = e else {
+        return None;
+    };
+    let applied = Applied::parse(name)?;
+    (applied.args == sorts).then_some(applied.head)
 }

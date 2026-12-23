@@ -24,6 +24,7 @@ struct Context<'a> {
     locals: Locals,
     proofs: BTreeMap<String, Term>,
     premise_order: Vec<String>,
+    arm_heads: Names,
     group: Option<Scope<'a>>,
 }
 
@@ -187,6 +188,7 @@ fn prepare_statement<'a>(
         locals: theory.context(params, d.pos)?,
         proofs: BTreeMap::new(),
         premise_order: Vec::new(),
+        arm_heads: Names::new(),
         group: None,
     };
     let goal = theory.formula(goal, &cx.locals, d.pos)?;
@@ -225,7 +227,8 @@ fn prepare_statement<'a>(
 
 impl Context<'_> {
     fn fresh(&self, name: &str, pos: Pos) -> Result<()> {
-        if self.locals.contains_key(name)
+        if name.contains(['[', ']', ','])
+            || self.locals.contains_key(name)
             || self.proofs.contains_key(name)
             || self.theory.known(name)
             || self
