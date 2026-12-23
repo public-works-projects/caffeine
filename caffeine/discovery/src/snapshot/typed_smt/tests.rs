@@ -64,6 +64,69 @@ fn datatype_formals_remain_local_and_nullary_constructors_are_ascribed() {
 }
 
 #[test]
+fn nested_tree_replays_with_the_list_family_committed_first() {
+    let tree = json!({"datatype":"Tree"});
+    let list = |item: Value| json!({"datatype":"ZList","args":[item]});
+    let nil = app("Nil", 2048, list(tree.clone()), vec![]);
+    let t = fun("t", tree.clone(), vec![]);
+    let cons = app("Cons", 2048, list(tree.clone()), vec![t.clone(), nil]);
+    let node = app("Node", 2048, tree.clone(), vec![cons]);
+    let raw = json!([
+        app("=", 258, json!("Bool"), vec![t, node]),
+        {"datatypes":[
+            ["Tree",[["Node",[["kids",list(tree)]]]],[]],
+            ["ZList",[["Nil",[]],["Cons",[["head",var("T0")],["tail",list(var("T0"))]]]],["T0"]]
+        ]}
+    ]);
+    let script = replay(&raw.to_string()).unwrap();
+    assert_eq!(
+        script.lines().take(2).collect::<Vec<_>>(),
+        [
+            "(declare-datatypes ((ZList 1)) ((par (T0) ((Nil) (Cons (head T0) (tail (ZList T0)))))))",
+            "(declare-datatypes ((Tree 0)) (((Node (kids (ZList Tree))))))",
+        ]
+    );
+    assert!(script.ends_with(
+        "(assert (= t ((as Node Tree) ((as Cons (ZList Tree)) t (as Nil (ZList Tree))))))\n"
+    ));
+}
+
+#[test]
+fn regular_mutual_datatypes_share_one_command_after_external_dependencies() {
+    let forest = |item| json!({"datatype":"Forest","args":[item]});
+    let tree = |item| json!({"datatype":"Tree","args":[item]});
+    let raw = json!([{"datatypes":[
+        ["Tree",[["Leaf",[["value",var("A")]]],["Node",[["kids",forest(var("A"))],["shade",{"datatype":"ZShade"}]]]],["A"]],
+        ["Forest",[["Empty",[]],["More",[["head",tree(var("B"))],["tail",forest(var("B"))]]]],["B"]],
+        ["ZShade",[["White",[]]],[]]
+    ]}]);
+    let script = replay(&raw.to_string()).unwrap();
+    let lines: Vec<_> = script.lines().collect();
+    assert_eq!(lines.len(), 2);
+    assert!(lines[0].starts_with("(declare-datatypes ((ZShade 0)) "));
+    assert!(lines[1].starts_with("(declare-datatypes ((Forest 1) (Tree 1)) "));
+    assert!(lines[1].contains("(head (Tree B))"));
+    assert!(lines[1].contains("(kids (Forest A)) (shade ZShade)"));
+}
+
+#[test]
+fn a_forward_datatype_reference_inside_a_sort_argument_is_a_dependency() {
+    let raw = json!([{"datatypes":[
+        ["AHolder",[["Hold",[["field",{"sort":"Bucket","args":[{"datatype":"ZItem"}]}]]]],[]],
+        ["ZItem",[["Item",[]]],[]]
+    ]}]);
+    let script = replay(&raw.to_string()).unwrap();
+    assert_eq!(
+        script,
+        concat!(
+            "(declare-sort Bucket 1)\n",
+            "(declare-datatypes ((ZItem 0)) (((Item))))\n",
+            "(declare-datatypes ((AHolder 0)) (((Hold (field (Bucket ZItem))))))\n",
+        )
+    );
+}
+
+#[test]
 fn datatype_testers_and_selectors_use_the_instantiated_rank() {
     let ty = json!({"datatype":"Box","args":["Int"]});
     let one = app("1", 512, json!("Int"), vec![]);
