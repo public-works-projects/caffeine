@@ -50,6 +50,7 @@
           if grep -Ev "(does not depend on any axioms|depends on axioms: \[propext\])$" "$out/audit"; then
             exit 1
           fi
+          bash check-real.sh
         '';
       };
       apps.${system}.default = {
