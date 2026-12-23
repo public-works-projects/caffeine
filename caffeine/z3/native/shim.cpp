@@ -53,6 +53,7 @@ struct capture {
     bool recording = false;
     bool truncated = false;
     bool polymorphic = false;
+    bool parsed_ranges_complete = false;
     std::vector<caffeine::snapshot_writer::range> parsed_ranges{};
 
     caffeine::typed_events typed() const {
@@ -132,6 +133,8 @@ void record_snapshot(ast_manager& owner, unsigned count, Item&& item, bool parse
                 state.parsed_ranges.push_back(range);
         }
         state.snapshot(writer.finish());
+        if (parsed)
+            state.parsed_ranges_complete = state.assertions.size() == 1 && state.parsed_ranges.size() == count;
         state.polymorphic |= writer.polymorphic();
     });
 }
@@ -208,6 +211,26 @@ void on_arithmetic_inference(ast_manager& owner, caffeine::inference_kind kind, 
     });
 }
 
+void on_arithmetic_rewrite(ast_manager& owner, expr const& before, expr const& after) noexcept {
+    if (!active || &active->owner != &owner)
+        return;
+    record_event(&owner, [&](capture& state) {
+        std::string_view parsed;
+        std::span<caffeine::snapshot_writer::range const> ranges;
+        if (state.parsed_ranges_complete) {
+            auto const& first = state.assertions[0];
+            parsed = std::string_view(first.data(), first.size());
+            ranges = state.parsed_ranges;
+        }
+        try {
+            state.event(state.typed().rewrite(before, after, parsed, ranges));
+        }
+        catch (caffeine::unsupported_snapshot_sort const&) {
+            // An optional rewrite outside the capture's supported sorts is skipped.
+        }
+    });
+}
+
 void on_der(ast_manager& owner, quantifier const& quant, unsigned binder,
             expr const& term) noexcept {
     on_substitution("der", owner, quant, binder, term);
@@ -275,7 +298,7 @@ struct observing {
         active = &state;
         caffeine::audit = &report;
         caffeine::observe = {on_instance, on_batch, on_specialize, on_arithmetic_conflict, on_arithmetic_inference};
-        caffeine::preprocess = {on_parsed, on_der, on_skolem};
+        caffeine::preprocess = {on_parsed, on_der, on_skolem, on_arithmetic_rewrite};
     }
 
     ~observing() {
