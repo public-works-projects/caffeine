@@ -21,27 +21,30 @@ impl Program<'_> {
         let (kind, reason, inputs) = match &fact.origin {
             Origin::Assume => ("assume", "assume".to_owned(), vec![]),
             Origin::Refl => ("reflexivity", "refl".to_owned(), vec![]),
-            Origin::Application { reason, premise } => {
-                let mut inputs = Vec::new();
-                if let Some(index) = premise {
-                    inputs.push(input("premise", &proof.facts[*index].span));
-                }
+            Origin::Application { reason, premises } => {
+                let mut inputs = premise_inputs(proof, premises);
                 inputs.push(input("rule", &self.book.specs[reason.name].span));
                 ("application", reason.to_string(), inputs)
+            }
+            Origin::Implication { source, premises } => {
+                let mut inputs = premise_inputs(proof, premises);
+                let cited = &proof.facts[*source];
+                inputs.push(input("implication", &cited.span));
+                ("implication", cited.formula.to_string(), inputs)
             }
             Origin::Substitution {
                 input: premise,
                 equation,
             } => (
                 "substitution",
-                proof.facts[*equation].atom.to_string(),
+                proof.facts[*equation].formula.to_string(),
                 vec![
                     input("premise", &proof.facts[*premise].span),
                     input("equality", &proof.facts[*equation].span),
                 ],
             ),
         };
-        json!({"formula":fact.atom.to_string(), "span":range(&fact.span),
+        json!({"formula":fact.formula.to_string(), "span":range(&fact.span),
             "reason_kind":kind,"reason":reason, "inputs":inputs})
     }
 
@@ -64,10 +67,13 @@ impl Program<'_> {
         let (goal, goal_span) = if closed {
             (None, None)
         } else if facts.is_empty() {
-            (Some(spec.to_string()), Some(range(&spec.statement_span)))
+            (
+                Some(spec.statement.to_string()),
+                Some(range(&spec.statement_span)),
+            )
         } else {
             (
-                Some(spec.conclusion.to_string()),
+                Some(spec.goal().to_string()),
                 Some(range(&spec.conclusion_span)),
             )
         };
@@ -86,7 +92,7 @@ impl Program<'_> {
                 proved.push(json!({
                     "name":proof.name,
                     "parameters":parameters(spec),
-                    "statement":spec.to_string(),
+                    "statement":spec.statement.to_string(),
                     "spec_span":range(&spec.span),
                     "statement_span":range(&spec.statement_span),
                     "postulates":deps,
@@ -106,4 +112,11 @@ impl Program<'_> {
 
 fn input(kind: &str, span: &Span) -> Value {
     json!({"kind":kind, "start":span.start, "end":span.end})
+}
+
+fn premise_inputs(proof: &Proof, premises: &[usize]) -> Vec<Value> {
+    premises
+        .iter()
+        .map(|i| input("premise", &proof.facts[*i].span))
+        .collect()
 }
