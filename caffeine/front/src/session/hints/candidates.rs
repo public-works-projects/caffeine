@@ -3,7 +3,7 @@ use super::{
     bindings::Group,
     terms::{Terms, fresh_application, leading_sorts, witness_sorts_after, witnesses_after},
 };
-use caffeine_kernel::syntax::{DeclKind, Expr};
+use caffeine_kernel::syntax::{Applied, DeclKind, Expr};
 
 mod equations;
 mod witnesses;
@@ -95,6 +95,35 @@ impl<'a> Candidates<'a> {
         })
     }
 
+    pub(super) fn sort_offer(&self, name: &str) -> Option<&'a Expr> {
+        if self.allowed.contains(name) && !self.goal.hypotheses.contains_key(name) {
+            self.goal.globals.get(name)
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn typed_instance(
+        &mut self,
+        fact: &str,
+        sorts: &[String],
+        args: &[String],
+        events: Vec<usize>,
+        search: &mut Search,
+    ) {
+        let name = Applied::key(fact, sorts);
+        if self.reserve(&name, args, &events, search) {
+            self.lines.push(Candidate {
+                fact: fact.into(),
+                line: equations::application(&name, args),
+                prerequisites: vec![],
+                events,
+                inferred_events: vec![],
+                source: "solver",
+            });
+        }
+    }
+
     pub fn instance(
         &mut self,
         fact: &str,
@@ -175,7 +204,11 @@ impl<'a> Candidates<'a> {
         }
     }
 
-    pub fn ground_facts(&mut self, search: &mut Search) {
+    pub fn ground_facts(
+        &mut self,
+        sort_offers: &BTreeMap<String, Vec<String>>,
+        search: &mut Search,
+    ) {
         let names = self
             .goal
             .hypotheses
@@ -186,10 +219,11 @@ impl<'a> Candidates<'a> {
             if self.lines.len() >= MAX_CANDIDATES {
                 break;
             }
-            if !self
-                .uses
-                .iter()
-                .any(|item| item.name == fact && item.args.is_empty())
+            if !sort_offers.contains_key(fact)
+                && !self
+                    .uses
+                    .iter()
+                    .any(|item| item.name == fact && item.args.is_empty())
                 && self
                     .fact(fact)
                     .is_some_and(|formula| witnesses_after(formula, 0) == Some(0))
