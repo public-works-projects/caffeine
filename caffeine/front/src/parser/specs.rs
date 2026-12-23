@@ -185,6 +185,7 @@ impl Parser<'_> {
         }
         let mut requires = self.facts(&name)?;
         let goal = self.spec_goal(&name, &mut requires)?;
+        self.record_statement(start);
         let annotations = self.spec_tail(annotations)?;
         self.add_triggers(name.clone(), &params, &annotations)?;
         self.statement_break(start.indent)?;

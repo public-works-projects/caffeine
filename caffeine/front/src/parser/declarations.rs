@@ -111,6 +111,7 @@ impl Parser<'_> {
         loop {
             let pos = self.pos();
             let indent = self.current().indent;
+            let begin = self.current();
             let lhs = self.application(indent)?;
             if matches!(&lhs, Expr::Name(head) | Expr::App(head, _) if head.contains('[')) {
                 return Err(
@@ -120,6 +121,7 @@ impl Parser<'_> {
             self.require_continuation(indent)?;
             self.expect(Kind::Symbol("="), "`=` in defining equation")?;
             let rhs = self.expr(indent)?;
+            self.record_statement(begin);
             equations.push(Equation { pos, lhs, rhs });
             self.statement_break(indent)?;
             if self.eat(Kind::Symbol("}")) {

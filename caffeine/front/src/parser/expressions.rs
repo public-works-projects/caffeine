@@ -203,12 +203,14 @@ impl Parser<'_> {
 
     fn parsed_application(&mut self, indent: usize) -> Result<ParsedExpr, Error> {
         let pos = self.pos();
+        let start = self.current().start;
         if self.eat(Kind::Word(DIV_REAL)) {
             self.require_continuation(indent)?;
             let args = self.arguments(|p| p.parsed_expr(indent))?;
             if args.len() != 2 {
                 return Err(pos.error("divReal requires two Real arguments"));
             }
+            self.record_division(start);
             self.scalars.real_division();
             return application(REAL_DIVISION_RANK.into(), args, pos);
         }
@@ -237,6 +239,7 @@ impl Parser<'_> {
             if args.len() != 2 {
                 return Err(pos.error(format!("{word} requires two integer arguments")));
             }
+            self.record_division(start);
             self.scalars.division(rank);
             return application(rank.into(), args, pos);
         }

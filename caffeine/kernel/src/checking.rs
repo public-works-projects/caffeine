@@ -44,6 +44,24 @@ pub fn check_detailed(declarations: &[Decl], selected: Option<&str>) -> CheckRes
     Ok(reports)
 }
 
+/// Validate a declaration-only document for editor analysis. The caller
+/// omits proof bodies. Even a document with no specs may contain definitions.
+/// No proof report or usable theory is returned by this operation.
+pub fn validate_statements(declarations: &[Decl]) -> Result<()> {
+    let mut theory = Theory::default();
+    for group in crate::declaration_groups(declarations) {
+        if let crate::syntax::DeclKind::Theorem { proof, .. } = &group[0].kind
+            && !matches!(proof.kind, crate::syntax::ProofKind::Todo)
+        {
+            return Err(proof
+                .pos
+                .error("statement validation expects omitted proofs"));
+        }
+        admit(&mut theory, Unit::Ordinary(group)).map_err(CheckFailure::into_error)?;
+    }
+    Ok(())
+}
+
 /// Inspect typed target cases. Cases inside an unfinished recursive proof
 /// component remain open, even when their own local refutations succeed.
 pub fn close_cases(declarations: &[Decl], selected: &str) -> Result<Vec<CloseCase>> {

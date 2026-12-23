@@ -4,6 +4,8 @@ mod close;
 mod compare;
 mod datatypes;
 mod declarations;
+mod domains;
+pub(crate) use domains::Sites;
 mod defined;
 mod edits;
 mod expressions;
@@ -14,6 +16,9 @@ mod measure;
 pub(crate) mod mixed;
 mod offers;
 mod proofs;
+mod read;
+pub use read::parse;
+pub(crate) use read::statements;
 mod scalar;
 mod snapshots;
 mod sorts;
@@ -34,7 +39,7 @@ use std::{
 pub use edits::insert;
 pub(crate) use edits::insert_working;
 pub(crate) use lexer::token_range;
-use lexer::{Kind, Token, lex};
+use lexer::{Kind, Token};
 pub use lexer::{Lexeme, LexemeKind, tokenize};
 pub use offers::Offers;
 pub(crate) use spans::SourcePoint;
@@ -152,36 +157,8 @@ pub struct QuantifierAnnotations {
     pub no_patterns: Vec<Expr>,
 }
 
-pub fn parse(source: &str) -> Result<Document, Error> {
-    let tokens = lex(source)?;
-    let lossless_snapshot =
-        snapshots::candidate(&tokens) && caffeine_discovery::snapshot::reopen(source).is_ok();
-    let mut parser = Parser {
-        source,
-        tokens,
-        index: 0,
-        depth: 0,
-        parens: 0,
-        snapshot_preamble: lossless_snapshot,
-        document: Document::default(),
-        scalars: scalar::Scalars::default(),
-    };
-    specs::read_file(&mut parser)?;
-    if lossless_snapshot {
-        snapshots::attach(&mut parser.document, source);
-        if parser.document.snapshot.is_none() {
-            return Err(parser
-                .pos()
-                .error("snapshot requires an anonymous spec without proof lines"));
-        }
-    }
-    parser.document.synthetic_decls = parser.scalars.declare(&mut parser.document.decls);
-    crate::elaborate::prepare(&mut parser.document)?;
-    parser.document.source_index.finish(source);
-    Ok(parser.document)
-}
-
 struct Parser<'a> {
+    sites: Option<&'a mut Sites>,
     source: &'a str,
     tokens: Vec<Token<'a>>,
     index: usize,

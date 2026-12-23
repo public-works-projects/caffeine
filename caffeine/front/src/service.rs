@@ -1,9 +1,11 @@
 //! Host-independent replies for editing and discovery. Only the submitted
 //! document's kernel result sets `checked`. A proposal is separate source.
+mod definedness;
 mod scope;
 #[cfg(test)]
 mod tests;
 
+pub use definedness::definedness_source;
 pub use scope::scope_source;
 
 use crate::{diagnostics::failure_fields, parser, session, trace::Trace};
