@@ -14,6 +14,7 @@ mod native_snapshots;
 mod numeric_measures;
 mod ordered_cases;
 mod real;
+mod real_division;
 mod real_snapshots;
 mod redesign;
 mod sort_parameters;

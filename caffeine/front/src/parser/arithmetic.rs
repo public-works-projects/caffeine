@@ -2,9 +2,9 @@ use caffeine_kernel::syntax::{
     ArithmeticRule, ArithmeticStep, DivisionLaw, DivisionStep, Error, division::Convention,
 };
 
-use super::{Kind, Parser};
+use super::{Kind, Parser, scalar::DIV_REAL};
 
-impl Parser<'_> {
+impl<'a> Parser<'a> {
     pub(super) fn arithmetic_line(&mut self) -> Result<ArithmeticStep, Error> {
         let start = self.bump();
         let indent = start.indent;
@@ -192,10 +192,16 @@ impl Parser<'_> {
     ) -> Result<String, Error> {
         let start = self.current();
         self.require_continuation(indent)?;
-        let negative = self.eat(Kind::Symbol("-"));
-        if !negative {
-            self.eat(Kind::Symbol("+"));
+        if rational && self.eat(Kind::Word(DIV_REAL)) {
+            self.require_continuation(indent)?;
+            let (left, right) = self.parenthesized(|p| {
+                let left = p.signed_real_decimal(indent)?;
+                p.expect(Kind::Symbol(","), "`,` between the divReal weight operands")?;
+                Ok((left, p.signed_real_decimal(indent)?))
+            })?;
+            return self.scalars.rational_quotient(left, right, start.pos);
         }
+        let negative = self.certificate_sign();
         self.require_continuation(indent)?;
         let value = match self.current().kind {
             Kind::Number(digits) if negative => format!("-{digits}"),
@@ -208,5 +214,24 @@ impl Parser<'_> {
         };
         self.bump();
         Ok(value)
+    }
+
+    fn certificate_sign(&mut self) -> bool {
+        let negative = self.eat(Kind::Symbol("-"));
+        if !negative {
+            self.eat(Kind::Symbol("+"));
+        }
+        negative
+    }
+
+    fn signed_real_decimal(&mut self, indent: usize) -> Result<(&'a str, bool), Error> {
+        self.require_continuation(indent)?;
+        let negative = self.certificate_sign();
+        self.require_continuation(indent)?;
+        let Kind::RealNumber(digits) = self.current().kind else {
+            return Err(self.expected("a signed Real decimal literal in the divReal weight"));
+        };
+        self.bump();
+        Ok((digits, negative))
     }
 }

@@ -68,44 +68,6 @@ pub(super) fn read(parser: &mut Parser<'_>) -> Result<Decl, Error> {
     })
 }
 
-impl<'a> Parser<'a> {
-    // The verified snapshot text retains the native division shape. The
-    // ordinary Core tree receives only the exact value of these two numerals.
-    pub(super) fn copied_real_quotient(&mut self) -> Result<Option<Expr>, Error> {
-        if !self.snapshot_preamble {
-            return Ok(None);
-        }
-        let left = self.index + usize::from(self.at(Kind::Symbol("-")));
-        if !matches!(self.tokens[left].kind, Kind::RealNumber(_))
-            || self.tokens.get(left + 1).map(|token| token.kind) != Some(Kind::Symbol("/"))
-        {
-            return Ok(None);
-        }
-        let pos = self.pos();
-        let numerator = self.copied_real_operand()?;
-        self.bump();
-        let denominator = self.copied_real_operand()?;
-        let rank = self
-            .scalars
-            .with_rational_budget(|work| {
-                caffeine_discovery::snapshot::closed_real_quotient(numerator, denominator, work)
-            })
-            .map_err(|reason| pos.error(reason))?;
-        Ok(Some(self.scalars.real_name(rank)))
-    }
-
-    fn copied_real_operand(&mut self) -> Result<&'a str, Error> {
-        let start = self.current();
-        let signed = self.eat(Kind::Symbol("-"));
-        let numeral = self.current();
-        if !matches!(numeral.kind, Kind::RealNumber(_)) || (signed && start.end != numeral.start) {
-            return Err(self.expected("a signed Real literal in the copied quotient"));
-        }
-        self.bump();
-        Ok(&self.source[start.start..numeral.end])
-    }
-}
-
 pub(super) fn attach(document: &mut Document, source: &str) {
     let Some((theorem, prefix)) = document.decls.split_last_mut() else {
         return;
