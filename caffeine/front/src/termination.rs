@@ -196,7 +196,7 @@ fn proposal<'a>(
         .map(|ps| {
             ps.iter()
                 .enumerate()
-                .filter(|(_, p)| data.contains(p.sort.as_str()))
+                .filter(|(_, p)| data.contains(Applied::owner(&p.sort)))
                 .map(|(i, _)| i)
                 .collect()
         })
