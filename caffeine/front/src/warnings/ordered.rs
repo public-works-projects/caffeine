@@ -47,10 +47,10 @@ impl<'a> Guard<'a> {
             && let [left, right] = args.as_slice()
         {
             match head.as_str() {
-                "$int.lt" => return Self::Less(left, right),
-                "$int.le" => return Self::AtMost(left, right),
-                "$int.gt" => return Self::Less(right, left),
-                "$int.ge" => return Self::AtMost(right, left),
+                "$int.lt" | "$scalar.lt" => return Self::Less(left, right),
+                "$int.le" | "$scalar.le" => return Self::AtMost(left, right),
+                "$int.gt" | "$scalar.gt" => return Self::Less(right, left),
+                "$int.ge" | "$scalar.ge" => return Self::AtMost(right, left),
                 _ => (),
             }
         }

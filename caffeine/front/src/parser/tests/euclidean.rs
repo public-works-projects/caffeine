@@ -19,15 +19,15 @@ fn operand(source: &str) -> Expr {
 fn euclidean_calls_keep_their_argument_trees() {
     let div = |left, right| app("$int.div", vec![left, right]);
     let rem = |left, right| app("$int.mod", vec![left, right]);
-    let times = |left, right| app("$int.mul", vec![left, right]);
-    let add = |left, right| app("$int.add", vec![left, right]);
+    let times = |left, right| app("$scalar.mul", vec![left, right]);
+    let add = |left, right| app("$scalar.add", vec![left, right]);
     assert_eq!(
         operand("divEuclid(-17, -5)"),
         div(named("$int.-17"), named("$int.-5"))
     );
     assert_eq!(
         operand("remEuclid(-x, 5)"),
-        rem(times(named("$int.-1"), named("x")), named("$int.5"))
+        rem(app("$scalar.neg", vec![named("x")]), named("$int.5"))
     );
     assert_eq!(
         operand("divEuclid(x * 2, 4)"),
@@ -42,6 +42,43 @@ fn euclidean_calls_keep_their_argument_trees() {
                 named("$int.2")
             )
         )
+    );
+}
+
+#[test]
+fn all_division_ranks_stay_integer_alongside_shared_real_arithmetic() {
+    let source = "predicate combination(Int, Int, Int, Int, Int, Int, Real)
+spec test(a: Int, b: Int, x: Real) {
+    combination(divEuclid(a, b), remEuclid(a, b), divTrunc(a, b),
+        remTrunc(a, b), divFloor(a, b), modFloor(a, b), x + 1.0)
+}
+todo test";
+    let doc = parse(source).unwrap();
+    let rank = |sort: &str| DeclKind::Function(vec![sort.into(), sort.into()], sort.into());
+    for name in [
+        "$int.div",
+        "$int.mod",
+        "$int.divTrunc",
+        "$int.remTrunc",
+        "$int.divFloor",
+        "$int.modFloor",
+    ] {
+        let decl = doc.decls.iter().find(|decl| decl.name == name).unwrap();
+        assert_eq!(decl.kind, rank("Int"), "{name}");
+    }
+    let add = doc
+        .decls
+        .iter()
+        .find(|decl| decl.name == "$real.add")
+        .unwrap();
+    assert_eq!(add.kind, rank("Real"));
+    assert_eq!(
+        doc.decls
+            .iter()
+            .filter(|d| d.name.starts_with("$real.")
+                && matches!(&d.kind, DeclKind::Function(inputs, _) if !inputs.is_empty()))
+            .count(),
+        1
     );
 }
 

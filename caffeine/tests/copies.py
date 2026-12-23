@@ -211,11 +211,19 @@ if __name__ == "__main__":
     signed, = inspect(example("signed_divisor"))["cases"]
     assert signed["solver_result"]["answer"] == "unsat"
     check_copies(signed)
+    positive, = inspect(example("real"))["cases"]
+    assert positive["solver_result"]["answer"] == "unsat"
+    assert " Real)" in positive["smt"] and " 1.0)" in positive["smt"]
+    check_copies(positive)
+    weak, = inspect(example("real").replace("x - y >", "x - y >="))["cases"]
+    assert weak["solver_result"]["answer"] == "sat"
+    check_copies(weak)
     watched, = inspect(example("derived_bound"))["cases"]
     assert watched["solver_result"]["answer"] == "sat"
     check_copies(watched)
     preprocessing_examples({
         **guided(),
+        "real": {"Direct": positive},
         "derived_bound": {"Direct": watched},
         "euclidean": division_examples("euclidean"),
         "signed_divisor": {"Direct": signed},
@@ -223,4 +231,4 @@ if __name__ == "__main__":
     })
     division_names_and_zero()
     generated_symbols()
-    print("Copy checks passed for eighteen example queries, five division controls and two generated-symbol cases")
+    print("Copy checks passed for nineteen example queries and a weakened bound, five division controls and two generated-symbol cases")

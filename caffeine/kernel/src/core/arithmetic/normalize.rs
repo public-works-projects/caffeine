@@ -69,6 +69,10 @@ impl<'work> Normalizer<'work> {
     }
 
     fn atom(&mut self, term: &Term, depth: usize) -> Result<Polynomial> {
+        self.atom_id(term, depth).map(Polynomial::atom)
+    }
+
+    pub(super) fn atom_id(&mut self, term: &Term, depth: usize) -> Result<usize> {
         let mut available = MAX_ATOM_SIZE;
         measure(term, depth, &mut available, self.work)?;
         let size = MAX_ATOM_SIZE - available;
@@ -77,7 +81,7 @@ impl<'work> Normalizer<'work> {
         for (id, known) in self.atoms.iter().enumerate() {
             self.work.spend(size)?;
             if known == term {
-                return Ok(Polynomial::atom(id));
+                return Ok(id);
             }
         }
         let id = self.atoms.len();
@@ -85,11 +89,11 @@ impl<'work> Normalizer<'work> {
             return Err(Failure::Limit);
         }
         self.atoms.push(term.clone());
-        Ok(Polynomial::atom(id))
+        Ok(id)
     }
 }
 
-fn visit(depth: usize, work: &mut Budget) -> Result<()> {
+pub(super) fn visit(depth: usize, work: &mut Budget) -> Result<()> {
     if depth >= MAX_DEPTH {
         return Err(Failure::Limit);
     }

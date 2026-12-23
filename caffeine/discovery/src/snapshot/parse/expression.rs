@@ -1,4 +1,4 @@
-use super::super::{Quant, declarations::integer, division, name};
+use super::super::{Quant, declarations::integer, division, name, real};
 use super::{Binder, Expr, Head, Id, new_head, tokens::Tokens};
 
 impl Tokens<'_> {
@@ -57,6 +57,13 @@ impl Tokens<'_> {
             return Ok(Expr::app(head, self.arguments(scope)?));
         }
         match token {
+            "(" if self.peek().is_some_and(real::spelling) && self.following() == Some("/") => {
+                let a = self.next()?;
+                self.need("/")?;
+                let b = self.next()?;
+                self.need(")")?;
+                real::source_quotient(a, b, &mut self.rational)
+            }
             "(" => {
                 let child = self.expression(scope, 0)?;
                 self.need(")")?;
@@ -72,6 +79,10 @@ impl Tokens<'_> {
                 Ok(Expr::app("ite", vec![condition, yes, no]))
             }
             word @ ("forall" | "exists") => self.quantifier(scope, word == "forall"),
+            atom if real::spelling(atom) => Ok(Expr::app(
+                real::source_literal(atom, &mut self.rational)?,
+                vec![],
+            )),
             atom if name(atom) || integer(atom) || matches!(atom, "true" | "false") => {
                 if let Some(index) = scope.iter().rev().position(|binder| binder.name == atom) {
                     Ok(Expr::Bound(index))

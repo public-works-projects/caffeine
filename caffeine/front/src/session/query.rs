@@ -184,6 +184,9 @@ pub(super) fn prepare(
     }
     if let Some(text) = &doc.snapshot {
         let body = snapshot::reopen(text)?;
+        if snapshot::reopens_as_division(text) {
+            q.warnings.push("A repeating Real rational reopens in Z3 as an exact division application with the same value. This changes the Parsed term shape.".into());
+        }
         q.copied_declarations(&doc.decls);
         q.origins = body
             .lines()

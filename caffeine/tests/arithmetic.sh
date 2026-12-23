@@ -156,3 +156,9 @@ for example in euclidean signed_divisor; do
 done
 sed 's/remEuclid(y, 3) <= 6/remEuclid(y, 3) <= 5/' examples/euclidean.open.caf >"$scratch/too_strong.caf"
 expect_rejection "$caffeine_bin" prove "$scratch/too_strong.caf"
+
+expect_success env -i PATH='' "$standalone" check --independent examples/real.caf
+expect_text "$scratch/stdout" 'checked positive '
+sed 's/x - y >/x - y >=/' examples/real.caf >"$scratch/weak-real.caf"
+expect_rejection env -i PATH='' "$standalone" check --independent "$scratch/weak-real.caf"
+expect_text "$scratch/stderr" 'does not establish the stated conclusion'

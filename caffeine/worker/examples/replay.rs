@@ -123,6 +123,33 @@ fn signed_values() {
     println!("Independently replayed signed division");
 }
 
+#[cfg(target_os = "emscripten")]
+fn real_bounds() {
+    let source = include_str!("../../examples/real.open.caf");
+    let proof = include_str!("../../examples/real.caf");
+    for (input, answer) in [
+        (source.to_owned(), "unsat"),
+        (source.replace("x - y >", "x - y >="), "sat"),
+    ] {
+        let reply: Value = serde_json::from_str(&caffeine_worker::suggest_source(&input)).unwrap();
+        assert_eq!(reply["checked"], false);
+        let page = &reply["cases"][0];
+        assert_eq!(page["solver_result"]["answer"], answer);
+        assert!(
+            page["snapshots"][0]["ordered"]
+                .as_str()
+                .unwrap()
+                .contains("1.0")
+        );
+    }
+    let valid: Value = serde_json::from_str(&check_source(proof)).unwrap();
+    assert_eq!(valid["checked"], true);
+    let weakened = proof.replace("x - y >", "x - y >=");
+    let invalid: Value = serde_json::from_str(&check_source(&weakened)).unwrap();
+    assert_eq!(invalid["status"], "input-error");
+    println!("Independently replayed Real half-weights and rejected the weak premise");
+}
+
 fn main() {
     twice();
     #[cfg(target_os = "emscripten")]
@@ -143,6 +170,7 @@ fn main() {
             1,
         );
         signed_values();
+        real_bounds();
         limited();
         twice();
         assert!(caffeine_z3::solve("; caffeine-close\n(invalid").is_err());

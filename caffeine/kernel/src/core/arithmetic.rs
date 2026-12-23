@@ -1,9 +1,10 @@
-//! Exact ground arithmetic replay for the integer fragment in R-ARITH-01.
+//! Exact ground arithmetic replay for Int and Real. R-ARITH-01 and R-ARITH-07.
 mod budget;
 mod division;
 mod lookup;
 mod normalize;
 mod polynomial;
+mod real;
 mod relation;
 mod rounding;
 #[cfg(test)]
@@ -56,6 +57,9 @@ impl Checker {
     pub(crate) fn check(&mut self, conclusion: &Term, rule: Rule<'_>) -> Result<()> {
         // The replay caller supplies only facts already checked in this scope.
         let mut normal = Normalizer::new(&mut self.work);
+        if real::applies(conclusion, &rule) {
+            return real::check(&mut normal, conclusion, rule);
+        }
         let goal = normal.goal(conclusion)?;
         match rule {
             Rule::Division(convention, law, n, d, premise) => {

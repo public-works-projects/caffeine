@@ -32,6 +32,7 @@ pub struct Lexeme<'a> {
 pub(super) enum Kind<'a> {
     Word(&'a str),
     Number(&'a str),
+    RealNumber(&'a str),
     AttributeValue(&'a str),
     Symbol(&'static str),
     Comment,
@@ -63,7 +64,7 @@ pub fn tokenize(source: &str) -> Vec<Lexeme<'_>> {
     while let Some((token, length)) = scanner.token() {
         let kind = match token.kind {
             Kind::Word(_) => LexemeKind::Name,
-            Kind::Number(_) => LexemeKind::Number,
+            Kind::Number(_) | Kind::RealNumber(_) => LexemeKind::Number,
             Kind::Symbol(_) => LexemeKind::Symbol,
             Kind::AttributeValue(_) => LexemeKind::Attribute,
             Kind::Comment => LexemeKind::Comment,
@@ -216,6 +217,7 @@ impl<'a> Scanner<'a> {
             '=' => Symbol("="),
             '+' => Symbol("+"),
             '*' => Symbol("*"),
+            '/' => Symbol("/"),
             '@' => Symbol("@"),
             '!' if self.take('=') => Symbol("!="),
             '<' if self.take('=') => Symbol("<="),
@@ -233,8 +235,20 @@ impl<'a> Scanner<'a> {
     }
 
     fn number(&mut self, start: usize) -> Kind<'a> {
-        while self.chars.next_if(|&(_, ch)| ch.is_ascii_digit()).is_some() {}
+        self.digits();
+        let tail = &self.source.as_bytes()[self.end()..];
+        if let [b'.' | b'/', digit, ..] = tail
+            && digit.is_ascii_digit()
+        {
+            self.chars.next();
+            self.digits();
+            return Kind::RealNumber(&self.source[start..self.end()]);
+        }
         Kind::Number(&self.source[start..self.end()])
+    }
+
+    fn digits(&mut self) {
+        while self.chars.next_if(|&(_, ch)| ch.is_ascii_digit()).is_some() {}
     }
 
     fn word(&mut self, start: usize) -> &'a str {

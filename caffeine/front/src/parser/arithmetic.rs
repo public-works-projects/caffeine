@@ -38,7 +38,7 @@ impl Parser<'_> {
             "norm" => Norm,
             "lin" => Lin(self.comma_list(indent, |p| {
                 Ok((
-                    p.certificate_number(indent)?,
+                    p.signed_certificate_number(indent, true)?,
                     p.arithmetic_reference(indent)?,
                 ))
             })?),
@@ -134,18 +134,31 @@ impl Parser<'_> {
     }
 
     fn certificate_number(&mut self, indent: usize) -> Result<String, Error> {
+        self.signed_certificate_number(indent, false)
+    }
+
+    fn signed_certificate_number(
+        &mut self,
+        indent: usize,
+        rational: bool,
+    ) -> Result<String, Error> {
+        let start = self.current();
         self.require_continuation(indent)?;
-        let sign = if self.eat(Kind::Symbol("-")) {
-            "-"
-        } else {
+        let negative = self.eat(Kind::Symbol("-"));
+        if !negative {
             self.eat(Kind::Symbol("+"));
-            ""
-        };
+        }
         self.require_continuation(indent)?;
-        let Kind::Number(digits) = self.current().kind else {
-            return Err(self.expected("an integer in the arithmetic certificate"));
+        let value = match self.current().kind {
+            Kind::Number(digits) if negative => format!("-{digits}"),
+            Kind::Number(digits) => digits.into(),
+            Kind::RealNumber(digits) if rational => {
+                self.scalars.rational_pair(digits, negative, start.pos)?
+            }
+            _ if rational => return Err(self.expected("an integer or rational arithmetic weight")),
+            _ => return Err(self.expected("an integer in the arithmetic certificate")),
         };
         self.bump();
-        Ok(format!("{sign}{digits}"))
+        Ok(value)
     }
 }

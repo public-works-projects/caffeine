@@ -7,7 +7,7 @@ const DECIMAL_DIGITS: usize = 1234;
 
 #[derive(Clone)]
 pub(super) struct Budget {
-    left: usize,
+    units: caffeine_rational::Budget,
 }
 
 impl Default for Budget {
@@ -19,26 +19,28 @@ impl Default for Budget {
 impl Budget {
     #[cfg(test)]
     pub(super) fn limited(left: usize) -> Self {
-        Self { left }
+        Self {
+            units: caffeine_rational::Budget::new(left),
+        }
     }
 
     #[cfg(test)]
     pub(super) fn remaining(&self) -> usize {
-        self.left
+        self.units.remaining()
     }
 
     pub(super) fn new() -> Self {
-        Self { left: WORK }
+        Self {
+            units: caffeine_rational::Budget::new(WORK),
+        }
     }
 
     pub(super) fn spend(&mut self, count: usize) -> Result<()> {
-        if let Some(left) = self.left.checked_sub(count) {
-            self.left = left;
-            Ok(())
-        } else {
-            self.left = 0;
-            Err(Failure::Limit)
-        }
+        self.units.spend(count).map_err(Failure::from)
+    }
+
+    pub(super) fn coefficients(&mut self) -> &mut caffeine_rational::Budget {
+        &mut self.units
     }
 
     pub(super) fn number(&mut self, spelling: &str) -> Result<BigInt> {

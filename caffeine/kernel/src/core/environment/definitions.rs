@@ -4,7 +4,7 @@ mod termination;
 #[cfg(test)]
 mod tests;
 
-use super::{Env, Signature, validate_reserved_rank};
+use super::{Env, Signature};
 use crate::core::{Locals, Term};
 use crate::syntax::{Decl, DeclKind, Error, Param, Pos};
 use std::collections::BTreeSet;
@@ -46,7 +46,7 @@ impl Env {
                 return Err(pos.error("expected a definition"));
             };
             self.require_fresh(name, *pos)?;
-            validate_reserved_rank(name, kind, *pos)?;
+            self.validate_reserved_rank(name, kind, *pos)?;
             if fact_exists(name) {
                 return Err(pos.error(format!("definition `{name}` is already declared")));
             }
@@ -117,6 +117,9 @@ impl Env {
     }
 
     fn bind(&self, locals: &mut Locals, name: &str, sort: &str, pos: Pos) -> Result<(), Error> {
+        if Self::reserved_real_name(name) {
+            return Err(pos.error(format!("reserved variable name `{name}`")));
+        }
         self.require_fresh(name, pos)?;
         if locals.insert(name.into(), sort.into()).is_some() {
             return Err(pos.error(format!("duplicate variable `{name}` in definition")));

@@ -1,4 +1,5 @@
 //! Encode a checked obligation, retaining source binders where capture permits.
+pub(super) mod scalar;
 mod signed;
 mod sorts;
 mod view;
@@ -33,7 +34,7 @@ pub(super) fn term_symbol(name: &str) -> String {
 }
 
 pub(super) fn symbol(s: &str) -> String {
-    if let Some(op) = view::int_operator(s) {
+    if let Some(op) = scalar::operator(s) {
         return op.into();
     }
     if let Some(numeral) = s.strip_prefix("$int.") {
@@ -171,7 +172,7 @@ impl Formula<'_> {
             Ok(Text::specialized(&source, &head, args))
         } else {
             self.uses_definition |= self.definitions.contains(name);
-            Ok(Text::application(name, args))
+            Text::application(name, args, view.metadata)
         }
     }
 

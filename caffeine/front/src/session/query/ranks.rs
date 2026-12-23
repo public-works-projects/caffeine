@@ -2,7 +2,7 @@ mod datatypes;
 
 use super::{BTreeSet, Decl, DeclKind, Obligation, Query, Write, symbol};
 use crate::session::encode::{Scheme, sort_smt, sort_source, term_symbol};
-use caffeine_kernel::syntax::Applied;
+use caffeine_kernel::syntax::{Applied, Pos};
 
 pub(super) fn native_sort(name: &str) -> bool {
     matches!(
@@ -34,6 +34,9 @@ impl Query {
         goal: &Obligation,
     ) -> Result<(), String> {
         for decl in prefix {
+            if real_sort(decl) {
+                continue;
+            }
             if matches!(decl.kind, DeclKind::Data(_) | DeclKind::Sort) && native_sort(&decl.name) {
                 return Err(format!(
                     "Sort '{}' conflicts with a built-in Z3 sort. Rename it for discovery.",
@@ -150,10 +153,19 @@ impl Query {
     }
 }
 
+fn real_sort(decl: &Decl) -> bool {
+    decl.name == "Real"
+        && decl.pos == Pos::default()
+        && decl.sort_params.is_empty()
+        && matches!(decl.kind, DeclKind::Sort)
+}
+
 fn declaration_origin(decl: &Decl) -> Option<String> {
     let name = &decl.name;
     match decl.kind {
-        DeclKind::Sort if !matches!(name.as_str(), "Bool" | "Int") => Some(format!("Sort {name}")),
+        DeclKind::Sort if !matches!(name.as_str(), "Bool" | "Int") && !real_sort(decl) => {
+            Some(format!("Sort {name}"))
+        }
         DeclKind::Data(_) => Some(format!("Datatype of sort {name}")),
         DeclKind::Function(..) | DeclKind::Def(..) if !name.starts_with('$') => {
             Some(format!("Signature of {name}"))

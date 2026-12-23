@@ -29,7 +29,7 @@ pub(super) struct Signature {
 impl Default for Signature {
     fn default() -> Self {
         Self {
-            sorts: ["Bool".into(), "Int".into()].into(),
+            sorts: ["Bool".into(), "Int".into(), "Real".into()].into(),
             ranks: BTreeMap::new(),
             datatypes: BTreeMap::new(),
         }
@@ -272,7 +272,7 @@ impl Signature {
         self.sorts
             .iter()
             .map(String::as_str)
-            .filter(|s| !matches!(*s, "Bool" | "Int") && !self.datatypes.contains_key(*s))
+            .filter(|s| !matches!(*s, "Bool" | "Int" | "Real") && !self.datatypes.contains_key(*s))
     }
 
     pub(super) fn source(&self) -> String {
@@ -315,7 +315,10 @@ pub(super) fn integer(symbol: &str) -> bool {
 pub(super) fn logical_rank(symbol: &str, inputs: &[String], output: &str) -> Result<bool, String> {
     let boolean =
         |arity| output == "Bool" && inputs.len() == arity && inputs.iter().all(|s| s == "Bool");
-    let arithmetic = |result| output == result && inputs.iter().all(|s| s == "Int");
+    let numeric = inputs
+        .first()
+        .filter(|s| matches!(s.as_str(), "Int" | "Real"));
+    let homogeneous = numeric.is_some_and(|s| inputs.iter().all(|other| other == s));
     let valid = match (symbol, inputs) {
         ("true" | "false", _) => boolean(0),
         ("not", _) => boolean(1),
@@ -324,9 +327,9 @@ pub(super) fn logical_rank(symbol: &str, inputs: &[String], output: &str) -> Res
         ("=", [a, b]) => output == "Bool" && a == b,
         ("ite", [g, a, b]) => g == "Bool" && a == b && a == output,
         ("=" | "ite", _) => false,
-        ("+" | "*", _) => inputs.len() >= 2 && arithmetic("Int"),
-        ("div" | "mod", _) => inputs.len() == 2 && arithmetic("Int"),
-        ("<" | "<=" | ">" | ">=", _) => inputs.len() == 2 && arithmetic("Bool"),
+        ("+" | "*", _) => inputs.len() >= 2 && homogeneous && numeric.is_some_and(|s| s == output),
+        ("div" | "mod", _) => inputs == ["Int", "Int"] && output == "Int",
+        ("<" | "<=" | ">" | ">=", _) => inputs.len() == 2 && homogeneous && output == "Bool",
         (n, _) if integer(n) => output == "Int" && inputs.is_empty(),
         _ => return Ok(false),
     };

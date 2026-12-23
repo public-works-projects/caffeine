@@ -1,0 +1,9 @@
+spec positive(x: Real, y: Real) {
+    hx: x + y >= 1.0
+    hy: x - y > 1.0
+    show x > 1.0
+}
+proof positive {
+    arith average: x > 1.0 by lin 1/2 hx, 1/2 hy
+    close
+}

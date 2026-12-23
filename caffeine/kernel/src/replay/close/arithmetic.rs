@@ -225,9 +225,11 @@ fn verify(
     let mut factor = |expr: &Expr| -> Result<Term, UseError> {
         let term = scope.theory.env.lower(expr, &scope.locals, pos)?;
         super::account(&term, nodes)?;
-        if term.sort() != "Int" || term.has_quantifier() {
+        let scalar = term.sort() == "Int"
+            || (term.sort() == "Real" && matches!(step.rule, A::Scale(..) | A::Square(_)));
+        if !scalar || term.has_quantifier() {
             return Err(pos
-                .error("arithmetic factors must be ground integer terms")
+                .error("expected a ground arithmetic operand of the required sort")
                 .into());
         }
         Ok(term)

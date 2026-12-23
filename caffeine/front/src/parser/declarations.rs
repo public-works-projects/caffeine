@@ -13,6 +13,11 @@ impl Parser<'_> {
         };
         self.bump();
         self.require_continuation(indent)?;
+        if keyword == "sort" && self.at(Kind::Word("Real")) {
+            return Err(self
+                .pos()
+                .error("`Real` is a built-in sort; remove this declaration or rename your sort"));
+        }
         let name = self.name("a declaration name")?;
         let sort_params = if matches!(keyword, "constant" | "function" | "predicate" | "data") {
             self.sort_binders(indent)?

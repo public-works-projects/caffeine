@@ -58,7 +58,7 @@ impl Env {
             return Ok(Term::new(param.sort.as_str(), Kind::Bound(index)));
         }
         if let Some(sort) = locals.get(name) {
-            if name.contains(['[', ']', ',']) {
+            if name.contains(['[', ']', ',']) || Self::reserved_real_name(name) {
                 return Err(pos.error(format!("invalid local name `{name}`")));
             }
             self.require_sort(sort, pos)?;
@@ -77,7 +77,7 @@ impl Env {
         child_depth: usize,
     ) -> Result<Term, Error> {
         // A reopened snapshot may have a synthetic $snapshot.N binder.
-        if param.name.contains(['[', ']', ',']) {
+        if param.name.contains(['[', ']', ',']) || Self::reserved_real_name(&param.name) {
             return Err(pos.error(format!("invalid binder name `{}`", param.name)));
         }
         self.require_fresh(&param.name, pos)?;
@@ -117,6 +117,13 @@ impl Env {
         if name == "$ite" {
             return self.lower_conditional(args, pos);
         }
+        if let Some(operator) = name.strip_prefix("$scalar.") {
+            return self.lower_scalar(operator, args, pos);
+        }
+        self.lower_ranked_app(name, args, pos)
+    }
+
+    fn lower_ranked_app(&self, name: &str, args: Vec<Term>, pos: Pos) -> Result<Term, Error> {
         let signature = self.rank(name, pos)?;
         if args.len() != signature.inputs.len() {
             return Err(pos.error(format!(
@@ -132,6 +139,24 @@ impl Env {
             signature.output.as_str(),
             Kind::App(name.into(), args),
         ))
+    }
+
+    fn lower_scalar(&self, operator: &str, mut args: Vec<Term>, pos: Pos) -> Result<Term, Error> {
+        let (operand, fixed) = match (operator, args.as_slice()) {
+            ("neg", [operand]) => (operand, "mul"),
+            ("add" | "mul" | "lt" | "le" | "gt" | "ge", [operand, _]) => (operand, operator),
+            _ => return Err(pos.error("invalid scalar operator or arity")),
+        };
+        let (prefix, negative_unit) = match operand.sort() {
+            "Int" => ("$int", "$int.-1"),
+            "Real" => ("$real", "$real.-1/1"),
+            _ => return Err(pos.error("scalar arithmetic requires Int or Real operands")),
+        };
+        if operator == "neg" {
+            let unit = self.lower_ranked_app(negative_unit, Vec::new(), pos)?;
+            args.insert(0, unit);
+        }
+        self.lower_ranked_app(&format!("{prefix}.{fixed}"), args, pos)
     }
 
     pub(crate) fn lower_conditional(&self, args: Vec<Term>, pos: Pos) -> Result<Term, Error> {

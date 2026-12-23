@@ -8,6 +8,8 @@ mod parametric;
 pub use parametric::display as display_parametric;
 mod parse;
 mod print;
+mod real;
+pub use real::closed_real_quotient;
 mod smt;
 #[cfg(test)]
 mod tests;
@@ -119,6 +121,12 @@ pub fn reopen(text: &str) -> Result<String, String> {
     smt::script(parse::read(text)?)
 }
 
+/// Whether exact SMT re-entry will encode some captured Real numeral as
+/// a division application in the parser, before assertion simplification.
+pub fn reopens_as_division(text: &str) -> bool {
+    parse::read(text).is_ok_and(|read| read.facts.iter().any(real::expands))
+}
+
 /// Report reversible solver spellings that needed an alias in the surface text.
 pub fn aliases(text: &str) -> Result<Vec<String>, String> {
     aliases::report(parse::read(text)?)
@@ -128,7 +136,7 @@ const ALIAS_PREFIX: &str = "__z3_symbol_";
 
 fn source_symbol(symbol: &str) -> String {
     if name(symbol)
-        && !matches!(symbol, "Bool" | "Int" | "ite")
+        && !matches!(symbol, "Bool" | "Int" | "Real" | "ite")
         && !symbol.starts_with(ALIAS_PREFIX)
         && !symbol.starts_with(datatypes::TESTER_PREFIX)
     {

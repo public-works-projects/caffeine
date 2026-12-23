@@ -36,7 +36,7 @@ type TypeReference = (String, bool);
 
 pub(super) fn sort_reference(value: &Value) -> Result<TypeReference, String> {
     if let Some(sort) = value.as_str() {
-        let sort = if matches!(sort, "Bool" | "Int") {
+        let sort = if matches!(sort, "Bool" | "Int" | "Real") {
             sort.into()
         } else {
             source_symbol(sort)
@@ -46,11 +46,12 @@ pub(super) fn sort_reference(value: &Value) -> Result<TypeReference, String> {
     let object = value.as_object().filter(|o| o.len() == 1);
     let sort = object
         .and_then(|o| o.get("datatype"))
-        .and_then(Value::as_str);
-    Ok((
-        source_symbol(sort.ok_or("invalid snapshot sort reference")?),
-        true,
-    ))
+        .and_then(Value::as_str)
+        .ok_or("invalid snapshot sort reference")?;
+    if matches!(sort, "Bool" | "Int" | "Real") {
+        return Err("snapshot datatype uses a built-in sort name".into());
+    }
+    Ok((source_symbol(sort), true))
 }
 
 pub(super) fn decode(value: &Value) -> Result<(Vec<Datatype>, Vec<TypeReference>), String> {
@@ -66,6 +67,9 @@ pub(super) fn decode(value: &Value) -> Result<(Vec<Datatype>, Vec<TypeReference>
             let [name, constructors] = array(row)? else {
                 return Err("invalid snapshot datatype entry".into());
             };
+            if matches!(name.as_str(), Some("Bool" | "Int" | "Real")) {
+                return Err("snapshot datatype uses a built-in sort name".into());
+            }
             let name = captured_name(name, source_symbol)?;
             let constructors = array(constructors)?
                 .iter()
