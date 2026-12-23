@@ -1,0 +1,24 @@
+constant seed[A]: A
+function f[A, B](A) -> B
+
+spec id[A](x: A) { f[A, A](x) = x }
+postulate id
+
+spec seeded[A] { f[A, A](seed[A]) = seed[A] }
+proof seeded {
+    use id[A](seed[A])
+    close
+}
+
+spec integer(n: Int) { f[Int, Int](n) = n }
+proof integer {
+    allow id
+    use id[Int](n)
+    close
+}
+
+spec boolean { f[Bool, Bool](seed[Bool]) = seed[Bool] }
+proof boolean {
+    use seeded[Bool]
+    close
+}
