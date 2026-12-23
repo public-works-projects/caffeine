@@ -1,4 +1,5 @@
-use crate::syntax::{Line, Spec, Term};
+use crate::lex::{reserved, tokens};
+use crate::syntax::{Line, Parameter, Spec, Term};
 use crate::{Result, Span, fail};
 
 pub(crate) struct Reader<'a> {
@@ -7,77 +8,11 @@ pub(crate) struct Reader<'a> {
     index: usize,
 }
 
-fn word(c: char) -> bool {
-    c.is_alphanumeric() || c == '_'
-}
-
-fn reserved(text: &str) -> bool {
-    matches!(
-        text,
-        "sort"
-            | "predicate"
-            | "function"
-            | "spec"
-            | "postulate"
-            | "proof"
-            | "assume"
-            | "implies"
-            | "close"
-            | "by"
-            | "todo"
-            | "show"
-            | "use"
-            | "allow"
-            | "and"
-            | "or"
-            | "not"
-            | "forall"
-            | "exists"
-            | "true"
-            | "false"
-            | "if"
-            | "else"
-    )
-}
-
-fn tokens(source: &str) -> Result<Vec<Span>> {
-    if source.len() > crate::MAX_SOURCE_BYTES {
-        return fail("unsupported", 0..0, "Steps accepts at most 65536 bytes");
-    }
-    let mut tokens = Vec::new();
-    let mut chars = source.char_indices().peekable();
-    while let Some((start, c)) = chars.next() {
-        if c.is_whitespace() {
-            continue;
-        }
-        if source[start..].starts_with("//") {
-            while chars.next_if(|(_, c)| !matches!(c, '\n' | '\r')).is_some() {}
-            continue;
-        }
-        if word(c) {
-            while chars.next_if(|(_, c)| word(*c)).is_some() {}
-        } else if source[start..].starts_with("->") {
-            chars.next();
-        }
-        let end = chars.peek().map_or(source.len(), |(next, _)| *next);
-        if tokens.len() >= 8192 || end - start > 128 {
-            return fail(
-                "unsupported",
-                start..end,
-                "Steps token or name limit exceeded",
-            );
-        }
-        tokens.push(start..end);
-    }
-    tokens.push(source.len()..source.len());
-    Ok(tokens)
-}
-
 impl<'a> Reader<'a> {
     pub fn new(source: &'a str) -> Result<Self> {
         Ok(Self {
             source,
-            tokens: tokens(source)?,
+            tokens: tokens(source, |_| {})?,
             index: 0,
         })
     }
@@ -167,15 +102,22 @@ impl<'a> Reader<'a> {
         Ok(Term { name, args })
     }
 
+    fn parameter(&mut self) -> Result<Parameter<'a>> {
+        let span = self.here();
+        let name = self.name()?;
+        self.expect(":")?;
+        Ok(Parameter {
+            name,
+            sort: self.name()?,
+            span,
+        })
+    }
+
     pub fn spec(&mut self, start: usize) -> Result<Spec<'a>> {
         self.expect("spec")?;
         let name = self.name()?;
         let params = if self.current() == "(" {
-            self.list(|p| {
-                let local = p.name()?;
-                p.expect(":")?;
-                Ok((local, p.name()?))
-            })?
+            self.list(Self::parameter)?
         } else {
             Vec::new()
         };
@@ -192,11 +134,12 @@ impl<'a> Reader<'a> {
                 "Write one formula in a Steps spec. Use `implies` for a premise.",
             );
         }
+        let formula = self.here().start;
         let first = self.term(0)?;
-        let (premise, conclusion) = if self.eat("implies") {
-            (Some(first), self.term(0)?)
+        let (premise, conclusion_start, conclusion) = if self.eat("implies") {
+            (Some(first), self.here().start, self.term(0)?)
         } else {
-            (None, first)
+            (None, formula, first)
         };
         if self.current() != "}" {
             return fail(
@@ -205,12 +148,15 @@ impl<'a> Reader<'a> {
                 "Steps expects one atom or one implication between atoms",
             );
         }
+        let statement_span = self.through(formula);
         self.expect("}")?;
         Ok(Spec {
             name,
             params,
             premise,
             conclusion,
+            conclusion_span: conclusion_start..statement_span.end,
+            statement_span,
             span: self.through(start),
         })
     }

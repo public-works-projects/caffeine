@@ -1,11 +1,15 @@
 #![forbid(unsafe_code)]
 
 mod check;
+mod highlight;
+mod lex;
 mod program;
 mod read;
 mod replay;
 mod report;
 mod syntax;
+
+pub use highlight::tokens_json;
 
 use std::ops::Range;
 /// Maximum UTF-8 input length for one Steps document.

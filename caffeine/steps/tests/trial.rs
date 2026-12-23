@@ -30,7 +30,8 @@ fn exact_owner_example_and_first_order_origins() {
     assert_eq!(doc["postulate_forms"], json!({"step":"inline"}));
     let scope = &doc["scope"];
     assert_eq!(scope["goal"], "P(f(f(a)))");
-    assert_eq!(scope["parameters"], json!([{"name":"a","sort":"A"}]));
+    assert_eq!(scope["parameters"][0]["name"], "a");
+    assert_eq!(scope["parameters"][0]["sort"], "A");
     assert!(slice(TWICE, &scope["span"]).starts_with("proof twice"));
     let facts = scope["facts"].as_array().unwrap();
     assert_eq!(facts.len(), 3);
@@ -46,36 +47,46 @@ fn exact_owner_example_and_first_order_origins() {
         .replace("postulate spec", "spec")
         .replace("\nspec twice", "postulate step\nspec twice");
     let separate = at(&long, "close");
-    assert_eq!(separate["specs"], doc["specs"]);
+    assert_eq!(
+        separate["specs"][0]["statement"],
+        doc["specs"][0]["statement"]
+    );
+    assert_eq!(
+        separate["specs"][0]["postulates"],
+        doc["specs"][0]["postulates"]
+    );
     assert_eq!(separate["postulate_forms"], json!({"step":"separate"}));
 }
 
 #[test]
 fn three_edits_stop_at_the_failing_line_without_publishing_it() {
     let wrong = "P(a) by step(a)";
-    for (source, line, message, previous) in [
+    for (source, line, message, previous, status) in [
         (
             TWICE.replace(FIRST, ""),
             LAST,
             "step(f(a)) needs P(f(a))",
             1,
+            "open",
         ),
         (
             TWICE.replace(FIRST, wrong),
             wrong,
             "step(a) concludes P(f(a)), not P(a)",
             1,
+            "invalid",
         ),
         (
             TWICE.replace(LAST, ""),
             "close",
             "Still need P(f(f(a))) before close",
             2,
+            "open",
         ),
     ] {
         let doc = at(&source, "close");
         assert_eq!(doc["checked"], false);
-        assert_eq!(doc["status"], "open", "{doc}");
+        assert_eq!(doc["status"], status, "{doc}");
         assert_eq!(doc["error"]["message"], message);
         assert_eq!(slice(&source, &doc["error"]["span"]), line);
         assert_eq!(doc["specs"], json!([]));

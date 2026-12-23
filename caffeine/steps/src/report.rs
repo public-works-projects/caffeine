@@ -12,23 +12,25 @@ fn range(span: &Span) -> Value {
 fn parameters(spec: &Spec) -> Vec<Value> {
     spec.params
         .iter()
-        .map(|(name, sort)| json!({"name":name,"sort":sort}))
+        .map(|p| json!({"name":p.name,"sort":p.sort,"span":range(&p.span)}))
         .collect()
 }
 
 impl Program<'_> {
     fn fact(&self, proof: &Proof, fact: &Fact) -> Value {
-        let (reason, inputs) = match &fact.application {
-            None => ("assume".to_owned(), vec![]),
+        let (kind, reason, inputs) = match &fact.application {
+            None => ("assume", "assume".to_owned(), vec![]),
             Some(step) => (
+                "application",
                 step.reason.to_string(),
                 vec![
-                    range(&proof.facts[step.input].span),
-                    range(&self.book.specs[step.reason.name].span),
+                    input("premise", &proof.facts[step.input].span),
+                    input("rule", &self.book.specs[step.reason.name].span),
                 ],
             ),
         };
-        json!({"formula":fact.atom.to_string(), "span":range(&fact.span), "reason":reason, "inputs":inputs})
+        json!({"formula":fact.atom.to_string(), "span":range(&fact.span),
+            "reason_kind":kind,"reason":reason, "inputs":inputs})
     }
 
     fn scope(&self, source: &str, offset: usize) -> Option<Value> {
@@ -47,16 +49,20 @@ impl Program<'_> {
             .collect::<Vec<_>>();
         let closed = self.book.admitted.contains_key(proof.name)
             && proof.close.as_ref().is_some_and(|s| s.end <= offset);
-        let goal = if closed {
-            None
+        let (goal, goal_span) = if closed {
+            (None, None)
         } else if facts.is_empty() {
-            Some(spec.to_string())
+            (Some(spec.to_string()), Some(range(&spec.statement_span)))
         } else {
-            Some(spec.conclusion.to_string())
+            (
+                Some(spec.conclusion.to_string()),
+                Some(range(&spec.conclusion_span)),
+            )
         };
         Some(
             json!({"spec":proof.name,"span":range(&proof.span),"parameters":parameters(spec),
-            "goal":goal,"facts":facts}),
+            "spec_span":range(&spec.span),"statement_span":range(&spec.statement_span),
+            "goal":goal,"goal_span":goal_span,"facts":facts}),
         )
     }
 
@@ -64,10 +70,13 @@ impl Program<'_> {
         let mut proved = Vec::new();
         for proof in &self.proofs {
             if let Some(deps) = self.book.admitted.get(proof.name) {
+                let spec = &self.book.specs[proof.name];
                 proved.push(json!({
                     "name":proof.name,
-                    "parameters":parameters(&self.book.specs[proof.name]),
-                    "statement":self.book.specs[proof.name].to_string(),
+                    "parameters":parameters(spec),
+                    "statement":spec.to_string(),
+                    "spec_span":range(&spec.span),
+                    "statement_span":range(&spec.statement_span),
                     "postulates":deps,
                 }));
             }
@@ -81,4 +90,8 @@ impl Program<'_> {
             "scope":self.scope(source, offset),
         })
     }
+}
+
+fn input(kind: &str, span: &Span) -> Value {
+    json!({"kind":kind, "start":span.start, "end":span.end})
 }

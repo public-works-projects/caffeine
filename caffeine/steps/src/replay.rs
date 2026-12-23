@@ -69,6 +69,11 @@ impl<'a> Proof<'a> {
                     });
                     return Ok(());
                 }
+                return fail(
+                    "invalid",
+                    span,
+                    format!("Expected `assume {h}`, found `assume {atom}`"),
+                );
             }
             return fail(
                 "open",
@@ -126,14 +131,14 @@ impl<'a> Proof<'a> {
         };
         arity(&reason, args.len(), rule.params.len(), &span)?;
         let mut substitution = BTreeMap::new();
-        for ((name, sort), arg) in rule.params.iter().zip(args) {
-            book.signature.check(arg, locals, Some(sort), &span)?;
-            substitution.insert(*name, arg);
+        for (param, arg) in rule.params.iter().zip(args) {
+            book.signature.check(arg, locals, Some(param.sort), &span)?;
+            substitution.insert(param.name, arg);
         }
         let expected = rule.conclusion.instantiate(&substitution, fuel, &span)?;
         if atom != expected {
             return fail(
-                "open",
+                "invalid",
                 span,
                 format!("{reason} concludes {expected}, not {atom}"),
             );

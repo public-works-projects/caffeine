@@ -2,7 +2,7 @@
 //! [PopescuRosu2015] Popescu and Roșu, Term-Generic Logic, §2.3, Lemma 2.7(1–2).
 //! The fragment has only header binders. An actual belongs to the caller's
 //! context, so substitution never descends into an inserted term.
-use crate::syntax::{Params, Spec, Term};
+use crate::syntax::{Parameter, Spec, Term};
 use crate::{Result, Span, fail};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -61,12 +61,13 @@ impl<'a> Signature<'a> {
     pub fn statement(&mut self, spec: &Spec<'a>) -> Result<()> {
         self.fresh(spec.name, &spec.span)?;
         let mut locals = BTreeSet::new();
-        for &(name, sort) in &spec.params {
-            self.known(sort, &spec.span)?;
+        for param in &spec.params {
+            let name = param.name;
+            self.known(param.sort, &spec.span)?;
             if self.names.contains(name) || !locals.insert(name) {
                 return fail(
                     "invalid",
-                    spec.span.clone(),
+                    param.span.clone(),
                     format!("Parameter `{name}` is already in use"),
                 );
             }
@@ -80,20 +81,20 @@ impl<'a> Signature<'a> {
     pub fn check(
         &self,
         term: &Term,
-        locals: &Params,
+        locals: &[Parameter],
         expected: Option<&str>,
         span: &Span,
     ) -> Result<()> {
         let actual = match &term.args {
             None => {
-                let Some((_, sort)) = locals.iter().find(|(name, _)| *name == term.name) else {
+                let Some(param) = locals.iter().find(|p| p.name == term.name) else {
                     return fail(
                         "invalid",
                         span.clone(),
                         format!("Unknown parameter `{term}`"),
                     );
                 };
-                Some(*sort)
+                Some(param.sort)
             }
             Some(args) => {
                 let Some(rank) = self.symbols.get(term.name) else {
