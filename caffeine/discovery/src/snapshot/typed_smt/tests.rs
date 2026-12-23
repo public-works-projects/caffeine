@@ -127,6 +127,33 @@ fn a_forward_datatype_reference_inside_a_sort_argument_is_a_dependency() {
 }
 
 #[test]
+fn datatype_formals_cannot_capture_native_sort_heads_or_other_formals() {
+    let box_sort =
+        |item| json!({"datatype":"Box","args":[item,var("$caffeine.snapshot.formal.1")]});
+    let raw = json!([{"datatypes":[
+        ["Box",[["Nil",[]],["Pack",[
+            ["item",var("T0")],
+            ["tail",box_sort(var("T0"))],
+            ["marker",{"datatype":"T0"}],
+            ["carrier","$caffeine.snapshot.formal.0"]
+        ]]],["T0","$caffeine.snapshot.formal.1"]],
+        ["T0",[["Marker",[]]],[]]
+    ]}]);
+    let script = replay(&raw.to_string()).unwrap();
+    assert_eq!(
+        script,
+        concat!(
+            "(declare-sort |$caffeine.snapshot.formal.0| 0)\n",
+            "(declare-datatypes ((T0 0)) (((Marker))))\n",
+            "(declare-datatypes ((Box 2)) ((par (|$caffeine.snapshot.formal.2| |$caffeine.snapshot.formal.1|) ",
+            "((Nil) (Pack (item |$caffeine.snapshot.formal.2|) ",
+            "(tail (Box |$caffeine.snapshot.formal.2| |$caffeine.snapshot.formal.1|)) ",
+            "(marker T0) (carrier |$caffeine.snapshot.formal.0|))))))\n"
+        )
+    );
+}
+
+#[test]
 fn datatype_testers_and_selectors_use_the_instantiated_rank() {
     let ty = json!({"datatype":"Box","args":["Int"]});
     let one = app("1", 512, json!("Int"), vec![]);

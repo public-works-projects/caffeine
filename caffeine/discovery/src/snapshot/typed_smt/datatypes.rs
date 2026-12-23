@@ -116,7 +116,7 @@ impl<'a> Datatypes<'a> {
         }
     }
 
-    pub(super) fn emit(&self, output: &mut String) -> Result<(), String> {
+    pub(super) fn emit(&self, sorts: &Sorts<'_>, output: &mut String) -> Result<(), String> {
         let entries: Vec<_> = self.entries.values().collect();
         let indices: BTreeMap<_, _> = entries
             .iter()
@@ -131,7 +131,7 @@ impl<'a> Datatypes<'a> {
         // external parametric datatype must already be committed before a
         // new datatype can embed it at its own sort, as in List(Tree).
         for group in components(&edges) {
-            emit_group(group.into_iter().map(|i| entries[i]), output)?;
+            emit_group(group.into_iter().map(|i| entries[i]), sorts, output)?;
         }
         Ok(())
     }
@@ -139,13 +139,14 @@ impl<'a> Datatypes<'a> {
 
 fn emit_group<'a>(
     entries: impl Iterator<Item = &'a Datatype<'a>>,
+    sorts: &Sorts<'_>,
     output: &mut String,
 ) -> Result<(), String> {
     let mut heads = Vec::new();
     let mut bodies = Vec::new();
     for entry in entries {
         heads.push(format!("({} {})", symbol(entry.name)?, entry.formals.len()));
-        bodies.push(entry.body()?);
+        bodies.push(entry.body(sorts)?);
     }
     smt::line(
         output,
@@ -212,12 +213,32 @@ impl<'a> Datatype<'a> {
         Ok((ctor, fields))
     }
 
-    fn body(&self) -> Result<String, String> {
+    fn formal_aliases(&self, sorts: &Sorts<'_>) -> BTreeMap<&'a str, String> {
+        let mut candidates = (0..).map(|i| format!("$caffeine.snapshot.formal.{i}"));
+        let mut aliases = BTreeMap::new();
+        for &formal in &self.formals {
+            if sorts.contains_name(formal) {
+                let alias = candidates
+                    .find(|name| {
+                        !sorts.contains_name(name) && !self.formals.contains(&name.as_str())
+                    })
+                    .expect("a finite sort catalog leaves fresh names");
+                aliases.insert(formal, alias);
+            }
+        }
+        aliases
+    }
+
+    fn body(&self, sorts: &Sorts<'_>) -> Result<String, String> {
+        // Captures distinguish formal occurrences from native sort heads even
+        // when their spellings coincide. SMT-LIB needs distinct spellings.
+        let aliases = self.formal_aliases(sorts);
+        let formal = |name: &str| symbol(aliases.get(name).map_or(name, String::as_str));
         let mut constructors = Vec::new();
         for (name, fields) in &self.constructors {
             let mut text = format!("({}", symbol(name)?);
             for (selector, ty) in fields {
-                write!(text, " ({} {})", symbol(selector)?, ty.smt()?).unwrap();
+                write!(text, " ({} {})", symbol(selector)?, ty.smt_with(&formal)?).unwrap();
             }
             text.push(')');
             constructors.push(text);
@@ -229,7 +250,8 @@ impl<'a> Datatype<'a> {
         let formals = self
             .formals
             .iter()
-            .map(|formal| symbol(formal))
+            .copied()
+            .map(formal)
             .collect::<Result<Vec<_>, _>>()?;
         Ok(format!("(par ({}) {body})", formals.join(" ")))
     }
