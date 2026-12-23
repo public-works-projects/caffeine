@@ -20,6 +20,8 @@ enum class site {
     qi_instance,
     poly_assert,
     arith_linear_conflict,
+    arith_derived_bound,
+    arith_integer_cut,
     count,
 };
 

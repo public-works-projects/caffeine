@@ -23,10 +23,16 @@ pub(super) fn suggest(
     let rows = source::source_rows(goal);
     let mut names = Names { goal, next: 0 };
     let label = names.fresh();
+    // Preserve the direct conflict route before trying intermediate
+    // results. Native bound events have a separate bounded window.
     for (index, raw) in events
         .iter()
         .enumerate()
-        .filter(|(_, raw)| raw.starts_with("arithmetic "))
+        .filter(|(_, raw)| {
+            raw.starts_with("arithmetic ")
+                && !raw.starts_with(r#"arithmetic {"kind":"derived_bound","#)
+                && !raw.starts_with(r#"arithmetic {"kind":"integer_cut","#)
+        })
         .take(16)
     {
         if raw.len() > 256 * 1024 {
@@ -37,6 +43,9 @@ pub(super) fn suggest(
         {
             return Some((lines, Some(index)));
         }
+    }
+    if let Some(found) = observed::inferences(goal, &rows, origins, events, &mut accept) {
+        return Some(found);
     }
     search::from_source(goal, &rows, &label, names, &mut accept).map(|lines| (lines, None))
 }

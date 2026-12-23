@@ -8,6 +8,8 @@ use num_bigint::{BigInt, Sign};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
+mod inference;
+pub(super) use inference::inferences;
 mod links;
 mod terms;
 pub(in crate::session) use links::link_assertions;
@@ -32,6 +34,14 @@ pub(super) fn replay(
         .iter()
         .map(|record| bind(goal, sources, origins, terms, record))
         .collect::<Option<Vec<_>>>()?;
+    let (coefficients, sum) = combine(weighted)?;
+    if coefficients.is_empty() || !sum.contradiction() {
+        return None;
+    }
+    Some(vec![super::linear_line(label, "false", &coefficients)])
+}
+
+fn combine(weighted: Vec<(&SourceRow, BigInt, BigInt)>) -> Option<(super::Weights, Row)> {
     let denominator = weighted.iter().try_fold(BigInt::from(1), |d, (_, n, b)| {
         let next = if n.sign() == Sign::NoSign {
             d
@@ -54,10 +64,7 @@ pub(super) fn replay(
     }
     coefficients.retain(|_, n| n.sign() != Sign::NoSign);
     let sum = Row { poly, equality };
-    if coefficients.is_empty() || !sum.contradiction() {
-        return None;
-    }
-    Some(vec![super::linear_line(label, "false", &coefficients)])
+    Some((coefficients, sum))
 }
 
 fn bind<'a>(
@@ -72,6 +79,20 @@ fn bind<'a>(
     if !row.equality && weight.numerator.sign() == Sign::Minus {
         return None;
     }
+    let (source, scale) = match_source(sources, origins, record, &row)?;
+    let weight = Rational::new(
+        weight.numerator * scale.numerator,
+        weight.denominator * scale.denominator,
+    )?;
+    Some((source, weight.numerator, weight.denominator))
+}
+
+fn match_source<'a>(
+    sources: &'a [SourceRow],
+    origins: &[String],
+    record: &Value,
+    row: &Row,
+) -> Option<(&'a SourceRow, Rational)> {
     let origin = match record.get("assertion") {
         Some(index) => Some(indexed(origins, index)?.as_str()),
         None => None,
@@ -83,12 +104,8 @@ fn bind<'a>(
         if origin.is_some_and(|origin| origin != source.origin) && !induction {
             continue;
         }
-        if let Some(scale) = proportional(&row, &source.row) {
-            let weight = Rational::new(
-                weight.numerator * scale.numerator,
-                weight.denominator * scale.denominator,
-            )?;
-            return Some((source, weight.numerator, weight.denominator));
+        if let Some(scale) = proportional(row, &source.row) {
+            return Some((source, scale));
         }
     }
     None
@@ -106,6 +123,9 @@ fn decode(goal: &Obligation, values: &[Value], record: &Value) -> Option<Row> {
         }
         (read(index)?, record.get("negated")?.as_bool()?)
     } else {
+        if record.get("negated").is_some() {
+            return None;
+        }
         let lhs = read(record.get("lhs")?)?;
         let rhs = read(record.get("rhs")?)?;
         if sort(goal, &lhs)? != "Int" || sort(goal, &rhs)? != "Int" {

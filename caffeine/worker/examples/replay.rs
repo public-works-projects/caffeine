@@ -43,6 +43,28 @@ fn replay(source: &str, expected: &str, queries: usize) {
     println!("Independently replayed proof after {observed} Z3 call(s)");
 }
 
+#[cfg(target_os = "emscripten")]
+fn integer_cut() {
+    let source = include_str!("../../examples/integer_cut.open.caf");
+    let reply: Value = serde_json::from_str(&caffeine_worker::suggest_source(source)).unwrap();
+    assert_eq!(reply["checked"], false);
+    let case = &reply["cases"][0];
+    let origin = &case["arithmetic_origin"];
+    assert_eq!(origin["kind"], "solver", "{reply}");
+    let event = case["typed_events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["index"] == origin["event"])
+        .unwrap();
+    assert_eq!(event["data"]["kind"], "integer_cut");
+    let proof = reply["proposal"].as_str().unwrap();
+    assert!(proof.contains(" by round "));
+    let checked: Value = serde_json::from_str(&check_source(proof)).unwrap();
+    assert_eq!(checked["checked"], true);
+    println!("Independently replayed integer cut");
+}
+
 fn twice() {
     replay(
         include_str!("../../examples/twice.open.caf"),
@@ -72,6 +94,7 @@ fn main() {
     twice();
     #[cfg(target_os = "emscripten")]
     {
+        integer_cut();
         replay(
             include_str!("../../examples/evalAgree.open.caf"),
             include_str!("../../examples/evalAgree.caf"),

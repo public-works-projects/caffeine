@@ -28,6 +28,7 @@
 #include "math/polynomial/polynomial.h"
 #include "util/nat_set.h"
 #include <optional>
+#include <vector>
 #include "util/inf_rational.h"
 #include "util/cancel_eh.h"
 #include "util/scoped_timer.h"
@@ -2294,8 +2295,11 @@ public:
             return FC_CONTINUE;
         }
         case lp::lia_move::cut: {
-            if (ctx().get_fparams().m_arith_ignore_int) 
+            caffeine::exit_guard report(caffeine::site::arith_integer_cut);
+            if (ctx().get_fparams().m_arith_ignore_int) {
+                report.finish(caffeine::outcome::unsupported_kind);
                 return FC_GIVEUP;
+            }
             TRACE(arith, tout << "cut\n";);
             // m_explanation implies term <= k
             reset_evidence();
@@ -2304,6 +2308,12 @@ public:
             }
             // The call mk_bound() can set the m_infeasible_column in lar_solver
             // so the explanation is safer to take before this call.
+            // Keep borrowed cut support outside Z3's allocator across
+            // mk_bound, which may check the solver memory watermark.
+            std::vector<caffeine::arithmetic_row> support;
+            auto observed = caffeine::outcome::complete;
+            if (caffeine::observe.arithmetic_inference)
+                observed = capture_inference_rows(support, /*weighted=*/false);
             expr_ref b = mk_bound(m_lia->get_term(), m_lia->offset(), !m_lia->is_upper());
             if (m.has_trace_stream()) {
                 th.log_axiom_instantiation(b);
@@ -2315,7 +2325,11 @@ public:
             TRACE(arith, 
                   ctx().display_lemma_as_smt_problem(tout << "new cut:\n", m_core.size(), m_core.data(), m_eqs.size(), m_eqs.data(), lit);
                   display(tout););
+            // CAFFEINE-HOOK: arith.integer_cut
+            if (caffeine::observe.arithmetic_inference)
+                observed = emit_arithmetic_inference(caffeine::inference_kind::integer_cut, *b, false, support, observed);
             assign(lit, m_core, m_eqs, m_params);
+            report.finish(observed);
             return FC_CONTINUE;
         }
         case lp::lia_move::conflict:
@@ -2787,7 +2801,13 @@ public:
                     VERIFY(ctx().get_assignment(lit) == l_true);
                 });
             ++m_stats.m_bound_propagations1;
+            caffeine::exit_guard report(caffeine::site::arith_derived_bound);
+            auto observed = caffeine::outcome::complete;
+            // CAFFEINE-HOOK: arith.derived_bound
+            if (caffeine::observe.arithmetic_inference)
+                observed = observe_derived_bound(lit);
             assign(lit, m_core, m_eqs, m_params, m_lp_proof);
+            report.finish(observed);
         }
         
         if (should_refine_bounds() && first) 
@@ -4156,51 +4176,103 @@ public:
 
     void observe_linear_conflict() noexcept {
         try {
-            collect_linear_conflict();
+            std::vector<caffeine::arithmetic_row> rows;
+            switch (collect_arithmetic_rows(rows, /*weighted=*/true)) {
+            case caffeine::outcome::complete:
+                caffeine::observe.arithmetic_conflict(m, {rows.data(), rows.size()});
+                break;
+            case caffeine::outcome::resource_limit:
+                caffeine::observe.arithmetic_conflict(m, {});
+                break;
+            default:
+                break;
+            }
         }
         catch (...) {
             caffeine::observe.arithmetic_conflict(m, {});
         }
     }
 
-    void collect_linear_conflict() {
-        // Non-proof LP explanations can flatten derived bounds. These are
-        // candidate weights on the original literals, subject to replay.
+    bool is_observed_bound(expr const* atom) const {
+        return a.is_le(atom) || a.is_lt(atom) || a.is_ge(atom) || a.is_gt(atom);
+    }
+
+    caffeine::outcome collect_arithmetic_rows(std::vector<caffeine::arithmetic_row>& rows, bool weighted) {
+        // Non-proof LP explanations can flatten derived bounds. The row
+        // terms come from current SAT literals and enode equalities, whose
+        // source scope and candidate weights must be checked during replay.
+        // Cut support is unweighted even if explanation entries expose a
+        // coefficient. In particular, a set entry's coefficient is always 1.
         constexpr unsigned max_rows = 256;
-        if (m_explanation.size() > max_rows) {
-            caffeine::observe.arithmetic_conflict(m, {});
-            return;
-        }
-        vector<caffeine::arithmetic_row> rows;
+        constexpr unsigned max_coefficient_bits = 4096;
+        if (m_explanation.size() > max_rows)
+            return caffeine::outcome::resource_limit;
         for (auto ev : m_explanation) {
             auto index = ev.ci();
-            if (ev.coeff().is_zero())
+            if (weighted && ev.coeff().is_zero())
                 continue;
+            if (weighted && ev.coeff().bitsize() > max_coefficient_bits)
+                return caffeine::outcome::resource_limit;
             switch (m_constraint_sources.get(index, null_source)) {
             case inequality_source: {
                 const auto lit = m_inequalities[index];
+                if (lit.var() >= ctx().get_num_bool_vars())
+                    return caffeine::outcome::rejected_candidates;
                 auto const* atom = ctx().bool_var2expr(lit.var());
-                if (!a.is_le(atom) && !a.is_lt(atom) && !a.is_ge(atom) && !a.is_gt(atom))
-                    return;
-                if (!lp().constraints()[index].bound_eps().is_zero())
-                    return;
-                rows.push_back({atom, nullptr, abs(ev.coeff()), lit.sign()});
+                if (!atom || !is_observed_bound(atom) || !lp().constraints()[index].bound_eps().is_zero())
+                    return caffeine::outcome::rejected_candidates;
+                rows.push_back({atom, nullptr, weighted ? abs(ev.coeff()) : rational::zero(), lit.sign()});
                 break;
             }
             case equality_source: {
                 const auto [lhs, rhs] = m_equalities[index];
-                rows.push_back({lhs->get_expr(), rhs->get_expr(), ev.coeff(), false});
+                if (!lhs || !rhs || !lhs->get_expr() || !rhs->get_expr())
+                    return caffeine::outcome::rejected_candidates;
+                rows.push_back({lhs->get_expr(), rhs->get_expr(), weighted ? ev.coeff() : rational::zero(), false});
                 break;
             }
             case definition_source:
                 // A tableau definition has no independent SAT antecedent.
                 break;
             case null_source:
-                return;
+                return caffeine::outcome::rejected_candidates;
             }
         }
-        if (!rows.empty())
-            caffeine::observe.arithmetic_conflict(m, {rows.data(), rows.size()});
+        return rows.empty() ? caffeine::outcome::rejected_candidates : caffeine::outcome::complete;
+    }
+
+    caffeine::outcome capture_inference_rows(std::vector<caffeine::arithmetic_row>& rows, bool weighted) noexcept {
+        try {
+            return collect_arithmetic_rows(rows, weighted);
+        }
+        catch (...) {
+            return caffeine::outcome::resource_limit;
+        }
+    }
+
+    caffeine::outcome emit_arithmetic_inference(caffeine::inference_kind kind, expr const& conclusion,
+                                               bool negated, std::vector<caffeine::arithmetic_row> const& rows,
+                                               caffeine::outcome observed) noexcept {
+        // A missing translation is local to this inference. Sending an
+        // empty span would instead truncate the whole observation stream.
+        if (observed == caffeine::outcome::rejected_candidates || !is_observed_bound(&conclusion))
+            return caffeine::outcome::rejected_candidates;
+        std::span<caffeine::arithmetic_row const> captured;
+        if (observed == caffeine::outcome::complete)
+            captured = {rows.data(), rows.size()};
+        caffeine::observe.arithmetic_inference(m, kind, conclusion, negated, captured);
+        return observed;
+    }
+
+    caffeine::outcome observe_derived_bound(literal lit) noexcept {
+        std::vector<caffeine::arithmetic_row> rows;
+        auto observed = capture_inference_rows(rows, /*weighted=*/true);
+        if (lit.var() >= ctx().get_num_bool_vars())
+            return caffeine::outcome::rejected_candidates;
+        auto const* conclusion = ctx().bool_var2expr(lit.var());
+        if (!conclusion)
+            return caffeine::outcome::rejected_candidates;
+        return emit_arithmetic_inference(caffeine::inference_kind::derived_bound, *conclusion, lit.sign(), rows, observed);
     }
 
     void get_infeasibility_explanation_and_set_conflict() {

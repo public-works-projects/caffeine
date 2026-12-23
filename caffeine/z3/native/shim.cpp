@@ -175,7 +175,9 @@ void on_specialize(ast_manager& owner, expr const& original, expr const& instanc
     });
 }
 
-void on_arithmetic_conflict(ast_manager& owner, std::span<caffeine::arithmetic_row const> rows) noexcept {
+template <typename Format>
+void record_arithmetic(ast_manager& owner, std::span<caffeine::arithmetic_row const> rows,
+                       Format&& format) noexcept {
     record_event(&owner, [&](capture& state) {
         if (rows.empty() || state.assertions.empty()) {
             state.truncated = true;
@@ -184,11 +186,25 @@ void on_arithmetic_conflict(ast_manager& owner, std::span<caffeine::arithmetic_r
         const auto& parsed = state.assertions[0];
         const std::string_view source(parsed.data(), parsed.size());
         try {
-            state.event(state.typed().linear_conflict(rows, source, state.parsed_ranges));
+            state.event(format(state.typed(), source, state.parsed_ranges));
         }
         catch (caffeine::unsupported_snapshot_sort const&) {
-            state.truncated = true;
+            // This hint cannot be represented. Other events can still fit.
+            return;
         }
+    });
+}
+
+void on_arithmetic_conflict(ast_manager& owner, std::span<caffeine::arithmetic_row const> rows) noexcept {
+    record_arithmetic(owner, rows, [&](auto writer, auto source, auto const& ranges) {
+        return writer.linear_conflict(rows, source, ranges);
+    });
+}
+
+void on_arithmetic_inference(ast_manager& owner, caffeine::inference_kind kind, expr const& conclusion,
+                             bool negated, std::span<caffeine::arithmetic_row const> rows) noexcept {
+    record_arithmetic(owner, rows, [&](auto writer, auto source, auto const& ranges) {
+        return writer.inference(kind, conclusion, negated, rows, source, ranges);
     });
 }
 
@@ -258,7 +274,7 @@ struct observing {
     explicit observing(capture& state) {
         active = &state;
         caffeine::audit = &report;
-        caffeine::observe = {on_instance, on_batch, on_specialize, on_arithmetic_conflict};
+        caffeine::observe = {on_instance, on_batch, on_specialize, on_arithmetic_conflict, on_arithmetic_inference};
         caffeine::preprocess = {on_parsed, on_der, on_skolem};
     }
 

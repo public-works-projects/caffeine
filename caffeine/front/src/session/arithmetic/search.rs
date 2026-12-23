@@ -91,3 +91,20 @@ fn solve(
     proof.push(linear_line(label, "false", &contradiction.weights));
     Some(proof)
 }
+
+// Attribute a refutation to a recovered row only if the checked
+// combination uses it. Other contradictions belong to local search.
+pub(super) fn with_bound(
+    sources: &[SourceRow],
+    label: &str,
+    row: Polynomial,
+    final_label: &str,
+) -> Option<String> {
+    let mut input = input_rows(sources);
+    input.push(Combination::input(label.to_owned(), row, 1));
+    let contradiction = linear::contradiction(&input)?;
+    contradiction
+        .weights
+        .contains_key(label)
+        .then(|| linear_line(final_label, "false", &contradiction.weights))
+}

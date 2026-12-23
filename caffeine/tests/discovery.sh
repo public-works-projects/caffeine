@@ -291,6 +291,24 @@ expect_rejection "$caffeine_bin" prove "$scratch/stronger.caf"
 expect_success env -i PATH='' "$standalone" check --independent examples/arithmetic.caf
 expect_text "$scratch/stdout" 'checked cancel '
 
+# A classic integer cut gives support, never implicit multipliers.
+expect_success "$caffeine_bin" inspect examples/integer_cut.open.caf --stage json
+python3 - "$scratch/stdout" <<'PY'
+import json, sys
+
+reply = json.load(open(sys.argv[1]))
+[case] = reply["cases"]
+assert not reply["checked"] and case["solver_result"]["answer"] == "unsat"
+origin = case["arithmetic_origin"]
+assert origin["kind"] == "solver"
+[cut] = [e["data"] for e in case["typed_events"] if e["index"] == origin["event"]]
+assert cut["kind"] == "integer_cut"
+assert len(cut["rows"]) == 2 and all("coefficient" not in row for row in cut["rows"])
+assert " by round " in reply["proposal"] and "false by lin " in reply["proposal"]
+PY
+expect_success "$caffeine_bin" prove examples/integer_cut.open.caf
+replay integer_cut
+
 # An offered sort scheme stays schematic. Its ground specialization can
 # guide discovery, but an erased proof remains open without a source use.
 expect_success env -i PATH='' "$standalone" check --independent examples/polymorphic.caf

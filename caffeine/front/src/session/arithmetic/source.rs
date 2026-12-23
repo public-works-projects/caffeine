@@ -41,6 +41,7 @@ impl Row {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct SourceRow {
     pub(super) name: String,
     pub(super) origin: String,
