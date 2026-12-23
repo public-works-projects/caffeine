@@ -2,9 +2,63 @@
 
 use serde_json::Value;
 
+// The native bridge accepts only one query per process. Use the libtest
+// binary as a scratch worker to preserve the same one-shot contract.
+#[cfg(not(target_os = "emscripten"))]
+const QUERY: &str = "CAFFEINE_ARITHMETIC_TEST_QUERY";
+#[cfg(not(target_os = "emscripten"))]
+const REPLY: &str = "CAFFEINE_ARITHMETIC_TEST_REPLY ";
+
+#[cfg(not(target_os = "emscripten"))]
+#[test]
+#[ignore = "spawned once per arithmetic query"]
+fn arithmetic_query_child() {
+    let Ok(input) = std::env::var(QUERY) else {
+        return;
+    };
+    let report = caffeine_z3::solve(&input).unwrap();
+    let data = serde_json::json!([report.output, report.assertions, report.events]);
+    println!("\n{REPLY}{data}");
+}
+
+#[cfg(not(target_os = "emscripten"))]
+fn solve_fresh(input: &str) -> caffeine_z3::Observation {
+    let result = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "arithmetic_query_child",
+            "--ignored",
+            "--nocapture",
+        ])
+        .env(QUERY, input)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8(result.stdout).unwrap();
+    assert!(
+        result.status.success(),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let json = stdout
+        .lines()
+        .find_map(|line| line.strip_prefix(REPLY))
+        .expect("child observation");
+    let (output, assertions, events) = serde_json::from_str(json).unwrap();
+    caffeine_z3::Observation {
+        output,
+        assertions,
+        events,
+    }
+}
+
+#[cfg(target_os = "emscripten")]
+fn solve_fresh(input: &str) -> caffeine_z3::Observation {
+    caffeine_z3::solve(input).unwrap()
+}
+
 #[test]
 fn emits_weighted_terms_for_a_classic_linear_conflict() {
-    let observed = caffeine_z3::solve(
+    let observed = solve_fresh(
         "; caffeine-close
 (declare-const x Int)
 (declare-const y Int)
@@ -13,8 +67,7 @@ fn emits_weighted_terms_for_a_classic_linear_conflict() {
 (assert (>= y (+ (* 3 z) 2)))
 (assert (not (>= (+ x (* -6 z)) 6)))
 ",
-    )
-    .unwrap();
+    );
     assert_eq!(observed.output.lines().next(), Some("unsat"));
     assert_eq!(observed.assertions.len(), 3);
     let event = observed
@@ -54,7 +107,7 @@ const FRACTIONAL_SOLUTION: &str = "\
 ";
 
 fn arithmetic_events(body: &str, verdict: &str) -> Vec<Value> {
-    let observed = caffeine_z3::solve(&format!("; caffeine-close\n{body}")).unwrap();
+    let observed = solve_fresh(&format!("; caffeine-close\n{body}"));
     assert_eq!(observed.output.lines().next(), Some(verdict));
     assert!(
         observed
