@@ -3,6 +3,8 @@
 use crate::session::encode::source_term;
 use serde_json::Value;
 
+mod real;
+
 const ITEMS: usize = 6;
 const DEPTH: usize = 4;
 
@@ -53,6 +55,14 @@ fn head(value: &Value, kind: u64) -> Option<String> {
     }
 }
 
+fn leaf(name: &Value, kind: u64, sort: &Value) -> Option<String> {
+    if kind == 512 && sort == "Real" {
+        real::numeral(name.as_str()?)
+    } else {
+        head(name, kind)
+    }
+}
+
 fn call(kind: u64) -> &'static str {
     if kind == 523 {
         "divEuclid"
@@ -68,16 +78,19 @@ fn division<'a>(
     args: &'a [Value],
 ) -> Option<(&'a Value, &'a Value)> {
     let [left, right] = args else { return None };
-    let integer = |node: &Value| match node.as_array().map(Vec::as_slice) {
-        Some([tag, _, _, sort, _]) if tag == "app" => sort == "Int",
-        Some([tag, _, sort]) if tag == "var" => sort == "Int",
-        _ => false,
-    };
     (matches!((name, kind), ("div", 523) | ("mod", 525))
         && ty == "Int"
-        && integer(left)
-        && integer(right))
+        && has_sort(left, "Int")
+        && has_sort(right, "Int"))
     .then_some((left, right))
+}
+
+fn has_sort(node: &Value, expected: &str) -> bool {
+    match node.as_array().map(Vec::as_slice) {
+        Some([tag, _, _, sort, _]) if tag == "app" => sort == expected,
+        Some([tag, _, sort]) if tag == "var" => sort == expected,
+        _ => false,
+    }
 }
 
 pub(super) fn sort(node: &Value) -> Option<String> {
@@ -128,12 +141,20 @@ fn term_at(node: &Value, depth: usize) -> Option<String> {
     match node.as_array()?.as_slice() {
         [tag, name, kind, ty, args] if tag == "app" => {
             let kind = kind.as_u64()?;
-            let name = head(name, kind)?;
             let args = args.as_array()?.as_slice();
             if args.is_empty() {
-                Some(name)
-            } else if depth == 0 {
+                return leaf(name, kind, ty);
+            }
+            let real_division = real::division(name, kind, ty, args);
+            let name = head(name, kind)?;
+            if depth == 0 {
                 Some(format!("{name}(…)"))
+            } else if let Some((left, right)) = real_division {
+                Some(format!(
+                    "({} / {})",
+                    term_at(left, depth - 1)?,
+                    term_at(right, depth - 1)?,
+                ))
             } else if let Some((left, right)) = division(&name, kind, ty, args) {
                 Some(format!(
                     "{}({}, {})",
@@ -281,15 +302,18 @@ fn arithmetic_at(node: &Value, depth: usize) -> Option<String> {
         return None;
     }
     let kind = kind.as_u64()?;
-    let name = head(name, kind)?;
     let args = args.as_array()?.as_slice();
     if args.is_empty() {
-        return Some(name);
+        return leaf(name, kind, ty);
     }
     if depth == 0 {
         return Some("…".into());
     }
     let render = |node| arithmetic_at(node, depth - 1);
+    if let Some((left, right)) = real::division(name, kind, ty, args) {
+        return Some(format!("({} / {})", render(left)?, render(right)?));
+    }
+    let name = head(name, kind)?;
     if let Some((left, right)) = division(&name, kind, ty, args) {
         return Some(format!(
             "{}({}, {})",

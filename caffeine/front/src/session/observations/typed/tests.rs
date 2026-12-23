@@ -1,6 +1,8 @@
 use super::super::{render, typed_events};
 use serde_json::{Value, json};
 
+mod real;
+
 fn event(kind: &str, data: Value) -> String {
     format!("{kind} {data}")
 }
