@@ -5,10 +5,13 @@
 //! R-TERM-03 TERM-NUM, local derivation in Numeric.lean (numeric_D_wf,
 //! D_group_sound). Fix one ordered family of scores for the whole group.
 //! The matrix-only structural checker cannot authorize numeric layers.
+mod numeric;
+
 use super::{Member, Relation};
 use crate::core::{EXPRESSION_NODES, Env, Locals, Term};
 use crate::syntax::{Decl, DeclKind, Level, Param, Pos, ProofKind};
 use crate::{Result, Theory, termination};
+use numeric::{Bound, Recipe};
 use std::collections::BTreeMap;
 
 pub(super) struct Plan {
@@ -139,11 +142,7 @@ impl Member<'_> {
     }
 }
 
-pub(super) enum Residual {
-    Solved,
-    Failed,
-    Claim(Term),
-}
+pub(super) type Residual = numeric::Residual<Term>;
 
 impl Endpoint<'_> {
     pub(super) fn decrease(
@@ -181,19 +180,23 @@ impl Endpoint<'_> {
 }
 
 impl Residual {
-    // Score max(0, x + 1). A final crossing from zero is permitted.
-    // D = strict OR (weak AND tail). Strict implies weak, so a solved
-    // tail leaves a weak comparison, even when x and y look identical.
-    fn prepend(self, env: &Env, x: Term, y: Term, pos: Pos) -> Result<Self> {
-        let weak = || env.int_le(y.clone(), x.clone(), pos);
-        let strict = || -> Result<Term> {
-            let floor = env.int_le(env.int_zero(pos)?, x.clone(), pos)?;
-            Ok(and(floor, env.int_less(y.clone(), x.clone(), pos)?))
+    fn prepend(self, env: &Env, caller: Term, callee: Term, pos: Pos) -> Result<Self> {
+        let bound = |test| match test {
+            Bound::CallerFloor => env.int_le(env.int_zero(pos)?, caller.clone(), pos),
+            Bound::Strict => env.int_less(callee.clone(), caller.clone(), pos),
+            Bound::Weak => env.int_le(callee.clone(), caller.clone(), pos),
         };
-        let term = match self {
-            Self::Solved => weak()?,
-            Self::Failed => strict()?,
-            Self::Claim(tail) => Term::disj(strict()?, and(weak()?, tail)),
+        let term = match numeric::prepend(self) {
+            Recipe::Check(test) => bound(test)?,
+            Recipe::Both(first, second) => and(bound(first)?, bound(second)?),
+            Recipe::Either {
+                direct: (first, second),
+                keep,
+                suffix,
+            } => Term::disj(
+                and(bound(first)?, bound(second)?),
+                and(bound(keep)?, suffix),
+            ),
         };
         term.require_size(0, pos)?;
         Ok(Self::Claim(term))
@@ -203,3 +206,6 @@ impl Residual {
 fn and(a: Term, b: Term) -> Term {
     Term::negate(Term::disj(Term::negate(a), Term::negate(b)))
 }
+
+#[cfg(test)]
+mod tests;

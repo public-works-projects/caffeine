@@ -37,6 +37,7 @@ for target in "${targets[@]}"; do
     "$kit/charon" cargo --preset=aeneas --sysroot=default --targets "$target" \
         --start-from-attribute=caffeine_verify::row \
         --start-from 'caffeine_kernel::core::ground::search::inspect' \
+        --start-from 'caffeine_kernel::groups::measure::numeric::prepend' \
         --start-from 'caffeine_kernel::core::ground::search::assign_unit' \
         --dest-file "$translation/kernel.llbc" -- \
         --locked --offline
@@ -55,7 +56,7 @@ for target in "${targets[@]:1}"; do
         cmp "Kernel/$module.lean" "$work/$target/Kernel/$module.lean"
     done
 done
-proofs=(Rows GroundInspect GroundSound GroundPropagation)
+proofs=(Rows GroundInspect GroundSound GroundPropagation Descent)
 for module in "${proofs[@]}"; do
     cp "$here/$module.lean" .
 done
@@ -77,9 +78,13 @@ cat > expected.audit <<'EXPECTED'
 'Caffeine.GroundReplay.inspect_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
 'Caffeine.GroundReplay.write_preserves_extensions' depends on axioms: [propext, Classical.choice]
 'Caffeine.GroundReplay.assign_inspected_unit' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Caffeine.DescendingRecipe.recipe_exact' depends on axioms: [propext, Quot.sound]
+'Caffeine.DescendingRecipe.edge_wf' does not depend on any axioms
+'Caffeine.DescendingRecipe.emitted_descends' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Caffeine.DescendingRecipe.missing_floor_equal_score' does not depend on any axioms
 EXPECTED
 diff -u expected.audit actual.audit
-echo 'Verified 5 replay row and 5 ground propagation contracts on native and both Wasm extraction targets'
+echo 'Verified 5 row, 5 ground and 4 descent contracts on native and both Wasm extraction targets'
 
 cd "$work/source/kernel"
 cp "$workspace/kernel/src/lib.rs" src/lib.rs

@@ -157,6 +157,23 @@ proof crossing {
 }
 
 #[test]
+fn unbounded_negative_steps_do_not_license_recursion() {
+    let source = "spec impossible(n: Int) {
+    negative: n < 0
+    show false
+}
+proof impossible {
+    decreases n
+    arith smaller: n - 1 < n by norm
+    arith staysNegative: n - 1 < 0 by lin 1 smaller, 1 negative
+    close n - 1 < n
+    use impossible(n - 1)
+    close
+}";
+    open_at_use(source, "use impossible(n - 1)");
+}
+
+#[test]
 fn each_mutual_edge_has_its_own_scalar_decrease() {
     let mutual = "spec upA(n: Int) {
     bound: n >= 0
