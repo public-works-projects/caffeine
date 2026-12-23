@@ -2,7 +2,10 @@
 #![forbid(unsafe_code)]
 
 use caffeine_discovery::Observation;
-use caffeine_front::service::{check_source, describe_observation, suggest_source};
+use caffeine_front::{
+    parser::parse,
+    service::{check_source, describe_observation, suggest_source},
+};
 use serde_json::{Value, json};
 
 fn inspect(source: &str, events: &[&str]) -> Value {
@@ -23,7 +26,7 @@ fn inspect(source: &str, events: &[&str]) -> Value {
 fn authored_functions_and_locals_coexist_with_native_division() {
     let reply = inspect(
         "function div(Int, Int) -> Int
-spec collision(mod: Int) { div(mod, 2) = mod div 2 }
+spec collision(mod: Int) { div(mod, 2) = divEuclid(mod, 2) }
 proof collision { close }",
         &[],
     );
@@ -45,7 +48,7 @@ proof collision { close }",
     assert!(source.contains("function div(Int, Int)"), "{source}");
     assert!(source.contains("constant mod: Int"), "{source}");
     assert!(
-        source.contains("mod div 2") && !source.contains("$caffeine.user"),
+        source.contains("divEuclid(mod, 2)") && !source.contains("$caffeine.user"),
         "{source}"
     );
 }
@@ -54,9 +57,9 @@ proof collision { close }",
 fn a_der_binding_uses_the_native_binder_alias_and_preserves_its_qid() {
     let reply = inspect(
         "predicate P(Int)
-spec mod(div: Int) { P(div div 2) }
+spec mod(div: Int) { P(divEuclid(div, 2)) }
 postulate mod
-spec target(n: Int) { P(n div 2) }
+spec target(n: Int) { P(divEuclid(n, 2)) }
 proof target {
     allow mod
     close
@@ -136,7 +139,7 @@ proof collision { close }",
 }
 
 #[test]
-fn observations_distinguish_a_user_application_from_native_infix() {
+fn observations_distinguish_a_user_application_from_native_euclidean_calls() {
     let operand = json!(["app", "3", 512, "Int", []]);
     let native = json!(["app", "mod", 525, "Int", [operand, operand]]);
     let authored = json!([
@@ -157,13 +160,30 @@ fn observations_distinguish_a_user_application_from_native_infix() {
         ..Observation::default()
     };
     let report = describe_observation(&observation).unwrap();
-    assert_eq!(report["typed_events"][0]["data"], record);
+    let data = &report["typed_events"][0]["data"];
+    assert_eq!(data["terms"], record["terms"]);
+    assert_eq!(data["before_text"], "remEuclid(3, 3)");
+    assert_eq!(data["after_text"], "mod(3, 3)");
     assert_eq!(
         report["observations"][0],
-        "Integer rewrite · (3 mod 3) → mod(3, 3)"
+        "Integer rewrite · remEuclid(3, 3) → mod(3, 3)"
     );
     assert_eq!(
         report["observations"][1],
-        "Requested · div((3 mod 2), mod(3, 2))"
+        "Requested · divEuclid(remEuclid(3, 2), mod(3, 2))"
     );
+}
+
+#[test]
+fn retired_infix_spellings_are_rejected_with_user_functions_in_scope() {
+    for operator in ["div", "mod"] {
+        let source = format!(
+            "function {operator}(Int, Int) -> Int
+spec collision(n: Int, d: Int) {{ n {operator} d = {operator}(n, d) }}
+proof collision {{ close }}"
+        );
+        assert!(parse(&source).is_err(), "{source}");
+        let reply: Value = serde_json::from_str(&check_source(&source)).unwrap();
+        assert_eq!(reply["status"], "input-error", "{reply}");
+    }
 }
