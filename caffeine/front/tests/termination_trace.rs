@@ -86,3 +86,26 @@ fn discovery_profiles_its_call_table_without_running_measure_search() {
         })
     );
 }
+
+#[test]
+fn group_steps_link_to_the_submitted_spec_and_measure_even_on_failure() {
+    for (source, anchor) in [(OPEN, "allow stop"), (SWAP, "decreases")] {
+        let text = format!("// λ\n{source}").replace('\n', "\r\n");
+        let reply: Value = serde_json::from_str(&termination_source(&text)).unwrap();
+        let table = step(&reply, "call_table");
+        assert!(table["cost"]["start_us"].is_u64());
+        let location = &reply["groups"][0]["locations"][0];
+        assert_eq!(location["name"], "countdown");
+        assert_eq!(location["line"], 12);
+        assert_eq!(location["column"], 1);
+        let range = &location["measure_range"];
+        assert_eq!(range["start"], text.find(anchor).unwrap());
+        assert_eq!(range["start"] == range["end"], source == OPEN);
+    }
+    let broken = OPEN.replace("use countdown(m, k)", "use countdown(m, missing)");
+    let reply: Value = serde_json::from_str(&termination_source(&broken)).unwrap();
+    assert_eq!(step(&reply, "call_table")["outcome"], "rejected");
+    let group = &reply["groups"][0];
+    assert!(group["rows"].is_null());
+    assert_eq!(group["locations"][0]["line"], 11);
+}

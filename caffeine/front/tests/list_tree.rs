@@ -1,9 +1,10 @@
 //! R-SORT-01/02. Independent replay of regular lists and concrete nesting.
 #![forbid(unsafe_code)]
 
-use caffeine_front::parser::parse;
+use caffeine_front::{parser::parse, service::termination_source};
 use caffeine_kernel::termination::Relation;
 use caffeine_kernel::{CheckFailure, Report, check, check_detailed, close_cases, termination_rows};
+use serde_json::{Value, json};
 
 const ROSE: &str = include_str!("../../examples/rose.caf");
 const LIST: &str = "data List[A] = Nil | Cons(A, List[A])";
@@ -109,6 +110,37 @@ proof both {{
     assert!(reports.iter().all(|report| report.axioms.is_empty()));
     rejected(&source.replace("use acyclic[B]", "use acyclic[Int]"));
     rejected(&source.replace("Cons(h, t) with ih", "Cons[A](h, t) with ih"));
+}
+
+#[test]
+fn termination_search_proposes_a_measure_for_a_generic_list_parameter() {
+    let source = format!(
+        "{LIST}
+spec visit[A](xs: List[A]) {{ xs = xs }}
+proof visit {{
+    match xs {{
+        Nil {{ }}
+        Cons(h, t) {{ use visit[A](t) }}
+    }}
+    close
+}}"
+    );
+    let doc = parse(&source).unwrap();
+    assert!(check(&doc.decls, None).is_err(), "{source}");
+    let result: Value = serde_json::from_str(&termination_source(&source)).unwrap();
+    let group = &result["groups"][0];
+    assert_eq!(group["checked"], false, "{result}");
+    assert_eq!(
+        group["proposal"],
+        json!({"visit":"decreases xs"}),
+        "{result}"
+    );
+    assert_eq!(result["edited_checked"], true, "{result}");
+    let edited = result["edited"].as_str().unwrap();
+    assert!(edited.contains("    decreases xs\n    match xs"));
+    let reports = accepted(edited);
+    assert_eq!(reports[0].name, "visit");
+    assert!(reports[0].axioms.is_empty());
 }
 
 #[test]

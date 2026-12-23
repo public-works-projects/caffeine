@@ -103,7 +103,10 @@ impl Trace {
             "revision": if run.submitted {0} else {run.revision}, "parent": run.parent,
             "depends_on": run.previous.into_iter().collect::<Vec<_>>(),
             "input": bounded(input), "outcome": "abandoned", "output": null,
-            "cost": {"elapsed_us": null, "work": null}
+            "cost": {
+                "start_us":step.started.duration_since(self.started).as_micros(),
+                "elapsed_us":null,"work":null
+            }
         });
         run.steps.push(row);
         run.parent = Some(id);

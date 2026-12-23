@@ -108,8 +108,21 @@ fn inspect(
         .zip(&params)
         .map(|(n, p)| (n, p.iter().map(|x| &x.name).collect::<Vec<_>>()))
         .collect();
-    let mut result =
-        json!({"members":names,"parameters":labels,"rows":null,"error":null,"proposal":null});
+    // Group steps can concern several proofs and no single call. Anchor
+    // each member in submitted text even when the call table is rejected.
+    let locations = members
+        .iter()
+        .map(|d| {
+            json!({
+                "name":d.name,"line":d.pos.line,"column":d.pos.column,
+                "measure_range":doc.measure_slots.get(&d.name)
+            })
+        })
+        .collect::<Vec<_>>();
+    let mut result = json!({
+        "members":names,"parameters":labels,"locations":locations,
+        "rows":null,"error":null,"proposal":null
+    });
     let checked = edits
         .as_ref()
         .is_some_and(|p| p.all_checked || check_group(doc, names[0], trace));
@@ -196,7 +209,7 @@ fn proposal<'a>(
         .map(|ps| {
             ps.iter()
                 .enumerate()
-                .filter(|(_, p)| data.contains(p.sort.as_str()))
+                .filter(|(_, p)| data.contains(Applied::owner(&p.sort)))
                 .map(|(i, _)| i)
                 .collect()
         })

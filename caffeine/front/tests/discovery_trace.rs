@@ -19,12 +19,21 @@ fn kind<'a>(reply: &'a Value, name: &str) -> Vec<&'a Value> {
 fn validate(reply: &Value) {
     assert!(reply["trace"]["elapsed_us"].is_u64());
     assert_eq!(reply["trace"]["omitted_steps"], 0);
+    let run_time = reply["trace"]["elapsed_us"].as_u64().unwrap();
+    let mut previous = 0;
     for (id, step) in all(reply).iter().enumerate() {
         assert_eq!(step["id"], id);
-        assert!(step["cost"]["elapsed_us"].is_u64());
+        let start = step["cost"]["start_us"].as_u64().unwrap();
+        let duration = step["cost"]["elapsed_us"].as_u64().unwrap();
+        assert!(start >= previous && start + duration <= run_time);
+        previous = start;
         assert!(step["outcome"].is_string());
         if let Some(parent) = step["parent"].as_u64() {
             assert!(parent < id as u64);
+            let cost = &all(reply)[parent as usize]["cost"];
+            // Start and elapsed are independently truncated to microseconds.
+            let end = cost["start_us"].as_u64().unwrap() + cost["elapsed_us"].as_u64().unwrap();
+            assert!(start + duration <= end + 1);
         }
         for dep in step["depends_on"].as_array().unwrap() {
             assert!(dep.as_u64().unwrap() < id as u64);
