@@ -22,6 +22,17 @@ impl Text {
         if name.starts_with("$scalar.") {
             return Err(format!("Missing checked arithmetic rank for '{name}'"));
         }
+        if name.starts_with("$mixed.") {
+            let conversion = crate::parser::mixed::rank(name)
+                .ok_or_else(|| format!("Unknown checked conversion '{name}'"))?;
+            let [arg] = args else {
+                return Err(format!("Invalid checked conversion arity for '{name}'"));
+            };
+            return Ok(Self {
+                smt: format!("({} {})", conversion.native, arg.smt),
+                caffeine: format!("{}({})", conversion.source, arg.caffeine),
+            });
+        }
         if name.starts_with("$real.") {
             if args.is_empty()
                 && let Some(literal) = RealLiteral::parse(name)

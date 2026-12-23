@@ -207,7 +207,7 @@ impl Parser<'_> {
                 p.require_continuation(start.indent)?;
                 let token = p.current();
                 witness_spans.push(token.start..token.end);
-                p.name("a witness name")
+                p.declared_name("a witness name")
             })?
         } else {
             Vec::new()

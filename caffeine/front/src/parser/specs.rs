@@ -167,7 +167,7 @@ impl Parser<'_> {
     fn specification(&mut self) -> Result<Decl, Error> {
         let start = self.bump();
         self.require_continuation(start.indent)?;
-        let name = self.name("a spec name")?;
+        let name = self.declared_name("a spec name")?;
         let sort_params = self.sort_binders(start.indent)?;
         self.require_continuation(start.indent)?;
         let mut params = if self.at(Kind::Symbol("(")) {
