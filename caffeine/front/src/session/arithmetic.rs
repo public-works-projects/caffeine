@@ -8,6 +8,7 @@ pub(super) use decrease::decrease;
 mod observed;
 pub(super) use observed::link_assertions;
 mod polynomial;
+mod real;
 mod search;
 pub(in crate::session) mod source;
 
@@ -25,7 +26,13 @@ pub(super) fn suggest(
     let mut names = Names { goal, next: 0 };
     let label = names.fresh();
     let hints = observed::Hints::read(events);
+    let reals = real::facts(goal);
     for (index, data) in hints.conflicts {
+        if let Some(lines) = observed::real::replay(goal, &reals, origins, &data, &label)
+            && accept(&lines)
+        {
+            return Some((lines, Some(index)));
+        }
         if let Some(lines) = observed::replay(goal, &rows, origins, &data, &label)
             && accept(&lines)
         {
@@ -40,6 +47,11 @@ pub(super) fn suggest(
             observed::rewrites(goal, &rows, origins, capture, hints.rewrites, &mut accept)
     {
         return Some(found);
+    }
+    if let Some(lines) = real::propose(goal, &reals, &label)
+        && accept(&lines)
+    {
+        return Some((lines, None));
     }
     search::from_source(goal, &rows, &label, names, &mut accept).map(|lines| (lines, None))
 }

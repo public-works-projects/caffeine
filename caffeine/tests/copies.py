@@ -214,6 +214,16 @@ if __name__ == "__main__":
     positive, = inspect(example("real"))["cases"]
     assert positive["solver_result"]["answer"] == "unsat"
     assert " Real)" in positive["smt"] and " 1.0)" in positive["smt"]
+    origin = positive["arithmetic_origin"]
+    assert origin["kind"] == "solver"
+    step, = [e["data"] for e in positive["typed_events"] if e["index"] == origin["event"]]
+    assert step["kind"] == "linear_conflict"
+    assert [(r["assertion"], r["coefficient"], r["negated"], r.get("binding"))
+            for r in step["rows"]] == [
+        (0, "1/2", False, None),
+        (2, "1", False, "normalized"),
+        (1, "1/2", True, "normalized"),
+    ]
     check_copies(positive)
     weak, = inspect(example("real").replace("x - y >", "x - y >="))["cases"]
     assert weak["solver_result"]["answer"] == "sat"

@@ -157,6 +157,8 @@ done
 sed 's/remEuclid(y, 3) <= 6/remEuclid(y, 3) <= 5/' examples/euclidean.open.caf >"$scratch/too_strong.caf"
 expect_rejection "$caffeine_bin" prove "$scratch/too_strong.caf"
 
+expect_success "$caffeine_bin" prove "$examples/real.open.caf"
+cmp "$scratch/stdout" examples/real.caf
 expect_success env -i PATH='' "$standalone" check --independent examples/real.caf
 expect_text "$scratch/stdout" 'checked positive '
 sed 's/x - y >/x - y >=/' examples/real.caf >"$scratch/weak-real.caf"

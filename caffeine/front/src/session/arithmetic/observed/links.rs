@@ -37,31 +37,47 @@ pub(in crate::session) fn link_assertions(
         return;
     }
     let assertions: Vec<_> = roots.iter().map(|root| parsed_row(goal, root)).collect();
+    let real: Vec<_> = roots
+        .iter()
+        .map(|root| super::real::parsed(goal, root))
+        .collect();
     for event in arithmetic {
-        let data = &mut event["data"];
-        let (Some(terms), Some(records)) = (data["terms"].as_array(), data["rows"].as_array())
-        else {
-            continue;
-        };
-        if records.len() > 24 {
-            continue;
-        }
-        let links: Vec<_> = records
-            .iter()
-            .enumerate()
-            .filter_map(|(i, record)| {
-                if record.get("assertion").is_some() {
-                    return None;
-                }
-                let row = decode(goal, terms, record)?;
-                let (index, binding) = unique(&assertions, &row)?;
-                Some((i, index, binding))
-            })
-            .collect();
-        for (i, index, binding) in links {
-            data["rows"][i]["assertion"] = json!(index);
-            data["rows"][i]["binding"] = json!(binding);
-        }
+        link_rows(goal, &mut event["data"], &assertions, &real);
+    }
+}
+
+fn link_rows(
+    goal: &Obligation,
+    data: &mut Value,
+    assertions: &[Option<Row>],
+    real: &[Option<super::super::real::Row>],
+) {
+    let (Some(terms), Some(records)) = (data["terms"].as_array(), data["rows"].as_array()) else {
+        return;
+    };
+    if records.len() > 24 {
+        return;
+    }
+    let links: Vec<_> = records
+        .iter()
+        .enumerate()
+        .filter_map(|(i, record)| {
+            if record.get("assertion").is_some() {
+                return None;
+            }
+            if data["kind"] != "integer_cut"
+                && let Some((index, binding)) = super::real::link(goal, terms, record, real)
+            {
+                return Some((i, index, binding));
+            }
+            let row = decode(goal, terms, record)?;
+            let (index, binding) = unique(assertions, &row)?;
+            Some((i, index, binding))
+        })
+        .collect();
+    for (i, index, binding) in links {
+        data["rows"][i]["assertion"] = json!(index);
+        data["rows"][i]["binding"] = json!(binding);
     }
 }
 

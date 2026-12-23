@@ -135,6 +135,12 @@ fn real_bounds() {
         assert_eq!(reply["checked"], false);
         let page = &reply["cases"][0];
         assert_eq!(page["solver_result"]["answer"], answer);
+        if answer == "unsat" {
+            assert_eq!(page["arithmetic_origin"]["kind"], "solver");
+            assert_eq!(reply["proposal"], proof);
+        } else {
+            assert!(reply["proposal"].is_null());
+        }
         assert!(
             page["snapshots"][0]["ordered"]
                 .as_str()

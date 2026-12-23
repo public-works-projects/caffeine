@@ -65,6 +65,25 @@ pub(super) fn ambient_rows(
     max_entries: usize,
     mut available: impl FnMut(&Expr) -> bool,
 ) -> Vec<SourceRow> {
+    ambient_facts(goal, max_entries)
+        .filter_map(|(name, origin, fact)| {
+            if !available(fact) {
+                return None;
+            }
+            Some(SourceRow {
+                name,
+                origin,
+                row: as_row(goal, fact)?,
+            })
+        })
+        .take(32)
+        .collect()
+}
+
+pub(super) fn ambient_facts(
+    goal: &Obligation,
+    max_entries: usize,
+) -> impl Iterator<Item = (String, String, &Expr)> {
     let premises = goal
         .hypotheses
         .iter()
@@ -86,20 +105,7 @@ pub(super) fn ambient_rows(
                 fact,
             ))
         });
-    premises
-        .chain(uses)
-        .filter_map(|(name, origin, fact)| {
-            if !available(fact) {
-                return None;
-            }
-            Some(SourceRow {
-                name,
-                origin,
-                row: as_row(goal, fact)?,
-            })
-        })
-        .take(32)
-        .collect()
+    premises.chain(uses)
 }
 
 pub(super) fn as_row(goal: &Obligation, fact: &Expr) -> Option<Row> {
@@ -190,6 +196,10 @@ fn describe(goal: &Obligation, expr: &Expr, depth: usize) -> Option<(String, Str
     let depth = depth.checked_sub(1)?;
     let (text, sort) = match expr {
         Expr::Name(n) if n.starts_with("$int.") => (number(&n[5..])?.to_string(), "Int".into()),
+        Expr::Name(n) if n.starts_with("$real.") => {
+            let value = crate::session::encode::scalar::RealLiteral::parse(n)?;
+            (value.source(false), "Real".into())
+        }
         Expr::Name(n) => application(goal, n, &[], depth)?,
         Expr::App(n, args) => application(goal, n, args, depth)?,
         Expr::Eq(lhs, rhs) => {
@@ -228,16 +238,25 @@ fn application(
         return Some((format!("(-1 * {})", texts[0]), "Int".into()));
     }
     let scalar = name.strip_prefix("$scalar.").map(|op| format!("$int.{op}"));
-    if let Some(op) = call.or_else(|| operator(scalar.as_deref().unwrap_or(name))) {
-        let (a, b) = match (texts.as_slice(), sorts.as_slice()) {
-            ([a, b], [x, y]) if x == "Int" && y == "Int" => (a, b),
-            _ => return None,
+    let is_real = name.starts_with("$real.");
+    let infix = if is_real {
+        crate::session::encode::scalar::operator(name)
+    } else {
+        operator(scalar.as_deref().unwrap_or(name))
+    };
+    if let Some(op) = call.or(infix) {
+        let [a, b] = texts.as_slice() else {
+            return None;
         };
+        let domain = if is_real { "Real" } else { "Int" };
+        if sorts != [domain, domain] {
+            return None;
+        }
         if call.is_some() {
             return Some((format!("{op}({a}, {b})"), "Int".into()));
         }
         let sort = if matches!(op, "+" | "*") {
-            "Int"
+            domain
         } else {
             "Bool"
         };
