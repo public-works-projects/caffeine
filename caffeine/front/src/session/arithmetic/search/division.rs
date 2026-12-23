@@ -1,4 +1,4 @@
-//! R-ARITH-06. Use Euclidean laws as candidate rows, then ask the usual
+//! R-ARITH-06/06b. Use division laws as candidate rows, then ask the usual
 //! source replay to check the entire edit. Never import a solver evaluation.
 use super::{
     Names, Obligation, Proof, Row, SourceRow, as_row, input_rows, linear, linear_line, rendered,
@@ -91,7 +91,7 @@ fn combined(goal: &Obligation, sources: &[SourceRow], proposals: &[Proposal]) ->
         if input.len() + 2 > linear::MAX_ROWS {
             break;
         }
-        let label = format!("$euclid.{index}");
+        let label = format!("$division.{index}");
         input.push(linear::Combination::input(
             label.clone(),
             p.row.poly.clone(),
