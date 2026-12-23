@@ -38,6 +38,8 @@ impl Scalars {
         let rank = match symbol {
             "+" => "$int.add",
             "*" => "$int.mul",
+            "div" => "$int.div",
+            "mod" => "$int.mod",
             "<" => "$int.lt",
             "<=" => "$int.le",
             ">" => "$int.gt",
@@ -62,11 +64,12 @@ impl Scalars {
                 decls.push(function(literal.clone(), Vec::new(), "Int"));
             }
             for &operator in &self.operators {
-                let output = if matches!(operator, "$int.add" | "$int.mul") {
-                    "Int"
-                } else {
-                    "Bool"
-                };
+                let output =
+                    if matches!(operator, "$int.add" | "$int.mul" | "$int.div" | "$int.mod") {
+                        "Int"
+                    } else {
+                        "Bool"
+                    };
                 decls.push(function(
                     operator.into(),
                     vec!["Int".into(), "Int".into()],
