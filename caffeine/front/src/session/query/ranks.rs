@@ -1,6 +1,6 @@
 mod datatypes;
 
-use super::{BTreeSet, Decl, DeclKind, Obligation, Query, Write, symbol};
+use super::{BTreeSet, Decl, DeclKind, Obligation, Query, Write, query_source_name, symbol};
 use crate::session::encode::{Scheme, sort_smt, sort_source, term_symbol};
 use caffeine_kernel::syntax::{Applied, Pos};
 
@@ -33,6 +33,17 @@ impl Query {
         prefix: &[Decl],
         goal: &Obligation,
     ) -> Result<(), String> {
+        if !self.source_document {
+            for decl in prefix
+                .iter()
+                .filter(|d| matches!(d.kind, DeclKind::Data(_) | DeclKind::Sort))
+            {
+                let shown = query_source_name(&decl.name, true);
+                if shown != decl.name {
+                    self.displayed_sorts.insert(decl.name.clone(), shown);
+                }
+            }
+        }
         for decl in prefix {
             if real_sort(decl) {
                 continue;
@@ -47,7 +58,8 @@ impl Query {
                 && let Some(origin) = declaration_origin(decl)
             {
                 writeln!(self.script, "(declare-sort {} 0)", symbol(&decl.name)).unwrap();
-                self.display_declaration(format!("sort {}", decl.name), origin);
+                let shown = sort_source(&decl.name, &self.displayed_sorts);
+                self.display_declaration(format!("sort {shown}"), origin);
             }
         }
         self.datatypes(prefix)?;
@@ -60,7 +72,9 @@ impl Query {
                     .get(&decl.name)
                     .ok_or_else(|| format!("Missing checked rank for '{}'", decl.name))?;
                 self.signature(decl, args, out, origin)?;
-                if matches!(decl.kind, DeclKind::Def(..)) {
+                if matches!(decl.kind, DeclKind::Def(..))
+                    && !(self.ordering_prelude && decl.name == "compare")
+                {
                     self.definitions.insert(decl.name.clone());
                 }
             }
@@ -93,13 +107,28 @@ impl Query {
             .map(|a| sort_smt(a, &sorts))
             .collect::<Vec<_>>()
             .join(" ");
+        if !(self.source_document && self.ordering_prelude && decl.name == "compare") {
+            self.show_signature(decl, args, out, origin);
+        }
+        writeln!(
+            self.script,
+            "(declare-fun {} ({domain}) {})",
+            term_symbol(&decl.name),
+            sort_smt(out, &sorts)
+        )
+        .unwrap();
+        Ok(())
+    }
+
+    fn show_signature(&mut self, decl: &Decl, args: &[String], out: &str, origin: String) {
         let display_sorts = self.source_sort_variables(&decl.sort_params, []);
         let display_params = decl
             .sort_params
             .iter()
             .map(|formal| display_sorts[formal].clone())
             .collect::<Vec<_>>();
-        let f = Applied::key(&decl.name, &display_params);
+        let head = query_source_name(&decl.name, !self.source_document);
+        let f = Applied::key(&head, &display_params);
         let out_display = sort_source(out, &display_sorts);
         let args_display = args
             .iter()
@@ -114,14 +143,6 @@ impl Query {
             format!("function {f}({args_display}) -> {out_display}")
         };
         self.display_declaration(rank, origin);
-        writeln!(
-            self.script,
-            "(declare-fun {} ({domain}) {})",
-            term_symbol(&decl.name),
-            sort_smt(out, &sorts)
-        )
-        .unwrap();
-        Ok(())
     }
 
     pub(super) fn locals(&mut self, goal: &Obligation, order: &[&str]) {
@@ -141,10 +162,11 @@ impl Query {
                     sort_smt(sort, &self.rigids)
                 )
                 .unwrap();
+                let shown = query_source_name(n, !self.source_document);
                 self.display_declaration(
                     format!(
-                        "constant {n}: {}",
-                        sort_source(sort, &self.displayed_rigids)
+                        "constant {shown}: {}",
+                        sort_source(sort, &self.displayed_sorts)
                     ),
                     format!("Local {n} of sort {sort}"),
                 );

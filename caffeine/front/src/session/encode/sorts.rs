@@ -125,10 +125,6 @@ impl Scheme {
 pub(in crate::session) struct Ranks(BTreeMap<String, Scheme>);
 
 impl Ranks {
-    pub(in crate::session) fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
     pub(in crate::session) fn insert(&mut self, name: String, rank: Scheme) {
         self.0.insert(name, rank);
     }

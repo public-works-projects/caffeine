@@ -8,7 +8,7 @@ mod scope;
 #[cfg(test)]
 mod tests;
 
-use super::encode::{Formula, Ranks, SortNames, SortView, binders, symbol};
+use super::encode::{Formula, Ranks, SortNames, SortView, binders, query_source_name, symbol};
 use super::pattern::{self, Prepared};
 use crate::parser::Document;
 use caffeine_discovery::snapshot;
@@ -52,9 +52,10 @@ pub struct Query {
     pub(super) rigids: SortNames,
     // Native type variables for each admitted offer in source binder order.
     pub(super) sort_offers: std::collections::BTreeMap<String, Vec<String>>,
-    displayed_rigids: SortNames,
+    displayed_sorts: SortNames,
     next_sort_variable: usize,
     source_document: bool,
+    ordering_prelude: bool,
     signed_bytes: usize,
 }
 
@@ -111,7 +112,7 @@ impl Query {
             &self.schemes,
             &mut self.signed_bytes,
         );
-        let (native, source) = sorts.unwrap_or((&self.rigids, &self.displayed_rigids));
+        let (native, source) = sorts.unwrap_or((&self.rigids, &self.displayed_sorts));
         let (formula, display) = sender.encode(
             expr,
             &SortView {
@@ -238,6 +239,7 @@ fn ordinary(doc: &Document, goal: &Obligation, mut q: Query) -> Result<Query, St
         return Err("expected theorem".into());
     };
     let scope = CaseScope::read(goal, params, requires, &proof.body().kind);
+    q.ordering_prelude = doc.has_ordering();
     let selection = q.select(
         doc,
         goal,
@@ -246,11 +248,15 @@ fn ordinary(doc: &Document, goal: &Obligation, mut q: Query) -> Result<Query, St
             .arm
             .map(|arm| (arm.scrutinee.name.as_str(), arm.scrutinee.sort.as_str())),
     )?;
+    q.source_document = polymorphic::named_view(doc, &d.sort_params, &selection);
     q.reserved = selection.reserved;
     q.rigid_sorts(&d.sort_params);
     q.declarations(&selection.declarations, goal)?;
     q.locals(goal, &scope.order);
     let display = q.open_display(doc, goal, &selection.offered)?;
+    if let Some((label, equation)) = selection.compare {
+        q.checked_compare(label, equation)?;
+    }
     q.offered(doc, goal, &selection.offered)?;
     q.instances(doc, goal)?;
     q.hypotheses(doc, goal, requires, scope)?;

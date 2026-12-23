@@ -44,6 +44,13 @@ pub(super) fn term_symbol(name: &str) -> String {
     symbol(native_term(name))
 }
 
+pub(super) fn query_source_name(name: &str, anonymous: bool) -> String {
+    if anonymous && let Some(alias) = caffeine_discovery::snapshot::ordering_query_alias(name) {
+        return alias;
+    }
+    name.into()
+}
+
 pub(super) fn symbol(s: &str) -> String {
     if let Some(op) = scalar::operator(s) {
         return op.into();
@@ -147,7 +154,7 @@ impl Formula<'_> {
             Expr::False => Text::name("false"),
             Expr::Name(n) => {
                 if let Some(bound) = scope.get(n) {
-                    Text::name(bound)
+                    Text::query_name(bound, view.metadata)
                 } else {
                     self.application(n, &[], view)?
                 }
@@ -189,7 +196,7 @@ impl Formula<'_> {
             Ok(Text::specialized(&source, &head, args))
         } else {
             self.uses_definition |= self.definitions.contains(name);
-            Text::application(name, args)
+            Text::application(name, args, view.metadata)
         }
     }
 
