@@ -38,9 +38,14 @@ impl Env {
         // A signature cannot capture a rigid from an enclosing proof.
         let mut used = BTreeSet::new();
         for sort in inputs.iter().map(String::as_str).chain([output]) {
-            if formals.contains(sort) {
-                used.insert(sort);
-            } else if !self.is_declared_sort(sort) {
+            let well_formed = self.sort_in(sort, |leaf| {
+                let Some(formal) = formals.get(leaf) else {
+                    return false;
+                };
+                used.insert(*formal);
+                true
+            });
+            if !well_formed {
                 return Err(pos.error(format!("unknown sort `{sort}`")));
             }
         }
@@ -93,8 +98,12 @@ impl Env {
             }
             return Ok(Cow::Borrowed(rank));
         }
+        if name.contains('[') && name.len() > Applied::MAX_BYTES {
+            return Err(pos.error("sort application size limit exceeded"));
+        }
         if let Some(sort) = name.strip_prefix("$ite.")
-            && self.rigids().iter().any(|rigid| rigid == sort)
+            && (self.rigids().iter().any(|rigid| rigid == sort)
+                || sort.contains('[') && self.is_datatype(sort))
         {
             return Ok(Cow::Owned(Signature {
                 inputs: vec![BOOL.into(), sort.into(), sort.into()],
@@ -136,10 +145,17 @@ impl Env {
             .map(String::as_str)
             .zip(applied.args)
             .collect();
-        let specialize = |sort: &String| actuals.get(sort.as_str()).copied().unwrap_or(sort).into();
+        let specialize = |sort: &String| {
+            Applied::substitute(sort, &actuals)
+                .ok_or_else(|| pos.error("sort application size limit exceeded"))
+        };
         Ok(Signature {
-            inputs: rank.inputs.iter().map(specialize).collect(),
-            output: specialize(&rank.output),
+            inputs: rank
+                .inputs
+                .iter()
+                .map(specialize)
+                .collect::<Result<_, _>>()?,
+            output: specialize(&rank.output)?,
         })
     }
 
