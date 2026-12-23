@@ -3,6 +3,12 @@ use crate::syntax::Param;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+mod indices;
+use indices::{Opening, open_index, shift_index};
+
+#[cfg(test)]
+mod tests;
+
 impl Term {
     pub(crate) fn fits(&self, depth: usize, remaining: &mut usize) -> bool {
         if *remaining == 0 || depth >= EXPRESSION_DEPTH {
@@ -50,7 +56,9 @@ impl Term {
                 assert_eq!(t.sort(), param.sort);
                 Some(t.with_kind(Kind::Bound(depth)))
             }
-            Kind::Bound(index) if *index >= depth => Some(t.with_kind(Kind::Bound(index + 1))),
+            Kind::Bound(index) => {
+                shift_index(*index, depth, 1).map(|i| t.with_kind(Kind::Bound(i)))
+            }
             _ => None,
         });
         Self::new(BOOL, Kind::Forall(param.sort.as_str().into(), closed))
@@ -64,8 +72,11 @@ impl Term {
         };
         assert_eq!(sort.as_ref(), value.sort());
         body.visit(0, &mut |t, depth| match t.kind() {
-            Kind::Bound(index) if *index == depth => Some(value.shift(depth)),
-            Kind::Bound(index) if *index > depth => Some(t.with_kind(Kind::Bound(index - 1))),
+            Kind::Bound(index) => match open_index(*index, depth) {
+                Opening::Keep => None,
+                Opening::Replace => Some(value.shift(depth)),
+                Opening::Reindex(i) => Some(t.with_kind(Kind::Bound(i))),
+            },
             _ => None,
         })
     }
@@ -75,7 +86,9 @@ impl Term {
             return self.clone();
         }
         self.visit(0, &mut |t, depth| match t.kind() {
-            Kind::Bound(index) if *index >= depth => Some(t.with_kind(Kind::Bound(index + amount))),
+            Kind::Bound(index) => {
+                shift_index(*index, depth, amount).map(|i| t.with_kind(Kind::Bound(i)))
+            }
             _ => None,
         })
     }

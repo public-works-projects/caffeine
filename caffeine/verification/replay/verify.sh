@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # From caffeine: nix develop --no-write-lock-file ./verification/replay -c ./verification/replay/verify.sh
-# Proves leaf operations called by arithmetic replay and ground propagation.
-# The Rust gate exercises callers. Map resolution, whole-clause construction,
-# and the outer propagation and search loops are outside the Lean contracts.
+# Check extracted row, ground, descent, binding and match operations.
+# Rust tests exercise their callers. These contracts do not extend to
+# recursive term traversal, admission, proof licensing or search loops.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -39,6 +39,11 @@ for target in "${targets[@]}"; do
         --start-from 'caffeine_kernel::core::ground::search::inspect' \
         --start-from 'caffeine_kernel::groups::measure::numeric::prepend' \
         --start-from 'caffeine_kernel::core::ground::search::assign_unit' \
+        --start-from 'caffeine_kernel::core::EXPRESSION_DEPTH' \
+        --start-from 'caffeine_kernel::core::binding::indices::shift_index' \
+        --start-from 'caffeine_kernel::core::binding::indices::open_index' \
+        --start-from 'caffeine_kernel::replay::close::guards::matching::coverage::claim' \
+        --start-from 'caffeine_kernel::replay::close::guards::matching::coverage::first_missing' \
         --dest-file "$translation/kernel.llbc" -- \
         --locked --offline
     "$kit/aeneas" -backend lean -loops-to-rec -split-files -warnings-as-errors -no-progress-bar \
@@ -56,7 +61,7 @@ for target in "${targets[@]:1}"; do
         cmp "Kernel/$module.lean" "$work/$target/Kernel/$module.lean"
     done
 done
-proofs=(Rows GroundInspect GroundSound GroundPropagation Descent)
+proofs=(Rows GroundInspect GroundSound GroundPropagation Descent Binding MatchCoverage)
 for module in "${proofs[@]}"; do
     cp "$here/$module.lean" .
 done
@@ -82,9 +87,18 @@ cat > expected.audit <<'EXPECTED'
 'Caffeine.DescendingRecipe.edge_wf' does not depend on any axioms
 'Caffeine.DescendingRecipe.emitted_descends' depends on axioms: [propext, Classical.choice, Quot.sound]
 'Caffeine.DescendingRecipe.missing_floor_equal_score' does not depend on any axioms
+'Caffeine.ReplayBinding.shift_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Caffeine.ReplayBinding.shift_at_expression_bound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Caffeine.ReplayBinding.open_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Caffeine.ReplayBinding.shift_preserves_binding' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Caffeine.ReplayBinding.open_preserves_binding' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Caffeine.MatchCoverage.claim_refines' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Caffeine.MatchCoverage.first_missing_refines' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Caffeine.MatchCoverage.claim_extends' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Caffeine.MatchCoverage.complete_slots' depends on axioms: [propext, Classical.choice, Quot.sound]
 EXPECTED
 diff -u expected.audit actual.audit
-echo 'Verified 5 row, 5 ground and 4 descent contracts on native and both Wasm extraction targets'
+echo 'Verified 5 row, 5 ground, 4 descent, 5 binding and 4 match contracts on native and both Wasm extraction targets'
 
 cd "$work/source/kernel"
 cp "$workspace/kernel/src/lib.rs" src/lib.rs
