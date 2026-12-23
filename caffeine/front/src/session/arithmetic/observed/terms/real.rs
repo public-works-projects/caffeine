@@ -1,6 +1,6 @@
 //! RR-LITERAL. [SMTLIBReals27], Reals 2.7, :funs and :values.
 //! The snapshot keeps native rational ANUM and closed native division
-//! distinct. Arithmetic matching uses their exact values when supported.
+//! distinct. Carry the typed application to polynomial matching.
 use super::ANUM;
 use caffeine_kernel::syntax::Expr;
 use caffeine_rational::{Budget, Rational};
@@ -21,9 +21,15 @@ pub(super) fn quotient(raw: &[Value], work: &mut Budget) -> Option<Expr> {
     };
     let numerator = literal(numerator, work)?;
     let divisor = literal(divisor, work)?;
-    caffeine_discovery::snapshot::closed_real_quotient(&numerator, &divisor, work)
-        .ok()
-        .map(Expr::Name)
+    // Raw native division at zero lacks Caffeine's explicit completion.
+    (divisor != "0/1").then(|| {
+        Expr::App(
+            "$real.div".into(),
+            [numerator, divisor]
+                .map(|value| Expr::Name(format!("$real.{value}")))
+                .into(),
+        )
+    })
 }
 
 fn literal(node: &Value, work: &mut Budget) -> Option<String> {

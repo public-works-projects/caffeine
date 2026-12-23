@@ -6,7 +6,7 @@ mod candidates;
 mod text;
 
 use super::{Equal, Fact, Row, Strict, Weak, linear, rendered};
-use crate::session::arithmetic::{Names, Proof, polynomial::gcd};
+use crate::session::arithmetic::{Names, Proof, polynomial::gcd, real_value::weight};
 use caffeine_kernel::Obligation;
 use num_bigint::{BigInt, Sign};
 
@@ -52,7 +52,7 @@ fn equality(
             continue;
         };
         let result = rendered(goal, &goal.goal)?;
-        let weight = text::weight(&n, &d);
+        let weight = weight(&n, &d);
         return Some(vec![
             line,
             format!("arith {}: {result} by lin {weight} {label}", names.fresh()),
@@ -116,7 +116,7 @@ fn refute(facts: &[Fact], derived: &[Candidate], names: &mut Names<'_>) -> Optio
     let scale = weights.get("@goal").unwrap_or(&unit);
     let terms = weights
         .iter()
-        .map(|(label, w)| format!("{} {label}", text::weight(w, scale)));
+        .map(|(label, w)| format!("{} {label}", weight(w, scale)));
     lines.push(format!(
         "arith {}: false by lin {}",
         names.fresh(),

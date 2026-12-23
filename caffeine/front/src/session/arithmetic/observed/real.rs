@@ -5,6 +5,7 @@ use super::super::{
     Proof,
     polynomial::Polynomial,
     real::{Fact, Relation::*, Row},
+    real_value::weight,
 };
 use super::{Rational, indexed, terms};
 use caffeine_kernel::{Obligation, syntax::Expr};
@@ -71,14 +72,6 @@ fn coefficient(weight: Rational, scale: Rational) -> Option<Rational> {
     (adjusted.numerator.bits() <= 384 && adjusted.denominator.bits() <= 384).then_some(adjusted)
 }
 
-fn display(w: Rational) -> String {
-    if w.denominator == BigInt::from(1) {
-        w.numerator.to_string()
-    } else {
-        format!("{}/{}", w.numerator, w.denominator)
-    }
-}
-
 fn accumulate(
     sum: &mut Polynomial,
     denominator: &mut BigInt,
@@ -120,17 +113,17 @@ pub(in crate::session::arithmetic) fn replay(
     for record in records {
         let row = decode(goal, terms, record)?;
         let (source, scale) = bind(facts, origins, record, &row)?;
-        let weight = Rational::read(record["coefficient"].as_str()?)?;
+        let observed_weight = Rational::read(record["coefficient"].as_str()?)?;
         if !seen.insert(&source.name)
-            || weight.numerator.sign() == Sign::NoSign
-            || (row.relation != Equal && weight.numerator.sign() == Sign::Minus)
+            || observed_weight.numerator.sign() == Sign::NoSign
+            || (row.relation != Equal && observed_weight.numerator.sign() == Sign::Minus)
         {
             return None;
         }
         strict |= row.relation == Strict;
-        accumulate(&mut sum, &mut denominator, &row, &weight)?;
-        let w = coefficient(weight, scale)?;
-        let text = display(w);
+        accumulate(&mut sum, &mut denominator, &row, &observed_weight)?;
+        let w = coefficient(observed_weight, scale)?;
+        let text = weight(&w.numerator, &w.denominator);
         if source.name == "@goal" && text == "1" {
             unit_goal = true;
         } else {
