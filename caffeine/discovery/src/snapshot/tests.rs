@@ -6,6 +6,7 @@ mod division;
 #[path = "tests/real.rs"]
 mod real_cases;
 mod reopen;
+mod shadowing;
 
 fn node(name: &str, sort: &str, args: Vec<Value>) -> Value {
     let kind = match name {

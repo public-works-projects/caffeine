@@ -46,12 +46,8 @@ fn descend<'a>(
                 .collect::<Result<Vec<_>, _>>()?
                 .into_iter()
                 .unzip::<_, _, Vec<_>, Vec<_>>();
-            if scope.iter().any(|(binder, _)| *binder == head) {
-                return Err(format!(
-                    "snapshot application '{head}' is hidden by a binder"
-                ));
-            }
-            let head = application(head, kind, &inputs, &output, catalog, raw_args)?;
+            unshadowed(head, scope)?;
+            let head = application(head, kind, &inputs, &output, catalog, raw_args, scope)?;
             let text = if terms.is_empty() {
                 head
             } else {
@@ -76,6 +72,7 @@ fn application<'a>(
     output: &Sort<'a>,
     catalog: &mut Catalog<'a>,
     raw: &[Value],
+    scope: &[Binder<'a>],
 ) -> Result<String, String> {
     let uses_real = output == &Sort::Builtin("Real") || inputs.contains(&Sort::Builtin("Real"));
     match kind {
@@ -88,14 +85,23 @@ fn application<'a>(
             catalog.datatypes.application(kind, head, inputs, output)
         }
         _ => {
-            let head = crate::snapshot::interpreted_head(head, kind)?;
+            let native = crate::snapshot::interpreted_head(head, kind)?;
+            if native != head {
+                unshadowed(native, scope)?;
+            }
+            let head = native;
             real::require_kind(head, kind, uses_real)?;
             let sort = output.smt()?;
             if let Some(special) = real::special(head, kind, &sort, raw)? {
                 return if special == real::QUOTIENT {
                     Ok("/".into())
                 } else {
-                    real::smt_number(&special).ok_or_else(|| "invalid captured Real numeral".into())
+                    let (text, uses_division) =
+                        real::smt_number(&special).ok_or("invalid captured Real numeral")?;
+                    if uses_division {
+                        unshadowed("/", scope)?;
+                    }
+                    Ok(text)
                 };
             }
             let expected = interpreted_symbol(head, kind)?;
@@ -109,6 +115,16 @@ fn application<'a>(
                 Err(format!("invalid interpreted snapshot rank for '{head}'"))
             }
         }
+    }
+}
+
+fn unshadowed(head: &str, scope: &[Binder<'_>]) -> Result<(), String> {
+    if scope.iter().any(|(binder, _)| *binder == head) {
+        Err(format!(
+            "snapshot application '{head}' is hidden by a binder"
+        ))
+    } else {
+        Ok(())
     }
 }
 

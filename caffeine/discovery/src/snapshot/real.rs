@@ -182,27 +182,29 @@ fn interpreted_kind(head: &str) -> Option<u64> {
     })
 }
 
-pub(super) fn smt_number(head: &str) -> Option<String> {
+/// SMT spelling and whether the numeral introduces a native division.
+pub(super) fn smt_number(head: &str) -> Option<(String, bool)> {
     let (numerator, denominator) = head.strip_prefix(PREFIX)?.split_once('/')?;
     let denominator_value = BigUint::parse_bytes(denominator.as_bytes(), 10)?;
     let Some((twos, fives)) = decimal_factors(denominator_value) else {
-        return Some(format!("(/ {numerator}.0 {denominator}.0)"));
+        return Some((format!("(/ {numerator}.0 {denominator}.0)"), true));
     };
     let scale = twos.max(fives);
     if scale == 0 {
-        return Some(format!("{numerator}.0"));
+        return Some((format!("{numerator}.0"), false));
     }
     let digits = numerator.strip_prefix('-').unwrap_or(numerator);
     let abs = BigUint::parse_bytes(digits.as_bytes(), 10)?;
     let product = (abs << (scale - twos)) * BigUint::from(5_u32).pow((scale - fives) as u32);
     let digits = product.to_string();
     let sign = if numerator.starts_with('-') { "-" } else { "" };
-    if let Some(split) = digits.len().checked_sub(scale).filter(|&i| i > 0) {
+    let text = if let Some(split) = digits.len().checked_sub(scale).filter(|&i| i > 0) {
         let (prefix, tail) = digits.split_at(split);
-        Some(format!("{sign}{prefix}.{tail}"))
+        format!("{sign}{prefix}.{tail}")
     } else {
-        Some(format!("{sign}0.{digits:0>scale$}"))
-    }
+        format!("{sign}0.{digits:0>scale$}")
+    };
+    Some((text, false))
 }
 
 fn decimal_factors(mut denominator: BigUint) -> Option<(usize, usize)> {

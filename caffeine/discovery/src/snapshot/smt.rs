@@ -159,8 +159,11 @@ fn builtin(head: &str, inputs: &[String], scope: &[Binder]) -> Result<(String, S
     let (operator, sort) = if head == real::QUOTIENT && inputs == ["Real", "Real"] {
         ("/", "Real")
     } else if inputs.is_empty()
-        && let Some(numeral) = real::smt_number(head)
+        && let Some((numeral, uses_division)) = real::smt_number(head)
     {
+        if uses_division {
+            unshadowed("/", scope)?;
+        }
         return Ok((numeral, "Real".into()));
     } else if let Some(operator) = division::operator(head) {
         logical_rank(operator, inputs, "Int")?;
@@ -180,16 +183,21 @@ fn builtin(head: &str, inputs: &[String], scope: &[Binder]) -> Result<(String, S
         }
         (head, sort)
     };
-    if head == real::QUOTIENT || division::operator(head).is_some() {
-        for binder in scope {
-            if original_term_symbol(&binder.name)? == operator {
-                return Err(format!(
-                    "native snapshot operator '{operator}' is hidden by a binder"
-                ));
-            }
-        }
+    if !integer(operator) {
+        unshadowed(operator, scope)?;
     }
     Ok((operator.into(), sort.into()))
+}
+
+fn unshadowed(operator: &str, scope: &[Binder]) -> Result<(), String> {
+    for binder in scope {
+        if original_term_symbol(&binder.name)? == operator {
+            return Err(format!(
+                "native snapshot operator '{operator}' is hidden by a binder"
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn quantifier(quant: &Quant, signature: &Signature, parents: &[Binder]) -> Result<String, String> {
