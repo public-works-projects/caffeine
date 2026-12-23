@@ -9,6 +9,8 @@ use super::{
 };
 use caffeine_kernel::{Obligation, syntax::Expr};
 use num_bigint::{BigInt, Sign};
+mod nonlinear;
+pub(super) use nonlinear::propose as propose_nonlinear;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Relation {
@@ -161,22 +163,28 @@ pub(super) fn propose(goal: &Obligation, facts: &[Fact], label: &str) -> Option<
     }
     let mut inputs = Vec::new();
     for fact in facts {
-        let row = &fact.row;
-        inputs.push(Combination::real(
-            &fact.name,
-            row.poly.clone(),
-            row.denominator.clone(),
-            row.relation == Strict,
-        ));
-        if row.relation == Equal {
-            inputs.push(Combination::real(
-                &fact.name,
-                row.poly.scale(&(-1).into())?,
-                -&row.denominator,
-                false,
-            ));
-        }
+        fact.row.inputs(&fact.name, &mut inputs)?;
     }
     let proof = linear::contradiction(&inputs)?;
     (!proof.weights.is_empty()).then(|| vec![linear_line(label, "false", &proof.weights)])
+}
+
+impl Row {
+    fn inputs(&self, name: &str, inputs: &mut Vec<Combination>) -> Option<()> {
+        inputs.push(Combination::real(
+            name,
+            self.poly.clone(),
+            self.denominator.clone(),
+            self.relation == Strict,
+        ));
+        if self.relation == Equal {
+            inputs.push(Combination::real(
+                name,
+                self.poly.scale(&(-1).into())?,
+                -&self.denominator,
+                false,
+            ));
+        }
+        Some(())
+    }
 }

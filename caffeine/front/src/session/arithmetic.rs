@@ -57,6 +57,11 @@ pub(super) fn suggest(
     {
         return Some((lines, None));
     }
+    if let Some(lines) = real::propose_nonlinear(goal, &reals)
+        && accept(&lines)
+    {
+        return Some((lines, None));
+    }
     search::from_source(goal, &rows, &label, names, &mut accept).map(|lines| (lines, None))
 }
 
