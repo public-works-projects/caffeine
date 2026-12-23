@@ -222,7 +222,7 @@ fn pair_cap_preserves_the_earliest_eight_pairs() {
 
 #[test]
 fn emitted_literal_rows_replay_from_source() {
-    let spec = "spec claim(n: Int) { n mod -5 = n div 5 }";
+    let spec = "spec claim(n: Int) { remEuclid(n, -5) = divEuclid(n, 5) }";
     let open = format!("{spec}\nproof claim {{ close }}");
     let document = crate::parser::parse(&open).unwrap();
     let cases = caffeine_kernel::close_cases(&document.decls, "claim").unwrap();

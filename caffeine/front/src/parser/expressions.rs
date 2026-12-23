@@ -102,9 +102,6 @@ impl Parser<'_> {
                 operators += 1;
                 compared |= op.precedence == COMPARE;
                 let token = p.bump();
-                if matches!(op.spelling, "div" | "mod") {
-                    p.document.contextual.insert(token.start);
-                }
                 let right = p.expression_at(
                     indent,
                     op.precedence + u8::from(op.left_associative()),
@@ -197,6 +194,21 @@ impl Parser<'_> {
 
     fn parsed_application(&mut self, indent: usize) -> Result<ParsedExpr, Error> {
         let pos = self.pos();
+        if let Kind::Word(word) = self.current().kind
+            && let Some(rank) = caffeine_kernel::syntax::division::rank(word)
+        {
+            self.bump();
+            self.require_continuation(indent)?;
+            if !self.at(Kind::Symbol("(")) {
+                return Err(self.expected("two integer arguments in parentheses"));
+            }
+            let args = self.arguments(|p| p.parsed_expr(indent))?;
+            if args.len() != 2 {
+                return Err(pos.error(format!("{word} requires two integer arguments")));
+            }
+            self.scalars.division(rank);
+            return application(rank.into(), args, pos);
+        }
         let name = self.applied_name("an expression", indent)?;
         if self.at(Kind::Symbol("(")) && self.continuing(indent) {
             application(name, self.arguments(|p| p.parsed_expr(indent))?, pos)
@@ -253,8 +265,6 @@ impl Operator {
             Kind::Symbol(op @ ("=" | "!=" | "<" | "<=" | ">" | ">=")) => (op, COMPARE),
             Kind::Symbol(op @ ("+" | "-")) => (op, ADD),
             Kind::Symbol("*") => ("*", MUL),
-            Kind::Word("div") => ("div", MUL),
-            Kind::Word("mod") => ("mod", MUL),
             _ => return None,
         };
         Some(Self {

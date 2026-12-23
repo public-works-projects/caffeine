@@ -29,6 +29,7 @@ impl Env {
         self.is_sort(name)
             || self.signatures.contains_key(name)
             || self.datatype_params.contains_key(name)
+            || crate::syntax::division::reserved(name)
             || name == "false"
     }
 

@@ -183,6 +183,7 @@ pub struct Case {
 }
 
 mod applied;
+pub mod division;
 pub use applied::Applied;
 
 mod measure;

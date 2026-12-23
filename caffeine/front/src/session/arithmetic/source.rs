@@ -228,7 +228,10 @@ fn application(
             ([a, b], [x, y]) if x == "Int" && y == "Int" => (a, b),
             _ => return None,
         };
-        let sort = if matches!(op, "+" | "*" | "div" | "mod") {
+        if let Some(call) = caffeine_kernel::syntax::division::name(name) {
+            return Some((format!("{call}({a}, {b})"), "Int".into()));
+        }
+        let sort = if matches!(op, "+" | "*") {
             "Int"
         } else {
             "Bool"

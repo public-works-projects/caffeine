@@ -39,12 +39,15 @@ impl Text {
             term_symbol(name)
         };
         let smt = format!("({op} {})", join(args, " ", |x| &x.smt));
-        let caffeine = match args {
-            [guard, yes, no] if conditional => format!(
+        let caffeine = match (args, caffeine_kernel::syntax::division::name(name)) {
+            ([guard, yes, no], _) if conditional => format!(
                 "(if {} then {} else {})",
                 guard.caffeine, yes.caffeine, no.caffeine
             ),
-            [left, right] if int_operator(name).is_some() => {
+            ([left, right], Some(call)) => {
+                format!("{call}({}, {})", left.caffeine, right.caffeine)
+            }
+            ([left, right], _) if int_operator(name).is_some() => {
                 format!("({} {op} {})", left.caffeine, right.caffeine)
             }
             _ => format!("{name}({})", join(args, ", ", |x| &x.caffeine)),

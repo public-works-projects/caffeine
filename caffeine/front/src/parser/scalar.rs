@@ -30,6 +30,11 @@ impl Scalars {
         Expr::Name(symbol)
     }
 
+    pub(super) fn division(&mut self, rank: &'static str) {
+        self.int_used = true;
+        self.operators.insert(rank);
+    }
+
     pub(super) fn operator(&mut self, symbol: &str, left: Expr, right: Expr) -> Expr {
         Expr::App(self.register_operator(symbol).into(), vec![left, right])
     }
@@ -38,8 +43,6 @@ impl Scalars {
         let rank = match symbol {
             "+" => "$int.add",
             "*" => "$int.mul",
-            "div" => "$int.div",
-            "mod" => "$int.mod",
             "<" => "$int.lt",
             "<=" => "$int.le",
             ">" => "$int.gt",

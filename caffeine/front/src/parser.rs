@@ -59,7 +59,7 @@ pub struct Document {
 
 impl Document {
     /// True at the starting UTF-8 byte of a comparison header, outcome,
-    /// ordered default or infix div/mod. The same word elsewhere can be an ordinary name.
+    /// or ordered default. The same word elsewhere can be an ordinary name.
     pub fn contextual_keyword(&self, start: usize) -> bool {
         self.contextual.contains(&start)
     }
@@ -343,6 +343,9 @@ impl<'a> Parser<'a> {
 
 /// Returns whether a word is reserved by the source grammar.
 pub fn reserved(word: &str) -> bool {
+    if caffeine_kernel::syntax::division::reserved(word) {
+        return true;
+    }
     matches!(
         word,
         "sort"

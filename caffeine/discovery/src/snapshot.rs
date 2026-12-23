@@ -178,6 +178,7 @@ fn name(text: &str) -> bool {
     let mut chars = text.chars();
     chars.next().is_some_and(|c| c == '_' || c.is_alphabetic())
         && chars.all(|c| c == '_' || c == '!' || c.is_alphanumeric())
+        && !division::reserved(text)
         && !matches!(
             text,
             "and"

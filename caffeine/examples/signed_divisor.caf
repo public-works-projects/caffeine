@@ -1,8 +1,8 @@
 spec negativeBound(n: Int, d: Int) {
     neg: d < 0
-    show n mod d < -d
+    show remEuclid(n, d) < -d
 }
 proof negativeBound {
-    arith working1: ((n mod d) < (-1 * d)) by euclid upper(n, d) from neg
+    arith working1: (remEuclid(n, d) < (-1 * d)) by euclid upper(n, d) from neg
     close
 }

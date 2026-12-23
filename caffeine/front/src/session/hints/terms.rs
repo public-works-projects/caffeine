@@ -152,7 +152,9 @@ fn builtin(name: &str, args: &[String]) -> Option<String> {
         ("not", [value]) => Some(format!("(not {value})")),
         ("ite", [guard, yes, no]) => Some(format!("(if {guard} then {yes} else {no})")),
         ("=>", [a, b]) => Some(format!("({a} implies {b})")),
-        ("=" | "+" | "*" | "div" | "mod" | "<" | ">" | "<=" | ">=" | "or" | "and", [a, b]) => {
+        ("div", [a, b]) => Some(format!("divEuclid({a}, {b})")),
+        ("mod", [a, b]) => Some(format!("remEuclid({a}, {b})")),
+        ("=" | "+" | "*" | "<" | ">" | "<=" | ">=" | "or" | "and", [a, b]) => {
             Some(format!("({a} {name} {b})"))
         }
         _ => None,

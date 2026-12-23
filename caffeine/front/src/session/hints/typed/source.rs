@@ -125,7 +125,12 @@ impl<'a> Scope<'a> {
             (523, "div", "Int", [left, right]) | (525, "mod", "Int", [left, right]) => {
                 let left = self.term(left, "Int", depth)?;
                 let right = self.term(right, "Int", depth)?;
-                Some(format!("({left} {} {right})", app.name))
+                let function = if app.kind == 523 {
+                    "divEuclid"
+                } else {
+                    "remEuclid"
+                };
+                Some(format!("{function}({left}, {right})"))
             }
             (49167, name, _, _) if Applied::parse(name)?.args.is_empty() => {
                 if let Some(sort) = self.goal.locals.get(name) {

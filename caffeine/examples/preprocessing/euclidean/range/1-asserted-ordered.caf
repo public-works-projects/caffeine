@@ -1,7 +1,7 @@
 constant n: Int
 
 spec {
-    not n mod -5 >= 0 or n mod -5 >= 5
+    not remEuclid(n, -5) >= 0 or remEuclid(n, -5) >= 5
 
     show false
 }

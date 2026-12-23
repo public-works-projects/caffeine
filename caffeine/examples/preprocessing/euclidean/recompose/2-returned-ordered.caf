@@ -1,7 +1,7 @@
 constant n: Int
 
 spec {
-    n + 5 * (n div -5) + -1 * (n mod -5) != 0
+    n + 5 * divEuclid(n, -5) + -1 * remEuclid(n, -5) != 0
 
     show false
 }

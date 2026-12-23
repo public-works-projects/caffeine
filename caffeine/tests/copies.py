@@ -119,11 +119,11 @@ def euclidean():
 def division_names_and_zero():
     declarations = "function div(Int, Int) -> Int\nfunction mod(Int, Int) -> Int\n"
     controls = [
-        (declarations, "(n: Int) { div(n, 2) = n div 2 or mod(n, 2) = n mod 2 }"),
-        ("", "(div: Int, mod: Int) { div mod mod = 2 }"),
+        (declarations, "(n: Int) { div(n, 2) = divEuclid(n, 2) or mod(n, 2) = remEuclid(n, 2) }"),
+        ("", "(div: Int, mod: Int) { remEuclid(div, mod) = 2 }"),
         # Both the proposed values and alternatives must be possible at zero.
-        ("", " { 7 mod 0 = 0 or 7 div 0 = 7 }"),
-        ("", " { 7 mod 0 != 0 or 7 div 0 != 7 }"),
+        ("", " { remEuclid(7, 0) = 0 or divEuclid(7, 0) = 7 }"),
+        ("", " { remEuclid(7, 0) != 0 or divEuclid(7, 0) != 7 }"),
     ]
     for prefix, body in controls:
         reply = inspect(f"{prefix}spec test{body}\nproof test {{ close }}")
@@ -133,11 +133,11 @@ def division_names_and_zero():
         check_copies(page)
         if prefix:
             parsed = page["snapshots"][0]["ordered"]
-            for op in ["div", "mod"]:
+            for op, call in [("div", "divEuclid"), ("mod", "remEuclid")]:
                 assert f"($caffeine.user.{op} n 2)" in page["smt"]
-                assert f"{op}(n, 2) = n {op} 2" in parsed
+                assert f"{op}(n, 2) = {call}(n, 2)" in parsed
     bound, = inspect("""spec test {
-    native: forall div: Int. div mod 3 = div div 2
+    native: forall div: Int. remEuclid(div, 3) = divEuclid(div, 2)
     show false
 }
 proof test { close }""")["cases"]

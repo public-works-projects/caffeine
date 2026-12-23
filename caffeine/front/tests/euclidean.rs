@@ -31,9 +31,9 @@ fn rejected(source: &str) -> Value {
 
 fn literal(n: &str, d: &str, q: &str, r: &str, selector: &str) -> String {
     let goal = if selector == "quotient" {
-        format!("{n} div {d} = {q}")
+        format!("divEuclid({n}, {d}) = {q}")
     } else {
-        format!("{r} = {n} mod {d}")
+        format!("{r} = remEuclid({n}, {d})")
     };
     let line = format!("    arith value: {goal} by euclid {selector}({n}, {d}, {q}, {r})");
     proof("", &goal, &line)
@@ -64,13 +64,13 @@ fn quotient_and_remainder_use_the_same_signed_pair() {
 fn symbolic_dividends_prove_the_exact_oriented_relations() {
     for (conclusion, certificate) in [
         (
-            "n + 1 = ((n + 1) div -5) * -5 + ((n + 1) mod -5)",
+            "n + 1 = divEuclid(n + 1, -5) * -5 + remEuclid(n + 1, -5)",
             "identity(n + 1, -5)",
         ),
-        ("0 <= n mod 5", "lower(n, 5)"),
-        ("n mod -5 > -1", "lower(n, -5)"),
-        ("n mod 5 < 5", "upper(n, 5)"),
-        ("4 >= n mod -5", "upper(n, -5)"),
+        ("0 <= remEuclid(n, 5)", "lower(n, 5)"),
+        ("remEuclid(n, -5) > -1", "lower(n, -5)"),
+        ("remEuclid(n, 5) < 5", "upper(n, 5)"),
+        ("4 >= remEuclid(n, -5)", "upper(n, -5)"),
     ] {
         let working = format!("    arith law: {conclusion} by euclid {certificate}");
         checked(&proof("", conclusion, &working));
@@ -79,7 +79,7 @@ fn symbolic_dividends_prove_the_exact_oriented_relations() {
 
 #[test]
 fn identity_builds_its_own_operators_and_can_feed_later_working() {
-    let parts = "n div 3 + n div 3 + n div 3 + n mod 3";
+    let parts = "divEuclid(n, 3) + divEuclid(n, 3) + divEuclid(n, 3) + remEuclid(n, 3)";
     let goal = format!("n = {parts}");
     let line = format!(
         "    arith parts: {parts} = n by euclid identity(n, 3)\n    arith copy: {goal} by lin 1 parts"
@@ -92,48 +92,53 @@ fn identity_builds_its_own_operators_and_can_feed_later_working() {
 }
 
 #[test]
-fn contextual_operators_keep_application_names_and_multiplication_precedence() {
+fn euclidean_calls_keep_user_names_and_multiplication_precedence() {
     checked(&proof(
         "",
-        "1 + -17 div -5 mod 3 * 2 = 1 + (((-17 div -5) mod 3) * 2)",
+        "1 + remEuclid(divEuclid(-17, -5), 3) * 2 = 1 + (remEuclid(divEuclid(-17, -5), 3) * 2)",
         "",
     ));
     let source = format!(
         "function div(Int, Int) -> Int\n{}",
-        proof("", "div(n, d) = n div d", "")
+        proof("", "div(n, d) = divEuclid(n, d)", "")
     );
     assert_eq!(status(&source)["status"], "open", "{source}");
-    checked("spec claim(div: Int, mod: Int) { div mod mod = div mod mod }\nproof claim { close }");
+    checked(
+        "spec claim(div: Int, mod: Int) { remEuclid(div, mod) = remEuclid(div, mod) }\nproof claim { close }",
+    );
 }
 
 #[test]
 fn zero_divisor_terms_are_opaque_and_congruent() {
-    for operator in ["div", "mod"] {
+    for operator in ["divEuclid", "remEuclid"] {
         checked(&proof(
             "    same: n = d",
-            &format!("n {operator} 0 = d {operator} 0"),
+            &format!("{operator}(n, 0) = {operator}(d, 0)"),
             "",
         ));
     }
     checked(&proof(
         "",
-        "(n mod 0) - (n mod 0) = 0",
-        "    arith cancelled: (n mod 0) - (n mod 0) = 0 by norm",
+        "remEuclid(n, 0) - remEuclid(n, 0) = 0",
+        "    arith cancelled: remEuclid(n, 0) - remEuclid(n, 0) = 0 by norm",
     ));
     for goal in [
-        "n div 0 = 0",
-        "n mod 0 = n",
-        "n mod 0 = n div 0",
-        "17 div 5 = 3",
+        "divEuclid(n, 0) = 0",
+        "remEuclid(n, 0) = n",
+        "remEuclid(n, 0) = divEuclid(n, 0)",
+        "divEuclid(17, 5) = 3",
     ] {
         assert_eq!(status(&proof("", goal, ""))["status"], "open", "{goal}");
     }
     for (conclusion, certificate) in [
-        ("n = (n div 0) * 0 + n mod 0", "identity(n, 0)"),
-        ("n mod 0 >= 0", "lower(n, 0)"),
-        ("n mod 0 < 0", "upper(n, 0)"),
-        ("0 div 0 = 0", "quotient(0, 0, 0, 0)"),
-        ("0 mod 0 = 0", "remainder(0, 0, 0, 0)"),
+        (
+            "n = divEuclid(n, 0) * 0 + remEuclid(n, 0)",
+            "identity(n, 0)",
+        ),
+        ("remEuclid(n, 0) >= 0", "lower(n, 0)"),
+        ("remEuclid(n, 0) < 0", "upper(n, 0)"),
+        ("divEuclid(0, 0) = 0", "quotient(0, 0, 0, 0)"),
+        ("remEuclid(0, 0) = 0", "remainder(0, 0, 0, 0)"),
     ] {
         let line = format!("    arith bad: {conclusion} by euclid {certificate}");
         rejected(&proof("", "n = n", &line));
@@ -143,21 +148,21 @@ fn zero_divisor_terms_are_opaque_and_congruent() {
 #[test]
 fn invalid_witnesses_or_nonexact_rows_are_rejected() {
     for (conclusion, certificate) in [
-        ("-17 div 5 = -3", "quotient(-17, 5, -3, -2)"),
-        ("-17 div -5 = 3", "quotient(-17, -5, 3, -2)"),
-        ("17 div 5 = 3", "quotient(17, 5, 3, 1)"),
-        ("17 mod 5 = 2", "remainder(17, 5, 2, 2)"),
-        ("15 mod 5 = 5", "remainder(15, 5, 2, 5)"),
-        ("17 div 5 = 2", "quotient(17, 5, 2, 3)"),
-        ("18 div 5 = 3", "quotient(17, 5, 3, 2)"),
-        ("17 div 5 = 4", "quotient(17, 5, 3, 2)"),
-        ("4 div 3 = 1", "remainder(4, 3, 1, 1)"),
-        ("4 mod 3 = 1", "quotient(4, 3, 1, 1)"),
-        ("17 div 5 >= 3", "quotient(17, 5, 3, 2)"),
-        ("n mod -5 < -5", "upper(n, -5)"),
-        ("n mod -5 <= 5", "upper(n, -5)"),
-        ("n mod 5 >= -1", "lower(n, 5)"),
-        ("n mod 7 >= 0", "lower(n, 5)"),
+        ("divEuclid(-17, 5) = -3", "quotient(-17, 5, -3, -2)"),
+        ("divEuclid(-17, -5) = 3", "quotient(-17, -5, 3, -2)"),
+        ("divEuclid(17, 5) = 3", "quotient(17, 5, 3, 1)"),
+        ("remEuclid(17, 5) = 2", "remainder(17, 5, 2, 2)"),
+        ("remEuclid(15, 5) = 5", "remainder(15, 5, 2, 5)"),
+        ("divEuclid(17, 5) = 2", "quotient(17, 5, 2, 3)"),
+        ("divEuclid(18, 5) = 3", "quotient(17, 5, 3, 2)"),
+        ("divEuclid(17, 5) = 4", "quotient(17, 5, 3, 2)"),
+        ("divEuclid(4, 3) = 1", "remainder(4, 3, 1, 1)"),
+        ("remEuclid(4, 3) = 1", "quotient(4, 3, 1, 1)"),
+        ("divEuclid(17, 5) >= 3", "quotient(17, 5, 3, 2)"),
+        ("remEuclid(n, -5) < -5", "upper(n, -5)"),
+        ("remEuclid(n, -5) <= 5", "upper(n, -5)"),
+        ("remEuclid(n, 5) >= -1", "lower(n, 5)"),
+        ("remEuclid(n, 7) >= 0", "lower(n, 5)"),
         ("false", "identity(n, 5)"),
     ] {
         let line = format!("    arith bad: {conclusion} by euclid {certificate}");
@@ -174,11 +179,11 @@ fn invalid_witnesses_or_nonexact_rows_are_rejected() {
 #[test]
 fn literal_phase_does_not_infer_values_from_proved_equations() {
     for (conclusion, certificate) in [
-        ("n mod d >= 0", "lower(n, d)"),
-        ("n mod (2 + 3) >= 0", "lower(n, 2 + 3)"),
-        ("n div 5 = 3", "quotient(n, 5, 3, 2)"),
-        ("(15 + 2) mod 5 = 2", "remainder(15 + 2, 5, 3, 2)"),
-        ("n mod 5 >= 0", "lower(n = n, 5)"),
+        ("remEuclid(n, d) >= 0", "lower(n, d)"),
+        ("remEuclid(n, 2 + 3) >= 0", "lower(n, 2 + 3)"),
+        ("divEuclid(n, 5) = 3", "quotient(n, 5, 3, 2)"),
+        ("remEuclid(15 + 2, 5) = 2", "remainder(15 + 2, 5, 3, 2)"),
+        ("remEuclid(n, 5) >= 0", "lower(n = n, 5)"),
     ] {
         let line = format!("    arith bad: {conclusion} by euclid {certificate}");
         rejected(&proof("    a: n = 17\n    b: d = 5", "n = n", &line));
@@ -211,17 +216,17 @@ fn checked_rows_and_witnesses_stay_at_their_program_points() {
     let future = proof(
         "",
         "n = n",
-        "    arith copied: n mod 5 >= 0 by lin 1 later\n    arith later: n mod 5 >= 0 by euclid lower(n, 5)",
+        "    arith copied: remEuclid(n, 5) >= 0 by lin 1 later\n    arith later: remEuclid(n, 5) >= 0 by euclid lower(n, 5)",
     );
     rejected(&future);
 
-    let sibling = "spec claim(n: Int, flag: Bool) { n mod 5 >= 0 }
+    let sibling = "spec claim(n: Int, flag: Bool) { remEuclid(n, 5) >= 0 }
 proof claim {
     if flag {
-        arith own: n mod 5 >= 0 by euclid lower(n, 5)
+        arith own: remEuclid(n, 5) >= 0 by euclid lower(n, 5)
         close
     } else {
-        arith copy: n mod 5 >= 0 by lin 1 own
+        arith copy: remEuclid(n, 5) >= 0 by lin 1 own
         close
     }
 }";
@@ -232,14 +237,14 @@ proof claim {
 postulate choose
 spec claim { true }
 proof claim {
-    arith law: w mod 5 >= 0 by euclid lower(w, 5)
+    arith law: remEuclid(w, 5) >= 0 by euclid lower(w, 5)
     use choose with w
     close
 }";
     rejected(witness);
     checked(&witness.replace(
-        "    arith law: w mod 5 >= 0 by euclid lower(w, 5)\n    use choose with w",
-        "    use choose with w\n    arith law: w mod 5 >= 0 by euclid lower(w, 5)",
+        "    arith law: remEuclid(w, 5) >= 0 by euclid lower(w, 5)\n    use choose with w",
+        "    use choose with w\n    arith law: remEuclid(w, 5) >= 0 by euclid lower(w, 5)",
     ));
 }
 

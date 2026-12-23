@@ -50,7 +50,7 @@ fn application(name: &str, args: &[Expr], scope: &[Binder]) -> Result<(String, u
         "=" | "<" | "<=" | ">" | ">=" => Some((name, COMPARISON)),
         "+" => Some(("+", ADD)),
         "*" => Some(("*", MUL)),
-        _ => division::operator(name).map(|op| (op, MUL)),
+        _ => None,
     };
     if let Some((operator, power)) = infix {
         return infix_text(operator, args, scope, power);
@@ -77,7 +77,9 @@ fn application(name: &str, args: &[Expr], scope: &[Binder]) -> Result<(String, u
             "snapshot application '{name}' would be captured by a binder"
         ));
     }
-    if args.is_empty() {
+    if let Some(name) = division::surface(name) {
+        Ok((format!("{name}({})", sequence(args, scope)?), ATOM))
+    } else if args.is_empty() {
         Ok((name.into(), ATOM))
     } else {
         Ok((format!("{name}({})", sequence(args, scope)?), ATOM))

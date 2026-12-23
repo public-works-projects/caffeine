@@ -53,6 +53,14 @@ fn head(value: &Value, kind: u64) -> Option<String> {
     }
 }
 
+fn call(kind: u64) -> &'static str {
+    if kind == 523 {
+        "divEuclid"
+    } else {
+        "remEuclid"
+    }
+}
+
 fn division<'a>(
     name: &str,
     kind: u64,
@@ -128,7 +136,8 @@ fn term_at(node: &Value, depth: usize) -> Option<String> {
                 Some(format!("{name}(…)"))
             } else if let Some((left, right)) = division(&name, kind, ty, args) {
                 Some(format!(
-                    "({} {name} {})",
+                    "{}({}, {})",
+                    call(kind),
                     term_at(left, depth - 1)?,
                     term_at(right, depth - 1)?,
                 ))
@@ -231,7 +240,7 @@ fn ranks(body: &Value) -> Option<String> {
                     && !matches!(name.as_str(), "and" | "or" | "=>" | "not" | "ite" | "=")
                 {
                     let rank = if division(&name, kind, ty, args).is_some() {
-                        format!("Int {name} Int → Int")
+                        format!("{}(Int, Int) → Int", call(kind))
                     } else {
                         let domain = items(args.iter().map(result))?;
                         format!("{name}({domain}) → {}", sort(ty)?)
@@ -282,7 +291,12 @@ fn arithmetic_at(node: &Value, depth: usize) -> Option<String> {
     }
     let render = |node| arithmetic_at(node, depth - 1);
     if let Some((left, right)) = division(&name, kind, ty, args) {
-        return Some(format!("({} {name} {})", render(left)?, render(right)?));
+        return Some(format!(
+            "{}({}, {})",
+            call(kind),
+            render(left)?,
+            render(right)?
+        ));
     }
     match (name.as_str(), kind, args) {
         ("-", 520, [one]) => Some(format!("-({})", render(one)?)),

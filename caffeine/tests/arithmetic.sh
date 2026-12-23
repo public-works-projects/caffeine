@@ -143,5 +143,5 @@ for example in euclidean signed_divisor; do
         replay negativeBound
     fi
 done
-sed 's/y mod 3 <= 6/y mod 3 <= 5/' examples/euclidean.open.caf >"$scratch/too_strong.caf"
+sed 's/remEuclid(y, 3) <= 6/remEuclid(y, 3) <= 5/' examples/euclidean.open.caf >"$scratch/too_strong.caf"
 expect_rejection "$caffeine_bin" prove "$scratch/too_strong.caf"

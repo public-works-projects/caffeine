@@ -168,6 +168,7 @@ fn write_application(
         no.write_term(out, bound, names)?;
         return out.write_str(")");
     }
+    let name = crate::syntax::division::name(name).unwrap_or(name);
     if let [left, right] = args
         && let Some(operator) = int_operator(name)
     {

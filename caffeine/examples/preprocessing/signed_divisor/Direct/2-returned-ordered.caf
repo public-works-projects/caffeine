@@ -3,7 +3,7 @@ constant n: Int
 
 spec {
     not d >= 0
-    d + n mod d >= 0
+    d + remEuclid(n, d) >= 0
 
     show false
 }
