@@ -38,7 +38,7 @@ fn all_three_forms_check_and_require_the_guarded_working() {
 #[test]
 fn only_keyword_occurrences_are_marked_in_parsed_source() {
     let source = format!(
-        "// λ\nconstant compare: Int\nconstant _: Int\ndata Order = Less | Equal | Greater\n{ORDERED}\n{COMPARE}"
+        "// λ\nconstant input: Int\nconstant _: Int\ndata Outcome = Start | Middle | End\n{ORDERED}\n{COMPARE}"
     );
     let parsed = parse(&source).unwrap();
     let mut found = vec![];

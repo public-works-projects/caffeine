@@ -13,6 +13,7 @@ impl Parser<'_> {
     fn local_spec(&mut self, pos: Pos, indent: usize) -> Result<LocalSpec, Error> {
         self.bump();
         self.require_continuation(indent)?;
+        self.check_ordering_declaration()?;
         let name = self.name("a local spec name")?;
         self.require_continuation(indent)?;
         let params = self.arguments(Self::param)?;

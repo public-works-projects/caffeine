@@ -14,7 +14,7 @@ pub fn check(declarations: &[Decl], selected: Option<&str>) -> Result<Vec<Report
 
 /// Check the same prefix as [`check`], with structured failure information.
 pub fn check_detailed(declarations: &[Decl], selected: Option<&str>) -> CheckResult<Vec<Report>> {
-    let mut theory = Theory::default();
+    let (mut theory, declarations) = start(declarations)?;
     let mut reports = vec![];
     for unit in schedule(declarations) {
         let target = selected.and_then(|name| unit.find(name));
@@ -48,7 +48,7 @@ pub fn check_detailed(declarations: &[Decl], selected: Option<&str>) -> CheckRes
 /// omits proof bodies. Even a document with no specs may contain definitions.
 /// No proof report or usable theory is returned by this operation.
 pub fn validate_statements(declarations: &[Decl]) -> Result<()> {
-    let mut theory = Theory::default();
+    let (mut theory, declarations) = start(declarations).map_err(CheckFailure::into_error)?;
     for group in crate::declaration_groups(declarations) {
         if let crate::syntax::DeclKind::Theorem { proof, .. } = &group[0].kind
             && !matches!(proof.kind, crate::syntax::ProofKind::Todo)
@@ -100,7 +100,7 @@ fn with_target<T>(
     selected: &str,
     collect: impl FnOnce(&Theory, &Decl, Unit<'_>) -> Result<T>,
 ) -> Result<T> {
-    let mut theory = Theory::default();
+    let (mut theory, declarations) = start(declarations).map_err(CheckFailure::into_error)?;
     for unit in schedule(declarations) {
         if let Some(target) = unit.find(selected) {
             theory.open_parameters(&unit)?;
@@ -152,4 +152,18 @@ fn admit_open(theory: &mut Theory, unit: Unit<'_>) -> CheckResult<Vec<Report>> {
 
 fn unknown(name: &str) -> crate::syntax::Error {
     Pos { line: 1, column: 1 }.error(format!("unknown spec '{name}'"))
+}
+
+// R-ORDER-01. The ordinary declarations are checked in the empty theory.
+// Neither their own proofs nor a hand-written lookalike can trigger links.
+fn start(declarations: &[Decl]) -> CheckResult<(Theory, &[Decl])> {
+    let mut theory = Theory::default();
+    let Some((bundle, rest)) = crate::syntax::ordering::split(declarations) else {
+        return Ok((theory, declarations));
+    };
+    for unit in schedule(bundle) {
+        admit(&mut theory, unit)?;
+    }
+    theory.ordering = true;
+    Ok((theory, rest))
 }

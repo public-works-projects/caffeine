@@ -172,7 +172,7 @@ fn fact_json(
         FactOrigin::Induction => doc.arm_span(theorem, path),
         FactOrigin::Line(index) => doc.step_span(theorem, path, index),
         FactOrigin::Prefix(index) => doc.step_span(theorem, &[], index),
-        FactOrigin::Guard(index) => doc.guard_span(theorem, index),
+        FactOrigin::Guard(index) => guard_span(doc, theorem, path, index),
     };
     let mut row = json!({
         "kind": fact.kind, "label": fact.label.filter(|name| !name.starts_with("$fact.")),
@@ -196,4 +196,30 @@ fn range(span: Range<usize>) -> Value {
 
 fn location(error: Error) -> String {
     format!("{}:{}: {}", error.pos.line, error.pos.column, error.message)
+}
+
+fn guard_span(
+    doc: &parser::Document,
+    theorem: &str,
+    path: &[usize],
+    index: usize,
+) -> Option<Range<usize>> {
+    use caffeine_kernel::syntax::{BranchTest, DeclKind, ProofKind};
+    let decl = doc.decls.iter().find(|d| d.name == theorem)?;
+    if let DeclKind::Theorem { proof, .. } = &decl.kind
+        && matches!(
+            proof.body().kind,
+            ProofKind::Guarded {
+                test: BranchTest::Match { .. },
+                ..
+            }
+        )
+    {
+        return if index == 0 {
+            doc.arm_span(theorem, path)
+        } else {
+            doc.guard_span(theorem, 0)
+        };
+    }
+    doc.guard_span(theorem, index)
 }

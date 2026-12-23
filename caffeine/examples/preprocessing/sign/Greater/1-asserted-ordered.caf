@@ -1,0 +1,22 @@
+data __z3_symbol_4f72646572696e67 = __z3_symbol_4c657373 | __z3_symbol_457175616c | __z3_symbol_47726561746572
+predicate R(Int)
+function __z3_symbol_636f6d70617265(Int, Int) -> __z3_symbol_4f72646572696e67
+predicate __z3_test_5f5f7a335f73796d626f6c5f34353731373536313663(__z3_symbol_4f72646572696e67)
+predicate __z3_test_5f5f7a335f73796d626f6c5f3437373236353631373436353732(__z3_symbol_4f72646572696e67)
+predicate __z3_test_5f5f7a335f73796d626f6c5f3463363537333733(__z3_symbol_4f72646572696e67)
+constant x: Int
+
+spec {
+    spec compare_eq(v0: Int, v1: Int) {
+        __z3_symbol_636f6d70617265(v0, v1) = (if v0 + -1 * v1 >= 0 then if v0 + -1 * v1 <= 0 then __z3_symbol_457175616c else __z3_symbol_47726561746572 else __z3_symbol_4c657373)
+        trigger __z3_symbol_636f6d70617265(v0, v1)
+    }
+    spec above(x_: Int) {
+        R(x_) or x_ <= 0
+    }
+    __z3_symbol_636f6d70617265(x, 0) = __z3_symbol_47726561746572
+    not x <= 0
+    not R(x)
+
+    show false
+}

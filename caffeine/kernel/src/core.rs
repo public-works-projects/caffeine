@@ -3,6 +3,7 @@ pub(crate) mod arithmetic;
 mod binding;
 mod environment;
 pub(crate) mod ground;
+mod ordering;
 mod printing;
 mod specialization;
 #[cfg(test)]

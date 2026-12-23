@@ -300,6 +300,18 @@ proof alias { close }""")["cases"]
     assert "(_ BitVec 8)" in word["smt"] and "(bvsub (bvadd " in word["smt"]
     assert word["arithmetic_origin"]["kind"] == "source"
     check_copies(word)
+    sign = {c["name"]: c for c in inspect(example("sign"))["cases"]}
+    assert list(sign) == ["Greater", "Equal", "Less"]
+    for tag, page in sign.items():
+        assert page["solver_result"]["answer"] == "unsat"
+        assert page["smt"].count(":qid compare_eq") == 1
+        assert f"Constructor · {tag}" in page["origins"]
+        check_copies(page)
+    for tag, answer in [("Less", "unsat"), ("Greater", "sat")]:
+        statement = f"spec c {{ forall a: Int, b: Int. compare(a, b) = {tag} implies a < b }}\nproof c {{ close }}"
+        probe, = inspect(statement)["cases"]
+        assert probe["solver_result"]["answer"] == answer, probe
+        check_copies(probe)
     preprocessing_examples({
         **guided(),
         "real": {"Direct": positive},
@@ -307,6 +319,7 @@ proof alias { close }""")["cases"]
         "mixed_cut": {"Direct": cut},
         "real_square": {"Direct": squares},
         "word": {"Direct": word},
+        "sign": sign,
         "derived_bound": {"Direct": watched},
         "euclidean": division_examples("euclidean"),
         "signed_divisor": {"Direct": signed},
@@ -316,4 +329,4 @@ proof alias { close }""")["cases"]
     fixed_zero()
     division_names_and_zero()
     generated_symbols()
-    print("Copy checks passed for twenty-three example queries and a weakened bound, a shadowed word operator, 32 division controls and two generated-symbol cases")
+    print("Copy checks passed for twenty-six example queries, two comparison links and a weakened bound, a shadowed word operator, 32 division controls and two generated-symbol cases")

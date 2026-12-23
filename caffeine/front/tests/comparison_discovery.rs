@@ -26,9 +26,11 @@ proof demo {
             .lines()
             .filter(|s| s.starts_with("(assert "))
             .collect::<Vec<_>>();
+        assert!(facts[0].contains(":qid compare_eq"));
         assert_eq!(
-            facts,
+            &facts[1..],
             [
+                format!("(assert (= (compare x y) {}))", expected[count].0),
                 format!("(assert {})", expected[count].1),
                 "(assert (not (P x y)))".into()
             ]
@@ -50,7 +52,9 @@ proof demo {
         let case = &result["cases"][i];
         assert_eq!(case["name"], *name);
         assert!(case["query"].as_str().unwrap().contains(displayed));
-        assert_eq!(case["origins"][0], format!("Comparison · {name}"));
+        assert_eq!(case["origins"][0], "Checked definition · compare_eq");
+        assert_eq!(case["origins"][1], format!("Constructor · {name}"));
+        assert_eq!(case["origins"][2], format!("Checked comparison · {name}"));
     }
     let reply: Value = serde_json::from_str(&check_source(source)).unwrap();
     assert_eq!(reply["error"]["case"], json!("Greater"));

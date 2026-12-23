@@ -1,3 +1,4 @@
+use super::guards::Arm;
 use super::{
     ArithmeticStep, Context, Evidence, Names, Open, Outcome, ProofLine, Result, Term, USE_NODES,
     Use, UseError, arithmetic, ground, notes,
@@ -63,18 +64,15 @@ impl<'a, 'p> Replay<'a, 'p> {
 
     // R-TERM-04 TERM-SPLIT. Fork the committed prefix. The child gets
     // the remaining path budget and its own assumptions and local checks.
-    pub(super) fn branch(
-        &self,
-        lines: &'p [ProofLine],
-        name: &str,
-        guards: &[Term],
-        pos: Pos,
-    ) -> Result<Self> {
+    pub(super) fn branch(&self, lines: &'p [ProofLine], arm: &Arm<'_>) -> Result<Self> {
         let mut child = self.clone();
+        child.scope.locals.extend(arm.fields.clone());
+        child.used.extend(arm.dependency.iter().cloned());
         if let Some(group) = &mut child.scope.group {
-            group.guard(name);
+            group.guard(&arm.name);
         }
-        for (i, guard) in guards.iter().enumerate() {
+        let pos = arm.source.pos;
+        for (i, guard) in arm.guards.iter().enumerate() {
             let label = format!("$guard.{i}");
             child.scope.fresh(&label, pos)?;
             if child.arithmetic.has_label(&label) {
@@ -93,6 +91,13 @@ impl<'a, 'p> Replay<'a, 'p> {
             child.last = None;
         }
         Ok(child)
+    }
+
+    pub(super) fn require_fresh_branch_field(&self, name: &str, pos: Pos) -> Result<()> {
+        if self.arithmetic.has_label(name) {
+            return Err(pos.error(format!("'{name}' is already in scope, choose a fresh name")));
+        }
+        self.scope.fresh(name, pos)
     }
 
     pub(super) fn run(
@@ -165,6 +170,9 @@ impl<'a, 'p> Replay<'a, 'p> {
     fn refute(&mut self, target: &Term) -> Option<Open> {
         let saved = self.facts.len();
         self.facts.append(&mut self.private);
+        self.scope
+            .theory
+            .ordering_instances(&mut self.facts, target, &mut self.used);
         let result = ground::refute(&self.scope.theory.env, &self.facts, target);
         self.facts.truncate(saved);
         result.err().map(|failure| Open::ground(failure, self.last))

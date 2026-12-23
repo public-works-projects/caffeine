@@ -50,6 +50,7 @@ struct Fact {
 
 #[derive(Default)]
 struct Theory {
+    ordering: bool,
     env: Env,
     facts: BTreeMap<String, Fact>,
     definitions: BTreeMap<String, Vec<String>>,

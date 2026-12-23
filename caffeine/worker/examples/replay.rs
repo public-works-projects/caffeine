@@ -19,7 +19,7 @@ fn replay(source: &str, expected: &str, queries: usize) {
     let proposal = reply["proposal"]
         .as_str()
         .unwrap_or_else(|| panic!("{reply}"));
-    if queries == 1 {
+    if queries == 1 || source == include_str!("../../examples/sign.open.caf") {
         assert_eq!(proposal, expected);
     } else {
         assert_eq!(
@@ -174,6 +174,11 @@ fn main() {
             include_str!("../../examples/signed_divisor.open.caf"),
             include_str!("../../examples/signed_divisor.caf"),
             1,
+        );
+        replay(
+            include_str!("../../examples/sign.open.caf"),
+            include_str!("../../examples/sign.caf"),
+            3,
         );
         signed_values();
         word_values();

@@ -140,6 +140,13 @@ pub fn aliases(text: &str) -> Result<Vec<String>, String> {
 
 const ALIAS_PREFIX: &str = "__z3_symbol_";
 
+/// Alias Ordering names and lookalike identifiers in an anonymous query view.
+/// These aliases decode to the original native symbols when reopened.
+pub fn ordering_query_alias(symbol: &str) -> Option<String> {
+    (caffeine_kernel::syntax::ordering::reserved(symbol) || symbol.starts_with(ALIAS_PREFIX))
+        .then(|| source_symbol(symbol))
+}
+
 fn source_symbol(symbol: &str) -> String {
     if name(symbol)
         && !matches!(symbol, "Bool" | "Int" | "Real" | "ite")
@@ -210,6 +217,7 @@ fn name(text: &str) -> bool {
         && chars.all(|c| c == '_' || c == '!' || c.is_alphanumeric())
         && !division::reserved(text)
         && mixed::by_source(text).is_none()
+        && !caffeine_kernel::syntax::ordering::reserved(text)
         && text != real::SURFACE_QUOTIENT
         && !word::reserved(text)
         && !matches!(

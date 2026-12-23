@@ -1,0 +1,22 @@
+predicate R(Int)
+spec below(x: Int) { x < 0 implies R(x) }
+postulate below
+spec same(x: Int) { x = 0 implies R(x) }
+postulate same
+spec above(x: Int) { 0 < x implies R(x) }
+postulate above
+spec sign(x: Int) { R(x) }
+proof sign {
+    match compare(x, 0) {
+        Greater {
+            allow above
+        }
+        Equal {
+            allow same
+        }
+        Less {
+            allow below
+        }
+    }
+    close
+}

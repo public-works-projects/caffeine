@@ -1,5 +1,5 @@
 use super::{
-    SortView,
+    SortView, query_source_name,
     scalar::{RealLiteral, operator},
     sort_smt, sort_source, symbol, term_symbol,
 };
@@ -18,7 +18,15 @@ impl Text {
         }
     }
 
-    pub(super) fn application(name: &str, args: &[Self]) -> Result<Self, String> {
+    pub(super) fn query_name(name: &str, anonymous: bool) -> Self {
+        let mut text = Self::name(name);
+        if anonymous && text.caffeine == name {
+            text.caffeine = query_source_name(name, anonymous);
+        }
+        text
+    }
+
+    pub(super) fn application(name: &str, args: &[Self], anonymous: bool) -> Result<Self, String> {
         if name.starts_with("$word.") {
             return super::word::application(name, args);
         }
@@ -47,7 +55,7 @@ impl Text {
             }
         }
         if args.is_empty() {
-            return Ok(Self::name(name));
+            return Ok(Self::query_name(name, anonymous));
         }
         let conditional = name == "$ite" || name.starts_with("$ite.");
         if conditional && let [guard, yes, no] = args {
@@ -63,7 +71,11 @@ impl Text {
             [left, right] if operator(name).is_some() => {
                 format!("({} {op} {})", left.caffeine, right.caffeine)
             }
-            _ => format!("{name}({})", join(args, ", ", |x| &x.caffeine)),
+            _ => format!(
+                "{}({})",
+                query_source_name(name, anonymous),
+                join(args, ", ", |x| &x.caffeine)
+            ),
         };
         Ok(Self { smt, caffeine })
     }
@@ -137,7 +149,11 @@ impl Text {
         if let Some(label) = label {
             let mut attrs = String::new();
             if view.metadata {
-                write!(metadata, " @qid({label})").unwrap();
+                if label == "$caffeine.anonymous" {
+                    write!(metadata, " @qid(\"{label}\")").unwrap();
+                } else {
+                    write!(metadata, " @qid({label})").unwrap();
+                }
             }
             for group in groups {
                 write!(attrs, " :pattern ({})", join(group, " ", |x| &x.smt)).unwrap();
@@ -159,7 +175,10 @@ impl Text {
             .join(" ");
         let caf_binders = binders
             .iter()
-            .map(|(name, sort)| format!("{name}: {}", sort_source(sort, view.source)))
+            .map(|(name, sort)| {
+                let shown = query_source_name(name, view.metadata);
+                format!("{shown}: {}", sort_source(sort, view.source))
+            })
             .collect::<Vec<_>>()
             .join(", ");
         Self {

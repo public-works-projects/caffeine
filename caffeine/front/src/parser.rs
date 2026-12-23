@@ -1,7 +1,6 @@
 //! Parser for the source and snapshot notation used by `close`.
 mod arithmetic;
 mod close;
-mod compare;
 mod datatypes;
 mod declarations;
 mod domains;
@@ -12,6 +11,7 @@ mod expressions;
 mod facts;
 mod guarded;
 mod lexer;
+mod matching;
 mod measure;
 pub(crate) mod mixed;
 mod offers;

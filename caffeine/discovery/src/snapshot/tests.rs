@@ -5,6 +5,7 @@ mod datatypes;
 mod division;
 #[path = "tests/mixed.rs"]
 mod mixed_cases;
+mod ordering;
 #[path = "tests/real.rs"]
 mod real_cases;
 mod reopen;

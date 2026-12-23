@@ -6,7 +6,11 @@ use caffeine_kernel::syntax::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-pub(crate) fn prepare(doc: &mut Document, statements_only: bool) -> Result<(), Error> {
+pub(crate) fn prepare(
+    doc: &mut Document,
+    statements_only: bool,
+    builtins: &[Decl],
+) -> Result<(), Error> {
     let mut declarations = Vec::new();
     let mut proofs = Vec::new();
     for d in std::mem::take(&mut doc.decls) {
@@ -32,6 +36,7 @@ pub(crate) fn prepare(doc: &mut Document, statements_only: bool) -> Result<(), E
     }
     let constructors = declarations
         .iter()
+        .chain(builtins)
         .filter_map(|d| match &d.kind {
             DeclKind::Data(ctors) => Some(ctors),
             _ => None,
@@ -41,6 +46,7 @@ pub(crate) fn prepare(doc: &mut Document, statements_only: bool) -> Result<(), E
         .collect();
     let defs: BTreeMap<_, _> = declarations
         .iter()
+        .chain(builtins)
         .filter_map(|d| match &d.kind {
             DeclKind::Def(_, _, equations) => Some((d.name.as_str(), equations)),
             _ => None,

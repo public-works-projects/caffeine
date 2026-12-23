@@ -2,12 +2,13 @@ use super::{
     BTreeSet, Document, Expr, Obligation, Origin, Param, Query, align_binders, binders,
     pattern::Arm, patterns,
 };
-use caffeine_kernel::syntax::ProofKind;
+use caffeine_kernel::syntax::{BranchTest, ProofKind};
 
 pub(super) struct CaseScope<'a> {
     pub(super) order: Vec<&'a str>,
     labels: Vec<&'a String>,
     pub(super) arm: Option<Arm<'a>>,
+    match_arm: Option<usize>,
 }
 
 impl<'a> CaseScope<'a> {
@@ -21,6 +22,15 @@ impl<'a> CaseScope<'a> {
             order: params.iter().map(|p| p.name.as_str()).collect(),
             labels: requires.iter().map(|(n, _)| n).collect(),
             arm: None,
+            match_arm: match proof {
+                ProofKind::Guarded {
+                    test: BranchTest::Match { patterns, .. },
+                    ..
+                } => patterns
+                    .iter()
+                    .position(|(name, _)| Some(name) == goal.case.as_ref()),
+                _ => None,
+            },
         };
         if let ProofKind::Induction { var, cases, .. } | ProofKind::Match { var, cases, .. } = proof
             && let Some(case) = cases
@@ -95,10 +105,21 @@ fn hypothesis_origin(
         }
     }
     if let (Some(index), Some(arm)) = (guard_index(name), goal.case.as_deref()) {
+        if let Some(branch) = scope.match_arm {
+            return if index == 0 {
+                Origin {
+                    label: format!("Constructor · {arm}"),
+                    span: doc.arm_span(&goal.theorem, &[branch]),
+                }
+            } else {
+                Origin {
+                    label: format!("Checked comparison · {arm}"),
+                    span: doc.guard_span(&goal.theorem, 0),
+                }
+            };
+        }
         return Origin {
-            label: if matches!(arm, "Less" | "Equal" | "Greater") {
-                format!("Comparison · {arm}")
-            } else if matches!(arm, "if" | "else") {
+            label: if matches!(arm, "if" | "else") {
                 format!("Branch guard · {arm}")
             } else {
                 format!("Branch guard {} · {arm}", index + 1)

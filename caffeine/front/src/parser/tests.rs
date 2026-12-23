@@ -3,16 +3,17 @@ use caffeine_kernel::syntax::{DeclKind, Expr, ProofKind, ProofLine};
 
 mod arithmetic;
 mod checkpoints;
-mod compare;
 mod copies;
 mod defined;
 mod euclidean;
 mod forms;
 mod generic_data;
 mod guarded;
+mod matching;
 mod native_snapshots;
 mod numeric_measures;
 mod ordered_cases;
+mod ordering_reservation;
 mod real;
 mod real_division;
 mod real_snapshots;

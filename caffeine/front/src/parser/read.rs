@@ -22,6 +22,9 @@ fn read<'a>(source: &'a str, mode: Mode<'a>) -> Result<Document, Error> {
     let tokens = lex(source)?;
     let lossless_snapshot =
         snapshots::candidate(&tokens) && caffeine_discovery::snapshot::reopen(source).is_ok();
+    let ordering = !lossless_snapshot && tokens.iter().any(|token| {
+        matches!(token.kind, super::Kind::Word(name) if caffeine_kernel::syntax::ordering::reserved(name))
+    });
     let mut parser = Parser {
         sites,
         source,
@@ -43,7 +46,35 @@ fn read<'a>(source: &'a str, mode: Mode<'a>) -> Result<Document, Error> {
         }
     }
     parser.document.synthetic_decls = parser.scalars.declare(&mut parser.document.decls);
-    crate::elaborate::prepare(&mut parser.document, statements_only)?;
+    let bundle = if ordering {
+        caffeine_kernel::syntax::ordering::laws::declarations()
+    } else {
+        Vec::new()
+    };
+    crate::elaborate::prepare(&mut parser.document, statements_only, &bundle)?;
+    if ordering {
+        parser.document.add_ordering(bundle);
+    }
     parser.document.source_index.finish(source);
     Ok(parser.document)
+}
+
+impl Document {
+    pub(crate) fn has_ordering(&self) -> bool {
+        caffeine_kernel::syntax::ordering::split(&self.decls).is_some()
+    }
+
+    pub(crate) fn authored(&self) -> &[caffeine_kernel::syntax::Decl] {
+        caffeine_kernel::syntax::ordering::split(&self.decls).map_or(&self.decls, |(_, rest)| rest)
+    }
+
+    fn add_ordering(&mut self, mut builtins: Vec<caffeine_kernel::syntax::Decl>) {
+        // Only merge identical synthetic ranks. Do not remove user declarations.
+        let previous = self.decls.len();
+        self.decls.retain(|decl| !builtins[..2].contains(decl));
+        self.synthetic_decls += builtins.len();
+        self.synthetic_decls -= previous - self.decls.len();
+        builtins.append(&mut self.decls);
+        self.decls = builtins;
+    }
 }

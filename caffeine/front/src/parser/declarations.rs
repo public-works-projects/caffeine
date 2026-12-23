@@ -3,6 +3,17 @@ use caffeine_kernel::syntax::{Constructor, Decl, DeclKind, Equation, Error, Expr
 use super::{Kind, Parser};
 
 impl Parser<'_> {
+    pub(super) fn check_ordering_declaration(&self) -> Result<(), Error> {
+        if let Kind::Word(name) = self.current().kind
+            && caffeine_kernel::syntax::ordering::reserved(name)
+        {
+            return Err(self.pos().error(format!(
+                "`{name}` is reserved for built-in Ordering. Rename this declaration."
+            )));
+        }
+        Ok(())
+    }
+
     pub(super) fn declaration(&mut self) -> Result<Decl, Error> {
         let pos = self.pos();
         let indent = self.current().indent;

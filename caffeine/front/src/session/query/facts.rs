@@ -1,4 +1,4 @@
-use super::{DeclKind, Expr, Obligation, Origin, Param, Prepared, Query, binders, patterns};
+use super::{DeclKind, Expr, Obligation, Origin, Param, Prepared, Query, Write, binders, patterns};
 use crate::parser::Document;
 use caffeine_kernel::syntax::Pos;
 
@@ -47,6 +47,19 @@ fn mentions(term: &Expr, name: &str) -> bool {
 }
 
 impl Query {
+    pub(super) fn checked_compare(&mut self, label: &str, expr: &Expr) -> Result<(), String> {
+        let (vars, mut groups) = equation(expr, label);
+        groups.binders = &vars;
+        let origin = format!("Checked definition · {label}");
+        let shown = self.assertion(origin, label, &vars, &groups, expr, None)?;
+        // Authored source re-enters through the prelude. An anonymous view
+        // carries its own native assertion, including the trigger and QID.
+        if !self.source_document {
+            writeln!(self.display, "    {shown}").unwrap();
+        }
+        Ok(())
+    }
+
     pub(super) fn offered(
         &mut self,
         doc: &Document,

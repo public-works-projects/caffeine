@@ -9,12 +9,14 @@ pub(super) struct Selection<'a> {
     pub declarations: Vec<Decl>,
     pub offered: Vec<(Pos, &'a str, &'a str)>,
     pub reserved: BTreeSet<String>,
+    pub compare: Option<(&'a str, &'a Expr)>,
 }
 
 #[derive(Default)]
 struct Symbols {
     heads: BTreeSet<String>,
     sorts: BTreeSet<String>,
+    compare_call: bool,
 }
 
 impl Symbols {
@@ -41,27 +43,28 @@ impl Symbols {
         }
     }
 
-    fn collect(&mut self, expr: &Expr, bound: &mut Vec<String>, formals: &[String]) {
+    fn collect(&mut self, expr: &Expr, bound: &mut Vec<String>, formals: &[String], formula: bool) {
         match expr {
             Expr::Name(name) if bound.contains(name) => (),
             Expr::Name(name) => {
                 self.head(name, formals);
             }
             Expr::App(f, args) => {
+                self.compare_call |= formula && f == "compare" && args.len() == 2;
                 self.head(f, formals);
                 for arg in args {
-                    self.collect(arg, bound, formals);
+                    self.collect(arg, bound, formals, formula);
                 }
             }
             Expr::Forall(p, body) => {
                 self.sort(&p.sort, formals);
                 bound.push(p.name.clone());
-                self.collect(body, bound, formals);
+                self.collect(body, bound, formals, formula);
                 bound.pop();
             }
             Expr::Eq(a, b) | Expr::Imp(a, b) | Expr::Or(a, b) => {
-                self.collect(a, bound, formals);
-                self.collect(b, bound, formals);
+                self.collect(a, bound, formals, formula);
+                self.collect(b, bound, formals, formula);
             }
             Expr::False => (),
         }
@@ -77,7 +80,7 @@ impl Symbols {
                 .map(|p| p.name.clone())
                 .collect();
             for term in groups.iter().flatten() {
-                self.collect(term, &mut bound, formals);
+                self.collect(term, &mut bound, formals, false);
             }
         }
     }
@@ -138,6 +141,29 @@ impl Symbols {
             _ => false,
         }
     }
+
+    fn collect_compare<'a>(
+        &mut self,
+        goal: &'a Obligation,
+        ordering_prelude: bool,
+    ) -> Result<Option<(&'a str, &'a Expr)>, String> {
+        if !ordering_prelude || !self.compare_call {
+            return Ok(None);
+        }
+        let [label] = goal
+            .definitions
+            .get("compare")
+            .map_or(&[][..], Vec::as_slice)
+        else {
+            return Err("Missing checked compare definition".into());
+        };
+        let equation = goal
+            .globals
+            .get(label)
+            .ok_or("Missing checked compare equation")?;
+        self.collect(equation, &mut vec![], &[], true);
+        Ok(Some((label, equation)))
+    }
 }
 
 fn sort_heads(sort: &str, formals: &[String], take: &mut impl FnMut(&str)) {
@@ -164,6 +190,10 @@ impl Query {
         let mut offered = Vec::new();
         let slot = doc.slots.iter().find(|slot| slot.matches(goal));
         for (pos, name) in slot.into_iter().flat_map(|s| &s.allows) {
+            if self.ordering_prelude && matches!(name.as_str(), "compare" | "compare_eq") {
+                // The checked equation is included automatically at compare calls.
+                continue;
+            }
             if self.plan.targets.contains(name) {
                 self.warnings.push(format!(
                     "Line {} offers a recursive spec. Only structurally decreasing instances of {name} are eligible.",
@@ -188,7 +218,7 @@ impl Query {
                     .iter()
                     .find(|d| d.name == *id)
                     .map_or(&[][..], |d| d.sort_params.as_slice());
-                symbols.collect(expr, &mut vec![], formals);
+                symbols.collect(expr, &mut vec![], formals, true);
                 symbols.triggers(doc, id, formals);
             }
             self.allowed.insert(name.clone(), ids.to_vec());
@@ -207,9 +237,9 @@ impl Query {
         for sort in goal.locals.values() {
             symbols.sort(sort, formals);
         }
-        symbols.collect(&goal.goal, &mut vec![], formals);
+        symbols.collect(&goal.goal, &mut vec![], formals, true);
         for (name, formula) in &goal.hypotheses {
-            symbols.collect(formula, &mut vec![], formals);
+            symbols.collect(formula, &mut vec![], formals, true);
             symbols.triggers(doc, &format!("{}/{name}", goal.theorem), formals);
         }
         // The lowered hypothesis can omit a scrutinee that survives in
@@ -222,15 +252,16 @@ impl Query {
         }
         for (_, _, facts) in &goal.instances {
             for fact in facts {
-                symbols.collect(fact, &mut vec![], formals);
+                symbols.collect(fact, &mut vec![], formals, true);
             }
         }
         for call in &self.plan.calls {
             for fact in &call.facts {
-                symbols.collect(fact, &mut vec![], formals);
+                symbols.collect(fact, &mut vec![], formals, true);
             }
         }
         let offered = self.offers(doc, goal, &mut symbols)?;
+        let compare = symbols.collect_compare(goal, self.ordering_prelude)?;
         symbols.close(&doc.decls, goal);
         let declarations: Vec<_> = doc
             .decls
@@ -248,6 +279,7 @@ impl Query {
             declarations,
             offered,
             reserved,
+            compare,
         })
     }
 }

@@ -64,6 +64,7 @@ impl Parser<'_> {
                 .pos()
                 .error(format!("'{word}' is a built-in conversion")));
         }
+        self.check_ordering_declaration()?;
         self.name(label)
     }
 }
