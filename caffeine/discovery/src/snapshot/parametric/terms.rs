@@ -19,6 +19,7 @@ pub(super) struct Reader<'a> {
     sorts: Sorts<'a>,
     catalog: Catalog<'a>,
     ranks: BTreeSet<Rank<'a>>,
+    expanding_numeral: bool,
 }
 
 struct Term<'a> {
@@ -37,6 +38,7 @@ impl<'a> Reader<'a> {
             sorts,
             catalog,
             ranks: BTreeSet::new(),
+            expanding_numeral: false,
         }
     }
 
@@ -50,6 +52,9 @@ impl<'a> Reader<'a> {
 
     pub(super) fn preamble(&self) -> Result<String, String> {
         let mut output = String::new();
+        if self.expanding_numeral {
+            append(&mut output, &format!("{}\n", real::REPEATING_NOTE))?;
+        }
         self.sorts.write(&mut output)?;
         self.catalog.write(&mut output)?;
         for rank in &self.ranks {
@@ -74,7 +79,7 @@ impl<'a> Reader<'a> {
                 let result = self.sorts.read(sort)?;
                 let raw_args = array(args)?;
                 let args = self.arguments(raw_args, scope, depth + 1)?;
-                self.application(head, kind, result, args, raw_args)?
+                self.application(head, kind, result, args)?
             }
             [tag, index, sort] if tag == "var" => self.variable(index, sort, scope)?,
             [tag, binders, body, meta] if tag == "forall" || tag == "exists" => self.quantifier(
@@ -141,7 +146,6 @@ impl<'a> Reader<'a> {
         kind: u64,
         result: Sort<'a>,
         args: Vec<Term<'a>>,
-        raw: &[Value],
     ) -> Result<Term<'a>, String> {
         let (args, inputs): (Vec<_>, Vec<_>) = args.into_iter().map(|a| (a.text, a.sort)).unzip();
         let role = match kind {
@@ -149,7 +153,16 @@ impl<'a> Reader<'a> {
             CONSTRUCTOR => Role::Constructor,
             ACCESSOR => Role::Selector,
             RECOGNIZER | TESTER => Role::Tester(kind),
-            _ => return logical(head, kind, &inputs, &args, result, raw),
+            _ => {
+                return logical(
+                    head,
+                    kind,
+                    &inputs,
+                    &args,
+                    result,
+                    &mut self.expanding_numeral,
+                );
+            }
         };
         mixed::check_declared_name(head)?;
         real::check_declared_name(
@@ -177,7 +190,7 @@ fn logical<'a>(
     inputs: &[Sort<'a>],
     args: &[String],
     result: Sort<'a>,
-    raw: &[Value],
+    expanding_numeral: &mut bool,
 ) -> Result<Term<'a>, String> {
     let head = crate::snapshot::interpreted_head(head, kind)?;
     real::require_kind(
@@ -186,16 +199,18 @@ fn logical<'a>(
         result == Sort::Named("Real") || inputs.contains(&Sort::Named("Real")),
     )?;
     let sort = result.to_string();
-    if let Some(special) = real::special(head, kind, &sort, raw)? {
+    let inputs = inputs.iter().map(ToString::to_string).collect::<Vec<_>>();
+    if let Some(special) = real::special(head, kind, &sort, &inputs)? {
         let text = if special == real::QUOTIENT {
-            format!("({})", args.join(" / "))
+            format!("{}({})", real::SURFACE_QUOTIENT, args.join(", "))
         } else {
-            real::surface(&special).ok_or("invalid captured Real numeral")?
+            let (text, expands) = real::surface(&special).ok_or("invalid captured Real numeral")?;
+            *expanding_numeral |= expands;
+            text
         };
         return Ok(Term { text, sort: result });
     }
     let division = division::captured(head, kind)?.and_then(division::surface);
-    let inputs = inputs.iter().map(ToString::to_string).collect::<Vec<_>>();
     if let Some(rank) = mixed::captured(head, kind)? {
         rank.check(&inputs, &sort)?;
         let text = format!("{}({})", rank.surface, args.join(", "));

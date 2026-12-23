@@ -19,11 +19,18 @@ fn parsed_and_folded_thirds_preserve_distinct_snapshot_trees() {
     let folded = json!([relation(numeral("-1/3"))]);
     let parsed_text = run(parsed.clone());
     let folded_text = run(folded.clone());
-    assert!(parsed_text.contains("x = (-1.0 / 3.0)"));
-    assert!(folded_text.contains("x = -1/3"));
+    assert!(parsed_text.contains("x = divReal(-1.0, 3.0)"));
+    assert_eq!(
+        folded_text,
+        format!("{}\n{parsed_text}", real::REPEATING_NOTE)
+    );
     assert!(!reopens_as_division(&parsed_text));
     assert!(reopens_as_division(&folded_text));
     assert!(verify::snapshot(&Snapshot::read(&parsed.to_string()).unwrap(), &folded_text).is_err());
+    let folded_snapshot = Snapshot::read(&folded.to_string()).unwrap();
+    assert!(verify::snapshot(&folded_snapshot, &parsed_text).is_err());
+    let altered_folded = folded_text.replace("divReal(-1.0, 3.0)", "divReal(-2.0, 6.0)");
+    assert!(verify::snapshot(&folded_snapshot, &altered_folded).is_err());
 
     let expected = "(declare-fun x () Real)\n(assert (= x (/ -1.0 3.0)))\n";
     for (raw, text) in [(parsed, parsed_text), (folded, folded_text)] {
@@ -38,9 +45,9 @@ fn finite_anum_reentry_uses_signed_exact_decimals() {
         ("2", "2.0", "2.0"),
         ("0", "0.0", "0.0"),
         ("-17", "-17.0", "-17.0"),
-        ("-1/40", "-1/40", "-0.025"),
-        ("23/16", "23/16", "1.4375"),
-        ("3/10", "3/10", "0.3"),
+        ("-1/40", "-0.025", "-0.025"),
+        ("23/16", "1.4375", "1.4375"),
+        ("3/10", "0.3", "0.3"),
     ] {
         let raw = json!([relation(numeral(captured))]);
         let text = run(raw.clone());
@@ -56,7 +63,7 @@ fn finite_anum_reentry_uses_signed_exact_decimals() {
 fn literal_division_can_have_two_finite_fractional_children() {
     let raw = json!([relation(quotient(numeral("1/5"), numeral("3/10")))]);
     let text = run(raw.clone());
-    assert!(text.contains("x = (1/5 / 3/10)"));
+    assert!(text.contains("x = divReal(0.2, 0.3)"));
     assert_eq!(
         reopen(&text).unwrap(),
         "(declare-fun x () Real)\n(assert (= x (/ 0.2 0.3)))\n"
@@ -80,14 +87,14 @@ fn preserves_real_ranks_in_nary_arithmetic_and_quantified_patterns() {
     let text = run(raw.clone());
     let smt = reopen(&text).unwrap();
     assert!(!text.contains("sort Real"));
-    assert!(text.contains("v + 1/4 + 2.0 < x * -7.0"));
+    assert!(text.contains("v + 0.25 + 2.0 < x * -7.0"));
     assert!(smt.contains("(< (+ v 0.25 2.0) (* x -7.0)) :qid bounds :pattern ((P v))"));
     assert_eq!(replay_parametric(&raw.to_string()).unwrap(), smt);
 
     let raw = json!([fact, {"schemes":[["id", [{"var":"A"}], {"var":"A"}]]}]).to_string();
     let text = display_parametric(&raw).unwrap().unwrap();
     assert!(!text.contains("sort Real"));
-    assert!(text.contains("v + 1/4 + 2.0"));
+    assert!(text.contains("v + 0.25 + 2.0"));
     assert!(replay_parametric(&raw).unwrap().contains("(+ v 0.25 2.0)"));
 }
 
@@ -98,10 +105,16 @@ fn rejects_unsupported_real_forms_and_forged_ranks_in_all_capture_views() {
         relation(numeral("1/0")),
         relation(numeral("2/6")),
         relation(json!(["app", "2", 513, "Real", []])),
-        relation(quotient(x.clone(), numeral("3"))),
-        relation(quotient(numeral("1"), numeral("0"))),
-        relation(quotient(numeral("1"), numeral("-3"))),
         relation(quotient(node("1", "Int", vec![]), numeral("2"))),
+        relation(json!(["app", "/", 522, "Int", [x.clone(), numeral("3")]])),
+        relation(json!(["app", "/", 522, "Real", [x.clone()]])),
+        relation(json!([
+            "app",
+            "divReal",
+            522,
+            "Real",
+            [x.clone(), numeral("3")]
+        ])),
         relation(json!([
             "app",
             "/",
@@ -140,7 +153,7 @@ fn copied_real_sort_cannot_be_redeclared_as_opaque_or_algebraic() {
 }
 
 #[test]
-fn rejects_general_division_in_copied_caffeine_grammar() {
+fn rejects_retired_slash_syntax_and_checks_copied_division_rank() {
     for term in [
         "(x / 3.0)",
         "(1.0 / x)",
@@ -149,10 +162,47 @@ fn rejects_general_division_in_copied_caffeine_grammar() {
         "(1.0 / 0.0)",
         "1.0 / 3.0",
         "((1.0) / 3.0)",
+        "1/3",
+        "-1/3",
+        "divReal(1, 3.0)",
+        "divReal(1.0)",
+        "divReal(1.0, 2.0, 3.0)",
     ] {
         let text = format!("constant x: Real\nspec {{\n    x = {term}\n    show false\n}}\n");
         assert!(reopen(&text).is_err(), "{text}");
     }
+}
+
+#[test]
+fn raw_symbolic_nested_and_zero_divisors_reopen_without_inserting_a_guard() {
+    let x = node("x", "Real", vec![]);
+    let q = quotient(x.clone(), quotient(numeral("1"), x));
+    let fact = relation(quotient(q, numeral("0")));
+    let raw = json!([fact.clone()]);
+    let text = run(raw.clone());
+    assert!(text.contains("x = divReal(divReal(x, divReal(1.0, x)), 0.0)"));
+    assert!(!reopens_as_division(&text));
+    let expected = "(declare-fun x () Real)\n(assert (= x (/ (/ x (/ 1.0 x)) 0.0)))\n";
+    assert_eq!(reopen(&text).unwrap(), expected);
+    assert_eq!(replay_parametric(&raw.to_string()).unwrap(), expected);
+    let view = display_parametric(&with_scheme(fact)).unwrap().unwrap();
+    assert!(view.contains("divReal(divReal((x: Real), divReal(1.0, (x: Real))), 0.0)"));
+}
+
+#[test]
+fn real_quotient_surface_name_is_reserved_and_captured_user_symbol_is_escaped() {
+    let text = "constant divReal: Real\nspec {\n    show false\n}\n";
+    assert!(reopen(text).is_err());
+    let x = node("divReal", "Real", vec![]);
+    let tree = json!([relation(quotient(x, numeral("0")))]);
+    let copy = run(tree);
+    assert_eq!(aliases(&copy).unwrap().len(), 1);
+    assert!(copy.contains("divReal(__z3_symbol_6469765265616c, 0.0)"));
+    assert!(
+        reopen(&copy)
+            .unwrap()
+            .contains("(assert (= x (/ divReal 0.0)))")
+    );
 }
 
 #[test]
@@ -166,7 +216,7 @@ fn conditionals_normalize_only_the_interpreted_role_in_every_reader() {
     let text = run(json!([renamed.clone()]));
     assert_eq!(text, run(json!([canonical])));
     assert!(text.contains("constant __z3_symbol_6966: Real"));
-    assert!(text.contains("if g then (-1.0 / 3.0) else __z3_symbol_6966"));
+    assert!(text.contains("if g then divReal(-1.0, 3.0) else __z3_symbol_6966"));
     let reopened = reopen(&text).unwrap();
     let assertion = "(assert (= x (ite g (/ -1.0 3.0) if)))";
     assert!(reopened.contains(assertion));
@@ -175,7 +225,7 @@ fn conditionals_normalize_only_the_interpreted_role_in_every_reader() {
     let typed = with_scheme(renamed);
     let view = display_parametric(&typed).unwrap().unwrap();
     assert!(
-        view.contains("if (g: Bool) then (-1.0 / 3.0) else (\"if\": Real)"),
+        view.contains("if (g: Bool) then divReal(-1.0, 3.0) else (\"if\": Real)"),
         "{view}"
     );
     let script = replay_parametric(&typed).unwrap();
@@ -207,7 +257,7 @@ fn real_literals_coexist_with_native_euclidean_calls_and_user_aliases() {
     );
     let raw = json!([fact.clone()]);
     let text = run(raw.clone());
-    assert!(text.contains("div(2/3)"));
+    assert!(text.contains("div(divReal(2.0, 3.0))"));
     assert!(text.contains("divEuclid(remEuclid(-17, 5), 3) = mod(0)"));
     assert!(reopens_as_division(&text));
     let smt = reopen(&text).unwrap();
@@ -220,6 +270,7 @@ fn real_literals_coexist_with_native_euclidean_calls_and_user_aliases() {
     );
     let typed = with_scheme(fact);
     let text = display_parametric(&typed).unwrap().unwrap();
+    assert!(text.starts_with(real::REPEATING_NOTE));
     assert!(text.contains("divEuclid(remEuclid(-17, 5), 3)"));
     assert!(replay_parametric(&typed).unwrap().contains(assertion));
 }

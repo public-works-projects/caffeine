@@ -125,7 +125,10 @@ pub fn reopen(text: &str) -> Result<String, String> {
 /// Whether exact SMT re-entry will encode some captured Real numeral as
 /// a division application in the parser, before assertion simplification.
 pub fn reopens_as_division(text: &str) -> bool {
-    parse::read(text).is_ok_and(|read| read.facts.iter().any(real::expands))
+    text.lines()
+        .next()
+        .is_some_and(|line| line == real::REPEATING_NOTE)
+        && parse::read(text).is_ok()
 }
 
 /// Report reversible solver spellings that needed an alias in the surface text.
@@ -200,6 +203,7 @@ fn name(text: &str) -> bool {
         && chars.all(|c| c == '_' || c == '!' || c.is_alphanumeric())
         && !division::reserved(text)
         && mixed::by_source(text).is_none()
+        && text != real::SURFACE_QUOTIENT
         && !matches!(
             text,
             "and"

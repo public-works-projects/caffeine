@@ -41,10 +41,6 @@ impl<'a> Tokens<'a> {
         self.values.get(self.index).copied()
     }
 
-    pub(super) fn following(&self) -> Option<&'a str> {
-        self.values.get(self.index + 1).copied()
-    }
-
     pub(super) fn eat(&mut self, expected: &str) -> bool {
         if self.peek() == Some(expected) {
             self.index += 1;
@@ -118,7 +114,7 @@ fn token_length(text: &str, first: char) -> Result<usize, String> {
     }
     if first.is_ascii_digit() || (first == '-' && tail.starts_with(|c: char| c.is_ascii_digit())) {
         let digits = 1 + prefix_length(tail, |c| c.is_ascii_digit());
-        if let Some(rest) = text[digits..].strip_prefix(['.', '/'])
+        if let Some(rest) = text[digits..].strip_prefix('.')
             && rest.as_bytes().first().is_some_and(u8::is_ascii_digit)
         {
             return Ok(digits + 1 + prefix_length(rest, |c| c.is_ascii_digit()));

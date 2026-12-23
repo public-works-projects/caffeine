@@ -77,14 +77,7 @@ fn descend(
                 .collect::<Result<Vec<_>, _>>()?
                 .into_iter()
                 .unzip::<_, _, Vec<_>, Vec<_>>();
-            let symbol = application(
-                symbol,
-                kind.as_u64().unwrap(),
-                raw_args,
-                &types,
-                &sort,
-                signature,
-            )?;
+            let symbol = application(symbol, kind.as_u64().unwrap(), &types, &sort, signature)?;
             Ok((Expr::app(symbol, args), sort))
         }
         [tag, index, sort] if tag == "var" => variable(index, sort, signature, scope),
@@ -107,7 +100,6 @@ fn descend(
 fn application(
     symbol: &str,
     kind: u64,
-    raw: &[Value],
     inputs: &[String],
     sort: &str,
     signature: &mut Signature,
@@ -117,7 +109,7 @@ fn application(
         CONSTRUCTOR => Role::Constructor,
         ACCESSOR => Role::Accessor,
         RECOGNIZER | INDEXED_TESTER => Role::Tester(term_symbol(symbol)),
-        _ => return interpreted(symbol, kind, inputs, sort, raw),
+        _ => return interpreted(symbol, kind, inputs, sort),
     };
     mixed::check_declared_name(symbol)?;
     real::check_declared_name(symbol, sort == "Real" || inputs.iter().any(|s| s == "Real"))?;
@@ -133,13 +125,7 @@ fn application(
     Ok(name)
 }
 
-fn interpreted(
-    symbol: &str,
-    kind: u64,
-    inputs: &[String],
-    sort: &str,
-    raw: &[Value],
-) -> Result<String, String> {
+fn interpreted(symbol: &str, kind: u64, inputs: &[String], sort: &str) -> Result<String, String> {
     let symbol = super::interpreted_head(symbol, kind)?;
     if let Some(rank) = mixed::captured(symbol, kind)? {
         rank.check(inputs, sort)?;
@@ -150,7 +136,7 @@ fn interpreted(
         kind,
         sort == "Real" || inputs.iter().any(|s| s == "Real"),
     )?;
-    if let Some(head) = real::special(symbol, kind, sort, raw)? {
+    if let Some(head) = real::special(symbol, kind, sort, inputs)? {
         return Ok(head);
     }
     let division = division::captured(symbol, kind)?;

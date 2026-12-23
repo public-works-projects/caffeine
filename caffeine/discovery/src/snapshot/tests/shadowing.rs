@@ -3,8 +3,8 @@ use super::*;
 #[test]
 fn a_binder_cannot_shadow_an_operator_emitted_by_surface_reentry() {
     for (binder, term, operator) in [
-        ("__z3_symbol_2f", "1/3", "/"),
-        ("__z3_symbol_2f", "(1.0 / 3.0)", "/"),
+        ("__z3_symbol_2f", "divReal(1.0, 3.0)", "/"),
+        ("__z3_symbol_2f", "divReal(1.0, __z3_symbol_2f)", "/"),
         ("__z3_symbol_2b", "1.0 + 2.0", "+"),
         ("__z3_symbol_697465", "if true then 1.0 else 2.0", "ite"),
     ] {
