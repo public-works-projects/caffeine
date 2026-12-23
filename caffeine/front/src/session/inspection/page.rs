@@ -1,4 +1,5 @@
 use super::{CloseCase, Document, Inspection, Value, json, query, source};
+use std::ops::Range;
 
 impl Inspection<'_> {
     pub(super) fn page(
@@ -9,6 +10,12 @@ impl Inspection<'_> {
         contingent: bool,
     ) -> Value {
         let mut page = initial(case, q, self.submitted, &self.dependencies, contingent);
+        page["origin_spans"] = json!(
+            q.origin_spans
+                .iter()
+                .map(|span| self.submitted_span(span.as_ref()?))
+                .collect::<Vec<_>>()
+        );
         if case.goal.check.is_some() && !self.insertions.is_empty() {
             // Inserted decrease checks change later ordinals. Keep an authored
             // checkpoint's range and ordinal in submitted coordinates.
@@ -25,6 +32,21 @@ impl Inspection<'_> {
             page["check_index"] = json!(submitted.and_then(|slot| slot.check));
         }
         page
+    }
+
+    fn submitted_span(&self, span: &Range<usize>) -> Option<Range<usize>> {
+        if span.is_empty() {
+            return None;
+        }
+        let start = source::original(&self.insertions, span.start)?;
+        // Map the last covered byte so an insertion exactly at the
+        // exclusive end does not invalidate the preceding token.
+        let end = source::original(&self.insertions, span.end - 1)? + 1;
+        if end.checked_sub(start)? != span.len() {
+            return None;
+        }
+        self.submitted_source.get(start..end)?;
+        Some(start..end)
     }
 }
 
