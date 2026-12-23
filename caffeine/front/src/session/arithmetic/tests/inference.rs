@@ -17,7 +17,7 @@ fn bound() -> Value {
 
 #[test]
 fn exact_weights_establish_the_propagated_conclusion() {
-    let result = suggest(&chain(), &events(&bound()), &origins(), |_| true).unwrap();
+    let result = suggest(&chain(), &events(&bound()), &origins(), None, |_| true).unwrap();
     assert_eq!(result.1, Some(1));
     assert_eq!(result.0.len(), 1);
     assert!(result.0[0].ends_with("by lin 1 @1, 1 hx"));
@@ -46,10 +46,10 @@ fn a_mismatched_antecedent_or_conclusion_loses_event_credit() {
     variants[4]["rows"][0]["atom"] = json!(123);
     variants[5]["rows"][1]["coefficient"] = json!("1/3");
     for data in variants {
-        let (_, index) = suggest(&chain(), &events(&data), &origins(), |_| true).unwrap();
+        let (_, index) = suggest(&chain(), &events(&data), &origins(), None, |_| true).unwrap();
         assert!(index.is_none(), "{data}");
     }
-    let rejected = suggest(&chain(), &events(&bound()), &origins(), |_| false);
+    let rejected = suggest(&chain(), &events(&bound()), &origins(), None, |_| false);
     assert!(rejected.is_none());
 }
 
@@ -146,7 +146,11 @@ fn equality_rows_have_no_independent_polarity_bit() {
         ],
         app("ge", name("x"), number(1)),
     );
-    let from_event = |data: &Value| suggest(&goal, &events(data), &[], |_| true).unwrap().1;
+    let from_event = |data: &Value| {
+        suggest(&goal, &events(data), &[], None, |_| true)
+            .unwrap()
+            .1
+    };
     assert_eq!(from_event(&data), Some(1));
     data["rows"][0]["negated"] = json!(true);
     assert_eq!(from_event(&data), None);
@@ -157,7 +161,9 @@ fn propagation_does_not_displace_a_later_conflict() {
     let mut trace = vec![r#"arithmetic {"kind":"derived_bound","rows":[]}"#.to_owned(); 16];
     trace.push(format!("arithmetic {}", traced_chain()));
     assert_eq!(
-        suggest(&chain(), &trace, &origins(), |_| true).unwrap().1,
+        suggest(&chain(), &trace, &origins(), None, |_| true)
+            .unwrap()
+            .1,
         Some(16)
     );
 }
@@ -167,7 +173,9 @@ fn failed_conflicts_do_not_displace_a_later_bound() {
     let mut trace = vec![r#"arithmetic {"kind":"linear_conflict","rows":[]}"#.to_owned(); 16];
     trace.push(format!("arithmetic {}", bound()));
     assert_eq!(
-        suggest(&chain(), &trace, &origins(), |_| true).unwrap().1,
+        suggest(&chain(), &trace, &origins(), None, |_| true)
+            .unwrap()
+            .1,
         Some(16)
     );
 }

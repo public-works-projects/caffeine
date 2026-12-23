@@ -10,23 +10,11 @@ pub(in crate::session::arithmetic) fn inferences(
     goal: &Obligation,
     sources: &[SourceRow],
     origins: &[String],
-    events: &[String],
+    events: Vec<(usize, Value)>,
     accept: &mut impl FnMut(&[String]) -> bool,
 ) -> Option<(Proof, Option<usize>)> {
     let mut attempts = 12;
-    for (index, text) in events
-        .iter()
-        .enumerate()
-        .filter_map(|(i, e)| Some((i, e.strip_prefix("arithmetic ")?)))
-        .filter(|(_, raw)| !raw.starts_with(r#"{"kind":"linear_conflict","#))
-        .take(16)
-    {
-        if text.len() > 256 * 1024 {
-            continue;
-        }
-        let Ok(data) = serde_json::from_str::<Value>(text) else {
-            continue;
-        };
+    for (index, data) in events {
         if let Some(lines) = recover(goal, sources, origins, &data, &mut attempts)
             && accept(&lines)
         {

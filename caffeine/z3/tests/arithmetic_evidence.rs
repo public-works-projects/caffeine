@@ -2,6 +2,9 @@
 
 use serde_json::Value;
 
+#[path = "arithmetic_evidence/rewrites.rs"]
+mod rewrites;
+
 // The native bridge accepts only one query per process. Use the libtest
 // binary as a scratch worker to preserve the same one-shot contract.
 #[cfg(not(target_os = "emscripten"))]
@@ -73,7 +76,7 @@ fn emits_weighted_terms_for_a_classic_linear_conflict() {
     let event = observed
         .events
         .iter()
-        .find(|event| event.starts_with("arithmetic "))
+        .find(|event| event.starts_with(r#"arithmetic {"kind":"linear_conflict","#))
         .expect("linear conflict observation");
     assert!(event.starts_with(r#"arithmetic {"kind":"linear_conflict","rows":["#));
     assert!(event.contains(r#""coefficient":"2""#), "{event}");
@@ -106,7 +109,7 @@ const FRACTIONAL_SOLUTION: &str = "\
 (assert (>= (+ (* 4 x) (* 2 y)) 2))
 ";
 
-fn arithmetic_events(body: &str, verdict: &str) -> Vec<Value> {
+fn observe_arithmetic(body: &str, verdict: &str) -> caffeine_z3::Observation {
     let observed = solve_fresh(&format!("; caffeine-close\n{body}"));
     assert_eq!(observed.output.lines().next(), Some(verdict));
     assert!(
@@ -123,10 +126,19 @@ fn arithmetic_events(body: &str, verdict: &str) -> Vec<Value> {
             .all(|event| !event.starts_with("truncated "))
     );
     observed
+}
+
+fn read_arithmetic(observed: &caffeine_z3::Observation) -> impl Iterator<Item = Value> + '_ {
+    observed
         .events
         .iter()
         .filter_map(|event| event.strip_prefix("arithmetic "))
         .map(|json| serde_json::from_str(json).expect("typed arithmetic JSON"))
+}
+
+fn arithmetic_events(body: &str, verdict: &str) -> Vec<Value> {
+    read_arithmetic(&observe_arithmetic(body, verdict))
+        .filter(|event| event["kind"] != "rewrite")
         .collect()
 }
 

@@ -291,6 +291,26 @@ expect_rejection "$caffeine_bin" prove "$scratch/stronger.caf"
 expect_success env -i PATH='' "$standalone" check --independent examples/arithmetic.caf
 expect_text "$scratch/stdout" 'checked cancel '
 
+# An assertion rewritten to false still needs two rounds and a sum.
+expect_success "$caffeine_bin" inspect examples/parity.open.caf --stage json
+python3 - "$scratch/stdout" <<'PY'
+import json, sys
+
+reply = json.load(open(sys.argv[1]))
+[case] = reply["cases"]
+assert not reply["checked"] and case["solver_result"]["answer"] == "unsat"
+origin = case["arithmetic_origin"]
+assert origin["kind"] == "solver"
+[step] = [e["data"] for e in case["typed_events"] if e["index"] == origin["event"]]
+assert step["kind"] == "rewrite" and case["origins"][step["assertion"]] == "Premise odd"
+assert step["terms"][1] == ["app", "false", 257, "Bool", []]
+assert case["observations"][origin["event"]].startswith("Integer rewrite")
+assert reply["proposal"].count("by round odd 2") == 2
+assert "false by lin 1 working1, 1 working2" in reply["proposal"]
+PY
+expect_success "$caffeine_bin" prove examples/parity.open.caf
+replay parity
+
 # A classic integer cut gives support, never implicit multipliers.
 expect_success "$caffeine_bin" inspect examples/integer_cut.open.caf --stage json
 python3 - "$scratch/stdout" <<'PY'

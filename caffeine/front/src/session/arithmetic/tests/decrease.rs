@@ -107,7 +107,7 @@ fn a_zero_or_doubled_synthetic_coefficient_does_not_emit_a_row() {
         (inconsistent, "by lin 1 lower, 1 upper"),
         (doubled, "by lin 2 @goal, 1 bound"),
     ] {
-        let old = suggest(&goal, &[], &[], |_| true).unwrap().0;
+        let old = suggest(&goal, &[], &[], None, |_| true).unwrap().0;
         assert!(old[0].ends_with(old_line), "{old:?}");
         assert!(propose(&goal).is_empty());
     }

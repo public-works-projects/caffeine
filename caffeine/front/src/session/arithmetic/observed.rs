@@ -11,17 +11,54 @@ use std::collections::BTreeMap;
 mod inference;
 pub(super) use inference::inferences;
 mod links;
+mod rewrite;
+pub(super) use rewrite::rewrites;
 mod terms;
 pub(in crate::session) use links::link_assertions;
+
+// Independent windows prevent a long sequence of one kind from
+// displacing the others. Read the raw payload once, before display links.
+#[derive(Default)]
+pub(super) struct Hints {
+    pub(super) conflicts: Vec<(usize, Value)>,
+    pub(super) inferences: Vec<(usize, Value)>,
+    pub(super) rewrites: Vec<(usize, Value)>,
+}
+
+impl Hints {
+    pub(super) fn read(events: &[String]) -> Self {
+        let mut hints = Self::default();
+        for (index, raw) in events.iter().enumerate() {
+            let Some(text) = raw.strip_prefix("arithmetic ") else {
+                continue;
+            };
+            if text.len() > 256 * 1024 {
+                continue;
+            }
+            let Ok(data) = serde_json::from_str::<Value>(text) else {
+                continue;
+            };
+            let window = match data["kind"].as_str() {
+                Some("linear_conflict") => &mut hints.conflicts,
+                Some("derived_bound" | "integer_cut") => &mut hints.inferences,
+                Some("rewrite") => &mut hints.rewrites,
+                _ => continue,
+            };
+            if window.len() < 16 {
+                window.push((index, data));
+            }
+        }
+        hints
+    }
+}
 
 pub(super) fn replay(
     goal: &Obligation,
     sources: &[SourceRow],
     origins: &[String],
-    raw: &str,
+    data: &Value,
     label: &str,
 ) -> Option<Proof> {
-    let data: Value = serde_json::from_str(raw.strip_prefix("arithmetic ")?).ok()?;
     if data["kind"] != "linear_conflict" {
         return None;
     }

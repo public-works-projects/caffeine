@@ -6,6 +6,7 @@
 #include "ast/rewriter/der.h"
 #include "smt/caffeine_arithmetic.h"
 #include "smt/caffeine_hooks.h"
+#include "solver/assertions/asserted_formulas.h"
 #include "solver/solver.h"
 
 #include <algorithm>
@@ -14,6 +15,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -41,6 +43,7 @@ struct run {
     std::vector<std::string> specializations;
     std::vector<std::string> linear_conflicts;
     std::vector<inference> inferences;
+    std::vector<std::string> rewrites;
     std::size_t deferred_in_batches = 0;
 
     std::size_t count(site s, outcome o) const {
@@ -103,6 +106,16 @@ void on_batch(outcome reason, unsigned, unsigned, unsigned deferred, unsigned) n
     current->deferred_in_batches += deferred;
 }
 
+void on_arithmetic_rewrite(ast_manager&, expr const& before, expr const& after) noexcept {
+    try {
+        caffeine::typed_events writer(current->context, 65536);
+        current->rewrites.push_back(writer.rewrite(before, after, "", {}));
+    }
+    catch (...) {
+        ++current->audit.failures;
+    }
+}
+
 void snapshot(solver const& solver) noexcept {
     try {
         current->assertion_ids.push_back(solver.get_num_assertions());
@@ -127,6 +140,7 @@ struct scope {
             caffeine::audit = &r.audit;
             caffeine::preprocess.der = on_der;
             caffeine::preprocess.skolem = on_skolem;
+            caffeine::preprocess.arithmetic_rewrite = on_arithmetic_rewrite;
             caffeine::observe = {on_instance, on_batch, on_specialize, on_arithmetic_conflict,
                                  on_arithmetic_inference};
         }
@@ -203,69 +217,6 @@ void specialization_paths() {
     for (auto const& e : r.specializations)
         require(e.starts_with("specialize {\"substitution\":[[{\"var\":\"A\"},"), "missing sort binding");
     require(r.specializations[0] != r.specializations[1], "distinct substitutions collapsed");
-}
-
-void arithmetic_paths() {
-    const auto r = compare(R"(
-(declare-const x Int)
-(declare-const y Int)
-(declare-const z Int)
-(assert (>= x (+ (* 2 y) 2)))
-(assert (>= y (+ (* 3 z) 2)))
-(assert (>= (* 6 z) (- x 5)))
-)", "unsat\n");
-    require(r.count(site::arith_linear_conflict, outcome::complete) > 0, "missing linear conflict exit");
-    require(r.linear_conflicts.size() == 1, "expected one observed linear conflict");
-    require(r.linear_conflicts[0].find("\"coefficient\":\"2\"") != std::string::npos,
-            "missing the non-unit multiplier from the LP row");
-}
-
-void check_inference(run const& r, inference_kind kind, site source, std::string_view header) {
-    const auto count = [&](bool omitted) {
-        return static_cast<std::size_t>(std::count_if(r.inferences.begin(), r.inferences.end(),
-            [&](inference const& event) { return event.kind == kind && event.packet.empty() == omitted; }));
-    };
-    require(count(false) == r.count(source, outcome::complete), "inference capture count differs from audit");
-    require(count(true) == r.count(source, outcome::resource_limit),
-            "omitted inference count differs from audit");
-    require(count(false) > 0, "expected a captured arithmetic inference");
-    for (auto const& event : r.inferences)
-        if (event.kind == kind && !event.packet.empty())
-            require(event.packet.starts_with(header), "wrong arithmetic event kind");
-}
-
-void arithmetic_inference_paths() {
-    const auto derived = compare(R"(
-(declare-const x Int)
-(declare-const y Int)
-(declare-const z Int)
-(declare-const flag Bool)
-(assert (>= (- x (* 2 y)) 2))
-(assert (>= y (+ (* 3 z) 2)))
-(assert (or (>= (- x (* 6 z)) 6) flag))
-)", "sat\n");
-    check_inference(derived, inference_kind::derived_bound, site::arith_derived_bound,
-                    "arithmetic {\"kind\":\"derived_bound\"");
-
-    const auto cut = compare(R"(
-(declare-const x Int)
-(declare-const y Int)
-(assert (= (+ (* 2 x) y) 1))
-(assert (= (+ x (* 2 y)) 1))
-(assert (>= (+ (* 4 x) (* 2 y)) 2))
-)", "unsat\n");
-    check_inference(cut, inference_kind::integer_cut, site::arith_integer_cut,
-                    "arithmetic {\"kind\":\"integer_cut\"");
-
-    const auto unsupported = compare(R"(
-(declare-const x Int)
-(declare-const y Int)
-(declare-const flag Bool)
-(assert (or (>= (+ (* x x) (* y y)) (- 1)) flag))
-)", "sat\n");
-    require(unsupported.count(site::arith_derived_bound, outcome::rejected_candidates) > 0,
-            "no unsupported bound covered");
-    require(unsupported.inferences.empty(), "unsupported bound triggered an inference callback");
 }
 
 void der_paths() {
@@ -381,6 +332,8 @@ void queue_veto() {
     require(r.count(site::qi_instance, outcome::requested) == 0, "veto recorded as an internalization request");
     check_queue_callbacks(r);
 }
+
+#include "hooks_live_arithmetic.h"
 }
 
 int main() {
@@ -393,6 +346,8 @@ int main() {
         specialization_paths();
         arithmetic_paths();
         arithmetic_inference_paths();
+        arithmetic_rewrite_paths();
+        direct_arithmetic_rewrite_exits();
     }
     catch (std::exception const& e) {
         std::cerr << e.what() << '\n';

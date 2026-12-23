@@ -60,6 +60,14 @@ fn specialization(data: &Value) -> Option<String> {
 fn arithmetic(data: &Value) -> Option<String> {
     let terms = roots(data.get("terms")?)?;
     let kind = data.get("kind")?.as_str()?;
+    if kind == "rewrite" {
+        let [before, after] = terms else { return None };
+        return Some(format!(
+            "Integer rewrite · {} → {}",
+            tree::arithmetic_term(before)?,
+            tree::arithmetic_term(after)?
+        ));
+    }
     let heading = match kind {
         "linear_conflict" => "Linear conflict".into(),
         "derived_bound" => format!(

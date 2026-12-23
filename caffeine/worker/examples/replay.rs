@@ -44,8 +44,7 @@ fn replay(source: &str, expected: &str, queries: usize) {
 }
 
 #[cfg(target_os = "emscripten")]
-fn integer_cut() {
-    let source = include_str!("../../examples/integer_cut.open.caf");
+fn rounded(source: &str, kind: &str) {
     let reply: Value = serde_json::from_str(&caffeine_worker::suggest_source(source)).unwrap();
     assert_eq!(reply["checked"], false);
     let case = &reply["cases"][0];
@@ -57,12 +56,12 @@ fn integer_cut() {
         .iter()
         .find(|item| item["index"] == origin["event"])
         .unwrap();
-    assert_eq!(event["data"]["kind"], "integer_cut");
+    assert_eq!(event["data"]["kind"], kind);
     let proof = reply["proposal"].as_str().unwrap();
     assert!(proof.contains(" by round "));
     let checked: Value = serde_json::from_str(&check_source(proof)).unwrap();
     assert_eq!(checked["checked"], true);
-    println!("Independently replayed integer cut");
+    println!("Independently replayed {kind}");
 }
 
 fn twice() {
@@ -94,7 +93,11 @@ fn main() {
     twice();
     #[cfg(target_os = "emscripten")]
     {
-        integer_cut();
+        rounded(
+            include_str!("../../examples/integer_cut.open.caf"),
+            "integer_cut",
+        );
+        rounded(include_str!("../../examples/parity.open.caf"), "rewrite");
         replay(
             include_str!("../../examples/evalAgree.open.caf"),
             include_str!("../../examples/evalAgree.caf"),
