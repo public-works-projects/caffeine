@@ -21,9 +21,9 @@ impl Program<'_> {
         let (kind, reason, inputs) = match &fact.origin {
             Origin::Assume => ("assume", "assume".to_owned(), vec![]),
             Origin::Refl => ("reflexivity", "refl".to_owned(), vec![]),
-            Origin::Application { reason, premise } => {
+            Origin::Application { reason, premises } => {
                 let mut inputs = Vec::new();
-                if let Some(index) = premise {
+                for index in premises {
                     inputs.push(input("premise", &proof.facts[*index].span));
                 }
                 inputs.push(input("rule", &self.book.specs[reason.name].span));
@@ -34,14 +34,14 @@ impl Program<'_> {
                 equation,
             } => (
                 "substitution",
-                proof.facts[*equation].atom.to_string(),
+                proof.facts[*equation].formula.to_string(),
                 vec![
                     input("premise", &proof.facts[*premise].span),
                     input("equality", &proof.facts[*equation].span),
                 ],
             ),
         };
-        json!({"formula":fact.atom.to_string(), "span":range(&fact.span),
+        json!({"formula":fact.formula.to_string(), "span":range(&fact.span),
             "reason_kind":kind,"reason":reason, "inputs":inputs})
     }
 
@@ -64,10 +64,13 @@ impl Program<'_> {
         let (goal, goal_span) = if closed {
             (None, None)
         } else if facts.is_empty() {
-            (Some(spec.to_string()), Some(range(&spec.statement_span)))
+            (
+                Some(spec.statement.to_string()),
+                Some(range(&spec.statement_span)),
+            )
         } else {
             (
-                Some(spec.conclusion.to_string()),
+                Some(spec.goal().to_string()),
                 Some(range(&spec.conclusion_span)),
             )
         };
@@ -86,7 +89,7 @@ impl Program<'_> {
                 proved.push(json!({
                     "name":proof.name,
                     "parameters":parameters(spec),
-                    "statement":spec.to_string(),
+                    "statement":spec.statement.to_string(),
                     "spec_span":range(&spec.span),
                     "statement_span":range(&spec.statement_span),
                     "postulates":deps,

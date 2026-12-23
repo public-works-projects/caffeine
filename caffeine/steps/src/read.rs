@@ -1,5 +1,5 @@
 use crate::lex::{reserved, tokens};
-use crate::syntax::{Atom, Line, Parameter, Spec, Term};
+use crate::syntax::{Atom, Formula, Line, Parameter, Spec, Term};
 use crate::{Result, Span, fail};
 
 pub(crate) struct Reader<'a> {
@@ -111,6 +111,38 @@ impl<'a> Reader<'a> {
         }
     }
 
+    // Return the beginning of the consequent as well, for Studio's goal span.
+    fn formula(&mut self, depth: usize) -> Result<(Formula<'a>, usize)> {
+        if depth >= 40 {
+            return fail(
+                "unsupported",
+                self.here(),
+                "Steps implication nesting limit exceeded",
+            );
+        }
+        let start = self.here().start;
+        let head = self.atom()?;
+        if !self.eat("implies") {
+            return Ok((Formula::Atomic(head), start));
+        }
+        let at = self.here().start;
+        let tail = if self.eat("(") {
+            let (nested, _) = self.formula(depth + 1)?;
+            self.expect(")")?;
+            nested
+        } else {
+            Formula::Atomic(self.atom()?)
+        };
+        if self.current() == "implies" {
+            return fail(
+                "unsupported",
+                self.here(),
+                "Put parentheses around the remaining implication",
+            );
+        }
+        Ok((Formula::Implies(head, Box::new(tail)), at))
+    }
+
     fn parameter(&mut self) -> Result<Parameter<'a>> {
         let span = self.here();
         let name = self.name()?;
@@ -144,17 +176,12 @@ impl<'a> Reader<'a> {
             );
         }
         let formula = self.here().start;
-        let first = self.atom()?;
-        let (premise, conclusion_start, conclusion) = if self.eat("implies") {
-            (Some(first), self.here().start, self.atom()?)
-        } else {
-            (None, formula, first)
-        };
+        let (statement, conclusion_start) = self.formula(0)?;
         if self.current() != "}" {
             return fail(
                 "unsupported",
                 self.here(),
-                "Steps expects one atom or one implication between atoms",
+                "Steps expects one formula with atomic conditions",
             );
         }
         let statement_span = self.through(formula);
@@ -162,8 +189,7 @@ impl<'a> Reader<'a> {
         Ok(Spec {
             name,
             params,
-            premise,
-            conclusion,
+            statement,
             conclusion_span: conclusion_start..statement_span.end,
             statement_span,
             span: self.through(start),
@@ -192,9 +218,17 @@ impl<'a> Reader<'a> {
                 );
             }
             _ => {
-                let written = self.atom()?;
+                let (written, _) = self.formula(0)?;
                 self.expect("by")?;
-                Line::By(written, self.atom()?)
+                let reason = self.atom()?;
+                if self.current() == "implies" {
+                    return fail(
+                        "unsupported",
+                        self.here(),
+                        "Steps cannot yet cite a local implication",
+                    );
+                }
+                Line::By(written, reason)
             }
         };
         if !matches!(self.current(), "" | "}") && !self.newline() {

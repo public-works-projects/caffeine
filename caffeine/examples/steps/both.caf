@@ -1,0 +1,17 @@
+sort A
+predicate P(A)
+predicate Q(A)
+predicate R(A)
+
+postulate spec both(x: A) { P(x) implies (Q(x) implies R(x)) }
+postulate spec supply(x: A) { Q(x) }
+
+spec trial(a: A) { P(a) implies R(a) }
+proof trial {
+    assume P(a)
+    P(a) implies (Q(a) implies R(a)) by both(a)
+    Q(a) implies R(a) by both(a)
+    Q(a) by supply(a)
+    R(a) by both(a)
+    close
+}

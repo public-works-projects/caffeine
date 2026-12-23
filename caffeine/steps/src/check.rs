@@ -2,7 +2,7 @@
 //! [PopescuRosu2015] Popescu and Roșu, Term-Generic Logic, §2.3, Lemma 2.7(1–2).
 //! The fragment has only header binders. An actual belongs to the caller's
 //! context, so substitution never descends into an inserted term.
-use crate::syntax::{Atom, Parameter, Spec, Term};
+use crate::syntax::{Atom, Formula, Parameter, Spec, Term};
 use crate::{Result, Span, fail};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -72,10 +72,19 @@ impl<'a> Signature<'a> {
                 );
             }
         }
-        for atom in spec.premise.iter().chain([&spec.conclusion]) {
-            self.atom(atom, &spec.params, &spec.statement_span)?;
+        self.formula(&spec.statement, &spec.params, &spec.statement_span)
+    }
+
+    pub fn formula(&self, mut formula: &Formula, locals: &[Parameter], span: &Span) -> Result<()> {
+        loop {
+            match formula {
+                Formula::Atomic(atom) => return self.atom(atom, locals, span),
+                Formula::Implies(h, tail) => {
+                    self.atom(h, locals, span)?;
+                    formula = tail;
+                }
+            }
         }
-        Ok(())
     }
 
     pub fn check(
@@ -166,6 +175,23 @@ pub(crate) fn arity(term: &Term, got: usize, expected: usize, span: &Span) -> Re
         );
     }
     Ok(())
+}
+
+impl<'a> Formula<'a> {
+    pub fn instantiate(
+        &self,
+        args: &BTreeMap<&str, &Term<'a>>,
+        fuel: &mut usize,
+        span: &Span,
+    ) -> Result<Self> {
+        Ok(match self {
+            Self::Atomic(atom) => Self::Atomic(atom.instantiate(args, fuel, span)?),
+            Self::Implies(h, tail) => Self::Implies(
+                h.instantiate(args, fuel, span)?,
+                Box::new(tail.instantiate(args, fuel, span)?),
+            ),
+        })
+    }
 }
 
 impl<'a> Atom<'a> {

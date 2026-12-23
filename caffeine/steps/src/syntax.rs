@@ -46,27 +46,52 @@ impl Display for Atom<'_> {
     }
 }
 
+#[derive(Eq, PartialEq)]
+pub(crate) enum Formula<'a> {
+    Atomic(Atom<'a>),
+    Implies(Atom<'a>, Box<Self>),
+}
+
+impl<'a> Formula<'a> {
+    pub fn atom(&self) -> Option<&Atom<'a>> {
+        match self {
+            Self::Atomic(atom) => Some(atom),
+            Self::Implies(..) => None,
+        }
+    }
+}
+
+impl Display for Formula<'_> {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Atomic(atom) => write!(out, "{atom}"),
+            Self::Implies(h, tail) if tail.atom().is_some() => write!(out, "{h} implies {tail}"),
+            Self::Implies(h, tail) => write!(out, "{h} implies ({tail})"),
+        }
+    }
+}
+
 pub(crate) struct Spec<'a> {
     pub name: &'a str,
     pub params: Vec<Parameter<'a>>,
-    pub premise: Option<Atom<'a>>,
-    pub conclusion: Atom<'a>,
+    pub statement: Formula<'a>,
     pub span: Span,
     pub statement_span: Span,
     pub conclusion_span: Span,
 }
 
-impl Display for Spec<'_> {
-    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if let Some(premise) = &self.premise {
-            write!(out, "{premise} implies ")?;
+impl<'a> Spec<'a> {
+    // Only the outermost condition is opened by assume in this trial.
+    pub fn goal(&self) -> &Formula<'a> {
+        match &self.statement {
+            Formula::Atomic(_) => &self.statement,
+            Formula::Implies(_, tail) => tail,
         }
-        write!(out, "{}", self.conclusion)
     }
 }
 
 pub(crate) enum Line<'a> {
     Assume(Atom<'a>),
-    By(Atom<'a>, Atom<'a>),
+    By(Formula<'a>, Atom<'a>),
     Close,
 }
