@@ -63,6 +63,48 @@ fn byte_wrap_and_overflow_use_the_original_operands() {
 }
 
 #[test]
+fn public_word_working_checks_its_row_without_scalar_fallback() {
+    use crate::syntax::{
+        ArithmeticRule, ArithmeticStep, Decl, DeclKind, Expr, Pos, Proof, ProofKind, ProofLine,
+    };
+
+    let pos = Pos { line: 1, column: 1 };
+    let byte = |value: u8| Expr::Name(format!("$word.8.{value}"));
+    let predicate = |name: &str| Expr::App(name.into(), vec![byte(255), byte(1)]);
+    let replay = |conclusion: Expr, rule| {
+        crate::check(
+            &[Decl {
+                sort_params: vec![],
+                pos,
+                name: "example".into(),
+                kind: DeclKind::Theorem {
+                    params: vec![],
+                    requires: vec![],
+                    goal: conclusion.clone(),
+                    proof: Proof {
+                        pos,
+                        kind: ProofKind::Close {
+                            lines: vec![ProofLine::Arithmetic(ArithmeticStep {
+                                pos,
+                                name: "result".into(),
+                                conclusion,
+                                rule,
+                            })],
+                            complete: true,
+                        },
+                    },
+                },
+            }],
+            Some("example"),
+        )
+    };
+    assert!(replay(predicate("$word.uaddo"), ArithmeticRule::Word).is_ok());
+    assert!(replay(predicate("$word.saddo"), ArithmeticRule::Word).is_err());
+    assert!(replay(predicate("$word.uaddo"), ArithmeticRule::Norm).is_err());
+    assert!(replay(Expr::False, ArithmeticRule::Word).is_err());
+}
+
+#[test]
 fn strict_weak_and_negated_comparisons_use_the_stated_view() {
     let pair = |op, a, b| predicate_goal(op, literal(8, a), literal(8, b));
     admit(pair("$word.slt", 255, 0));

@@ -12,6 +12,7 @@ pub struct ArithmeticStep {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ArithmeticRule {
     Norm,
+    Word,
     Lin(Vec<(String, String)>),
     Round(String, String),
     Cast(String),
@@ -65,7 +66,7 @@ impl ArithmeticStep {
     pub fn references_goal(&self) -> bool {
         use ArithmeticRule as A;
         match &self.rule {
-            A::Norm | A::Square(_) | A::FloorBounds | A::Integral => false,
+            A::Norm | A::Word | A::Square(_) | A::FloorBounds | A::Integral => false,
             A::IntegralFrom(name) => name == "@goal",
             A::Split(step) => step
                 .left

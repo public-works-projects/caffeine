@@ -36,6 +36,7 @@ impl<'a> Parser<'a> {
         self.bump();
         Ok(match rule {
             "norm" => Norm,
+            "word" => Word,
             "cast" => Cast(self.arithmetic_reference(indent)?),
             "tighten" => Tighten(self.arithmetic_reference(indent)?),
             "floor_bounds" => FloorBounds,

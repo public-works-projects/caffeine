@@ -22,6 +22,7 @@ pub(super) fn verify(
     let (multiplier, dividend, divisor);
     let rule = match &step.rule {
         A::Norm => Rule::Norm,
+        A::Word => Rule::Word,
         A::Integral => Rule::Conversion(Conversion::Integral(None)),
         A::IntegralFrom(name) => Rule::Conversion(Conversion::Integral(Some(get(name)?))),
         A::Split(split) => {

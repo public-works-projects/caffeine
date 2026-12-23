@@ -194,7 +194,7 @@ fn references(rule: &Rule) -> Vec<&str> {
             .map(|(_, source)| source.as_str())
             .collect(),
         Rule::Integral => vec![],
-        Rule::Norm | Rule::Square(_) | Rule::FloorBounds => vec![],
+        Rule::Norm | Rule::Word | Rule::Square(_) | Rule::FloorBounds => vec![],
     }
 }
 

@@ -123,6 +123,11 @@ fn derive(normal: &mut Normalizer<'_>, rule: Rule<'_>) -> Result<Row> {
         Rule::Conversion(..) | Rule::Split(..) => {
             return Err(invalid("conversion requires mixed arithmetic replay"));
         }
+        Rule::Word => {
+            return Err(invalid(
+                "word working requires fixed-width arithmetic replay",
+            ));
+        }
         Rule::Round(..) | Rule::Division(..) => {
             return Err(invalid("this arithmetic rule requires integer terms"));
         }
