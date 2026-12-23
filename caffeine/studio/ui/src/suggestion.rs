@@ -42,6 +42,9 @@ pub struct Edit {
 #[derive(Clone, Debug, Deserialize)]
 pub struct Written {
     pub text: String,
+    /// Where the line says its formula came from, with its `by`; none
+    /// for a line that says no such thing.
+    pub reason: Option<String>,
     /// What Z3 reported that the line was written for; none for a line
     /// that answers no report of Z3's.
     pub observed: Option<Instance>,
@@ -59,6 +62,9 @@ pub struct Instance {
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct Made {
+    /// `application`, `refl`, `substitution`, or a kind added since.
+    #[serde(default)]
+    pub kind: String,
     pub formula: String,
     /// The earlier facts the formula follows from, in order.
     #[serde(default)]

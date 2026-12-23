@@ -42,7 +42,7 @@ impl Editor for QueryEditor {
         let checker = ctx.checker.clone();
         let mut this = Self {
             document: ctx.document.clone(),
-            readout: cx.new(|cx| Readout::new(checker, window, cx)),
+            readout: cx.new(|cx| Readout::new(checker, Some(ctx.document.clone()), window, cx)),
             focus: cx.focus_handle(),
             choice: Choice::restore(&saved["case"]),
             smt: saved["form"].as_str() == Some("smt"),
@@ -107,8 +107,7 @@ impl QueryEditor {
             case.map(|case| self.text(case).to_owned())
                 .unwrap_or_default()
         };
-        // A query with no Caffeine form, as the Steps writer's, is shown
-        // as the script Z3 was given.
+        // A query with no Caffeine form is shown as the script Z3 was given.
         let highlighted = !self.smt && !text.starts_with(';');
         self.readout.update(cx, |readout, cx| {
             readout.show(&text, highlighted, window, cx)

@@ -9,13 +9,7 @@ use gpui_kit::{Context, SharedString, Task};
 use web_sys::console;
 
 use super::{CheckState, DEBOUNCE, Discovery, Document, SETTLE};
-use crate::{
-    examples,
-    focus::Span,
-    module::Ask,
-    steps::{Reply, Status},
-    storage,
-};
+use crate::{examples, focus::Span, module::Ask, steps::Reply, storage};
 
 /// The checkers a document can be read by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -164,9 +158,9 @@ impl Document {
         self.step_after(delay, cx);
     }
 
-    /// Steps has answered for a new text. When it is not checked, the
-    /// writer is asked what lines it still needs; the writer asks Z3, and
-    /// Steps checks what it writes. A checked text has nothing to add.
+    /// Steps has answered for a new text. When it says its writer has a
+    /// place to add lines, the writer is asked for them; the writer asks
+    /// Z3, and Steps checks what it writes.
     fn write(
         &mut self,
         unfinished: bool,
@@ -233,7 +227,7 @@ impl Document {
                 this.stepping.waiting = false;
                 match outcome.and_then(|json| Reply::parse(&json)) {
                     Ok(reply) => {
-                        let unfinished = matches!(reply.status(), Status::Open | Status::Invalid);
+                        let unfinished = reply.can_suggest();
                         this.stepping.answered = Some((reply, revision));
                         this.stepping.failed = None;
                         if this.stepping.written != Some(revision) {

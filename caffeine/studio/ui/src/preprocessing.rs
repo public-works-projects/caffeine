@@ -44,7 +44,7 @@ impl Editor for PreprocessingEditor {
         let checker = ctx.checker.clone();
         let mut this = Self {
             document: ctx.document.clone(),
-            readout: cx.new(|cx| Readout::new(checker, window, cx)),
+            readout: cx.new(|cx| Readout::new(checker, None, window, cx)),
             focus: cx.focus_handle(),
             choice: Choice::restore(&saved["case"]),
             stage: saved["stage"].as_str().unwrap_or_default().to_owned(),

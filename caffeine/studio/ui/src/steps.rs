@@ -29,6 +29,10 @@ pub struct Reply {
     /// The specs whose proofs were completed.
     #[serde(default)]
     pub specs: Vec<Spec>,
+    /// Whether the writer would ask Z3 about this text. A reply that
+    /// does not say is taken to say no.
+    #[serde(default)]
+    can_suggest: bool,
     /// The state coming into the cursor; none outside a proof that was
     /// reached.
     pub scope: Option<Scope>,
@@ -137,6 +141,11 @@ impl Reply {
             NAME => Ok(reply),
             other => Err(format!("the reply names the checker `{other}`, not Steps")),
         }
+    }
+
+    /// Whether the checker says its writer has a place to add lines.
+    pub fn can_suggest(&self) -> bool {
+        self.can_suggest
     }
 
     pub fn status(&self) -> Status {

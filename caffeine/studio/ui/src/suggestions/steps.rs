@@ -34,36 +34,36 @@ fn constructed(line: &Written) -> String {
     let Some(made) = &line.constructed else {
         return format!("Caffeine wrote {}", line.text);
     };
-    match made.premises.is_empty() {
-        true => format!("Caffeine worked out {}", made.formula),
-        false => {
-            let from = made.premises.join(", ");
+    match (made.kind.as_str(), &made.premises[..]) {
+        ("refl", _) => format!("Caffeine started from {}", made.formula),
+        // The fact rewritten comes first, then the equation used on it.
+        ("substitution", [input, equation]) => {
+            format!("Caffeine replaced equals using {equation} in {input}")
+        }
+        (_, []) => format!("Caffeine worked out {}", made.formula),
+        (_, premises) => {
+            let from = premises.join(", ");
             format!("Caffeine worked out {} from {from}", made.formula)
         }
     }
 }
 
-/// A proposed line: the formula under the cup, and after it the rule and
-/// arguments under the flask when Z3 reported them. A line Z3 reported
-/// nothing for has the cup alone.
+/// A proposed line: the formula under the cup, and after it its reason,
+/// under the flask when Z3 reported the rule and arguments. A line Z3
+/// reported nothing for has the cup alone.
 fn line(at: usize, line: &Written, cx: &App) -> Div {
     let mono = cx.theme().mono_font_family.clone();
     let cup = icons::named(("made", at), Kind::ByCaffeine, constructed(line));
-    let formula = line.constructed.as_ref().map(|made| made.formula.as_str());
-    let rest = formula.and_then(|formula| line.text.strip_prefix(formula));
     let row = div().flex().gap_x_2().child(cup);
-    let text = |text: &str| {
-        div()
-            .font_family(mono.clone())
-            .child(text.trim().to_owned())
+    let text = |text: &str| div().font_family(mono.clone()).child(text.to_owned());
+    // The formula and the reason are each as the reply gives them; a line
+    // it gives neither for is shown whole.
+    let formula = line.constructed.as_ref().map(|made| made.formula.as_str());
+    let (Some(formula), Some(reason)) = (formula, line.reason.as_deref()) else {
+        return row.child(text(&line.text));
     };
-    match (formula.zip(rest), observed(line)) {
-        (Some((formula, rest)), Some(seen)) => row
-            .child(text(formula))
-            .child(icons::named(("seen", at), Kind::BySolver, seen))
-            .child(text(rest)),
-        _ => row.child(text(&line.text)),
-    }
+    let flask = observed(line).map(|seen| icons::named(("seen", at), Kind::BySolver, seen));
+    row.child(text(formula)).children(flask).child(text(reason))
 }
 
 /// What the page is after and what Z3 said of it.
