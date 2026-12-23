@@ -33,6 +33,8 @@ pub struct Scope {
     pub focus: Focus,
     /// The statement the cursor is on; empty between statements.
     pub line: Span,
+    /// The variables of the proof at the cursor, in the order of the text.
+    pub bindings: Vec<Binding>,
     /// In the order they came into scope.
     pub facts: Vec<Fact>,
     pub goals: Vec<Goal>,
@@ -43,6 +45,15 @@ pub struct Scope {
     pub error: Option<String>,
     /// The specs the text declares, for a use to lead to its own.
     pub declarations: Vec<Declaration>,
+}
+
+/// A variable a proof has at one place: its name, its sort as the text
+/// writes sorts, and where the text names it, when that is one place.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Binding {
+    pub name: String,
+    pub sort: String,
+    pub span: Option<Span>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -118,6 +129,8 @@ struct Raw {
     span: Option<Span>,
     scope_span: Option<Span>,
     #[serde(default)]
+    bindings: Vec<Binding>,
+    #[serde(default)]
     facts: Vec<Fact>,
     #[serde(default)]
     goals: Vec<Goal>,
@@ -149,6 +162,7 @@ pub fn read(json: &str) -> Answer {
                 span,
             },
             line,
+            bindings: raw.bindings,
             facts: raw.facts,
             goals: raw.goals,
             allows: raw.allows,

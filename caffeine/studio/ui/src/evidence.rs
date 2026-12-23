@@ -1,9 +1,11 @@
 //! What Z3 reported about arithmetic, set out in parts: the reply's typed
-//! record of an event says which rows there are, their numbers and the
-//! assertions they are tied to, and the language's own sentence for the
-//! event has each of them in words. The sentence is taken apart only along
-//! the separators the language puts in it, and only when its parts agree
-//! with the record; otherwise the event is left to its sentence.
+//! record of an event says which rows there are, their numbers, their words
+//! and the assertions they are tied to. Words the reply does not give are
+//! unavailable, and a record of a kind this file does not know is left to
+//! the language's sentence for the event.
+//!
+//! Beside it, the proposed `arith` lines as the steps they are, for the
+//! account of what the language itself checked.
 
 use serde_json::Value;
 
@@ -12,11 +14,12 @@ use serde_json::Value;
 pub struct Row {
     /// The number the row is multiplied by, as the reply writes it.
     pub coefficient: Option<String>,
-    pub text: String,
+    /// The row in words; none when the reply leaves them out.
+    pub text: Option<String>,
     /// The assertion of the query the row is tied to, zero-based.
     pub assertion: Option<usize>,
-    /// How it is tied, when the reply says: `normalized` is a match the
-    /// reply found afterwards, for inspection only.
+    /// How it is tied, when the reply says. A tie is an aid to the reader
+    /// and never says what Z3 used.
     pub binding: Option<String>,
 }
 
@@ -24,89 +27,60 @@ pub struct Row {
 pub enum Evidence {
     /// A whole assertion as it was and as Z3 rewrote it.
     Rewrite {
-        before: String,
-        after: String,
+        before: Option<String>,
+        after: Option<String>,
         assertion: Option<usize>,
     },
     /// Rows that cannot all hold, each with its number.
     Conflict(Vec<Row>),
     /// A bound Z3 derived, and the rows it may have come from.
-    Bound { conclusion: String, rows: Vec<Row> },
+    Bound {
+        conclusion: Option<String>,
+        rows: Vec<Row>,
+    },
     /// What follows because the values are whole numbers, and from what.
-    Cut { conclusion: String, rows: Vec<Row> },
-}
-
-/// The parts of `text` between occurrences of `separator` that are inside
-/// no brackets.
-fn split<'a>(text: &'a str, separator: &str) -> Vec<&'a str> {
-    let (mut parts, mut depth, mut start) = (Vec::new(), 0usize, 0usize);
-    for (at, letter) in text.char_indices() {
-        match letter {
-            '(' | '[' => depth += 1,
-            ')' | ']' => depth = depth.saturating_sub(1),
-            _ if depth == 0 && at >= start && text[at..].starts_with(separator) => {
-                parts.push(&text[start..at]);
-                start = at + separator.len();
-            }
-            _ => {}
-        }
-    }
-    parts.push(&text[start..]);
-    parts
+    Cut {
+        conclusion: Option<String>,
+        rows: Vec<Row>,
+    },
 }
 
 fn place(value: &Value) -> Option<usize> {
     usize::try_from(value.as_u64()?).ok()
 }
 
-/// The rows of the record with their words from `listed`, which has them
-/// in the same order. A weighted row is written `number × (words)`.
-fn rows(data: &Value, listed: &str, weighted: bool) -> Option<Vec<Row>> {
-    let records = data.get("rows")?.as_array()?;
-    let words = split(listed, ", ");
-    if words.len() != records.len() {
-        return None;
-    }
-    let row = |(record, words): (&Value, &str)| {
-        let coefficient = record.get("coefficient").and_then(Value::as_str);
-        let text = match weighted {
-            true => {
-                let rest = words.strip_prefix(coefficient?)?.strip_prefix(" × ")?;
-                rest.strip_prefix('(')?.strip_suffix(')')?
-            }
-            false => words,
-        };
-        Some(Row {
-            coefficient: coefficient.filter(|_| weighted).map(str::to_owned),
-            text: text.to_owned(),
-            assertion: record.get("assertion").and_then(place),
-            binding: (record.get("binding").and_then(Value::as_str)).map(str::to_owned),
-        })
-    };
-    records.iter().zip(words).map(row).collect()
+fn words(value: Option<&Value>) -> Option<String> {
+    value?.as_str().map(str::to_owned)
 }
 
-/// The typed record `data` of an arithmetic event with the words of its
-/// `sentence`, or nothing when the two do not fit one another.
-pub fn read(sentence: &str, data: &Value) -> Option<Evidence> {
-    let parts = split(sentence, " · ");
-    match (data.get("kind")?.as_str()?, parts.as_slice()) {
-        ("rewrite", [_, change]) => {
-            let [before, after] = split(change, " → ").try_into().ok()?;
-            Some(Evidence::Rewrite {
-                before: before.to_owned(),
-                after: after.to_owned(),
-                assertion: data.get("assertion").and_then(place),
-            })
-        }
-        ("linear_conflict", [_, listed]) => Some(Evidence::Conflict(rows(data, listed, true)?)),
-        ("derived_bound", [_, conclusion, _, listed]) => Some(Evidence::Bound {
-            conclusion: conclusion.strip_prefix("conclusion ")?.to_owned(),
-            rows: rows(data, listed, true)?,
+fn rows(data: &Value, weighted: bool) -> Option<Vec<Row>> {
+    let row = |record: &Value| Row {
+        coefficient: words(record.get("coefficient")).filter(|_| weighted),
+        text: words(record.get("text")),
+        assertion: record.get("assertion").and_then(place),
+        binding: words(record.get("binding")),
+    };
+    Some(data.get("rows")?.as_array()?.iter().map(row).collect())
+}
+
+/// The typed record `data` of an arithmetic event, or nothing when it is
+/// of a kind this file does not know.
+pub fn read(data: &Value) -> Option<Evidence> {
+    let conclusion = || words(data.get("conclusion")?.get("text"));
+    match data.get("kind")?.as_str()? {
+        "rewrite" => Some(Evidence::Rewrite {
+            before: words(data.get("before_text")),
+            after: words(data.get("after_text")),
+            assertion: data.get("assertion").and_then(place),
         }),
-        ("integer_cut", [_, conclusion, _, listed]) => Some(Evidence::Cut {
-            conclusion: conclusion.strip_prefix("conclusion ")?.to_owned(),
-            rows: rows(data, listed, false)?,
+        "linear_conflict" => Some(Evidence::Conflict(rows(data, true)?)),
+        "derived_bound" => Some(Evidence::Bound {
+            conclusion: conclusion(),
+            rows: rows(data, true)?,
+        }),
+        "integer_cut" => Some(Evidence::Cut {
+            conclusion: conclusion(),
+            rows: rows(data, false)?,
         }),
         _ => None,
     }
@@ -139,10 +113,11 @@ impl Evidence {
         }
     }
 
-    pub fn conclusion(&self) -> Option<&str> {
+    /// The conclusion of an event that has one: its words, when given.
+    pub fn conclusion(&self) -> Option<Option<&str>> {
         match self {
             Evidence::Bound { conclusion, .. } | Evidence::Cut { conclusion, .. } => {
-                Some(conclusion)
+                Some(conclusion.as_deref())
             }
             _ => None,
         }
@@ -156,4 +131,64 @@ impl Evidence {
             Evidence::Rewrite { .. } => &[],
         }
     }
+}
+
+/// A proposed `arith` line as the step it is.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Working {
+    pub name: String,
+    pub statement: String,
+    pub by: By,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum By {
+    /// Earlier facts added up, each with its multiplier.
+    Sum(Vec<(String, String)>),
+    /// An earlier fact divided by a whole number, and rounded.
+    Round { of: String, divisor: String },
+}
+
+/// The line `arith name: statement by lin n a, n b` or `… by round a n`,
+/// as proposed; nothing for a line of any other shape.
+pub fn working(line: &str) -> Option<Working> {
+    let (name, rest) = line.trim().strip_prefix("arith ")?.split_once(": ")?;
+    let (statement, by) = rest.rsplit_once(" by ")?;
+    let (rule, given) = by.split_once(' ')?;
+    let pair = |words: &str| {
+        let (first, second) = words.trim().split_once(' ')?;
+        let whole = !first.contains(' ') && !second.contains(' ');
+        whole.then(|| (first.to_owned(), second.to_owned()))
+    };
+    let by = match rule {
+        "lin" => By::Sum(given.split(", ").map(pair).collect::<Option<_>>()?),
+        "round" => {
+            let (of, divisor) = pair(given)?;
+            By::Round { of, divisor }
+        }
+        _ => return None,
+    };
+    Some(Working {
+        name: name.to_owned(),
+        statement: statement.to_owned(),
+        by,
+    })
+}
+
+/// The proposed lines that add facts up and then divide and round the sum:
+/// the sum, then the rounding of it. Nothing unless the lines have exactly
+/// one rounding and it is of a sum among them.
+pub fn rounding(lines: &[String]) -> Option<(Working, Working)> {
+    let read: Vec<Working> = lines.iter().filter_map(|line| working(line)).collect();
+    let mut rounds = read
+        .iter()
+        .filter(|line| matches!(line.by, By::Round { .. }));
+    let (round, None) = (rounds.next()?, rounds.next()) else {
+        return None;
+    };
+    let By::Round { of, .. } = &round.by else {
+        return None;
+    };
+    let sum = read.iter().find(|line| &line.name == of)?;
+    matches!(sum.by, By::Sum(_)).then(|| (sum.clone(), round.clone()))
 }

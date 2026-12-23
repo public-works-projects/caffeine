@@ -7,13 +7,17 @@ use gpui_kit::{component::ActiveTheme, prelude::*, *};
 
 use crate::{
     document::Document,
-    evidence::{self, Evidence, Row},
+    evidence::{self, By, Evidence, Row, Working},
     icons::{self, Kind},
     suggestion::Case,
 };
 
-/// Said of a tie the reply found by comparing afterwards.
-const NORMALIZED: &str = "matched after normalizing: for inspection only";
+/// Said before a tie the reply found by comparing afterwards.
+const NORMALIZED: &str = "matches, once both are normalized,";
+/// Said before a tie to an equality one of whose sides the row is.
+const EQUALITY_SIDE: &str = "matches one side of the equality";
+/// In place of words the reply does not give.
+const UNAVAILABLE: &str = "unavailable";
 /// Said on the event the proposed lines were made from.
 const PROPOSED: &str = "the proposed lines were made from this";
 /// The width kept for a row's number, and for the words before a part.
@@ -45,10 +49,57 @@ fn tie(
         .child(reason)
 }
 
+/// The proposed lines that add facts up, divide and round, in words: the
+/// multipliers and the divisor are the language's, from its own lines, and
+/// are not said of Z3. Nothing when the lines are not of that shape.
+fn reconstruction(case: &Case, accepted: bool, window: &Window, cx: &App) -> Option<Div> {
+    let (sum, round) = evidence::rounding(&case.lines)?;
+    let (By::Sum(parts), By::Round { divisor, .. }) = (&sum.by, &round.by) else {
+        return None;
+    };
+    let theme = cx.theme();
+    let (dim, mono) = (theme.muted_foreground, theme.mono_font_family.clone());
+    let parts: Vec<String> = (parts.iter())
+        .map(|(number, fact)| format!("{number} × {fact}"))
+        .collect();
+    let step = |how: String, line: &Working| {
+        (div().flex().flex_wrap().gap_x_2().pl_4())
+            .child(div().text_color(dim).child(how))
+            .child(div().child("→"))
+            .child(
+                div()
+                    .font_family(mono.clone())
+                    .child(line.statement.clone()),
+            )
+            .child(div().text_color(dim).child(format!("({})", line.name)))
+    };
+    let title = match accepted {
+        true => "Caffeine's reconstruction (checked)",
+        false => "Caffeine's reconstruction",
+    };
+    Some(
+        (div().flex().flex_col().pl_4().pt_1())
+            .child(
+                (div().flex().gap_x_2())
+                    .child(icons::icon("rebuilt", Kind::ByCaffeine, window))
+                    .child(title),
+            )
+            .child(step(
+                format!(
+                    "add the supporting facts with these multipliers: {}",
+                    parts.join(", ")
+                ),
+                &sum,
+            ))
+            .child(step(format!("divide by {divisor} and round"), &round)),
+    )
+}
+
 /// Every arithmetic event of the page, in order.
 pub fn block(
     case: &Case,
     at: usize,
+    accepted: bool,
     document: &Entity<Document>,
     window: &Window,
     cx: &App,
@@ -57,7 +108,11 @@ pub fn block(
     let proposed = (case.arithmetic_origin.as_ref()).and_then(|origin| origin.event);
     let theme = cx.theme();
     let (dim, mono) = (theme.muted_foreground, theme.mono_font_family.clone());
-    let fact = |text: &str| div().font_family(mono.clone()).child(text.to_owned());
+    // Words the reply does not give are said to be unavailable.
+    let fact = |text: Option<&str>| match text {
+        Some(text) => div().font_family(mono.clone()).child(text.to_owned()),
+        None => div().text_color(dim).child(UNAVAILABLE),
+    };
     let lead = |words: &str| {
         div()
             .w(LEAD)
@@ -67,7 +122,7 @@ pub fn block(
     };
     let blocks = events.filter_map(|event| {
         let sentence = case.observations.get(event.index)?;
-        let read = evidence::read(sentence, &event.data);
+        let read = evidence::read(&event.data);
         let heading = (div().flex().flex_wrap().gap_x_2())
             .child(icons::icon("by", Kind::BySolver, window))
             .child(format!("event {}", event.index + 1))
@@ -85,14 +140,17 @@ pub fn block(
         let row = |(place, row): (usize, &Row)| {
             let id = (at, event.index, place + 1);
             let tied = row.assertion.map(|assertion| {
+                // How the reply matched the row to the assertion: an aid
+                // to the reader, not what Z3 used.
                 let note = match row.binding.as_deref() {
                     Some("normalized") => Some(NORMALIZED.to_owned()),
-                    Some(other) => Some(other.to_owned()),
+                    Some("equality_side") => Some(EQUALITY_SIDE.to_owned()),
+                    Some(other) => Some(format!("matches ({other})")),
                     None => None,
                 };
                 (div().flex().flex_wrap().gap_x_2())
-                    .child(tie(id, (case, at), assertion, document, cx))
                     .children(note.map(|note| div().text_color(dim).child(note)))
+                    .child(tie(id, (case, at), assertion, document, cx))
             });
             let number = row.coefficient.as_ref().map(|number| {
                 (div().w(LEAD).flex_none().text_right())
@@ -101,7 +159,7 @@ pub fn block(
             });
             (div().flex().flex_wrap().gap_x_2().pl_4())
                 .child(number.unwrap_or_else(|| lead("")))
-                .child(fact(&row.text))
+                .child(fact(row.text.as_deref()))
                 .children(tied)
         };
         let body = match &read {
@@ -117,13 +175,13 @@ pub fn block(
                     .child(
                         (div().flex().flex_wrap().gap_x_2())
                             .child(lead("before"))
-                            .child(fact(before))
+                            .child(fact(before.as_deref()))
                             .children(tied),
                     )
                     .child(
                         (div().flex().flex_wrap().gap_x_2())
                             .child(lead("after"))
-                            .child(fact(after)),
+                            .child(fact(after.as_deref())),
                     )
             }
             _ => {
@@ -138,7 +196,16 @@ pub fn block(
                     .children(conclusion)
             }
         };
-        Some(div().flex().flex_col().child(heading).child(body))
+        // Beside a cut the lines were made from: what the language itself
+        // checked, with the numbers the solver's report does not carry.
+        let rebuilt = matches!(read, Evidence::Cut { .. }) && proposed == Some(event.index);
+        let rebuilt = rebuilt.then(|| reconstruction(case, accepted, window, cx));
+        Some(
+            (div().flex().flex_col())
+                .child(heading)
+                .child(body)
+                .children(rebuilt.flatten()),
+        )
     });
     let blocks: Vec<Div> = blocks.collect();
     (!blocks.is_empty()).then(|| {

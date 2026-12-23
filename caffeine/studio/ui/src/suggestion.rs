@@ -60,6 +60,9 @@ pub struct Case {
     /// Where each assertion of the query comes from, in order.
     #[serde(default)]
     pub origins: Vec<String>,
+    /// Where in the submitted text each of them is, when it is there.
+    #[serde(default)]
+    pub origin_spans: Vec<Option<Span>>,
     /// Why each declaration of the query is there, in the text's order.
     #[serde(default)]
     pub declaration_origins: Vec<String>,

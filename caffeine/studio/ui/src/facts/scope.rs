@@ -156,6 +156,13 @@ impl FactsEditor {
             )
         });
         let facts: Vec<_> = facts.collect();
+        let variables = scope.bindings.iter().enumerate().map(|(at, binding)| {
+            (self.row(("variable", at), binding.span, cx))
+                .font_family(mono.clone())
+                .child(format!("{}:", binding.name))
+                .child(div().text_color(dim).child(binding.sort.clone()))
+        });
+        let variables: Vec<_> = variables.collect();
         let goals = scope.goals.iter().enumerate().map(|(at, goal)| {
             let which = goal.check_index.map(|index| format!("check {}", index + 1));
             let arm = goal.arm.as_ref().map(|arm| format!("arm {arm}"));
@@ -178,6 +185,11 @@ impl FactsEditor {
         });
         let allows: Vec<_> = allows.collect();
         vec![
+            self.section(
+                format!("Variables here ({})", variables.len()),
+                variables,
+                cx,
+            ),
             self.section(format!("Facts in scope ({})", facts.len()), facts, cx),
             self.section(format!("Outstanding goals ({})", goals.len()), goals, cx),
             self.section(

@@ -107,10 +107,9 @@ fn events(case: &Case, list: &[(usize, &str, &String)]) -> Vec<Row> {
 /// to none. The terms are left to the event's own sentence: no origin is
 /// claimed for a row the reply gives none for.
 fn details(case: &Case, event: &TypedEvent) -> Vec<String> {
-    let sentence = case.observations.get(event.index);
-    let read = sentence
+    let read = Some(&event.data)
         .filter(|_| event.kind == "arithmetic")
-        .and_then(|sentence| evidence::read(sentence, &event.data));
+        .and_then(evidence::read);
     let Some(read) = read else {
         return Vec::new();
     };
@@ -128,8 +127,9 @@ fn details(case: &Case, event: &TypedEvent) -> Vec<String> {
         // A normalized binding is a match the reply found afterwards, not a
         // record of which assertion Z3 used.
         let tie = match row.binding.as_deref() {
-            Some("normalized") => format!("matches {reason} (for inspection only)"),
-            Some(other) => format!("{reason} ({other})"),
+            Some("normalized") => format!("matches {reason}, once both are normalized"),
+            Some("equality_side") => format!("matches one side of the equality {reason}"),
+            Some(other) => format!("matches {reason} ({other})"),
             None => reason,
         };
         Some(match &row.coefficient {

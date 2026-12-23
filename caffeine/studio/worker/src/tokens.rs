@@ -14,18 +14,29 @@ use serde_json::{Value, json};
 
 type Names = HashMap<String, &'static str>;
 
+/// Words whose spelling the language has yet to settle.
+const UNSETTLED: [&str; 2] = ["div", "mod"];
+
 /// `{"unit": "scalar", "tokens": [{"line", "start", "length", "kind"}]}`,
 /// zero-based, in source order.
 pub fn tokens_json(source: &str) -> String {
     let document = caffeine_front::parser::parse(source).ok();
     let names = document.as_ref().map(names);
-    let contextual =
-        |start| (document.as_ref()).is_some_and(|document| document.contextual_keyword(start));
+    let parsed = |asks: fn(&Document, usize) -> bool, start| {
+        (document.as_ref()).is_some_and(|document| asks(document, start))
+    };
     let tokens: Vec<Value> = tokenize(source)
         .into_iter()
         .filter_map(|lexeme| {
             let kind = match lexeme.kind {
-                _ if contextual(lexeme.start) => "keyword",
+                // The words of integer division are being respelled and are
+                // not coloured as the parser takes them at present.
+                _ if !UNSETTLED.contains(&lexeme.text)
+                    && parsed(Document::contextual_keyword, lexeme.start) =>
+                {
+                    "keyword"
+                }
+                LexemeKind::Name if parsed(Document::builtin_sort, lexeme.start) => "sort",
                 LexemeKind::Comment => "comment",
                 LexemeKind::Number => "number",
                 LexemeKind::Attribute => "string",
@@ -48,7 +59,6 @@ pub fn tokens_json(source: &str) -> String {
 fn word_kind(word: &str, names: Option<&Names>) -> Option<&'static str> {
     match word {
         "true" | "false" => Some("boolean"),
-        "Int" | "Bool" => Some("sort"),
         word if reserved(word) => Some("keyword"),
         word => names?.get(word).copied(),
     }
@@ -147,6 +157,17 @@ mod tests {
         assert_eq!(kind_at(rose, "A] = Nil").as_deref(), Some("sort"));
         assert_eq!(kind_at(rose, "Tree]").as_deref(), Some("sort"));
         assert_eq!(kind_at(rose, "Nil[Tree]").as_deref(), Some("constructor"));
+    }
+
+    /// The words of integer division are left as the names they are
+    /// elsewhere until the language settles how they are spelled.
+    #[test]
+    fn the_words_of_integer_division_are_not_coloured() {
+        let text = include_str!("../../../examples/euclidean.caf");
+        assert!(text.contains(" div ") && text.contains(" mod "));
+        for word in [" div ", " mod "] {
+            assert_eq!(kind_at(text, word.trim_start()), None, "{word}");
+        }
     }
 
     fn kinds(source: &str) -> Vec<(u64, u64, u64, String)> {

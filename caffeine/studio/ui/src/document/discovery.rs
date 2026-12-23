@@ -52,7 +52,12 @@ impl Document {
     /// assertions of its query, zero-based.
     pub fn point_assertion(&mut self, index: usize, assertion: usize, cx: &mut Context<Self>) {
         self.choose_case(index, cx);
-        self.mark_assertion(assertion, cx);
+        let Discovery::Answered(reply) = &self.discovery else {
+            return;
+        };
+        let spans = reply.cases.get(index).map(|case| &case.origin_spans);
+        let span = spans.and_then(|spans| spans.get(assertion).copied().flatten());
+        self.mark_assertion(assertion, span, cx);
     }
 
     /// Whether what the solver's views show is the inspection example and

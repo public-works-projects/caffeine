@@ -92,6 +92,8 @@ fn own_split<'a>(case: &Case, trace: &'a Trace) -> Option<Option<&'a Step>> {
 
 fn case_block(
     (case, at): (&Case, usize),
+    // Replay accepted the proposal the page's lines are part of.
+    accepted: bool,
     trace: Option<&Trace>,
     document: &Entity<Document>,
     window: &Window,
@@ -168,7 +170,7 @@ fn case_block(
             .children(by.map(|by| icons::icon("origin", by, window)))
             .child(came_from(origin))
     });
-    let evidence = arithmetic::block(case, at, document, window, cx);
+    let evidence = arithmetic::block(case, at, accepted, document, window, cx);
     let notes = case.notes.iter().map(|note| div().child(note.clone()));
     div()
         .flex()
@@ -311,6 +313,9 @@ impl Render for SuggestionsEditor {
         }
         let focus = document.focus();
         let chosen = document.chosen().1;
+        let accepted = observed
+            .as_ref()
+            .is_some_and(|observed| observed.reply.proposal.is_some());
         let trace = observed
             .as_ref()
             .and_then(|observed| observed.reply.trace.as_ref());
@@ -321,7 +326,7 @@ impl Render for SuggestionsEditor {
                     Some(chosen) => Some(chosen.is(case)),
                     None => focus.map(|focus| focus.holds(&case.theorem, Some(&case.name))),
                 };
-                let block = case_block((case, at), trace, &self.document, window, cx);
+                let block = case_block((case, at), accepted, trace, &self.document, window, cx);
                 cases::marked(block, held, cx)
             })
             .collect();

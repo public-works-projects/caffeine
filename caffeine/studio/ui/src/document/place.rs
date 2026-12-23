@@ -136,8 +136,18 @@ impl Document {
     }
 
     /// Point at an assertion of the page chosen with it.
-    pub(super) fn mark_assertion(&mut self, assertion: usize, cx: &mut Context<Self>) {
+    /// Its place in the text, when it has one, is pointed out in place of
+    /// the page's.
+    pub(super) fn mark_assertion(
+        &mut self,
+        assertion: usize,
+        span: Option<Span>,
+        cx: &mut Context<Self>,
+    ) {
         self.place.assertion = Some(assertion);
+        if span.is_some() {
+            self.place.pinned = span;
+        }
         cx.notify();
     }
 
