@@ -69,25 +69,30 @@ impl Reply {
     /// group in the order given; no group is empty. Only the names given
     /// are grouped: the map says how each was written, not what is assumed.
     pub fn by_form<'a>(&self, names: &'a [String]) -> Vec<(Form, Vec<&'a str>)> {
-        let form = |name: &str| {
-            let said = self.postulate_forms.as_ref()?.get(name)?;
-            match said.as_str() {
-                "inline" => Some(Form::Inline),
-                "separate" => Some(Form::Separate),
-                _ => None,
-            }
-        };
-        let mut groups: Vec<(Form, Vec<&str>)> = Vec::new();
-        for name in names {
-            let form = form(name).unwrap_or(Form::Untold);
-            match groups.iter_mut().find(|group| group.0 == form) {
-                Some(group) => group.1.push(name),
-                None => groups.push((form, vec![name])),
-            }
-        }
-        groups.sort_by_key(|group| group.0);
-        groups
+        by_form(self.postulate_forms.as_ref(), names)
     }
+}
+
+/// The same for the map of any reply: each checker sends its own.
+pub fn by_form<'a>(
+    forms: Option<&HashMap<String, String>>,
+    names: &'a [String],
+) -> Vec<(Form, Vec<&'a str>)> {
+    let form = |name: &str| match forms?.get(name)?.as_str() {
+        "inline" => Some(Form::Inline),
+        "separate" => Some(Form::Separate),
+        _ => None,
+    };
+    let mut groups: Vec<(Form, Vec<&str>)> = Vec::new();
+    for name in names {
+        let form = form(name).unwrap_or(Form::Untold);
+        match groups.iter_mut().find(|group| group.0 == form) {
+            Some(group) => group.1.push(name),
+            None => groups.push((form, vec![name])),
+        }
+    }
+    groups.sort_by_key(|group| group.0);
+    groups
 }
 
 #[derive(Clone, Debug, Deserialize)]

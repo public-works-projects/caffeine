@@ -70,6 +70,10 @@ impl Document {
     /// of the text, which is left as it is. Its reply is shown until the text
     /// is next put to the solver.
     pub fn inspect_specialization(&mut self, cx: &mut Context<Self>) {
+        // The solver's views show nothing while Steps is the checker.
+        if self.steps() {
+            return;
+        }
         self.forget_discovery();
         self.outdated = None;
         self.inspection = true;

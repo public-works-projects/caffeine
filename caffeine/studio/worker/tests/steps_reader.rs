@@ -1,0 +1,152 @@
+//! The interface's reader of the Steps checker's reply, built here because
+//! the interface itself builds only for the browser. The reader is the
+//! interface's own file, and the checker's own replies are put to it.
+
+#[allow(dead_code)]
+#[path = "../../ui/src/focus.rs"]
+mod focus;
+
+#[allow(dead_code)]
+#[path = "../../ui/src/reply.rs"]
+mod reply;
+
+#[allow(dead_code)]
+#[path = "../../ui/src/steps.rs"]
+mod steps;
+
+use focus::Span;
+use reply::Form;
+use steps::{Reply, Status};
+
+const TWICE: &str = include_str!("../../../examples/steps/twice.caf");
+const FIRST: &str = "    P(f(a)) by step(a)\n";
+const SECOND: &str = "    P(f(f(a))) by step(f(a))\n";
+
+fn read(source: &str, offset: usize) -> Reply {
+    Reply::parse(&caffeine_steps::check_source(source, offset)).unwrap()
+}
+
+/// The reply with the cursor at the end of the first occurrence of `line`.
+fn after(source: &str, line: &str) -> Reply {
+    read(source, source.find(line).unwrap() + line.len())
+}
+
+fn text(source: &str, span: Span) -> &str {
+    &source[span.start..span.end]
+}
+
+/// A line sees the facts coming into it, and its own at its end.
+#[test]
+fn the_facts_grow_line_by_line() {
+    let lines = [
+        "assume P(a)",
+        "P(f(a)) by step(a)",
+        "P(f(f(a))) by step(f(a))",
+        "close",
+    ];
+    for (count, line) in lines.iter().enumerate() {
+        let inside = read(TWICE, TWICE.find(line).unwrap() + 1);
+        let scope = inside.scope.unwrap();
+        assert_eq!(scope.facts.len(), count, "inside `{line}`");
+        // Until the premise is assumed the whole statement is the goal.
+        let goal = ["P(a) implies P(f(f(a)))", "P(f(f(a)))"][count.min(1)];
+        assert_eq!(scope.goal.as_deref(), Some(goal), "inside `{line}`");
+        assert_eq!(scope.spec, "twice");
+        assert_eq!(scope.parameters[0].written(), "a: A");
+    }
+    let scope = after(TWICE, "by step(f(a))").scope.unwrap();
+    let formulas: Vec<&str> = scope
+        .facts
+        .iter()
+        .map(|fact| fact.formula.as_str())
+        .collect();
+    assert_eq!(formulas, ["P(a)", "P(f(a))", "P(f(f(a)))"]);
+    let reasons: Vec<&str> = scope
+        .facts
+        .iter()
+        .map(|fact| fact.reason.as_str())
+        .collect();
+    assert_eq!(reasons, ["assume", "step(a)", "step(f(a))"]);
+    assert!(scope.facts[0].assumed() && scope.facts[0].inputs.is_empty());
+    // An application leads first to its premise, then to the rule.
+    let last = &scope.facts[2];
+    assert_eq!(text(TWICE, last.span), "P(f(f(a))) by step(f(a))");
+    assert_eq!(text(TWICE, last.inputs[0]), "P(f(a)) by step(a)");
+    assert!(text(TWICE, last.inputs[1]).starts_with("postulate spec step"));
+    // Once `close` is accepted nothing is outstanding.
+    let closed = after(TWICE, "    close").scope.unwrap();
+    assert_eq!(closed.goal, None);
+}
+
+#[test]
+fn a_checked_text_lists_its_proofs_and_what_they_assume() {
+    let reply = read(TWICE, 0);
+    assert_eq!(reply.status(), Status::Checked);
+    assert!(reply.error.is_none() && reply.scope.is_none());
+    let spec = &reply.specs[0];
+    assert_eq!(spec.heading(), "twice(a: A)");
+    assert_eq!(spec.statement, "P(a) implies P(f(f(a)))");
+    assert_eq!(
+        reply.by_form(&spec.postulates),
+        [(Form::Inline, vec!["step"])]
+    );
+    assert_eq!(
+        reply.by_form(&reply.postulates),
+        [(Form::Inline, vec!["step"])]
+    );
+    let whole = "postulate spec step(x: A) { P(x) implies P(f(x)) }\n";
+    let apart = "spec step(x: A) { P(x) implies P(f(x)) }\npostulate step\n";
+    let apart = TWICE.replace(whole, apart);
+    let reply = read(&apart, 0);
+    assert_eq!(
+        reply.by_form(&reply.postulates),
+        [(Form::Separate, vec!["step"])],
+        "{reply:?}"
+    );
+}
+
+/// The three ways the trial breaks the proof, and what is said where.
+#[test]
+fn a_broken_proof_says_what_is_wrong_and_where() {
+    let missing = TWICE.replace(FIRST, "");
+    let reply = read(&missing, 0);
+    let error = reply.error.clone().unwrap();
+    assert_eq!(error.message, "step(f(a)) needs P(f(a))");
+    assert!(SECOND.contains(text(&missing, error.span)), "{error:?}");
+    assert!(reply.status() == Status::Open && reply.specs.is_empty());
+    // The facts before the failed line stay, and it adds none.
+    let scope = after(&missing, "    close").scope.unwrap();
+    assert_eq!(scope.facts.len(), 1);
+
+    let wrong = TWICE.replace(FIRST, "    P(a) by step(a)\n");
+    let error = read(&wrong, 0).error.unwrap();
+    assert_eq!(error.message, "step(a) concludes P(f(a)), not P(a)");
+    assert!(
+        "P(a) by step(a)".contains(text(&wrong, error.span)),
+        "{error:?}"
+    );
+
+    let short = TWICE.replace(SECOND, "");
+    let reply = read(&short, 0);
+    let error = reply.error.clone().unwrap();
+    assert_eq!(error.message, "Still need P(f(f(a))) before close");
+    assert_eq!(text(&short, error.span), "close");
+}
+
+#[test]
+fn what_steps_does_not_read_is_not_a_rejection() {
+    let old = include_str!("../../../examples/twice.caf");
+    let reply = read(old, 0);
+    assert_eq!(reply.status(), Status::Unsupported);
+    assert_eq!(
+        Status::Unsupported.headline(),
+        "Steps does not support this yet"
+    );
+}
+
+#[test]
+fn a_reply_of_another_checker_is_not_read_as_steps() {
+    let other = r#"{"checker":"default","checked":true,"status":"checked","error":null}"#;
+    assert!(Reply::parse(other).is_err());
+    assert!(Reply::parse(r#"{"checked":true,"status":"checked"}"#).is_err());
+}

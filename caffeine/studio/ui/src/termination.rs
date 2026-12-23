@@ -197,7 +197,18 @@ impl TerminationEditor {
 }
 
 impl Render for TerminationEditor {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Nothing of the other checker's is shown while Steps is chosen.
+        if self.document.read(cx).steps() {
+            return cases::beside_steps(&self.focus, cases::NO_MEASURES, cx);
+        }
+        self.usual(window, cx).into_any_element()
+    }
+}
+
+impl TerminationEditor {
+    /// The view while the default checker is the one chosen.
+    fn usual(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let notes = self.standing(cx);
         let stale = !self.current(cx);
         let mut body =

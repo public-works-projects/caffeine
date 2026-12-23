@@ -6,7 +6,10 @@ use std::{rc::Rc, sync::Arc, time::Duration};
 
 use gpui_kit::{
     base::dock::{DockArea, DockEvent, DockLayout, DockPlacement, PanelInfo, register_panel},
-    component::ActiveTheme,
+    component::{
+        ActiveTheme, Selectable, Sizable,
+        button::{Button, ButtonVariants},
+    },
     prelude::*,
     *,
 };
@@ -16,7 +19,7 @@ use web_sys::console;
 use crate::{
     answer::AnswerEditor,
     area::{Area, AreaEnv, HEADER_HEIGHT},
-    document::Document,
+    document::{Checker, Document},
     editor::{Editor as _, EditorCtx, EditorTypes},
     facts::FactsEditor,
     module::{CHECKER, Module},
@@ -96,7 +99,11 @@ impl Workspace {
                 let _ = this.update(cx, |this, cx| this.save_soon(cx));
             });
         });
-        let _document = cx.observe(&document, |this, _, cx| this.keep_soon(cx));
+        let _document = cx.observe(&document, |this, _, cx| {
+            this.keep_soon(cx);
+            // The strip says which checker reads the text.
+            cx.notify();
+        });
         let ctx = EditorCtx {
             document,
             checker,
@@ -248,6 +255,37 @@ impl Workspace {
         }
     }
 
+    /// The choice of checker. It is here, over every area, because it is
+    /// about the whole text and every area shows what the chosen one says:
+    /// whatever is open, the strip tells whose answers are on screen.
+    fn checker(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let current = self.env.ctx.document.read(cx).checker();
+        let choices = Checker::ALL.into_iter().enumerate().map(|(at, which)| {
+            let document = self.env.ctx.document.clone();
+            Button::new(("checker", at))
+                .xsmall()
+                .ghost()
+                .compact()
+                .label(which.label())
+                .selected(which == current)
+                .on_click(move |_, _, cx| {
+                    document.update(cx, |document, cx| document.set_checker(which, cx));
+                })
+        });
+        div()
+            .id("checker")
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_x_1()
+            .child(
+                div()
+                    .text_color(cx.theme().muted_foreground)
+                    .child("Checker"),
+            )
+            .children(choices)
+    }
+
     fn strip(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         div()
             .flex()
@@ -261,6 +299,7 @@ impl Workspace {
             .border_color(cx.theme().border)
             .gap_3()
             .child("Caffeine studio")
+            .child(self.checker(cx))
             .children(
                 (self.notice).map(|notice| div().text_color(cx.theme().warning).child(notice)),
             )

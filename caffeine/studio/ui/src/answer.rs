@@ -1,6 +1,10 @@
 //! The answer editor: the checker's verdict on the document and nothing
 //! else. It is compact, for it usually lives in a short area.
 
+mod steps;
+
+pub use steps::waiting as steps_waiting;
+
 use gpui_kit::{
     component::{ActiveTheme, scroll::ScrollableElement},
     prelude::*,
@@ -10,8 +14,8 @@ use serde_json::Value;
 
 use crate::{
     cases::{self, Notes, Tone},
-    document::{CheckState, Document},
-    editor::{Editor, EditorCtx},
+    document::{CheckState, Checker, Document},
+    editor::{Control, Editor, EditorCtx},
     icons::{self, Kind},
     reply::{Diagnostic, Form, Reply, Spec},
 };
@@ -36,6 +40,23 @@ impl Editor for AnswerEditor {
 
     fn title(&self, cx: &App) -> SharedString {
         self.document.read(cx).title()
+    }
+
+    /// Whose answer this is, and the choice of it, beside the verdict.
+    fn controls(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Vec<Control> {
+        let current = self.document.read(cx).checker();
+        let document = self.document.clone();
+        vec![Control {
+            name: "Checker",
+            options: (Checker::ALL.iter().map(|which| which.label().into())).collect(),
+            current: Checker::ALL.iter().position(|which| *which == current),
+            menu: false,
+            pick: std::rc::Rc::new(move |index, _, cx| {
+                document.update(cx, |document, cx| {
+                    document.set_checker(Checker::ALL[index], cx);
+                });
+            }),
+        }]
     }
 }
 
@@ -183,7 +204,17 @@ impl AnswerEditor {
 }
 
 impl Render for AnswerEditor {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.document.read(cx).steps() {
+            return self.stepped(cx);
+        }
+        self.usual(window, cx).into_any_element()
+    }
+}
+
+impl AnswerEditor {
+    /// The answer of the default checker.
+    fn usual(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let error =
             (self.document.read(cx).answered()).and_then(|answered| answered.reply.error.clone());
         let arms = error.and_then(|error| self.arms(&error, cx));

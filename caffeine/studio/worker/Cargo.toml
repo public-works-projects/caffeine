@@ -17,6 +17,7 @@ path = "src/solver.rs"
 [dependencies]
 caffeine-front = { path = "../../front" }
 caffeine-kernel = { path = "../../kernel" }
+caffeine-steps = { path = "../../steps" }
 serde_json = "1"
 
 [dev-dependencies]

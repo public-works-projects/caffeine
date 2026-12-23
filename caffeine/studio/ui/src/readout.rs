@@ -25,7 +25,7 @@ impl Readout {
         let caffeine = cx.new(|cx| {
             let mut input = EditorState::new(window, cx).folding(false);
             if let Some(checker) = checker {
-                tokens::install(&mut input, checker, cx);
+                tokens::install(&mut input, checker, None, cx);
             }
             input
         });

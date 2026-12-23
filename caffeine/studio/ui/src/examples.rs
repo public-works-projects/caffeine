@@ -29,20 +29,23 @@ pub enum Topic {
     Arithmetic,
     Numbers,
     Data,
+    /// Written for the Steps checker, which such an example opens with.
+    Steps,
 }
 
 impl Topic {
-    pub const ALL: [(Topic, &str); 5] = [
+    pub const ALL: [(Topic, &str); 6] = [
         (Topic::Basics, "Basics"),
         (Topic::Recursion, "Recursion"),
         (Topic::Arithmetic, "Integer arithmetic"),
         (Topic::Numbers, "Reals and words"),
         (Topic::Data, "Sorts and data"),
+        (Topic::Steps, "Steps"),
     ];
 }
 
 /// Topic, name, file name and text, in the order of the menu.
-pub const ALL: [(Topic, &str, &str, &str); 40] = [
+pub const ALL: [(Topic, &str, &str, &str); 41] = [
     example!(Basics, "twice", "twice.caf"),
     example!(Basics, "twice (open)", "twice.open.caf"),
     example!(Recursion, "mutual", "mutual.caf"),
@@ -87,7 +90,14 @@ pub const ALL: [(Topic, &str, &str, &str); 40] = [
     example!(Numbers, "word (open)", "word.open.caf"),
     example!(Data, "sort parameters", "polymorphic.caf"),
     example!(Data, "rose tree", "rose.caf"),
+    example!(Steps, "twice", "steps/twice.caf"),
 ];
+
+/// Whether `file` is an example written for the Steps checker.
+pub fn for_steps(file: &str) -> bool {
+    let found = ALL.iter().find(|(_, _, name, _)| *name == file);
+    found.is_some_and(|(topic, _, _, _)| *topic == Topic::Steps)
+}
 
 /// The text of the example kept in `file`, as it is bundled.
 pub fn text(file: &str) -> Option<&'static str> {

@@ -6,8 +6,10 @@
 
 mod discovery;
 mod place;
+mod steps;
 
 pub use place::Standing;
+pub use steps::Checker;
 
 use std::{cell::Cell, mem, rc::Rc, time::Duration};
 
@@ -26,6 +28,9 @@ const MODIFIED: &str = "•";
 
 /// Typing pauses this long before the source is sent to the checker.
 const DEBOUNCE: Duration = Duration::from_millis(250);
+
+/// The cursor rests this long before the language is asked about it.
+const SETTLE: Duration = Duration::from_millis(60);
 
 /// What is known about the current text.
 pub enum CheckState {
@@ -77,7 +82,11 @@ pub struct Document {
     /// Counts changes of `source`, so a view can tell whether it is behind.
     revision: u64,
     state: CheckState,
-    checker: Option<Rc<Module>>,
+    /// The checker chosen for the text. The other one is never asked.
+    which: Checker,
+    stepping: steps::Stepping,
+    /// The worker both checkers run in.
+    module: Option<Rc<Module>>,
     /// The check in flight. Replacing it abandons the older request, so a
     /// stale reply never becomes the answer.
     _check: Option<Task<()>>,
@@ -113,7 +122,9 @@ impl Document {
             source: SharedString::new(source),
             revision: 0,
             state,
-            checker,
+            which: Checker::of(name),
+            stepping: steps::Stepping::default(),
+            module: checker,
             _check: None,
             answered_before: None,
             discovery: Discovery::Idle,
@@ -173,7 +184,15 @@ impl Document {
             cx.notify();
         }
         self.pristine = examples::text(name);
+        // A text of another name is read by the checker kept for that name,
+        // and by no other first.
+        let which = Checker::of(name);
+        let other = which != self.which;
+        self.which = which;
         self.set_source(source, cx);
+        if other {
+            self.restart(cx);
+        }
     }
 
     /// Replace the text. Setting the text it already has changes nothing and
@@ -190,7 +209,10 @@ impl Document {
 
     /// Show the answer as pending, then check the text as it stands after `delay`.
     fn check_after(&mut self, delay: Duration, cx: &mut Context<Self>) {
-        let Some(checker) = self.checker.clone() else {
+        if self.steps() {
+            return self.step_after(delay, cx);
+        }
+        let Some(checker) = self.module.clone() else {
             return;
         };
         if let CheckState::Answered(reply) = mem::replace(&mut self.state, CheckState::Pending) {
@@ -208,6 +230,10 @@ impl Document {
                 .await
                 .unwrap_or_else(|_| Err("the worker dropped the request".to_owned()));
             let _ = this.update(cx, |this, cx| {
+                // Another checker was chosen meanwhile: this is not its answer.
+                if this.steps() {
+                    return;
+                }
                 this.state = match outcome.and_then(|json| Reply::parse(&json)) {
                     Ok(reply) => {
                         this.answered_before = None;

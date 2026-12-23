@@ -107,7 +107,7 @@ impl FactsEditor {
         )
     }
 
-    fn section(&self, heading: String, rows: Vec<Stateful<Div>>, cx: &App) -> Div {
+    pub(super) fn section(&self, heading: String, rows: Vec<Stateful<Div>>, cx: &App) -> Div {
         let theme = cx.theme();
         div()
             .flex()

@@ -30,6 +30,10 @@ pub enum Ask {
     Tokens,
     Termination,
     Scope,
+    /// The Steps checker, about the text and one place in it.
+    Steps,
+    /// The tokens of a text the Steps checker is to read.
+    StepsTokens,
     Suggest,
     Specialization,
 }
@@ -41,6 +45,8 @@ impl Ask {
             Self::Tokens => "tokens",
             Self::Termination => "termination",
             Self::Scope => "scope",
+            Self::Steps => "steps",
+            Self::StepsTokens => "steps_tokens",
             Self::Suggest => "suggest",
             Self::Specialization => "specialization",
         }

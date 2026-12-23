@@ -4,6 +4,7 @@
 //! they are what it kept, not a counterexample to the source.
 
 mod scope;
+mod steps;
 
 use gpui_kit::{component::ActiveTheme, prelude::*, *};
 use serde_json::Value;
@@ -181,7 +182,17 @@ fn standing(document: &Document, notes: &mut Notes) {
 }
 
 impl Render for FactsEditor {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.document.read(cx).steps() {
+            return self.stepped(cx);
+        }
+        self.usual(window, cx).into_any_element()
+    }
+}
+
+impl FactsEditor {
+    /// The facts as the default checker's language reports them.
+    fn usual(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (scope, old) = {
             let document = self.document.read(cx);
             let scope = document.scope().cloned();

@@ -188,7 +188,18 @@ impl Focusable for QueryEditor {
 }
 
 impl Render for QueryEditor {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Nothing of the other checker's is shown while Steps is chosen.
+        if self.document.read(cx).steps() {
+            return cases::beside_steps(&self.focus, cases::NO_Z3, cx);
+        }
+        self.usual(window, cx).into_any_element()
+    }
+}
+
+impl QueryEditor {
+    /// The view while the default checker is the one chosen.
+    fn usual(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let document = self.document.read(cx);
         let observed = document.observed();
         let case = (observed.as_ref()).and_then(|observed| self.choice.pick(&observed.reply.cases));

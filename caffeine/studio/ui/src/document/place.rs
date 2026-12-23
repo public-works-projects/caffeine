@@ -3,20 +3,15 @@
 //! and the text have been still for a moment, and an answer for an older
 //! text or an older cursor is dropped.
 
-use std::time::Duration;
-
 use gpui_kit::{Context, EntityId, Task};
 use web_sys::console;
 
-use super::Document;
+use super::{Document, SETTLE};
 use crate::{
     cases::Choice,
     focus::{self, Answer, Focus, Point, Scope, Span},
     module::Ask,
 };
-
-/// The cursor rests this long before the language is asked about it.
-const SETTLE: Duration = Duration::from_millis(60);
 
 /// What the language last said of the cursor.
 #[derive(Default)]
@@ -45,6 +40,9 @@ pub(super) struct Place {
     /// and one it was asked to keep pointing at.
     hovered: Option<Span>,
     pinned: Option<Span>,
+    /// What the part pointed at was got from, to be pointed out with it.
+    hovered_with: Vec<Span>,
+    pinned_with: Vec<Span>,
     /// The page of the solver's reply chosen for every view of its cases,
     /// and how many times one was. It holds until the focus moves.
     chosen: (u64, Option<Choice>),
@@ -76,7 +74,11 @@ impl Document {
     }
 
     /// The part of the text as it stands where replay or reading stopped.
+    /// Under Steps, where its diagnostic is.
     pub fn stopped(&self) -> Option<Span> {
+        if self.steps() {
+            return self.step_error();
+        }
         let current = |(_, revision): &(Span, u64)| *revision == self.revision;
         self.place.stopped.filter(current).map(|(span, _)| span)
     }
@@ -93,6 +95,7 @@ impl Document {
     /// Told by the source editor `view` where its cursor is.
     pub fn set_cursor(&mut self, view: EntityId, offset: usize, cx: &mut Context<Self>) {
         if self.place.cursor != offset && self.place.pinned.take().is_some() {
+            self.place.pinned_with.clear();
             cx.notify();
         }
         self.place.view = Some(view);
@@ -107,19 +110,60 @@ impl Document {
         self.place.hovered.or(self.place.pinned)
     }
 
+    /// The parts of the text that what is pointed at was got from, which
+    /// the source editors point out more faintly beside it.
+    pub fn pointed_with(&self) -> &[Span] {
+        match self.place.hovered {
+            Some(_) => &self.place.hovered_with,
+            None => &self.place.pinned_with,
+        }
+    }
+
     /// Point `span` out while the pointer is over what it belongs to.
     pub fn hover(&mut self, span: Option<Span>, cx: &mut Context<Self>) {
-        if self.place.hovered != span {
+        self.hover_with(span, &[], cx);
+    }
+
+    /// The same, with what the part was got from.
+    pub fn hover_with(&mut self, span: Option<Span>, with: &[Span], cx: &mut Context<Self>) {
+        if self.place.hovered != span || self.place.hovered_with != with {
             self.place.hovered = span;
+            self.place.hovered_with = with.to_vec();
             cx.notify();
         }
     }
 
     /// Keep `span` pointed out until the cursor moves; again to let go.
     pub fn pin(&mut self, span: Span, cx: &mut Context<Self>) {
+        self.pin_with(span, &[], cx);
+    }
+
+    /// The same, with what the part was got from.
+    pub fn pin_with(&mut self, span: Span, with: &[Span], cx: &mut Context<Self>) {
         let pinned = Some(span).filter(|_| self.place.pinned != Some(span));
+        self.place.pinned_with = pinned.map(|_| with.to_vec()).unwrap_or_default();
         self.place.pinned = pinned;
         cx.notify();
+    }
+
+    /// The cursor of the source editor in use, at a place Steps can be
+    /// asked about: within the text and between two characters.
+    pub(super) fn cursor(&self) -> usize {
+        let mut cursor = self.place.cursor.min(self.source.len());
+        while !self.source.is_char_boundary(cursor) {
+            cursor -= 1;
+        }
+        cursor
+    }
+
+    /// Forget what either checker said of the cursor and what the views
+    /// pointed at; where the cursor is, and in which view, stays.
+    pub(super) fn forget_place(&mut self) {
+        let place = &mut self.place;
+        (place.standing, place.scope, place.stopped) = (Standing::Unasked, None, None);
+        (place.hovered, place.pinned) = (None, None);
+        (place.hovered_with, place.pinned_with) = (Vec::new(), Vec::new());
+        (place.chosen.1, place.assertion, place._scope) = (None, None, None);
     }
 
     /// The page chosen for every view of the solver's cases, and the
@@ -186,12 +230,17 @@ impl Document {
     /// The text changed: what was pointed out is no longer a place in it.
     pub(super) fn relocate(&mut self, cx: &mut Context<Self>) {
         (self.place.hovered, self.place.pinned) = (None, None);
+        self.place.hovered_with.clear();
+        self.place.pinned_with.clear();
         self.locate(cx);
     }
 
     /// Ask the language about the cursor once it and the text are still.
-    fn locate(&mut self, cx: &mut Context<Self>) {
-        let Some(checker) = self.checker.clone() else {
+    pub(super) fn locate(&mut self, cx: &mut Context<Self>) {
+        if self.steps() {
+            return self.step_here(cx);
+        }
+        let Some(checker) = self.module.clone() else {
             return;
         };
         self.place._scope = Some(cx.spawn(async move |this, cx| {
@@ -208,7 +257,8 @@ impl Document {
             };
             let _ = this.update(cx, |this, cx| {
                 // Asked for this text and this cursor, or it is dropped.
-                if this.revision == revision && this.place.cursor == offset {
+                let same = this.revision == revision && this.place.cursor == offset;
+                if same && !this.steps() {
                     this.place_at(focus::read(&json), revision, cx);
                 }
             });
