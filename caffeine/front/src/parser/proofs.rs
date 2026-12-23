@@ -1,8 +1,11 @@
-use caffeine_kernel::syntax::{Case, DeclKind, Error, Expr, Param, Proof, ProofKind, ProofLine};
+use caffeine_kernel::syntax::{
+    Applied, Case, DeclKind, Error, Expr, Param, Proof, ProofKind, ProofLine,
+};
 use std::collections::BTreeSet;
 
 use super::{
     Kind, Parser, Token,
+    datatypes::Datatype,
     edits::indent_before,
     offers::{SearchHistory, SharedOffers},
     spans::ScopeSpans,
@@ -162,6 +165,9 @@ impl Parser<'_> {
         let mut names = BTreeSet::from([theorem.to_owned()]);
         for decl in &self.document.decls {
             names.insert(decl.name.clone());
+            if decl.name == theorem {
+                names.extend(decl.sort_params.iter().cloned());
+            }
             if let DeclKind::Data(constructors) = &decl.kind {
                 names.extend(constructors.iter().map(|item| item.name.clone()));
             }
@@ -180,6 +186,9 @@ impl Parser<'_> {
     ) -> Result<(Case, ScopeSpans), Error> {
         let start = self.current();
         let constructor = self.name("a constructor name")?;
+        if self.at_sort_tuple(start.indent) {
+            return Err(self.pos().error("write a bare constructor name in an arm; its sort comes from the matched parameter"));
+        }
         let fields = if self.continuing(start.indent) && self.at(Kind::Symbol("(")) {
             self.arguments(|p| p.name("a field name"))?
         } else {
@@ -235,13 +244,9 @@ impl Parser<'_> {
             .document
             .decls
             .iter()
-            .find_map(|decl| match &decl.kind {
-                DeclKind::Data(constructors) if decl.name == sort => constructors
-                    .iter()
-                    .find(|item| item.name == constructor)
-                    .map(|item| &item.fields),
-                _ => None,
-            });
+            .find(|decl| decl.name == Applied::owner(sort))
+            .and_then(|decl| Datatype::new(decl, sort))
+            .and_then(|data| data.fields(constructor));
         let count = fields.map_or(0, |fields| {
             fields.iter().filter(|field| *field == sort).count()
         });

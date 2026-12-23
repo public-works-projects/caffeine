@@ -138,7 +138,6 @@ fn malformed_or_unsupported_binders_fail_closed() {
         "function f[A[B]](A) -> A",
         "function f[A(A) -> A",
         "sort T[A]",
-        "data T[A] = C",
         "def id[A](x: A) -> A { id(x) = x }",
         "sort A\ndef id(x: A) -> A { id[A](x) = x }",
         "spec t[A] { true }\nproof t[A] { close }",

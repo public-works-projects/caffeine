@@ -80,6 +80,7 @@ impl Scalars {
         let mut synthetic = decls.len();
         for decl in source {
             let conditional = (self.ite_used
+                && decl.sort_params.is_empty()
                 && matches!(decl.kind, DeclKind::Sort | DeclKind::Data(_)))
             .then(|| ite(&decl.name));
             decls.push(decl);

@@ -2,6 +2,7 @@
 mod arithmetic;
 mod close;
 mod compare;
+mod datatypes;
 mod declarations;
 mod defined;
 mod edits;

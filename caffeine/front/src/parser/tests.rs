@@ -7,6 +7,7 @@ mod compare;
 mod copies;
 mod defined;
 mod forms;
+mod generic_data;
 mod guarded;
 mod native_snapshots;
 mod numeric_measures;
