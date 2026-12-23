@@ -107,7 +107,9 @@ impl QueryEditor {
             case.map(|case| self.text(case).to_owned())
                 .unwrap_or_default()
         };
-        let highlighted = !self.smt;
+        // A query with no Caffeine form, as the Steps writer's, is shown
+        // as the script Z3 was given.
+        let highlighted = !self.smt && !text.starts_with(';');
         self.readout.update(cx, |readout, cx| {
             readout.show(&text, highlighted, window, cx)
         });
@@ -115,7 +117,11 @@ impl QueryEditor {
     }
 
     fn text<'a>(&self, case: &'a Case) -> &'a str {
-        if self.smt { &case.smt } else { &case.query }
+        if self.smt || case.query.is_empty() {
+            &case.smt
+        } else {
+            &case.query
+        }
     }
 
     /// One line of counts, then what the reply says about this query.
@@ -189,10 +195,6 @@ impl Focusable for QueryEditor {
 
 impl Render for QueryEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // Nothing of the other checker's is shown while Steps is chosen.
-        if self.document.read(cx).steps() {
-            return cases::beside_steps(&self.focus, cases::NO_Z3, cx);
-        }
         self.usual(window, cx).into_any_element()
     }
 }

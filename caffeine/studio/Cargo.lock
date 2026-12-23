@@ -803,6 +803,7 @@ dependencies = [
  "caffeine-discovery",
  "caffeine-kernel",
  "caffeine-rational",
+ "caffeine-steps",
  "num-bigint",
  "serde_json",
 ]

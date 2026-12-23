@@ -189,6 +189,9 @@ pub type Notes = Vec<(String, Tone)>;
 /// failed, missing, or left over from an older text.
 pub fn standing(document: &Document) -> Notes {
     let mut notes = Notes::new();
+    if document.steps() {
+        return standing_steps(document, notes);
+    }
     match (document.discovery(), document.state()) {
         (Discovery::Pending, _) => notes.push(("Asking Z3…".to_owned(), Tone::Muted)),
         (Discovery::Failed(message), _) => notes.push((format!("Z3: {message}"), Tone::Danger)),
@@ -215,6 +218,40 @@ pub fn standing(document: &Document) -> Notes {
         notes.extend(failure(&observed.reply, error));
     } else if observed.reply.cases.is_empty() {
         notes.push(("The reply has no cases.".to_owned(), Tone::Muted));
+    }
+    if observed.reply.solver_failed {
+        let failed = "The solver failed and was discarded.";
+        notes.push((failed.to_owned(), Tone::Danger));
+    }
+    notes
+}
+
+/// The same while Steps is the checker and its writer the one that asks Z3.
+fn standing_steps(document: &Document, mut notes: Notes) -> Notes {
+    let stepped = document.stepped().filter(|stepped| !stepped.stale);
+    let status = stepped.map(|stepped| stepped.reply.status());
+    match (document.discovery(), status) {
+        (Discovery::Pending, _) => notes.push(("Asking Z3…".to_owned(), Tone::Muted)),
+        (Discovery::Failed(message), _) => notes.push((format!("Z3: {message}"), Tone::Danger)),
+        (Discovery::Answered(_), _) => {}
+        (Discovery::Idle, None) => notes.extend(crate::answer::steps_waiting(document)),
+        (Discovery::Idle, Some(crate::steps::Status::Checked)) => {
+            let checked = "Steps checked the text: no line is missing.";
+            notes.push((checked.to_owned(), Tone::Muted));
+        }
+        (Discovery::Idle, Some(_)) => {
+            notes.push(("Z3 has not been asked.".to_owned(), Tone::Muted));
+        }
+    }
+    let Some(observed) = document.observed() else {
+        return notes;
+    };
+    if observed.stale {
+        notes.push(("stale: from an older text".to_owned(), Tone::Warning));
+    }
+    if let Some(error) = &observed.reply.error {
+        notes.push(("Steps writer".to_owned(), Tone::Danger));
+        notes.push((error.clone(), Tone::Plain));
     }
     if observed.reply.solver_failed {
         let failed = "The solver failed and was discarded.";

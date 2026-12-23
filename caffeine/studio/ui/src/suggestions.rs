@@ -12,6 +12,7 @@ use gpui_kit::{
 use serde_json::Value;
 
 mod arithmetic;
+mod steps;
 
 use crate::{
     cases::{self, Tone},
@@ -300,9 +301,9 @@ impl SuggestionsEditor {
 
 impl Render for SuggestionsEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // Nothing of the other checker's is shown while Steps is chosen.
+        // Under Steps the lines are its writer's.
         if self.document.read(cx).steps() {
-            return cases::beside_steps(&self.focus, cases::NO_Z3, cx);
+            return self.stepped(cx);
         }
         self.usual(window, cx).into_any_element()
     }

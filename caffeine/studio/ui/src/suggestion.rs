@@ -14,6 +14,13 @@ pub struct Suggestion {
     pub diagnostic: Option<Diagnostic>,
     /// The complete source that replay accepted, when there is one.
     pub proposal: Option<String>,
+    /// The same proposal as one replacement in the submitted text. The
+    /// Steps writer sends it, and only when the whole proposal checked.
+    pub edit: Option<Edit>,
+    /// The Steps writer's lines, each with what Z3 reported for it and
+    /// what Caffeine made, in the writer's order.
+    #[serde(default)]
+    pub lines: Vec<Written>,
     /// Why there is no session at all.
     pub error: Option<String>,
     /// The solver module must not be used again.
@@ -21,6 +28,41 @@ pub struct Suggestion {
     pub solver_failed: bool,
     /// The record of the run, step by step.
     pub trace: Option<Trace>,
+}
+
+/// The bytes `start..end` of the submitted text, and what to put there.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Edit {
+    pub start: usize,
+    pub end: usize,
+    pub text: String,
+}
+
+/// A line the Steps writer proposes.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Written {
+    pub text: String,
+    /// What Z3 reported that the line was written for; none for a line
+    /// that answers no report of Z3's.
+    pub observed: Option<Instance>,
+    /// What the writer itself made: the formula, and what it follows from.
+    pub constructed: Option<Made>,
+}
+
+/// A rule and the arguments Z3 reported it applied to.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Instance {
+    pub rule: String,
+    #[serde(default)]
+    pub arguments: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Made {
+    pub formula: String,
+    /// The earlier facts the formula follows from, in order.
+    #[serde(default)]
+    pub premises: Vec<String>,
 }
 
 /// One case of one theorem. Only the parts some view shows are kept.
@@ -40,6 +82,8 @@ pub struct Case {
     pub trace_steps: Vec<usize>,
     /// Set when the page is for a decrease a recursive use needs.
     pub decrease: Option<Decrease>,
+    /// What the Steps writer was to reach, as Steps writes it.
+    pub goal: Option<String>,
     /// What Z3 said, in words; empty when it was not asked.
     #[serde(default)]
     pub solver: String,

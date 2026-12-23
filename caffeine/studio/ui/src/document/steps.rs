@@ -5,11 +5,17 @@
 
 use std::time::Duration;
 
-use gpui_kit::{Context, Task};
+use gpui_kit::{Context, SharedString, Task};
 use web_sys::console;
 
-use super::{CheckState, DEBOUNCE, Document, SETTLE};
-use crate::{examples, focus::Span, module::Ask, steps::Reply, storage};
+use super::{CheckState, DEBOUNCE, Discovery, Document, SETTLE};
+use crate::{
+    examples,
+    focus::Span,
+    module::Ask,
+    steps::{Reply, Status},
+    storage,
+};
 
 /// The checkers a document can be read by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,6 +72,9 @@ pub(super) struct Stepping {
     /// A question is on its way.
     waiting: bool,
     failed: Option<String>,
+    /// The revision the writer was last considered for: it is asked once
+    /// for each text Steps leaves open, never for a move of the cursor.
+    written: Option<u64>,
     /// The question in flight. Replacing it abandons the older one.
     _task: Option<Task<()>>,
 }
@@ -148,6 +157,51 @@ impl Document {
         self.step_after(delay, cx);
     }
 
+    /// The text changed: what the writer proposed was for an older one.
+    pub(super) fn step_anew(&mut self, delay: Duration, cx: &mut Context<Self>) {
+        self.forget_discovery();
+        self.stepping.written = None;
+        self.step_after(delay, cx);
+    }
+
+    /// Steps has answered for a new text. When it is not checked, the
+    /// writer is asked what lines it still needs; the writer asks Z3, and
+    /// Steps checks what it writes. A checked text has nothing to add.
+    fn write(
+        &mut self,
+        unfinished: bool,
+        source: SharedString,
+        revision: u64,
+        cx: &mut Context<Self>,
+    ) {
+        if unfinished {
+            self.write_steps(source, revision, cx);
+        } else {
+            self.outdated = None;
+        }
+    }
+
+    /// Put the writer's edit into the text. Only a reply for exactly the
+    /// text as it stands is held as answered, so an edit made for another
+    /// text is never applied. The new text is checked like any edit.
+    pub fn accept_edit(&mut self, cx: &mut Context<Self>) {
+        let Discovery::Answered(reply) = &self.discovery else {
+            return;
+        };
+        let Some(edit) = reply.edit.clone().filter(|_| self.steps()) else {
+            return;
+        };
+        let (Some(before), Some(after)) =
+            (self.source.get(..edit.start), self.source.get(edit.end..))
+        else {
+            return;
+        };
+        let edited = format!("{before}{}{after}", edit.text);
+        let note = format!("studio-ui: lines inserted ({} bytes)", edit.text.len());
+        console::log_1(&note.into());
+        self.set_source(edited.into(), cx);
+    }
+
     /// Ask Steps about the text and the cursor as they stand after `delay`.
     /// One question covers both, and a newer one abandons it.
     pub(super) fn step_after(&mut self, delay: Duration, cx: &mut Context<Self>) {
@@ -179,8 +233,13 @@ impl Document {
                 this.stepping.waiting = false;
                 match outcome.and_then(|json| Reply::parse(&json)) {
                     Ok(reply) => {
+                        let unfinished = matches!(reply.status(), Status::Open | Status::Invalid);
                         this.stepping.answered = Some((reply, revision));
                         this.stepping.failed = None;
+                        if this.stepping.written != Some(revision) {
+                            this.stepping.written = Some(revision);
+                            this.write(unfinished, source, revision, cx);
+                        }
                     }
                     Err(message) => {
                         this.stepping.answered = None;

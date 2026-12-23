@@ -7,7 +7,10 @@ const MODULES: &[(&str, &str)] = &[
         "_caffeine_check,_caffeine_tokens,_caffeine_termination,_caffeine_scope,\
          _caffeine_steps,_caffeine_steps_tokens",
     ),
-    ("solver", "_caffeine_suggest,_caffeine_specialization"),
+    (
+        "solver",
+        "_caffeine_suggest,_caffeine_suggest_steps,_caffeine_specialization",
+    ),
 ];
 
 fn main() {

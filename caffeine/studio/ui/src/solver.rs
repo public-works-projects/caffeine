@@ -24,6 +24,11 @@ impl Solver {
         self.request(Ask::Suggest, source)
     }
 
+    /// Ask the Steps writer for the lines `source` still needs.
+    pub fn write_steps(&self, source: &str) -> oneshot::Receiver<Outcome> {
+        self.request(Ask::SuggestSteps, source)
+    }
+
     /// Ask for the language's sort-specialization example, which takes no text.
     pub fn specialization(&self) -> oneshot::Receiver<Outcome> {
         self.request(Ask::Specialization, "")

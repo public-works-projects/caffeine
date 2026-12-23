@@ -147,6 +147,17 @@ impl Document {
         self.await_solver(reply, revision, cx);
     }
 
+    /// Ask the Steps writer about `source`, which Steps has just left open.
+    pub(super) fn write_steps(
+        &mut self,
+        source: SharedString,
+        revision: u64,
+        cx: &mut Context<Self>,
+    ) {
+        let reply = self.solver.write_steps(&source);
+        self.await_solver(reply, revision, cx);
+    }
+
     /// Wait for the solver's reply, no longer than a query may take.
     fn await_solver(
         &mut self,

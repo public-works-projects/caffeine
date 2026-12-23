@@ -210,7 +210,7 @@ impl Document {
     /// Show the answer as pending, then check the text as it stands after `delay`.
     fn check_after(&mut self, delay: Duration, cx: &mut Context<Self>) {
         if self.steps() {
-            return self.step_after(delay, cx);
+            return self.step_anew(delay, cx);
         }
         let Some(checker) = self.module.clone() else {
             return;

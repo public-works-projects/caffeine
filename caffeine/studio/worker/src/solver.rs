@@ -32,6 +32,24 @@ pub unsafe extern "C" fn caffeine_suggest(ptr: *mut u8, len: usize) -> *mut std:
     }
 }
 
+/// The lines the Steps writer proposes for the source in `ptr[..len]`,
+/// freeing that buffer. Returns the JSON of
+/// `caffeine_worker::suggest_steps_source`, with the first solver call of
+/// this module marked in its trace.
+///
+/// # Safety
+/// `ptr` must come from `caffeine_alloc(len)` and must not be used again.
+#[cfg(target_os = "emscripten")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn caffeine_suggest_steps(ptr: *mut u8, len: usize) -> *mut std::ffi::c_char {
+    // SAFETY: the caller upholds the contract of `reply`.
+    unsafe {
+        abi::reply(ptr, len, |source| {
+            first::mark(caffeine_worker::suggest_steps_source(source), &CALLED)
+        })
+    }
+}
+
 /// The language's bundled sort-specialization example, run here: a reply of
 /// the same shape as a session's, for inspection only. The buffer is freed
 /// and not read, for the example takes no text. A failed run is reported as
