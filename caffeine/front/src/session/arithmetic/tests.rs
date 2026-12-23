@@ -249,3 +249,18 @@ fn displayed_links_use_unique_normalized_rows_in_parsed_order() {
     assert_eq!(rows[2]["assertion"], 0);
     assert_eq!(link(3), data["rows"]);
 }
+
+#[test]
+fn rejected_euclidean_edit_never_escapes_search() {
+    let goal = obligation(
+        vec![],
+        app("lt", app("mod", name("x"), number(5)), number(5)),
+    );
+    let mut attempted = false;
+    let proposal = suggest(&goal, &[], &[], None, |lines| {
+        attempted |= lines.iter().any(|line| line.contains("by euclid upper"));
+        false
+    });
+    assert!(attempted);
+    assert!(proposal.is_none());
+}

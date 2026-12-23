@@ -103,6 +103,11 @@ fn main() {
             include_str!("../../examples/evalAgree.caf"),
             3,
         );
+        replay(
+            include_str!("../../examples/signed_divisor.open.caf"),
+            include_str!("../../examples/signed_divisor.caf"),
+            1,
+        );
         limited();
         twice();
         assert!(caffeine_z3::solve("; caffeine-close\n(invalid").is_err());

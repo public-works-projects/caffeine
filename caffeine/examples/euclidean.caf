@@ -2,7 +2,7 @@ spec recompose(n: Int) {
     show n = (n div -5) * -5 + (n mod -5)
 }
 proof recompose {
-    arith working1: n = (n div -5) * -5 + (n mod -5) by euclid identity(n, -5)
+    arith working1: (n = (((n div -5) * -5) + (n mod -5))) by euclid identity(n, -5)
     close
 }
 
@@ -10,8 +10,8 @@ spec signedPair {
     show -17 div -5 = 4 and -17 mod -5 = 3
 }
 proof signedPair {
-    arith working1: -17 div -5 = 4 by euclid quotient(-17, -5, 4, 3)
-    arith working2: -17 mod -5 = 3 by euclid remainder(-17, -5, 4, 3)
+    arith working1: ((-17 div -5) = 4) by euclid quotient(-17, -5, 4, 3)
+    arith working2: ((-17 mod -5) = 3) by euclid remainder(-17, -5, 4, 3)
     close
 }
 
@@ -19,7 +19,17 @@ spec range(n: Int) {
     show 0 <= n mod -5 and n mod -5 < 5
 }
 proof range {
-    arith working1: 0 <= n mod -5 by euclid lower(n, -5)
-    arith working2: n mod -5 < 5 by euclid upper(n, -5)
+    arith working1: (0 <= (n mod -5)) by euclid lower(n, -5)
+    arith working2: ((n mod -5) < 5) by euclid upper(n, -5)
+    close
+}
+
+spec sumBound(x: Int, y: Int) {
+    show x mod 5 + y mod 3 <= 6
+}
+proof sumBound {
+    arith working1: ((x mod 5) < 5) by euclid upper(x, 5)
+    arith working2: ((y mod 3) < 3) by euclid upper(y, 3)
+    arith working3: false by lin 1 @goal, 1 working1, 1 working2
     close
 }

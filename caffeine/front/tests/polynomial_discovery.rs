@@ -184,7 +184,8 @@ fn references(rule: &Rule) -> Vec<&str> {
         Rule::Lin(weights) => weights.iter().map(|(_, source)| source.as_str()).collect(),
         Rule::Product(a, b) | Rule::Antisymm(a, b) => vec![a, b],
         Rule::Round(source, _) | Rule::Scale(source, _) => vec![source],
-        Rule::Norm | Rule::Square(_) | Rule::Euclid(_) => vec![],
+        Rule::Euclid(step) => step.guard.as_deref().into_iter().collect(),
+        Rule::Norm | Rule::Square(_) => vec![],
     }
 }
 

@@ -18,3 +18,10 @@ spec range(n: Int) {
 proof range {
     close
 }
+
+spec sumBound(x: Int, y: Int) {
+    show x mod 5 + y mod 3 <= 6
+}
+proof sumBound {
+    close
+}

@@ -1,0 +1,9 @@
+constant d: Int
+constant n: Int
+
+spec {
+    d < 0
+    not n mod d < -1 * d
+
+    show false
+}

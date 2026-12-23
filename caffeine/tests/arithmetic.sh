@@ -102,3 +102,15 @@ expect_text "$scratch/stdout" 'checked negativeBound '
 sed 's/neg: d < 0/neg: d <= 0/' examples/signed_divisor.caf >"$scratch/weak.caf"
 expect_rejection env -i PATH='' "$standalone" check --independent "$scratch/weak.caf"
 expect_text "$scratch/stderr" 'strict sign guard'
+
+for example in euclidean signed_divisor; do
+    expect_success "$caffeine_bin" prove "$examples/$example.open.caf"
+    cmp "$scratch/stdout" "examples/$example.caf"
+    if [[ $example == euclidean ]]; then
+        replay sumBound
+    else
+        replay negativeBound
+    fi
+done
+sed 's/y mod 3 <= 6/y mod 3 <= 5/' examples/euclidean.open.caf >"$scratch/too_strong.caf"
+expect_rejection "$caffeine_bin" prove "$scratch/too_strong.caf"

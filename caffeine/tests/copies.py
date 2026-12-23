@@ -110,7 +110,7 @@ def euclidean():
         assert not page["checked"] and "(mod " in page["smt"]
         check_copies(page)
         pages[label] = page
-    assert set(pages) == {"recompose", "signedPair", "range"}
+    assert set(pages) == {"recompose", "signedPair", "range", "sumBound"}
     assert "(div n -5)" in pages["recompose"]["smt"]
     assert "(div -17 -5)" in pages["signedPair"]["smt"]
     return pages
@@ -204,7 +204,10 @@ proof t {
 
 
 if __name__ == "__main__":
-    preprocessing_examples({**guided(), "euclidean": euclidean()})
+    signed, = inspect(example("signed_divisor"))["cases"]
+    assert signed["solver_result"]["answer"] == "unsat"
+    check_copies(signed)
+    preprocessing_examples({**guided(), "euclidean": euclidean(), "signed_divisor": {"Direct": signed}})
     division_names_and_zero()
     generated_symbols()
-    print("Copy checks passed for thirteen example queries, five division controls and two generated-symbol cases")
+    print("Copy checks passed for fifteen example queries, five division controls and two generated-symbol cases")

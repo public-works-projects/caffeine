@@ -3,6 +3,6 @@ spec negativeBound(n: Int, d: Int) {
     show n mod d < -d
 }
 proof negativeBound {
-    arith working1: n mod d < -d by euclid upper(n, d) from neg
+    arith working1: ((n mod d) < (-1 * d)) by euclid upper(n, d) from neg
     close
 }
