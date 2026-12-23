@@ -1,4 +1,5 @@
 //! Trigger groups are advice only. Check them against the actual case signature.
+use super::encode::Ranks;
 use caffeine_kernel::{
     Obligation,
     syntax::{Case, Expr, Param},
@@ -18,6 +19,7 @@ pub(super) fn prepare<'a>(
     goal: &Obligation,
     case: Option<(&str, &Case)>,
     local: bool,
+    ranks: &Ranks,
 ) -> Result<Prepared<'a>, String> {
     check_prefix(source, formula)?;
     let mut patterns = groups.to_owned();
@@ -28,7 +30,7 @@ pub(super) fn prepare<'a>(
                 return Err("Expected a function application in a trigger".into());
             }
             let mut names = BTreeSet::new();
-            infer(expr, source, goal, case, local, &mut names)?;
+            infer(expr, source, goal, case, local, ranks, &mut names)?;
             if names.is_empty() {
                 return Err("Each trigger term must mention a binder".into());
             }
@@ -65,6 +67,7 @@ fn infer(
     goal: &Obligation,
     case: Option<(&str, &Case)>,
     local: bool,
+    ranks: &Ranks,
     names: &mut BTreeSet<String>,
 ) -> Result<String, String> {
     if let Expr::Name(n) = expr {
@@ -84,27 +87,36 @@ fn infer(
         if local && let Some(sort) = goal.locals.get(n) {
             return Ok(sort.clone());
         }
-        if let Some((args, sort)) = goal.signatures.get(n)
+        if let Some((args, sort)) = rank(goal, ranks, n)?
             && args.is_empty()
         {
-            return Ok(sort.clone());
+            return Ok(sort);
         }
         return Err(format!("Unknown trigger term '{n}'"));
     }
     let Expr::App(f, args) = expr else {
         return Err("Unsupported trigger expression".into());
     };
-    let (domain, range) = goal
-        .signatures
-        .get(f)
-        .ok_or_else(|| format!("Unknown trigger function '{f}'"))?;
+    let (domain, range) =
+        rank(goal, ranks, f)?.ok_or_else(|| format!("Unknown trigger function '{f}'"))?;
     if args.len() != domain.len() {
         return Err(format!("Wrong trigger arity for '{f}'"));
     }
     for (arg, expected) in args.iter_mut().zip(domain) {
-        if &infer(arg, source, goal, case, local, names)? != expected {
+        if infer(arg, source, goal, case, local, ranks, names)? != expected {
             return Err(format!("Wrong argument sort in trigger '{f}'"));
         }
     }
-    Ok(range.clone())
+    Ok(range)
+}
+
+fn rank(
+    goal: &Obligation,
+    ranks: &Ranks,
+    name: &str,
+) -> Result<Option<(Vec<String>, String)>, String> {
+    if let Some(rank) = ranks.specialize(name)? {
+        return Ok(Some(rank));
+    }
+    Ok(goal.signatures.get(name).cloned())
 }
