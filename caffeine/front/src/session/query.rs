@@ -34,7 +34,9 @@ pub struct Query {
     uses_definition: bool,
     reserved: BTreeSet<String>,
     schemes: Ranks,
-    rigids: SortNames,
+    pub(super) rigids: SortNames,
+    // Native type variables for each admitted offer in source binder order.
+    pub(super) sort_offers: std::collections::BTreeMap<String, Vec<String>>,
     displayed_rigids: SortNames,
     next_sort_variable: usize,
     source_document: bool,

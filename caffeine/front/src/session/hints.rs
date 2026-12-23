@@ -15,6 +15,7 @@ mod terms;
 #[cfg(test)]
 mod tests;
 mod trials;
+mod typed;
 
 use bindings::{Evidence, Kind, decode, ordered};
 use candidates::{Candidate, Candidates};
@@ -130,11 +131,18 @@ pub fn complete_without_search(source: &str, slot: &Slot) -> bool {
 fn reachable<'a>(
     events: &'a [String],
     hints: &Candidates<'_>,
+    q: &super::query::Query,
     search: &mut Search,
 ) -> Vec<Evidence<'a>> {
     let mut reachable = Vec::new();
     for (index, raw) in events.iter().enumerate() {
+        if !q.sort_offers.is_empty() && typed::event(raw).is_some() {
+            continue;
+        }
         match decode(index, raw) {
+            Ok(Some(item)) if q.sort_offers.contains_key(item.fact) => {
+                search.untranslatable([index], "explicit_sort_arguments_required");
+            }
             Ok(Some(item)) if hints.fact(item.fact).is_some() => reachable.push(item),
             Ok(Some(_)) => search.untranslatable([index], "fact_not_offered"),
             Ok(None) => {}
@@ -189,7 +197,7 @@ pub(super) fn from_query(
             inferred_events: vec![],
             source: "finite",
         }));
-    let evidence = reachable(events, &hints, &mut search);
+    let evidence = reachable(events, &hints, q, &mut search);
     hints.skolems(
         ordered(&evidence, Kind::Skolem, order, &mut search),
         &mut search,
@@ -199,7 +207,8 @@ pub(super) fn from_query(
         &mut search,
     );
     partial::requested(&mut hints, &evidence, &mut search);
-    hints.ground_facts(&mut search);
+    typed::collect(events, q, doc, goal, &mut hints, &mut search);
+    hints.ground_facts(&q.sort_offers, &mut search);
     if let Some(retained) = trials::minimize(
         source,
         slot,
@@ -207,6 +216,7 @@ pub(super) fn from_query(
         &mut search,
         trace,
     ) {
+        typed::retain_specializations(events, &retained, &mut search);
         record_proposal(&mut search, &hints, retained, slot, q);
     }
     search.unused_events.sort_by_key(|event| event.index);

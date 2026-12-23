@@ -124,6 +124,8 @@ impl Query {
         let source = spec_binders(decl, expr)?;
         let groups = patterns(doc, id, expr, goal, None, &self.schemes)?;
         let sorts = self.sort_variables(&decl.sort_params);
+        let variables = decl.sort_params.iter().map(|p| sorts[p].clone()).collect();
+        self.sort_offers.insert(id.clone(), variables);
         let written = self.source_sort_variables(
             &decl.sort_params,
             source.iter().map(|param| param.name.as_str()),

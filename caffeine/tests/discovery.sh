@@ -297,7 +297,7 @@ expect_success env -i PATH='' "$standalone" check --independent examples/polymor
 expect_text "$scratch/stdout" 'checked boolean '
 sed '/use id\[Int\](n)/d' examples/polymorphic.caf >"$scratch/scheme.caf"
 expect_rejection env -i PATH='' "$standalone" check --independent "$scratch/scheme.caf" integer
-expect_success "$caffeine_bin" inspect "$scratch/scheme.caf" integer --stage json
+expect_success "$caffeine_bin" inspect "$scratch/scheme.caf" --stage json
 python3 - "$scratch/stdout" <<'PY'
 import json, sys
 
@@ -305,9 +305,17 @@ reply = json.load(open(sys.argv[1]))
 assert reply["checked"] is False
 case = next(c for c in reply["cases"] if c["theorem"] == "integer")
 assert case["solver_result"]["answer"] == "unsat"
-assert "specialize" in case["event_kinds"]
-assert "requested" in case["event_kinds"]
+assert reply["proposal"] == open("examples/polymorphic.caf").read()
+[use] = [item for step in reply["trace"]["steps"] if step["kind"] == "hint_candidates"
+         for item in step["input"]["candidates"] if item["fact"] == "id"]
+assert use["lines"] == ["use id[Int](n)"]
+assert [case["event_kinds"][i] for i in use["event_indices"]] == ["specialize", "requested"]
 PY
+expect_success "$caffeine_bin" prove "$scratch/scheme.caf"
+cmp "$scratch/stdout" examples/polymorphic.caf
+cp "$scratch/stdout" "$scratch/reconstructed.caf"
+expect_success env -i PATH='' "$standalone" check --independent "$scratch/reconstructed.caf"
+expect_text "$scratch/stdout" 'checked boolean '
 
 # An unsatisfiable query with no observed instantiations does not grant a proof.
 cat >"$scratch/unsupported.caf" <<'CASE'
