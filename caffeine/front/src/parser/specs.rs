@@ -289,7 +289,7 @@ impl Parser<'_> {
             JustificationKind::Proof { start, open, end } => {
                 self.index = open;
                 let anchor = self.bump();
-                let mut parsed = self.theorem_proof(&name, &params, &requires, anchor)?;
+                let mut parsed = self.spec_proof(&name, &params, &requires, anchor)?;
                 self.expect(Kind::Symbol("}"), "`}` after proof body")?;
                 if self.index != end {
                     return Err(anchor.pos.error("proof body ended outside its block"));

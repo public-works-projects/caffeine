@@ -108,7 +108,7 @@ fn adjunction_proofs_report_actual_axiom_dependencies() {
     let unit = accepted(ADJUNCTION, "explain-trust", Some("unit"));
     has(&unit, "unit");
     has(&unit, "direct premises: reflM, toRight\n");
-    has(&unit, "axioms (transitive): reflM, toRight\n");
+    has(&unit, "assumptions (transitive): reflM, toRight\n");
     lacks(&unit, "toLeft");
     lacks(&unit, "transL");
 
@@ -117,7 +117,7 @@ fn adjunction_proofs_report_actual_axiom_dependencies() {
     has(&monotonicity, "direct premises: toLeft, transL, unit\n");
     has(
         &monotonicity,
-        "axioms (transitive): reflM, toLeft, toRight, transL\n",
+        "assumptions (transitive): reflM, toLeft, toRight, transL\n",
     );
 }
 
@@ -145,7 +145,7 @@ fn inspect_shows_the_statement_and_constructor_cases() {
         "case VarRef",
         "case Numeral",
         "case Binary",
-        "axioms (transitive): none",
+        "assumptions (transitive): none",
     ] {
         has(&output, expected);
     }
@@ -158,7 +158,7 @@ fn legacy_induction_still_reports_named_hypotheses() {
         "induction property",
         "ih1 for child a : (agree(a, s, t) implies (eval(a, s) = eval(a, t)))",
         "ih2 for child b : (agree(b, s, t) implies (eval(b, s) = eval(b, t)))",
-        "axioms (transitive): none",
+        "assumptions (transitive): none",
     ] {
         has(&output, expected);
     }

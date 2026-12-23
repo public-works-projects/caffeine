@@ -3,7 +3,7 @@ Open
 [Submitted proof]
 The goal remains open. `close` does not infer integer bounds or calculate sums and products. If the proof needs integer arithmetic, supply it with `arith` lines before `close`.
 [Inspection]
-The observed instances are insufficient for independent replay. The theorem remains open.
+The observed instances are insufficient for independent replay. The spec remains open.
 Z3 thinks the goal can fail
 [Parsed]
 constant flag: Bool

@@ -81,7 +81,7 @@ pub(super) fn suggest_case(
     }
     step.finish("open", Value::Null);
     Err(
-        "The observed instances are insufficient for independent replay. The theorem remains open."
+        "The observed instances are insufficient for independent replay. The spec remains open."
             .into(),
     )
 }

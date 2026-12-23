@@ -71,7 +71,7 @@ pub fn scaffold(source: &str, selected: Option<&str>, variable: &str) -> Result<
         matches!(d.kind, DeclKind::Theorem { .. }) && selected.is_none_or(|s| d.name == s)
     });
     let (Some(d), None) = (targets.next(), targets.next()) else {
-        return Err("Select one theorem for induction".into());
+        return Err("Select one spec for induction".into());
     };
     let DeclKind::Theorem { params, proof, .. } = &d.kind else {
         unreachable!()

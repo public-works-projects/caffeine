@@ -17,7 +17,7 @@ pub(super) struct ParsedProof {
 }
 
 impl Parser<'_> {
-    pub(super) fn theorem_proof(
+    pub(super) fn spec_proof(
         &mut self,
         theorem: &str,
         params: &[Param],
