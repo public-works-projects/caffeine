@@ -89,7 +89,8 @@ def measure(path, source):
             and source.startswith((b"OTTO", b"\x00\x01\x00\x00"))):
         return
     lines = source.count(b"\n") + int(bool(source) and not source.endswith(b"\n"))
-    limits = KERNEL if path.is_relative_to("caffeine/kernel") else SOURCE
+    trusted = ("caffeine/kernel", "caffeine/limbs", "caffeine/ordered")
+    limits = KERNEL if any(path.is_relative_to(root) for root in trusted) else SOURCE
     yield limits, 1, lines
     for start, length in functions(path, source):
         yield FUNCTION, start, length

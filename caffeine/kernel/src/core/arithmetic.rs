@@ -4,6 +4,7 @@ mod lookup;
 mod normalize;
 mod polynomial;
 mod relation;
+mod rounding;
 #[cfg(test)]
 mod tests;
 
@@ -127,14 +128,5 @@ fn round(normal: &mut Normalizer<'_>, goal: &Goal, fact: &Term, divisor: &str) -
         return Err(invalid("rounding divisor must be positive"));
     }
     let row = normal.row(fact)?;
-    let first = Row::lower(row.polynomial.rounded(&divisor, normal.work)?);
-    match goal.check(&first, normal.work) {
-        Err(Failure::Invalid(_)) if row.equal => {
-            let mut opposite = row.polynomial;
-            opposite.negate(normal.work)?;
-            let second = Row::lower(opposite.rounded(&divisor, normal.work)?);
-            goal.check(&second, normal.work)
-        }
-        result => result,
-    }
+    rounding::check(goal, row, &divisor, normal.work)
 }

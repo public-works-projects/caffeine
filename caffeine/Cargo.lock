@@ -45,10 +45,20 @@ dependencies = [
 name = "caffeine-kernel"
 version = "0.1.0"
 dependencies = [
+ "caffeine-limbs",
+ "caffeine-ordered",
  "num-bigint",
  "num-integer",
  "num-traits",
 ]
+
+[[package]]
+name = "caffeine-limbs"
+version = "0.1.0"
+
+[[package]]
+name = "caffeine-ordered"
+version = "0.1.0"
 
 [[package]]
 name = "caffeine-worker"

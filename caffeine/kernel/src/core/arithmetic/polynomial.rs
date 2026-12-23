@@ -1,6 +1,9 @@
 use super::budget::{Budget, words};
-use super::{Failure, Result, invalid};
+#[cfg(test)]
+use super::invalid;
+use super::{Failure, Result};
 use num_bigint::{BigInt, Sign};
+#[cfg(test)]
 use num_integer::Integer;
 use num_traits::Zero;
 use std::collections::{BTreeMap, btree_map::Entry};
@@ -112,6 +115,11 @@ impl Polynomial {
         Ok(out)
     }
 
+    pub(super) fn terms(&self) -> impl Iterator<Item = (&[usize], &BigInt)> {
+        self.0.iter().map(|(m, c)| (m.as_slice(), c))
+    }
+
+    #[cfg(test)]
     pub(super) fn rounded(&self, divisor: &BigInt, work: &mut Budget) -> Result<Self> {
         let mut out = Self::default();
         for (monomial, coefficient) in &self.0 {

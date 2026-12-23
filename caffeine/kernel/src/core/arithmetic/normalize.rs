@@ -5,7 +5,7 @@ use crate::core::{Kind, Term};
 
 pub(super) const INT: &str = "Int";
 const MAX_DEPTH: usize = 128;
-const MAX_ATOMS: usize = 256;
+pub(super) const MAX_ATOMS: usize = 256;
 const MAX_ATOM_SIZE: usize = 2048;
 
 pub(super) struct Normalizer<'work> {
