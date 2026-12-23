@@ -54,6 +54,8 @@ pub enum DivisionLaw {
     Identity,
     Lower,
     Upper,
+    ZeroQuotient,
+    ZeroRemainder,
     Quotient(String, String),
     Remainder(String, String),
 }

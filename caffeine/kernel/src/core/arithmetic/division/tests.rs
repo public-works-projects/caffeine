@@ -3,6 +3,7 @@ use crate::core::arithmetic::Failure;
 
 mod guarded;
 mod signed;
+mod zero;
 
 fn apply(conclusion: &Term, law: DivisionLaw, n: &Term, d: &Term) -> Result<()> {
     let mut work = Budget::new();

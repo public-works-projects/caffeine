@@ -2,6 +2,8 @@ use super::*;
 use crate::Theory;
 use crate::syntax::{Decl, DeclKind};
 
+mod totalized;
+
 const POS: Pos = Pos { line: 1, column: 1 };
 
 fn theory() -> Theory {
