@@ -214,7 +214,7 @@ if __name__ == "__main__":
     mixed, = inspect(example("mixed"))["cases"]
     assert mixed["solver_result"]["answer"] == "unsat"
     assert "(to_real n)" in mixed["smt"]
-    assert any("real(n)" in line for line in mixed["observations"])
+    assert any("toReal(n)" in line for line in mixed["observations"])
     assert "to_real" in str(mixed["events"])
     check_copies(mixed)
     signed, = inspect(example("signed_divisor"))["cases"]

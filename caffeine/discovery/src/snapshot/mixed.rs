@@ -15,7 +15,7 @@ const RANKS: [Rank; 3] = [
     Rank {
         native: "to_real",
         internal: "$mixed.real",
-        surface: "real",
+        surface: "toReal",
         kind: 526,
         input: "Int",
         output: "Real",
@@ -24,7 +24,7 @@ const RANKS: [Rank; 3] = [
     Rank {
         native: "to_int",
         internal: "$mixed.floor",
-        surface: "floor",
+        surface: "floorToInt",
         kind: 527,
         input: "Real",
         output: "Int",
@@ -33,7 +33,7 @@ const RANKS: [Rank; 3] = [
     Rank {
         native: "is_int",
         internal: "$mixed.is_integer",
-        surface: "is_integer",
+        surface: "isInt",
         kind: 528,
         input: "Real",
         output: "Bool",

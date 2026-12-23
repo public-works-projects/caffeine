@@ -4,8 +4,8 @@ use caffeine_discovery::Observation;
 use caffeine_front::service::{check_source, suggest_source};
 use serde_json::Value;
 
-const MIR: &str = "    h: real(n) + x >= 0.5\n    hx: x >= 0.0";
-const CUT: &str = "real(n) + 2.0 * x >= 1.0";
+const MIR: &str = "    h: toReal(n) + x >= 0.5\n    hx: x >= 0.0";
+const CUT: &str = "toReal(n) + 2.0 * x >= 1.0";
 const WORKING: &str = "split(n, 0) left 2 h, 1 @guard right 1 @guard, 2 hx";
 
 fn problem(premises: &str, target: &str) -> String {
@@ -49,22 +49,22 @@ fn open(source: &str) {
 #[test]
 fn both_split_certificates_replay_with_exact_signed_thresholds() {
     checked(&problem(MIR, CUT), WORKING);
-    let flipped = "    h: 1/2 <= x + real(n)\n    hx: 0.0 <= x";
+    let flipped = "    h: 1/2 <= x + toReal(n)\n    hx: 0.0 <= x";
     checked(&problem(flipped, CUT), WORKING);
     checked(
         &problem(
-            "    h: real(m) + real(n) >= 0.5\n    hx: real(m) >= 0.0",
-            "real(n) + 2.0 * real(m) >= 1.0",
+            "    h: toReal(m) + toReal(n) >= 0.5\n    hx: toReal(m) >= 0.0",
+            "toReal(n) + 2.0 * toReal(m) >= 1.0",
         ),
         WORKING,
     );
-    let negative = "    h: real(n) + x >= -1.3\n    hx: x >= 0.0";
+    let negative = "    h: toReal(n) + x >= -1.3\n    hx: x >= 0.0";
     checked(
-        &problem(negative, "7/10 * real(n) + x >= -7/10"),
+        &problem(negative, "7/10 * toReal(n) + x >= -7/10"),
         "split(n, -2) left 1 h, 3/10 @guard right 7/10 @guard, 1 hx",
     );
     checked(
-        &problem(negative, "real(n) + 10/7 * x >= -1.0"),
+        &problem(negative, "toReal(n) + 10/7 * x >= -1.0"),
         "split(n, -2) left 10/7 h, 3/7 @guard right 1 @guard, 10/7 hx",
     );
     checked(
@@ -76,17 +76,17 @@ fn both_split_certificates_replay_with_exact_signed_thresholds() {
 #[test]
 fn invalid_or_unsupported_splits_leave_the_goal_open() {
     for source in [
-        problem("    h: real(n) + x >= 0.5", CUT),
+        problem("    h: toReal(n) + x >= 0.5", CUT),
         problem(&MIR.replace("hx: x", "hx: y"), CUT),
         problem(&MIR.replace("x >= 0.0", "x <= 0.0"), CUT),
-        problem(MIR, "real(m) + 2.0 * x >= 1.0"),
-        problem(MIR, "real(n) + 2.0 * x >= 2.0"),
-        problem(MIR, "real(n) + 3.0 * x >= 1.0"),
+        problem(MIR, "toReal(m) + 2.0 * x >= 1.0"),
+        problem(MIR, "toReal(n) + 2.0 * x >= 2.0"),
+        problem(MIR, "toReal(n) + 3.0 * x >= 1.0"),
         problem(MIR, &CUT.replace(">=", ">")),
         problem(&MIR.replace("0.5", "0.0"), CUT),
         problem(
-            &MIR.replace("real(n)", "real(n + 1)"),
-            &CUT.replace("real(n)", "real(n + 1)"),
+            &MIR.replace("toReal(n)", "toReal(n + 1)"),
+            &CUT.replace("toReal(n)", "toReal(n + 1)"),
         ),
         problem(
             &MIR.replace("x >=", "(x * x) >="),
@@ -99,11 +99,11 @@ fn invalid_or_unsupported_splits_leave_the_goal_open() {
 
 #[test]
 fn checked_use_slot_can_supply_a_split_row() {
-    let source = "spec required(n: Int, x: Real) { real(n) + x >= 0.5 }
+    let source = "spec required(n: Int, x: Real) { toReal(n) + x >= 0.5 }
 postulate required
 spec example(n: Int, x: Real) {
     hx: x >= 0.0
-    show real(n) + 2.0 * x >= 1.0
+    show toReal(n) + 2.0 * x >= 1.0
 }
 proof example {
     use required(n, x)
@@ -119,18 +119,18 @@ proof example {
 #[test]
 fn integrality_uses_exact_literals_and_the_same_subject() {
     for target in [
-        "is_integer(real(n + 1))",
-        "is_integer(-12/3)",
-        "not is_integer(-1.3)",
-        "not is_integer(1/3)",
+        "isInt(toReal(n + 1))",
+        "isInt(-12/3)",
+        "not isInt(-1.3)",
+        "not isInt(1/3)",
     ] {
         checked(&problem("", target), "integral");
     }
     for (premise, target) in [
-        ("real(n) = x", "is_integer(x)"),
-        ("x != real(floor(x))", "not is_integer(x)"),
-        ("is_integer(x)", "x = real(floor(x))"),
-        ("not is_integer(x)", "x != real(floor(x))"),
+        ("toReal(n) = x", "isInt(x)"),
+        ("x != toReal(floorToInt(x))", "not isInt(x)"),
+        ("isInt(x)", "x = toReal(floorToInt(x))"),
+        ("not isInt(x)", "x != toReal(floorToInt(x))"),
     ] {
         checked(
             &problem(&format!("    h: {premise}"), target),
@@ -138,12 +138,12 @@ fn integrality_uses_exact_literals_and_the_same_subject() {
         );
     }
     for (premise, target) in [
-        ("", "is_integer(x)"),
-        ("", "is_integer(1/3)"),
-        ("", "not is_integer(-2.0)"),
-        ("x != real(n)", "not is_integer(x)"),
-        ("x != real(floor(y))", "not is_integer(x)"),
-        ("x = real(n)", "is_integer(y)"),
+        ("", "isInt(x)"),
+        ("", "isInt(1/3)"),
+        ("", "not isInt(-2.0)"),
+        ("x != toReal(n)", "not isInt(x)"),
+        ("x != toReal(floorToInt(y))", "not isInt(x)"),
+        ("x = toReal(n)", "isInt(y)"),
     ] {
         open(&problem(
             &if premise.is_empty() {

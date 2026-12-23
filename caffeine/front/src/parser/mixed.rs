@@ -14,21 +14,21 @@ pub(crate) struct Conversion {
 
 const CONVERSIONS: [Conversion; 3] = [
     Conversion {
-        source: "real",
+        source: "toReal",
         rank: "$mixed.real",
         native: "to_real",
         input: "Int",
         output: "Real",
     },
     Conversion {
-        source: "floor",
+        source: "floorToInt",
         rank: "$mixed.floor",
         native: "to_int",
         input: "Real",
         output: "Int",
     },
     Conversion {
-        source: "is_integer",
+        source: "isInt",
         rank: "$mixed.is_integer",
         native: "is_int",
         input: "Real",
@@ -36,7 +36,7 @@ const CONVERSIONS: [Conversion; 3] = [
     },
 ];
 
-pub(super) fn source(name: &str) -> Option<Conversion> {
+pub(crate) fn source(name: &str) -> Option<Conversion> {
     CONVERSIONS
         .into_iter()
         .find(|conversion| conversion.source == name)

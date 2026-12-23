@@ -6,9 +6,9 @@ use crate::syntax::{
 
 const POS: Pos = Pos { line: 1, column: 1 };
 const RANKS: [(&str, &str, &str, &str); 3] = [
-    ("$mixed.real", "real", "Int", "Real"),
-    ("$mixed.floor", "floor", "Real", "Int"),
-    ("$mixed.is_integer", "is_integer", "Real", "Bool"),
+    ("$mixed.real", "toReal", "Int", "Real"),
+    ("$mixed.floor", "floorToInt", "Real", "Int"),
+    ("$mixed.is_integer", "isInt", "Real", "Bool"),
 ];
 
 fn declaration(name: &str, kind: DeclKind) -> Decl {
@@ -77,7 +77,7 @@ fn exact_mixed_heads_survive_lowering_and_print_in_source_spelling() {
         .unwrap();
     assert_eq!(term.sort(), "Int");
     assert_eq!(term.to_expr(&Default::default()), expr);
-    assert_eq!(term.to_string(), "floor(real(i))");
+    assert_eq!(term.to_string(), "floorToInt(toReal(i))");
 }
 
 #[test]
@@ -211,7 +211,7 @@ fn unused_mixed_names_still_cannot_bind_case_fields_or_witnesses() {
             cases: vec![Case {
                 pos: POS,
                 constructor: "Node".into(),
-                fields: vec!["floor".into()],
+                fields: vec!["floorToInt".into()],
                 hypotheses: vec![],
                 proof: close(vec![]),
             }],
@@ -230,7 +230,7 @@ fn unused_mixed_names_still_cannot_bind_case_fields_or_witnesses() {
         pos: POS,
         name: "witness".into(),
         args: vec![],
-        witnesses: vec!["is_integer".into()],
+        witnesses: vec!["isInt".into()],
     });
     let declarations = [int, fact, theorem(vec![], vec![], close(vec![uses]))];
     let error = crate::check(&declarations, Some("example")).unwrap_err();

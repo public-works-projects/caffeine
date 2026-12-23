@@ -11,19 +11,19 @@ pub(in crate::core) struct Rank {
 const RANKS: [Rank; 3] = [
     Rank {
         head: "$mixed.real",
-        source: "real",
+        source: "toReal",
         input: "Int",
         output: "Real",
     },
     Rank {
         head: "$mixed.floor",
-        source: "floor",
+        source: "floorToInt",
         input: "Real",
         output: "Int",
     },
     Rank {
         head: "$mixed.is_integer",
-        source: "is_integer",
+        source: "isInt",
         input: "Real",
         output: "Bool",
     },

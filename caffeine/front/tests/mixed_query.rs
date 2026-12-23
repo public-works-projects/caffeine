@@ -13,9 +13,9 @@ fn inspect(source: &str) -> Result<Value, String> {
 }
 
 const EXPLICIT: &str = "spec conversion(n: Int, x: Real) {
-    floor: real(n) <= x
-    real: is_integer(x)
-    show floor(x) = n
+    floor: toReal(n) <= x
+    real: isInt(x)
+    show floorToInt(x) = n
 }
 proof conversion { close }
 ";
@@ -47,7 +47,7 @@ fn the_parser_declares_exact_ranks_and_keeps_fact_labels() {
         matches!(goal, Expr::Eq(lhs, _) if matches!(lhs.as_ref(), Expr::App(head, _)
         if head == "$mixed.floor"))
     );
-    assert!(doc.contextual_keyword(EXPLICIT.find("real(n)").unwrap()));
+    assert!(doc.contextual_keyword(EXPLICIT.find("toReal(n)").unwrap()));
     assert!(!doc.contextual_keyword(EXPLICIT.find("floor:").unwrap()));
 }
 
@@ -63,7 +63,7 @@ fn the_query_exports_native_conversions_and_displays_source_calls() {
         assert!(smt.contains(assertion), "{assertion}\n{smt}");
     }
     assert!(!smt.contains("$mixed."));
-    for call in ["real(n)", "is_integer(x)", "floor(x)"] {
+    for call in ["toReal(n)", "isInt(x)", "floorToInt(x)"] {
         assert!(page["query"].as_str().unwrap().contains(call), "{page}");
     }
 }
@@ -75,8 +75,8 @@ function to_int(Real) -> Int
 predicate is_int(Real)
 spec example(n: Int, x: Real) {
     is_int(to_real(n))
-    is_integer(real(n))
-    show to_int(x) = floor(x)
+    isInt(toReal(n))
+    show to_int(x) = floorToInt(x)
 }
 proof example { close }
 ";
@@ -95,25 +95,51 @@ proof example { close }
         page["query"]
             .as_str()
             .unwrap()
-            .contains("to_int(x) = floor(x)"),
+            .contains("to_int(x) = floorToInt(x)"),
         "{page}"
     );
 }
 
 #[test]
+fn former_conversion_names_are_ordinary_user_terms() {
+    let source = "function real(Int) -> Real
+function floor(Real) -> Int
+predicate is_integer(Real)
+spec example(n: Int, x: Real) {
+    is_integer(real(n))
+    isInt(toReal(n))
+    show floor(x) = floorToInt(x)
+}
+proof example { close }
+";
+    let doc = parse(source).unwrap();
+    assert!(!doc.contextual_keyword(source.find("real(n)").unwrap()));
+    assert!(doc.contextual_keyword(source.find("toReal(n)").unwrap()));
+    let page = inspect(source).unwrap();
+    let smt = page["smt"].as_str().unwrap();
+    for assertion in [
+        "(assert (is_integer (real n)))",
+        "(assert (is_int (to_real n)))",
+        "(assert (not (= (floor x) (to_int x))))",
+    ] {
+        assert!(smt.contains(assertion), "{assertion}\n{smt}");
+    }
+}
+
+#[test]
 fn declarations_and_binders_cannot_replace_a_conversion() {
     for source in [
-        "function real(Int) -> Real",
-        "constant floor: Int",
-        "data D = is_integer",
-        "spec real() { true }\ntodo real",
-        "spec t(real: Int) { true }\ntodo t",
-        "spec t() { forall floor: Int. true }\ntodo t",
+        "function toReal(Int) -> Real",
+        "constant floorToInt: Int",
+        "data D = isInt",
+        "spec toReal() { true }\ntodo toReal",
+        "spec t(toReal: Int) { true }\ntodo t",
+        "spec t() { forall floorToInt: Int. true }\ntodo t",
     ] {
         let error = parse(source).expect_err("reserved conversion identifier");
         assert!(error.message.contains("built-in conversion"), "{error:?}");
     }
-    for expression in ["real", "real()", "floor(x, x)", "is_integer[Real](x)"] {
+    for expression in ["toReal", "toReal()", "floorToInt(x, x)", "isInt[Real](x)"] {
         let source = format!("spec t(x: Real) {{ {expression} = x }}\ntodo t");
         assert!(parse(&source).is_err(), "{source}");
     }
@@ -123,11 +149,11 @@ fn declarations_and_binders_cannot_replace_a_conversion() {
 fn conversions_in_triggers_use_the_checked_native_rank() {
     let source = "predicate Seen(Int)
 spec offered(x: Real) {
-    Seen(floor(x))
-    trigger Seen(floor(x))
+    Seen(floorToInt(x))
+    trigger Seen(floorToInt(x))
 }
 postulate offered
-spec example(x: Real) { Seen(floor(x)) }
+spec example(x: Real) { Seen(floorToInt(x)) }
 proof example {
     allow offered
     close
@@ -142,9 +168,9 @@ proof example {
 #[test]
 fn conversions_are_strictly_sorted_and_never_inserted_implicitly() {
     for formula in [
-        "real(x) = x",
-        "floor(n) = n",
-        "is_integer(n)",
+        "toReal(x) = x",
+        "floorToInt(n) = n",
+        "isInt(n)",
         "n < x",
         "x = n",
     ] {

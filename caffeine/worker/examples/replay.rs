@@ -207,7 +207,7 @@ fn mixed_bounds() {
             page["snapshots"][0]["ordered"]
                 .as_str()
                 .unwrap()
-                .contains("real(n)")
+                .contains("toReal(n)")
         );
         if answer == "sat" {
             assert!(reply["proposal"].is_null());

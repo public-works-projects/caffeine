@@ -41,21 +41,21 @@ fn refuses(premises: &str, conclusion: &str, rule: &str) {
 #[test]
 fn cast_preserves_and_reflects_exact_typed_comparisons() {
     for (premise, conclusion) in [
-        ("n = m", "real(n) = real(m)"),
-        ("real(n + 1) = real(m)", "n + 1 = m"),
-        ("n <= m", "real(m) >= real(n)"),
-        ("real(n) >= real(m + 1)", "m + 1 <= n"),
-        ("n > m", "real(m) < real(n)"),
-        ("real(n) < real(m)", "m > n"),
+        ("n = m", "toReal(n) = toReal(m)"),
+        ("toReal(n + 1) = toReal(m)", "n + 1 = m"),
+        ("n <= m", "toReal(m) >= toReal(n)"),
+        ("toReal(n) >= toReal(m + 1)", "m + 1 <= n"),
+        ("n > m", "toReal(m) < toReal(n)"),
+        ("toReal(n) < toReal(m)", "m > n"),
     ] {
         proves(&format!("    h: {premise}"), conclusion, "cast h");
     }
 
     for (premise, conclusion) in [
-        ("n <= m", "real(n) < real(m)"),
-        ("n < m", "real(m) < real(n)"),
-        ("n = m", "real(n + 1) = real(m)"),
-        ("real(n) <= x", "n <= m"),
+        ("n <= m", "toReal(n) < toReal(m)"),
+        ("n < m", "toReal(m) < toReal(n)"),
+        ("n = m", "toReal(n + 1) = toReal(m)"),
+        ("toReal(n) <= x", "n <= m"),
         ("x = y", "n = m"),
     ] {
         refuses(&format!("    h: {premise}"), conclusion, "cast h");
@@ -79,7 +79,7 @@ fn tightening_uses_the_correct_strict_endpoint_and_sign() {
         .into_iter()
         .zip(expected)
         {
-            let premise = format!("    h: real(n) {real_order} {threshold}");
+            let premise = format!("    h: toReal(n) {real_order} {threshold}");
             proves(&premise, &format!("n {int_order} {bound}"), "tighten h");
             refuses(
                 &premise,
@@ -91,9 +91,9 @@ fn tightening_uses_the_correct_strict_endpoint_and_sign() {
 
     for (premise, conclusion) in [
         ("x > -1.3", "n >= -1"),
-        ("real(n) > -1.3", "m >= -1"),
-        ("real(n) > x", "n >= -1"),
-        ("real(n) > -1.3", "n <= -1"),
+        ("toReal(n) > -1.3", "m >= -1"),
+        ("toReal(n) > x", "n >= -1"),
+        ("toReal(n) > -1.3", "n <= -1"),
     ] {
         refuses(&format!("    h: {premise}"), conclusion, "tighten h");
     }
@@ -101,30 +101,30 @@ fn tightening_uses_the_correct_strict_endpoint_and_sign() {
 
 #[test]
 fn floor_bounds_have_an_exact_lower_and_strict_upper_endpoint() {
-    proves("", "real(floor(x)) <= x", "floor_bounds");
-    proves("", "x < real(floor(x) + 1)", "floor_bounds");
-    refuses("", "real(floor(x)) < x", "floor_bounds");
-    refuses("", "real(floor(x) + 1) <= x", "floor_bounds");
-    refuses("", "x < real(floor(y) + 1)", "floor_bounds");
+    proves("", "toReal(floorToInt(x)) <= x", "floor_bounds");
+    proves("", "x < toReal(floorToInt(x) + 1)", "floor_bounds");
+    refuses("", "toReal(floorToInt(x)) < x", "floor_bounds");
+    refuses("", "toReal(floorToInt(x) + 1) <= x", "floor_bounds");
+    refuses("", "x < toReal(floorToInt(y) + 1)", "floor_bounds");
 }
 
 #[test]
 fn floor_uniqueness_requires_both_bounds_on_the_same_interval() {
-    let lower = "    lo: real(n) <= x";
-    let upper = "    hi: x < real(n + 1)";
+    let lower = "    lo: toReal(n) <= x";
+    let upper = "    hi: x < toReal(n + 1)";
     let premises = format!("{lower}\n{upper}");
-    proves(&premises, "floor(x) = n", "floor_unique lo hi");
-    refuses(lower, "floor(x) = n", "floor_unique lo hi");
-    refuses(&premises, "floor(x) = n + 1", "floor_unique lo hi");
+    proves(&premises, "floorToInt(x) = n", "floor_unique lo hi");
+    refuses(lower, "floorToInt(x) = n", "floor_unique lo hi");
+    refuses(&premises, "floorToInt(x) = n + 1", "floor_unique lo hi");
     for wrong_upper in [
-        "    hi: x <= real(n + 1)",
-        "    hi: y < real(n + 1)",
-        "    hi: x < real(m + 1)",
-        "    hi: x < real(n + 2)",
+        "    hi: x <= toReal(n + 1)",
+        "    hi: y < toReal(n + 1)",
+        "    hi: x < toReal(m + 1)",
+        "    hi: x < toReal(n + 2)",
     ] {
         refuses(
             &format!("{lower}\n{wrong_upper}"),
-            "floor(x) = n",
+            "floorToInt(x) = n",
             "floor_unique lo hi",
         );
     }
@@ -133,39 +133,39 @@ fn floor_uniqueness_requires_both_bounds_on_the_same_interval() {
 #[test]
 fn norm_uses_euclidean_floor_and_ring_embedding() {
     for conclusion in [
-        "floor(real(n)) = n",
-        "floor(-17/5) = -4",
-        "floor(-2.0) = -2",
-        "floor(17/5) = 3",
-        "floor(0.0) = 0",
-        "real(-4) = -4.0",
-        "real(n + 1) = real(n) + 1.0",
-        "real((n - m) * n) = (real(n) - real(m)) * real(n)",
-        "real(-n) + real(n) = 0.0",
-        "real(floor(x) + 1) = real(floor(x)) + 1.0",
+        "floorToInt(toReal(n)) = n",
+        "floorToInt(-17/5) = -4",
+        "floorToInt(-2.0) = -2",
+        "floorToInt(17/5) = 3",
+        "floorToInt(0.0) = 0",
+        "toReal(-4) = -4.0",
+        "toReal(n + 1) = toReal(n) + 1.0",
+        "toReal((n - m) * n) = (toReal(n) - toReal(m)) * toReal(n)",
+        "toReal(-n) + toReal(n) = 0.0",
+        "toReal(floorToInt(x) + 1) = toReal(floorToInt(x)) + 1.0",
     ] {
         proves("", conclusion, "norm");
     }
     for conclusion in [
-        "floor(-17/5) = -3",
-        "floor(-2.0) = -3",
-        "floor(real(n)) = m",
-        "floor(x + y) = floor(x) + floor(y)",
-        "real(n) = x",
-        "real(floor(x)) = real(floor(y))",
+        "floorToInt(-17/5) = -3",
+        "floorToInt(-2.0) = -3",
+        "floorToInt(toReal(n)) = m",
+        "floorToInt(x + y) = floorToInt(x) + floorToInt(y)",
+        "toReal(n) = x",
+        "toReal(floorToInt(x)) = toReal(floorToInt(y))",
     ] {
         refuses("", conclusion, "norm");
     }
 }
 
 const PRIVATE: &str = "spec mixed(n: Int) {
-    enough: real(n) >= -1.3
+    enough: toReal(n) >= -1.3
     show true
 }
 proof mixed {
     arith temporary: n <= -2 by tighten @goal
-    arith lifted: real(n) <= real(-2) by cast temporary
-    close real(n) >= -1.3
+    arith lifted: toReal(n) <= toReal(-2) by cast temporary
+    close toReal(n) >= -1.3
     arith ordinary: n >= -1 by tighten enough
     close
 }";
@@ -180,7 +180,7 @@ fn facts_at(source: &str, needle: &str) -> Vec<Value> {
 #[test]
 fn mixed_rows_inherit_goal_privacy_and_retire_at_the_checkpoint() {
     status(PRIVATE, "checked");
-    let before = facts_at(PRIVATE, "close real(n)");
+    let before = facts_at(PRIVATE, "close toReal(n)");
     let after = facts_at(PRIVATE, "arith ordinary");
     for label in ["temporary", "lifted"] {
         let row = before.iter().find(|row| row["label"] == label).unwrap();
