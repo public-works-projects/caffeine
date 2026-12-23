@@ -73,6 +73,10 @@ origin = case["arithmetic_origin"]
 assert origin["kind"] == "solver"
 [cut] = [e["data"] for e in case["typed_events"] if e["index"] == origin["event"]]
 assert cut["kind"] == "integer_cut"
+hnf = cut["hnf"]
+assert hnf["pre_floor"] == "2/3" and hnf["floor"] == "0"
+assert sorted(p["row"] for p in hnf["premises"]) == [0, 1]
+assert all(p["direction"] == "upper" and p["coefficient"] == "1/3" for p in hnf["premises"])
 assert cut["conclusion"]["text"] == "((x + y) <= 0)"
 raw = json.loads(case["events"][origin["event"]].split(" ", 1)[1])
 assert raw["terms"] == cut["terms"]

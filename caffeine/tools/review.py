@@ -54,12 +54,17 @@ KERNEL = Limits(300, 300, 600)
 FUNCTION = Limits(40, 60, 100)
 
 
+HNF = Path("src/math/lp/caffeine_hnf.h")
+HNF_CAPTURE = Path("src/math/lp/caffeine_hnf_capture.h")
+EXTRA_SOURCES = (HOOKS, ARITHMETIC, PREPROCESS, HNF, HNF_CAPTURE, WORKFLOW)
+
+
 def tracked():
     result = subprocess.check_output(
-        ["git", "ls-files", "-z", "--", "caffeine", HOOKS, ARITHMETIC, PREPROCESS, WORKFLOW], cwd=ROOT
+        ["git", "ls-files", "-z", "--", "caffeine", *EXTRA_SOURCES], cwd=ROOT
     )
     paths = set(map(Path, result.decode().rstrip("\0").split("\0")))
-    for expected in (HOOKS, ARITHMETIC, PREPROCESS, WORKFLOW, Path("caffeine/kernel/src/lib.rs")):
+    for expected in (*EXTRA_SOURCES, Path("caffeine/kernel/src/lib.rs")):
         if expected not in paths:
             raise ValueError(f"missing expected source {expected}")
     return sorted(p for p in paths if p.suffix != ".lock" and p.name != ".gitignore")

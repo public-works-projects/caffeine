@@ -57,6 +57,19 @@ fn rounded(source: &str, kind: &str) {
         .find(|item| item["index"] == origin["event"])
         .unwrap();
     assert_eq!(event["data"]["kind"], kind);
+    if kind == "integer_cut" {
+        let hnf = &event["data"]["hnf"];
+        assert_eq!(hnf["pre_floor"], "2/3");
+        assert_eq!(hnf["floor"], "0");
+        let inputs = hnf["premises"].as_array().unwrap();
+        assert_eq!(inputs.len(), 2);
+        assert_ne!(inputs[0]["row"], inputs[1]["row"]);
+        for input in inputs {
+            assert!(input["row"].as_u64().unwrap() < 2);
+            assert_eq!(input["direction"], "upper");
+            assert_eq!(input["coefficient"], "1/3");
+        }
+    }
     let proof = reply["proposal"].as_str().unwrap();
     assert!(proof.contains(" by round "));
     let checked: Value = serde_json::from_str(&check_source(proof)).unwrap();

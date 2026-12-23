@@ -1,8 +1,10 @@
 #include "typed_events.h"
 
 #include "ast/polymorphism_util.h"
+#include "math/lp/caffeine_hnf.h"
 #include "smt/caffeine_arithmetic.h"
 #include "smt/fingerprints.h"
+#include <new>
 #include <stdexcept>
 
 namespace caffeine {
@@ -113,6 +115,28 @@ char const* inference_name(inference_kind kind) {
     }
     throw std::logic_error("invalid arithmetic inference kind");
 }
+
+void append_hnf(std::string& output, hnf_cut const& cut, std::size_t limit) {
+    // Each coefficient applies to the row in upper-bound form. A lower
+    // bound lhs >= rhs becomes -lhs <= -rhs before taking the weighted sum.
+    std::string extension = ",\"hnf\":{\"premises\":[";
+    bool first = true;
+    for (auto const& premise : cut.premises) {
+        if (!first)
+            extension += ',';
+        first = false;
+        extension += "{\"row\":" + std::to_string(premise.support) +
+                     ",\"coefficient\":\"" + premise.coefficient +
+                     (premise.upper ? "\",\"direction\":\"upper\"}" : "\",\"direction\":\"lower\"}");
+    }
+    extension += "],\"pre_floor\":\"" + cut.pre_floor + "\",\"floor\":\"" + cut.floor + "\"}";
+    if (extension.size() <= limit - output.size()) {
+        output.reserve(output.size() + extension.size());
+        output.pop_back();
+        output += extension;
+        output += '}';
+    }
+}
 }
 
 std::string typed_events::one(expr const& term) const {
@@ -158,18 +182,27 @@ std::string typed_events::linear_conflict(std::span<arithmetic_row const> rows, 
 
 std::string typed_events::inference(inference_kind kind, expr const& conclusion, bool negated,
                                    std::span<arithmetic_row const> rows, std::string_view parsed,
-                                   std::span<snapshot_writer::range const> assertion_ranges) const {
+                                   std::span<snapshot_writer::range const> assertion_ranges,
+                                   hnf_cut const* hnf) const {
     if (rows.empty())
         throw std::length_error("arithmetic inference support was omitted");
     snapshot_writer terms(m_context, m_limit);
     std::string output = std::string("arithmetic {\"kind\":\"") + inference_name(kind) + "\",\"rows\":[";
-    // R-ARITH-01. Derived weights are candidates for replay. A cut exposes its support only.
+    // R-ARITH-01. Derived weights are candidates for replay. Keep cut support separate from optional HNF weights.
     const auto index = append_rows(output, terms, rows, parsed, assertion_ranges, m_limit,
                                    kind == inference_kind::derived_bound);
     terms.append(conclusion);
     const auto suffix = ",\"conclusion\":{\"atom\":" + std::to_string(index) +
                         (negated ? ",\"negated\":true}" : ",\"negated\":false}");
     finish_arithmetic(output, terms, m_limit, end_rows, suffix);
+    if (kind == inference_kind::integer_cut && hnf) {
+        try {
+            append_hnf(output, *hnf, m_limit);
+        }
+        catch (std::bad_alloc const&) {
+            // All allocations precede mutation. Keep the base support packet.
+        }
+    }
     return output;
 }
 
