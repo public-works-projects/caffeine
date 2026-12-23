@@ -15,6 +15,7 @@ mod smt;
 mod tests;
 mod typed_smt;
 mod verify;
+mod word;
 pub use typed_smt::replay as replay_parametric;
 
 use serde_json::Value;
@@ -149,11 +150,13 @@ fn source_symbol(symbol: &str) -> String {
 }
 
 fn term_symbol(symbol: &str) -> String {
-    if let Some(surface) = division::surface_alias(symbol).or_else(|| mixed::surface_alias(symbol))
+    if let Some(surface) = division::surface_alias(symbol)
+        .or_else(|| mixed::surface_alias(symbol))
+        .or_else(|| word::surface_alias(symbol))
     {
         return surface.into();
     }
-    if division::head(symbol).is_some() || mixed::native(symbol) {
+    if division::head(symbol).is_some() || mixed::native(symbol) || word::native(symbol) {
         return escaped_symbol(symbol);
     }
     source_symbol(symbol)
@@ -175,6 +178,9 @@ fn original_symbol(surface: &str) -> Result<String, String> {
 fn original_term_symbol(surface: &str) -> Result<String, String> {
     if let Some(raw) = division::solver_alias(surface).or_else(|| mixed::solver_alias(surface)) {
         return Ok(raw.into());
+    }
+    if let Some(raw) = word::solver_alias(surface) {
+        return Ok(raw);
     }
     decode_symbol(surface, term_symbol)
 }
@@ -203,6 +209,7 @@ fn name(text: &str) -> bool {
         && !division::reserved(text)
         && mixed::by_source(text).is_none()
         && text != real::SURFACE_QUOTIENT
+        && !word::reserved(text)
         && !matches!(
             text,
             "and"

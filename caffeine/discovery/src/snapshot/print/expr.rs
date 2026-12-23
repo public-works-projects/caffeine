@@ -1,4 +1,4 @@
-use super::super::{Binder, Expr, Head, Id, Quant, division, mixed, real};
+use super::super::{Binder, Expr, Head, Id, Quant, division, mixed, real, word};
 
 const QUANTIFIER: u8 = 1;
 const IMPLICATION: u8 = 2;
@@ -59,6 +59,11 @@ fn application(name: &str, args: &[Expr], scope: &[Binder]) -> Result<(String, u
     {
         return Ok((numeral, ATOM));
     }
+    if args.is_empty()
+        && let Some(literal) = word::literal_head(name)
+    {
+        return Ok((literal.source(), ATOM));
+    }
     let infix = match name {
         "=>" => Some(("implies", IMPLICATION)),
         "or" => Some(("or", OR)),
@@ -93,8 +98,9 @@ fn application(name: &str, args: &[Expr], scope: &[Binder]) -> Result<(String, u
             "snapshot application '{name}' would be captured by a binder"
         ));
     }
-    if let Some(name) =
-        division::surface(name).or_else(|| mixed::by_internal(name).map(|rank| rank.surface))
+    if let Some(name) = division::surface(name)
+        .or_else(|| mixed::by_internal(name).map(|rank| rank.surface))
+        .or_else(|| word::by_internal(name).map(|rank| rank.surface))
     {
         Ok((format!("{name}({})", sequence(args, scope)?), ATOM))
     } else if args.is_empty() {

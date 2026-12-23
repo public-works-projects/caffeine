@@ -1,19 +1,31 @@
 use super::{DEPTH, array, name, smt, symbol};
+use crate::snapshot::word::{self, Width};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Sort<'a> {
     Builtin(&'a str),
+    Word(Width),
     Variable(&'a str),
     Opaque(&'a str, Vec<Self>),
     Data(&'a str, Vec<Self>),
 }
 
 impl<'a> Sort<'a> {
+    pub(super) fn word(&self) -> Option<Width> {
+        match self {
+            Self::Word(width) => Some(*width),
+            _ => None,
+        }
+    }
+
     pub(super) fn read(value: &'a Value, depth: usize) -> Result<Self, String> {
         if depth == DEPTH {
             return Err("typed snapshot sort nesting limit exceeded".into());
+        }
+        if let Some(width) = word::captured_smt_sort(value)? {
+            return Ok(Self::Word(width));
         }
         if let Some(text) = value.as_str() {
             return Ok(match text {
@@ -58,6 +70,7 @@ impl<'a> Sort<'a> {
     ) -> Result<String, String> {
         match self {
             Self::Builtin(name) => Ok((*name).into()),
+            Self::Word(width) => Ok(width.smt_sort()),
             Self::Variable(name) => formal(name),
             Self::Opaque(name, args) | Self::Data(name, args) => {
                 let head = symbol(name)?;
@@ -77,7 +90,7 @@ impl<'a> Sort<'a> {
         match self {
             Self::Variable(_) => true,
             Self::Opaque(_, args) | Self::Data(_, args) => args.iter().any(Self::contains_var),
-            Self::Builtin(_) => false,
+            Self::Builtin(_) | Self::Word(_) => false,
         }
     }
 
@@ -118,7 +131,7 @@ impl<'a> Sorts<'a> {
         formals: Option<&[&str]>,
     ) -> Result<(), String> {
         let args = match sort {
-            Sort::Builtin(_) => return Ok(()),
+            Sort::Builtin(_) | Sort::Word(_) => return Ok(()),
             Sort::Variable(v) => {
                 if let Some(formals) = formals {
                     if !formals.contains(v) {

@@ -8,7 +8,7 @@ use super::{
 };
 use crate::snapshot::{
     declarations::{integer, logical_rank},
-    division, mixed, real,
+    division, mixed, real, word,
 };
 use serde_json::{Map, Value};
 use std::collections::BTreeSet;
@@ -36,7 +36,6 @@ fn descend<'a>(
     match array(raw)? {
         [tag, head, kind, sort, args] if tag == "app" => {
             let kind = kind.as_u64().ok_or("invalid snapshot application kind")?;
-            let head = name(head)?;
             let output = Sort::read(sort, 0)?;
             catalog.sorts.record(&output, None)?;
             let raw_args = array(args)?;
@@ -46,8 +45,14 @@ fn descend<'a>(
                 .collect::<Result<Vec<_>, _>>()?
                 .into_iter()
                 .unzip::<_, _, Vec<_>, Vec<_>>();
-            unshadowed(head, scope)?;
-            let head = application(head, kind, &inputs, &output, catalog, scope)?;
+            let head = if head.is_object() {
+                unshadowed("extract", scope)?;
+                super::word::indexed(head, kind, &inputs, &output)?
+            } else {
+                let head = name(head)?;
+                unshadowed(head, scope)?;
+                application(head, kind, &inputs, &output, catalog, scope)?
+            };
             let text = if terms.is_empty() {
                 head
             } else {
@@ -74,6 +79,20 @@ fn application<'a>(
     scope: &[Binder<'a>],
 ) -> Result<String, String> {
     let uses_real = output == &Sort::Builtin("Real") || inputs.contains(&Sort::Builtin("Real"));
+    let declared = matches!(
+        kind,
+        FORK_UNINTERPRETED
+            | STOCK_4_13_3_UNINTERPRETED
+            | CONSTRUCTOR
+            | ACCESSOR
+            | RECOGNIZER
+            | INDEXED_TESTER
+    );
+    if declared && super::word::conflicts(head, inputs, output) {
+        return Err(format!(
+            "snapshot declaration '{head}' collides with a native Word operator"
+        ));
+    }
     match kind {
         FORK_UNINTERPRETED | STOCK_4_13_3_UNINTERPRETED => {
             real::check_declared_name(head, uses_real)?;
@@ -81,6 +100,7 @@ fn application<'a>(
         }
         CONSTRUCTOR | ACCESSOR | RECOGNIZER | INDEXED_TESTER => {
             mixed::check_declared_name(head)?;
+            word::check_declared_name(head)?;
             real::check_declared_name(head, uses_real)?;
             catalog.datatypes.application(kind, head, inputs, output)
         }
@@ -90,6 +110,21 @@ fn application<'a>(
                 unshadowed(native, scope)?;
             }
             let head = native;
+            if let Some(literal) = word::captured_literal(head, kind, output.word(), inputs.len())?
+            {
+                return Ok(literal.smt());
+            }
+            if let Some(rank) = word::captured(head, kind)? {
+                rank.check_result(
+                    inputs.iter().map(Sort::word),
+                    output.word(),
+                    output == &Sort::Builtin("Bool"),
+                )?;
+                return Ok(rank.native.into());
+            }
+            if super::word::plain(head, kind, inputs, output)? {
+                return Ok(head.into());
+            }
             real::require_kind(head, kind, uses_real)?;
             let sort = output.smt()?;
             let inputs = inputs

@@ -1,4 +1,5 @@
 use super::{DEPTH_LIMIT, append, array, name, symbol};
+use crate::snapshot::word::{self, Width};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fmt::{self, Display, Formatter};
@@ -6,6 +7,7 @@ use std::fmt::{self, Display, Formatter};
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Sort<'a> {
     Named(&'a str),
+    Word(Width),
     Variable(&'a str),
     Applied {
         head: &'a str,
@@ -15,6 +17,13 @@ pub(super) enum Sort<'a> {
 }
 
 impl Sort<'_> {
+    pub(super) fn word(&self) -> Option<Width> {
+        match self {
+            Self::Word(width) => Some(*width),
+            _ => None,
+        }
+    }
+
     pub(super) fn datatype(&self) -> Option<&str> {
         match self {
             Self::Applied {
@@ -31,6 +40,7 @@ impl Display for Sort<'_> {
     fn fmt(&self, out: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::Named(name) => out.write_str(&symbol(name)),
+            Self::Word(width) => out.write_str(&width.source_sort()),
             Self::Variable(name) => write!(out, "?{}", symbol(name)),
             Self::Applied { head, args, .. } => {
                 out.write_str(&symbol(head))?;
@@ -72,6 +82,9 @@ impl<'a> Sorts<'a> {
     fn read_at(&mut self, value: &'a Value, depth: usize) -> Result<Sort<'a>, String> {
         if depth >= DEPTH_LIMIT {
             return Err("snapshot sort nesting limit exceeded".into());
+        }
+        if let Some(width) = word::captured_sort(value)? {
+            return Ok(Sort::Word(width));
         }
         if value.is_string() {
             let sort = name(value)?;

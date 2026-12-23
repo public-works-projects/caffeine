@@ -10,7 +10,7 @@ use super::{
     sorts::{Sort, Sorts},
     symbol, term_symbol,
 };
-use crate::snapshot::{declarations::logical_rank, division, mixed, real};
+use crate::snapshot::{declarations::logical_rank, division, mixed, real, word};
 use caffeine_evidence::LIMIT;
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -74,6 +74,7 @@ impl<'a> Reader<'a> {
         }
         let term = match array(value)? {
             [tag, head, kind, sort, args] if tag == "app" => {
+                word::check_indexed_head(head)?;
                 let head = name(head)?;
                 let kind = kind.as_u64().ok_or("invalid snapshot declaration kind")?;
                 let result = self.sorts.read(sort)?;
@@ -165,6 +166,7 @@ impl<'a> Reader<'a> {
             }
         };
         mixed::check_declared_name(head)?;
+        word::check_declared_name(head)?;
         real::check_declared_name(
             head,
             result == Sort::Named("Real") || inputs.contains(&Sort::Named("Real")),
@@ -193,6 +195,21 @@ fn logical<'a>(
     expanding_numeral: &mut bool,
 ) -> Result<Term<'a>, String> {
     let head = crate::snapshot::interpreted_head(head, kind)?;
+    if let Some(literal) = word::captured_literal(head, kind, result.word(), args.len())? {
+        return Ok(Term {
+            text: literal.source(),
+            sort: result,
+        });
+    }
+    if let Some(rank) = word::captured(head, kind)? {
+        rank.check_result(
+            inputs.iter().map(Sort::word),
+            result.word(),
+            result == Sort::Named("Bool"),
+        )?;
+        let text = format!("{}({})", rank.surface, args.join(", "));
+        return Ok(Term { text, sort: result });
+    }
     real::require_kind(
         head,
         kind,
