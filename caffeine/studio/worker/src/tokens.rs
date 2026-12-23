@@ -3,7 +3,8 @@
 //! Lexical kinds come from the language's own tokenizer, so they survive text
 //! that does not parse. When the text does parse, identifiers are also coloured by
 //! looking their spelling up among the document's declarations; that lookup
-//! ignores scope.
+//! ignores scope. The words the parser took as part of a proof's split, which
+//! are names anywhere else, are keywords where it took them so.
 
 use std::collections::HashMap;
 
@@ -16,13 +17,15 @@ type Names = HashMap<String, &'static str>;
 /// `{"unit": "scalar", "tokens": [{"line", "start", "length", "kind"}]}`,
 /// zero-based, in source order.
 pub fn tokens_json(source: &str) -> String {
-    let names = caffeine_front::parser::parse(source)
-        .ok()
-        .map(|document| names(&document));
+    let document = caffeine_front::parser::parse(source).ok();
+    let names = document.as_ref().map(names);
+    let contextual =
+        |start| (document.as_ref()).is_some_and(|document| document.contextual_keyword(start));
     let tokens: Vec<Value> = tokenize(source)
         .into_iter()
         .filter_map(|lexeme| {
             let kind = match lexeme.kind {
+                _ if contextual(lexeme.start) => "keyword",
                 LexemeKind::Comment => "comment",
                 LexemeKind::Number => "number",
                 LexemeKind::Attribute => "string",
@@ -100,6 +103,30 @@ fn names(document: &Document) -> Names {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The kind of the token that starts at the first occurrence of `word`.
+    fn kind_at(source: &str, word: &str) -> Option<String> {
+        let before = &source[..source.find(word).unwrap()];
+        let line = before.matches('\n').count() as u64;
+        let start = before.rsplit('\n').next().unwrap().chars().count() as u64;
+        let found = kinds(source).into_iter();
+        let mut found = found.filter(|token| (token.0, token.1) == (line, start));
+        found.next().map(|token| token.3)
+    }
+
+    /// The words of a split are keywords where the parser took them as
+    /// such, and only there; a text that does not parse has none.
+    #[test]
+    fn the_words_of_a_split_are_keywords_where_the_parser_took_them_so() {
+        let compare = include_str!("../../../examples/compare.caf");
+        for word in ["compare(", "Less", "Equal", "Greater"] {
+            assert_eq!(kind_at(compare, word).as_deref(), Some("keyword"), "{word}");
+        }
+        let ordered = include_str!("../../../examples/ordered.caf");
+        assert_eq!(kind_at(ordered, "_ {").as_deref(), Some("keyword"));
+        let broken = compare.replacen("Less", "Less Less", 1);
+        assert_eq!(kind_at(&broken, "Less"), None);
+    }
 
     fn kinds(source: &str) -> Vec<(u64, u64, u64, String)> {
         let reply: Value = serde_json::from_str(&tokens_json(source)).unwrap();

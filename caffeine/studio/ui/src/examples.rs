@@ -20,7 +20,7 @@ macro_rules! example {
 }
 
 /// Name, file name and text, in the order of the menu.
-pub const ALL: [(&str, &str, &str); 11] = [
+pub const ALL: [(&str, &str, &str); 14] = [
     example!("twice", "twice.caf"),
     example!("mutual", "mutual.caf"),
     example!("evalAgree", "evalAgree.caf"),
@@ -32,6 +32,9 @@ pub const ALL: [(&str, &str, &str); 11] = [
     example!("segments (close P and a dot)", "segments.caf"),
     example!("count up", "count_up.caf"),
     example!("choice", "choice.caf"),
+    example!("conditional", "conditional.caf"),
+    example!("ordered", "ordered.caf"),
+    example!("compare", "compare.caf"),
 ];
 
 /// The text of the example kept in `file`, as it is bundled.
