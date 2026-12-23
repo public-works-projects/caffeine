@@ -2,7 +2,7 @@
 //! [PopescuRosu2015] Popescu and Roșu, Term-Generic Logic, §2.3, Lemma 2.7(1–2).
 //! The fragment has only header binders. An actual belongs to the caller's
 //! context, so substitution never descends into an inserted term.
-use crate::syntax::{Parameter, Spec, Term};
+use crate::syntax::{Atom, Parameter, Spec, Term};
 use crate::{Result, Span, fail};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -73,7 +73,7 @@ impl<'a> Signature<'a> {
             }
         }
         for atom in spec.premise.iter().chain([&spec.conclusion]) {
-            self.check(atom, &spec.params, None, &spec.span)?;
+            self.atom(atom, &spec.params, &spec.statement_span)?;
         }
         Ok(())
     }
@@ -85,7 +85,26 @@ impl<'a> Signature<'a> {
         expected: Option<&str>,
         span: &Span,
     ) -> Result<()> {
-        let actual = match &term.args {
+        let actual = self.infer(term, locals, span)?;
+        if actual != expected {
+            let wanted = expected.unwrap_or("a predicate");
+            let found = actual.unwrap_or("a predicate");
+            return fail(
+                "invalid",
+                span.clone(),
+                format!("Expected {wanted}, found {found} in `{term}`"),
+            );
+        }
+        Ok(())
+    }
+
+    fn infer<'b>(
+        &'b self,
+        term: &Term,
+        locals: &'b [Parameter],
+        span: &Span,
+    ) -> Result<Option<&'b str>> {
+        Ok(match &term.args {
             None => {
                 let Some(param) = locals.iter().find(|p| p.name == term.name) else {
                     return fail(
@@ -110,17 +129,23 @@ impl<'a> Signature<'a> {
                 }
                 rank.output
             }
-        };
-        if actual != expected {
-            let wanted = expected.unwrap_or("a predicate");
-            let found = actual.unwrap_or("a predicate");
-            return fail(
-                "invalid",
-                span.clone(),
-                format!("Expected {wanted}, found {found} in `{term}`"),
-            );
+        })
+    }
+
+    pub fn atom(&self, atom: &Atom, locals: &[Parameter], span: &Span) -> Result<()> {
+        match atom {
+            Atom::Predicate(term) => self.check(term, locals, None, span),
+            Atom::Equal(left, right) => {
+                let Some(sort) = self.infer(left, locals, span)? else {
+                    return fail(
+                        "invalid",
+                        span.clone(),
+                        "Expected a term on the left of `=`, found a predicate",
+                    );
+                };
+                self.check(right, locals, Some(sort), span)
+            }
         }
-        Ok(())
     }
 }
 
@@ -141,6 +166,23 @@ pub(crate) fn arity(term: &Term, got: usize, expected: usize, span: &Span) -> Re
         );
     }
     Ok(())
+}
+
+impl<'a> Atom<'a> {
+    pub fn instantiate(
+        &self,
+        args: &BTreeMap<&str, &Term<'a>>,
+        fuel: &mut usize,
+        span: &Span,
+    ) -> Result<Self> {
+        Ok(match self {
+            Self::Predicate(t) => Self::Predicate(t.instantiate(args, fuel, span)?),
+            Self::Equal(s, t) => Self::Equal(
+                s.instantiate(args, fuel, span)?,
+                t.instantiate(args, fuel, span)?,
+            ),
+        })
+    }
 }
 
 impl<'a> Term<'a> {

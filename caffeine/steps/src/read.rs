@@ -1,5 +1,5 @@
 use crate::lex::{reserved, tokens};
-use crate::syntax::{Line, Parameter, Spec, Term};
+use crate::syntax::{Atom, Line, Parameter, Spec, Term};
 use crate::{Result, Span, fail};
 
 pub(crate) struct Reader<'a> {
@@ -102,6 +102,15 @@ impl<'a> Reader<'a> {
         Ok(Term { name, args })
     }
 
+    fn atom(&mut self) -> Result<Atom<'a>> {
+        let left = self.term(0)?;
+        if self.eat("=") {
+            Ok(Atom::Equal(left, self.term(0)?))
+        } else {
+            Ok(Atom::Predicate(left))
+        }
+    }
+
     fn parameter(&mut self) -> Result<Parameter<'a>> {
         let span = self.here();
         let name = self.name()?;
@@ -135,9 +144,9 @@ impl<'a> Reader<'a> {
             );
         }
         let formula = self.here().start;
-        let first = self.term(0)?;
+        let first = self.atom()?;
         let (premise, conclusion_start, conclusion) = if self.eat("implies") {
-            (Some(first), self.here().start, self.term(0)?)
+            (Some(first), self.here().start, self.atom()?)
         } else {
             (None, formula, first)
         };
@@ -173,27 +182,19 @@ impl<'a> Reader<'a> {
             }
             "assume" => {
                 self.expect("assume")?;
-                Line::Assume(self.term(0)?)
+                Line::Assume(self.atom()?)
             }
             "use" | "allow" | "show" | "arith" | "match" | "cases" | "if" | "induction" => {
                 return fail(
                     "unsupported",
                     self.here(),
-                    "Steps expects `assume F`, `F by rule(args)` or `close`",
+                    "Steps expects `assume F`, `F by rule(args)`, `F by s = t` or `close`",
                 );
             }
             _ => {
-                let written = self.term(0)?;
+                let written = self.atom()?;
                 self.expect("by")?;
-                let reason = self.term(0)?;
-                if self.current() == "=" {
-                    return fail(
-                        "unsupported",
-                        self.here(),
-                        "Steps does not yet support substitution of equals",
-                    );
-                }
-                Line::By(written, reason)
+                Line::By(written, self.atom()?)
             }
         };
         if !matches!(self.current(), "" | "}") && !self.newline() {

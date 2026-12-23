@@ -1,7 +1,7 @@
 //! R-POINT-01. Display the successful prefix at a source position. Only the
 //! completed replay decides status. Cursor selection cannot change a proof.
 use crate::program::Program;
-use crate::replay::{Fact, Proof};
+use crate::replay::{Fact, Origin, Proof};
 use crate::{Diagnostic, Span, syntax::Spec};
 use serde_json::{Value, json};
 
@@ -18,14 +18,28 @@ fn parameters(spec: &Spec) -> Vec<Value> {
 
 impl Program<'_> {
     fn fact(&self, proof: &Proof, fact: &Fact) -> Value {
-        let (kind, reason, inputs) = match &fact.application {
-            None => ("assume", "assume".to_owned(), vec![]),
-            Some(step) => (
+        let (kind, reason, inputs) = match &fact.origin {
+            Origin::Assume => ("assume", "assume".to_owned(), vec![]),
+            Origin::Application {
+                reason,
+                input: premise,
+            } => (
                 "application",
-                step.reason.to_string(),
+                reason.to_string(),
                 vec![
-                    input("premise", &proof.facts[step.input].span),
-                    input("rule", &self.book.specs[step.reason.name].span),
+                    input("premise", &proof.facts[*premise].span),
+                    input("rule", &self.book.specs[reason.name].span),
+                ],
+            ),
+            Origin::Substitution {
+                input: premise,
+                equation,
+            } => (
+                "substitution",
+                proof.facts[*equation].atom.to_string(),
+                vec![
+                    input("premise", &proof.facts[*premise].span),
+                    input("equality", &proof.facts[*equation].span),
                 ],
             ),
         };

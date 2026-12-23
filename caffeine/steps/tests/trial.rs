@@ -151,7 +151,6 @@ fn legacy_and_deferred_syntax_never_reach_another_checker() {
         TWICE.replace("P(a) implies", "P(a) implies P(a) implies"),
         TWICE.replace("P(a) implies", "not P(a) implies"),
         TWICE.replace("P(a) implies", "forall y: A. P(y) implies"),
-        TWICE.replace(FIRST, "P(f(a)) by a = f(a)"),
         TWICE.replace(FIRST, "use step(a)"),
     ] {
         let doc = inspect(&text, 0);

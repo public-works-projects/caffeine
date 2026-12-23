@@ -1,0 +1,16 @@
+sort A
+predicate Seed(A, A)
+predicate R(A, A)
+
+postulate spec pair(x: A, y: A) { Seed(x, y) implies R(x, x) }
+postulate spec equal(x: A, y: A) { Seed(x, y) implies x = y }
+
+spec replace(x: A, y: A) { Seed(x, y) implies R(y, x) }
+proof replace {
+    assume Seed(x, y)
+    R(x, x) by pair(x, y)
+    x = y by equal(x, y)
+    R(y, y) by x = y
+    R(y, x) by x = y
+    close
+}

@@ -3,7 +3,7 @@
 //! the one local assumption. Elimination cites an admitted instance and
 //! an earlier occurrence. No branch search or implicit applications.
 use crate::check::{Signature, arity};
-use crate::syntax::{Line, Spec, Term};
+use crate::syntax::{Atom, Line, Spec, Term};
 use crate::{Result, Span, fail};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -15,14 +15,15 @@ pub(crate) struct Book<'a> {
 }
 
 pub(crate) struct Fact<'a> {
-    pub atom: Term<'a>,
+    pub atom: Atom<'a>,
     pub span: Span,
-    pub application: Option<Application<'a>>,
+    pub origin: Origin<'a>,
 }
 
-pub(crate) struct Application<'a> {
-    pub reason: Term<'a>,
-    pub input: usize,
+pub(crate) enum Origin<'a> {
+    Assume,
+    Application { reason: Term<'a>, input: usize },
+    Substitution { input: usize, equation: usize },
 }
 
 pub(crate) struct Proof<'a> {
@@ -44,7 +45,7 @@ impl<'a> Proof<'a> {
         }
     }
 
-    fn find(&self, atom: &Term) -> Option<usize> {
+    fn find(&self, atom: &Atom) -> Option<usize> {
         self.facts.iter().position(|fact| fact.atom == *atom)
     }
 
@@ -60,12 +61,12 @@ impl<'a> Proof<'a> {
             && self.facts.is_empty()
         {
             if let Line::Assume(atom) = line {
-                book.signature.check(&atom, &spec.params, None, &span)?;
+                book.signature.atom(&atom, &spec.params, &span)?;
                 if atom == *h {
                     self.facts.push(Fact {
                         atom,
                         span,
-                        application: None,
+                        origin: Origin::Assume,
                     });
                     return Ok(());
                 }
@@ -83,7 +84,16 @@ impl<'a> Proof<'a> {
         }
         match line {
             Line::Assume(_) => fail("invalid", span, "There is no implication to open here"),
-            Line::By(atom, reason) => self.apply(book, atom, reason, span, fuel),
+            Line::By(atom, reason) => {
+                book.signature.atom(&atom, &spec.params, &span)?;
+                match reason {
+                    Atom::Predicate(rule) => self.apply(book, atom, rule, span, fuel),
+                    Atom::Equal(..) => {
+                        book.signature.atom(&reason, &spec.params, &span)?;
+                        self.replace(atom, &reason, span)
+                    }
+                }
+            }
             Line::Close => {
                 if self.find(&spec.conclusion).is_none() {
                     return fail(
@@ -98,16 +108,37 @@ impl<'a> Proof<'a> {
         }
     }
 
+    fn replace(&mut self, atom: Atom<'a>, reason: &Atom, span: Span) -> Result<()> {
+        let Some(equation) = self.find(reason) else {
+            return fail("open", span, format!("Still need {reason} before using it"));
+        };
+        let input = self.facts.iter().position(|fact| {
+            fact.atom != *reason && crate::replace::matches(&fact.atom, &atom, reason)
+        });
+        let Some(input) = input else {
+            return fail(
+                "open",
+                span,
+                format!("No earlier fact gives {atom} by substitution with {reason}"),
+            );
+        };
+        self.facts.push(Fact {
+            atom,
+            span,
+            origin: Origin::Substitution { input, equation },
+        });
+        Ok(())
+    }
+
     fn apply(
         &mut self,
         book: &Book<'a>,
-        atom: Term<'a>,
+        atom: Atom<'a>,
         reason: Term<'a>,
         span: Span,
         fuel: &mut usize,
     ) -> Result<()> {
         let locals = &book.specs[self.name].params;
-        book.signature.check(&atom, locals, None, &span)?;
         let Some(deps) = book.admitted.get(reason.name) else {
             return fail(
                 "invalid",
@@ -151,7 +182,7 @@ impl<'a> Proof<'a> {
         self.facts.push(Fact {
             atom,
             span,
-            application: Some(Application { reason, input }),
+            origin: Origin::Application { reason, input },
         });
         Ok(())
     }

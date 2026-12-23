@@ -24,7 +24,7 @@ impl<'a> Names<'a> {
                 self.header = false;
                 return None;
             }
-            "(" | ")" | ":" | "," | "->" => return None,
+            "(" | ")" | ":" | "," | "->" | "=" => return None,
             "true" | "false" => return Some("boolean"),
             _ if lex::reserved(text) => return Some("keyword"),
             _ if text.chars().all(|c| c.is_ascii_digit()) => return Some("number"),
