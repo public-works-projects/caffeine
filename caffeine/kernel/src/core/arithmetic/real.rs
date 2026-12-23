@@ -6,7 +6,10 @@ pub(super) mod split;
 
 use super::{
     Failure, Normalizer, Result, Rule, invalid,
-    normalize::{EMBED, IntegerTerm, REAL, RingOp, embed_operand, integer_term, visit},
+    normalize::{
+        EMBED, IntegerTerm, MAX_ATOM_SIZE, REAL, RingOp, embed_operand, integer_term, measure,
+        visit,
+    },
 };
 use crate::core::{Kind, Term};
 use caffeine_rational::{Budget, Error, Rational};
@@ -152,12 +155,39 @@ fn normalize(term: &Term, normal: &mut Normalizer<'_>, depth: usize) -> Result<P
             let b = normalize(b, normal, depth + 1)?;
             ring(operation, a, b, normal.work.coefficients())
         }
+        ("div", [a, b]) => normalize_quotient(term, a, b, normal, depth),
         (literal, []) => Ok(Polynomial::constant(Rational::parse(
             literal,
             normal.work.coefficients(),
         )?)),
         _ => Err(invalid("invalid Real operator rank")),
     }
+}
+
+// RR-DIV. With a nonzero constant denominator, apply the exact reciprocal
+// to each coefficient. A zero denominator gives zero. Otherwise retain
+// the entire, checked typed quotient as an opaque atom.
+fn normalize_quotient(
+    term: &Term,
+    numerator: &Term,
+    denominator: &Term,
+    normal: &mut Normalizer<'_>,
+    depth: usize,
+) -> Result<Polynomial> {
+    if numerator.sort() != REAL {
+        return Err(invalid("expected a Real numerator"));
+    }
+    let denominator = normalize(denominator, normal, depth + 1)?;
+    if let Some(value) = denominator.constant_coefficient() {
+        let numerator = normalize(numerator, normal, depth + 1)?;
+        return numerator.divide(value, normal.work.coefficients());
+    }
+    if denominator.constant_sign() == Some(num_bigint::Sign::NoSign) {
+        let mut available = MAX_ATOM_SIZE;
+        measure(numerator, depth + 1, &mut available, normal.work)?;
+        return Ok(Polynomial::default());
+    }
+    Ok(Polynomial::atom(normal.atom_id(term, depth)?))
 }
 
 // MR-NORM. [SMTLIBRealsInts27], to_real, and Mixed.int_add/int_mul.
@@ -204,3 +234,5 @@ fn ring(
 
 #[cfg(test)]
 mod mixed_tests;
+#[cfg(test)]
+mod quotient_tests;

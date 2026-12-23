@@ -138,3 +138,32 @@ fn exact_decimal_arithmetic_cancels_and_preserves_signed_values() {
         ratio(0, 1)
     );
 }
+
+#[test]
+fn exact_quotient_agrees_with_cross_products_and_totalizes_zero() {
+    let mut state = 31;
+    for _ in 0..256 {
+        let a = BigInt::from(sample(&mut state) % 2001 - 1000);
+        let b = BigInt::from(sample(&mut state) % 1000 + 1);
+        let c = BigInt::from(sample(&mut state) % 2001 - 1000);
+        let d = BigInt::from(sample(&mut state) % 1000 + 1);
+        let x = ratio(a.clone(), b.clone());
+        let y = ratio(c.clone(), d.clone());
+        let quotient = x.div(&y, &mut Budget::new(BUDGET)).unwrap();
+        if c.is_zero() {
+            assert_eq!(quotient, Rational::zero());
+        } else {
+            assert_oracle(&quotient, &(a * d), &(b * c));
+        }
+    }
+    for x in [ratio(-2, 3), Rational::zero(), ratio(7, 11)] {
+        assert_eq!(
+            x.div(&Rational::zero(), &mut Budget::new(1)),
+            Ok(Rational::zero())
+        );
+        assert_eq!(
+            x.div(&Rational::zero(), &mut Budget::new(0)),
+            Err(Error::Limit)
+        );
+    }
+}

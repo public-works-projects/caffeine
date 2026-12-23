@@ -67,7 +67,7 @@ impl Env {
     }
 
     fn require_fresh(&self, name: &str, pos: Pos) -> Result<(), Error> {
-        if mixed::reserved_source(name) {
+        if mixed::reserved_source(name) || name == "divReal" {
             Err(pos.error(format!("reserved term name `{name}`")))
         } else if self.known(name) {
             Err(pos.error(format!("name `{name}` is already declared")))
