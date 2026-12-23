@@ -22,6 +22,7 @@ enum class site {
     arith_linear_conflict,
     arith_derived_bound,
     arith_integer_cut,
+    arith_rewrite,
     count,
 };
 
@@ -46,6 +47,7 @@ enum class outcome {
     cached,
     skolem_constants,
     skolem_functions,
+    preprocess_disabled,
     count,
 };
 
@@ -129,6 +131,8 @@ struct preprocessing_hooks {
     void (*parsed)(ast_manager&, unsigned, expr* const*) noexcept = nullptr;
     void (*der)(ast_manager&, quantifier const&, unsigned, expr const&) noexcept = nullptr;
     void (*skolem)(ast_manager&, quantifier const&, unsigned, app const&) noexcept = nullptr;
+    // Whole assertion before and after rewriting an integer comparison.
+    void (*arithmetic_rewrite)(ast_manager&, expr const&, expr const&) noexcept = nullptr;
 };
 
 inline thread_local preprocessing_hooks preprocess;
