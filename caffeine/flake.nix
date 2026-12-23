@@ -43,12 +43,14 @@
           done
           lean -DwarningAsError=true -o "$out/Arithmetic/Euclidean.olean" Arithmetic/Euclidean.lean > "$out/audit"
           lean -DwarningAsError=true -o "$out/Arithmetic/Division.olean" Arithmetic/Division.lean >> "$out/audit"
+          lean -DwarningAsError=true -o "$out/Arithmetic/DivisionZero.olean" Arithmetic/DivisionZero.lean >> "$out/audit"
           lean -DwarningAsError=true -o "$out/Arithmetic.olean" Arithmetic.lean >> "$out/audit"
           cat "$out/audit"
           test "$(grep -c "^#print axioms " Arithmetic.lean)" -ge 20
           test "$(grep -c "^#print axioms " Arithmetic/Euclidean.lean)" -ge 19
           test "$(grep -c "^#print axioms " Arithmetic/Division.lean)" -ge 27
-          test "$(wc -l < "$out/audit")" -eq "$(grep -h "^#print axioms " Arithmetic.lean Arithmetic/Euclidean.lean Arithmetic/Division.lean | wc -l)"
+          test "$(grep -c "^#print axioms " Arithmetic/DivisionZero.lean)" -eq 7
+          test "$(wc -l < "$out/audit")" -eq "$(grep -h "^#print axioms " Arithmetic.lean Arithmetic/Euclidean.lean Arithmetic/Division.lean Arithmetic/DivisionZero.lean | wc -l)"
           if grep -Ev "(does not depend on any axioms|depends on axioms: \[propext\])$" "$out/audit"; then
             exit 1
           fi
