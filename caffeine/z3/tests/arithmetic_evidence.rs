@@ -173,3 +173,16 @@ fn absence_of_a_watch_or_integer_cut_produces_no_inference_event() {
     assert!(arithmetic_events(LOWER_BOUNDS, "sat").is_empty());
     assert!(arithmetic_events(&FRACTIONAL_SOLUTION.replace("Int", "Real"), "sat").is_empty());
 }
+
+#[test]
+fn a_locally_unsupported_bound_does_not_truncate_worker_evidence() {
+    // The classic arithmetic solver propagates the watched bound using
+    // internal nonnegativity of squares, with no replayable antecedent.
+    let script = "\
+(declare-const x Int)
+(declare-const y Int)
+(declare-const flag Bool)
+(assert (or (>= (+ (* x x) (* y y)) (- 1)) flag))
+";
+    assert!(arithmetic_events(script, "sat").is_empty());
+}

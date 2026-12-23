@@ -256,6 +256,16 @@ void arithmetic_inference_paths() {
 )", "unsat\n");
     check_inference(cut, inference_kind::integer_cut, site::arith_integer_cut,
                     "arithmetic {\"kind\":\"integer_cut\"");
+
+    const auto unsupported = compare(R"(
+(declare-const x Int)
+(declare-const y Int)
+(declare-const flag Bool)
+(assert (or (>= (+ (* x x) (* y y)) (- 1)) flag))
+)", "sat\n");
+    require(unsupported.count(site::arith_derived_bound, outcome::rejected_candidates) > 0,
+            "no unsupported bound covered");
+    require(unsupported.inferences.empty(), "unsupported bound triggered an inference callback");
 }
 
 void der_paths() {
