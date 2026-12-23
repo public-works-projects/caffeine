@@ -58,7 +58,7 @@ impl Env {
             return Ok(Term::new(param.sort.as_str(), Kind::Bound(index)));
         }
         if let Some(sort) = locals.get(name) {
-            if name.contains(['[', ']', ',']) || Self::reserved_real_name(name) {
+            if name.contains(['[', ']', ',']) || Self::reserved_numeric_name(name) {
                 return Err(pos.error(format!("invalid local name `{name}`")));
             }
             self.require_sort(sort, pos)?;
@@ -77,7 +77,7 @@ impl Env {
         child_depth: usize,
     ) -> Result<Term, Error> {
         // A reopened snapshot may have a synthetic $snapshot.N binder.
-        if param.name.contains(['[', ']', ',']) || Self::reserved_real_name(&param.name) {
+        if param.name.contains(['[', ']', ',']) || Self::reserved_numeric_name(&param.name) {
             return Err(pos.error(format!("invalid binder name `{}`", param.name)));
         }
         self.require_fresh(&param.name, pos)?;

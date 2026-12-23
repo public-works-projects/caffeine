@@ -1,7 +1,7 @@
 use super::{
     Binder, Expr, Head, Id, Quant,
     declarations::{Signature, integer, logical_rank},
-    division, original_symbol, original_term_symbol,
+    division, mixed, original_symbol, original_term_symbol,
     parse::Read,
     real,
 };
@@ -10,6 +10,7 @@ use caffeine_evidence::LIMIT;
 pub(super) fn script(Read { signature, facts }: Read) -> Result<String, String> {
     for (head, rank) in &signature.ranks {
         let original = original_term_symbol(head)?;
+        mixed::check_declared_name(&original)?;
         if !rank.inputs.is_empty()
             && rank.inputs.iter().all(|sort| sort == "Int")
             && division::head(&original).is_some()
@@ -168,6 +169,9 @@ fn builtin(head: &str, inputs: &[String], scope: &[Binder]) -> Result<(String, S
     } else if let Some(operator) = division::operator(head) {
         logical_rank(operator, inputs, "Int")?;
         (operator, "Int")
+    } else if let Some(rank) = mixed::by_internal(head) {
+        rank.check(inputs, rank.output)?;
+        (rank.native, rank.output)
     } else {
         let sort = match head {
             "ite" => inputs

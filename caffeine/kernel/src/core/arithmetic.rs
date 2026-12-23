@@ -2,6 +2,8 @@
 mod budget;
 mod division;
 mod lookup;
+mod mixed;
+pub(crate) use mixed::Conversion;
 mod normalize;
 mod polynomial;
 mod real;
@@ -26,6 +28,7 @@ pub(crate) struct Checker {
 
 pub(crate) enum Rule<'a> {
     Norm,
+    Conversion(Conversion<'a>),
     Division(
         Convention,
         &'a DivisionLaw,
@@ -57,11 +60,15 @@ impl Checker {
     pub(crate) fn check(&mut self, conclusion: &Term, rule: Rule<'_>) -> Result<()> {
         // The replay caller supplies only facts already checked in this scope.
         let mut normal = Normalizer::new(&mut self.work);
+        if let Rule::Conversion(step) = rule {
+            return mixed::check(normal.work, conclusion, step);
+        }
         if real::applies(conclusion, &rule) {
             return real::check(&mut normal, conclusion, rule);
         }
         let goal = normal.goal(conclusion)?;
         match rule {
+            Rule::Conversion(_) => Err(invalid("expected an integer rule")),
             Rule::Division(convention, law, n, d, premise) => {
                 division::check(&mut normal, &goal, convention, law, n, d, premise)
             }

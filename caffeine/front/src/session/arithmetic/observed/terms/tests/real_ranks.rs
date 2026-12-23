@@ -3,6 +3,7 @@ use super::*;
 fn goal() -> Obligation {
     let doc = parse(
         "function sample(Int) -> Real
+function to_real(Int) -> Real
 function div(Real, Real) -> Real
 data Flag = Off | On
 function score(Flag) -> Real
@@ -227,4 +228,15 @@ fn opaque_real_terms_still_need_the_exact_source_rank() {
     let mut malformed = direct;
     malformed[3]["unknown"] = json!(true);
     assert!(read(&scope, &node("score", 49167, "Real", vec![malformed]), 16).is_none());
+}
+
+#[test]
+fn user_conversion_spellings_must_be_aliased_in_an_observation() {
+    let scope = goal();
+    let app = |head| node(head, 49167, "Real", vec![local("n", "Int")]);
+    assert!(read(&scope, &app("to_real"), 16).is_none());
+    assert_eq!(
+        read(&scope, &app("$caffeine.user.to_real"), 16),
+        Some(Expr::App("to_real".into(), vec![name("n")]))
+    );
 }

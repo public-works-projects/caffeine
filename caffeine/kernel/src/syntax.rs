@@ -261,6 +261,10 @@ pub enum ArithmeticRule {
     Norm,
     Lin(Vec<(String, String)>),
     Round(String, String),
+    Cast(String),
+    Tighten(String),
+    FloorBounds,
+    FloorUnique(String, String),
     Product(String, String),
     Square(Expr),
     Scale(String, Expr),
@@ -293,7 +297,9 @@ impl ArithmeticStep {
     pub fn references_goal(&self) -> bool {
         use ArithmeticRule as A;
         match &self.rule {
-            A::Norm | A::Square(_) => false,
+            A::Norm | A::Square(_) | A::FloorBounds => false,
+            A::Cast(name) | A::Tighten(name) => name == "@goal",
+            A::FloorUnique(a, b) => a == "@goal" || b == "@goal",
             A::Division(e) => e.guard.as_deref() == Some("@goal"),
             A::Lin(pairs) => pairs.iter().any(|(_, name)| name == "@goal"),
             A::Round(name, _) | A::Scale(name, _) => name == "@goal",

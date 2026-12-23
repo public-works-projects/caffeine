@@ -36,6 +36,13 @@ impl Parser<'_> {
         self.bump();
         Ok(match rule {
             "norm" => Norm,
+            "cast" => Cast(self.arithmetic_reference(indent)?),
+            "tighten" => Tighten(self.arithmetic_reference(indent)?),
+            "floor_bounds" => FloorBounds,
+            "floor_unique" => FloorUnique(
+                self.arithmetic_reference(indent)?,
+                self.arithmetic_reference(indent)?,
+            ),
             "lin" => Lin(self.comma_list(indent, |p| {
                 Ok((
                     p.signed_certificate_number(indent, true)?,

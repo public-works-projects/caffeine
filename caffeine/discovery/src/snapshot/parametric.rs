@@ -99,10 +99,12 @@ fn symbol(name: &str) -> String {
 }
 
 fn term_symbol(name: &str) -> String {
-    if let Some(surface) = super::division::surface_alias(name) {
+    if let Some(surface) =
+        super::division::surface_alias(name).or_else(|| super::mixed::surface_alias(name))
+    {
         return surface.into();
     }
-    if super::division::head(name).is_some() {
+    if super::division::head(name).is_some() || super::mixed::native(name) {
         return serde_json::to_string(name).expect("serializing a string");
     }
     symbol(name)

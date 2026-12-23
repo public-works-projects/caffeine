@@ -13,7 +13,7 @@ impl Parser<'_> {
         let mut seen = BTreeSet::new();
         self.sort_tuple(|p| {
             let pos = p.pos();
-            let name = p.name("a sort parameter name")?;
+            let name = p.declared_name("a sort parameter name")?;
             if name == "Bool" {
                 return Err(pos.error("`Bool` is a built-in sort"));
             }

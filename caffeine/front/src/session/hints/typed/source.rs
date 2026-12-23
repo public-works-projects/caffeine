@@ -114,7 +114,7 @@ impl<'a> Scope<'a> {
             return None;
         }
         if app.kind == 49167 {
-            if matches!(app.name, "div" | "mod") {
+            if crate::session::encode::requires_alias(app.name) {
                 return None;
             }
             app.name = source_term(app.name);

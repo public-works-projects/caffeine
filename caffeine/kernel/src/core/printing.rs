@@ -1,4 +1,5 @@
 mod decrease;
+use super::environment::mixed;
 use super::{Kind, Term};
 use crate::syntax::{Expr, Param};
 use std::collections::BTreeSet;
@@ -169,6 +170,7 @@ fn write_application(
         return out.write_str(")");
     }
     let name = crate::syntax::division::name(name).unwrap_or(name);
+    let name = mixed::rank(name).map_or(name, |rank| rank.source);
     if let [left, right] = args
         && let Some(operator) = int_operator(name).or_else(|| real_operator(name))
     {

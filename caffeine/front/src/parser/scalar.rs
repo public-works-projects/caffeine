@@ -1,3 +1,4 @@
+use super::mixed::Conversion;
 use caffeine_kernel::syntax::{Decl, DeclKind, Error, Expr, Pos, division};
 use caffeine_rational::{Budget, Error as RationalError, Rational};
 use std::collections::BTreeSet;
@@ -11,6 +12,7 @@ pub(super) struct Scalars {
     real_literals: BTreeSet<String>,
     operators: BTreeSet<&'static str>,
     shared: BTreeSet<&'static str>,
+    conversions: BTreeSet<Conversion>,
     negative_used: bool,
     rational_spent: usize,
 }
@@ -45,6 +47,12 @@ impl Scalars {
     pub(super) fn division(&mut self, rank: &'static str) {
         self.int_used = true;
         self.operators.insert(rank);
+    }
+
+    pub(super) fn conversion(&mut self, operator: Conversion) {
+        self.int_used = true;
+        self.real_used = true;
+        self.conversions.insert(operator);
     }
 
     pub(super) fn operator(&mut self, symbol: &str, left: Expr, right: Expr) -> Expr {
@@ -132,6 +140,13 @@ impl Scalars {
             }
             let operators = self.shared.into_iter().map(|op| format!("$real.{op}"));
             declare_scalar(decls, "Real", self.real_literals, operators, self.ite_used);
+        }
+        for conversion in self.conversions {
+            decls.push(function(
+                conversion.rank.into(),
+                vec![conversion.input.into()],
+                conversion.output,
+            ));
         }
         let mut synthetic = decls.len();
         for decl in source {

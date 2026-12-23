@@ -208,6 +208,12 @@ proof t {
 
 
 if __name__ == "__main__":
+    mixed, = inspect(example("mixed"))["cases"]
+    assert mixed["solver_result"]["answer"] == "unsat"
+    assert "(to_real n)" in mixed["smt"]
+    assert any("real(n)" in line for line in mixed["observations"])
+    assert "to_real" in str(mixed["events"])
+    check_copies(mixed)
     signed, = inspect(example("signed_divisor"))["cases"]
     assert signed["solver_result"]["answer"] == "unsat"
     check_copies(signed)
@@ -234,6 +240,7 @@ if __name__ == "__main__":
     preprocessing_examples({
         **guided(),
         "real": {"Direct": positive},
+        "mixed": {"Direct": mixed},
         "derived_bound": {"Direct": watched},
         "euclidean": division_examples("euclidean"),
         "signed_divisor": {"Direct": signed},
@@ -241,4 +248,4 @@ if __name__ == "__main__":
     })
     division_names_and_zero()
     generated_symbols()
-    print("Copy checks passed for nineteen example queries and a weakened bound, five division controls and two generated-symbol cases")
+    print("Copy checks passed for twenty example queries and a weakened bound, five division controls and two generated-symbol cases")

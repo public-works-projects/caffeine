@@ -164,3 +164,9 @@ expect_text "$scratch/stdout" 'checked positive '
 sed 's/x - y >/x - y >=/' examples/real.caf >"$scratch/weak-real.caf"
 expect_rejection env -i PATH='' "$standalone" check --independent "$scratch/weak-real.caf"
 expect_text "$scratch/stderr" 'does not establish the stated conclusion'
+
+expect_success env -i PATH='' "$standalone" check --independent examples/mixed.caf
+expect_text "$scratch/stdout" 'checked wholeUnits '
+sed 's/n >= -1/n >= 0/g' examples/mixed.caf >"$scratch/over-tight.caf"
+expect_rejection env -i PATH='' "$standalone" check --independent "$scratch/over-tight.caf"
+expect_text "$scratch/stderr" 'mixed arithmetic rule does not establish'

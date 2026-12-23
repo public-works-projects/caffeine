@@ -3,6 +3,8 @@ use serde_json::json;
 
 mod datatypes;
 mod division;
+#[path = "tests/mixed.rs"]
+mod mixed_cases;
 #[path = "tests/real.rs"]
 mod real_cases;
 mod reopen;

@@ -18,7 +18,7 @@ impl Parser<'_> {
                 .pos()
                 .error("`Real` is a built-in sort; remove this declaration or rename your sort"));
         }
-        let name = self.name("a declaration name")?;
+        let name = self.declared_name("a declaration name")?;
         let sort_params = if matches!(keyword, "constant" | "function" | "predicate" | "data") {
             self.sort_binders(indent)?
         } else if self.at_sort_tuple(indent) {
@@ -70,7 +70,7 @@ impl Parser<'_> {
         let mut constructors = Vec::new();
         loop {
             self.require_continuation(indent)?;
-            let name = self.name("a constructor name")?;
+            let name = self.declared_name("a constructor name")?;
             let fields = if self.at(Kind::Symbol("(")) && self.continuing(indent) {
                 self.arguments(Self::datatype_field)?
             } else {
@@ -93,7 +93,7 @@ impl Parser<'_> {
                 .get(self.index + 1)
                 .is_some_and(|next| next.kind == Kind::Symbol(":"))
         {
-            self.name("a snapshot selector name")?;
+            self.declared_name("a snapshot selector name")?;
             self.bump();
         }
         self.sort()

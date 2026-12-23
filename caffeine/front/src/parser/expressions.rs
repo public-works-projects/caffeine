@@ -206,6 +206,19 @@ impl Parser<'_> {
     fn parsed_application(&mut self, indent: usize) -> Result<ParsedExpr, Error> {
         let pos = self.pos();
         if let Kind::Word(word) = self.current().kind
+            && let Some(conversion) = super::mixed::source(word)
+        {
+            let token = self.bump();
+            self.require_continuation(indent)?;
+            let args = self.arguments(|p| p.parsed_expr(indent))?;
+            if args.len() != 1 {
+                return Err(pos.error(format!("{word} requires one {} argument", conversion.input)));
+            }
+            self.document.contextual.insert(token.start);
+            self.scalars.conversion(conversion);
+            return application(conversion.rank.into(), args, pos);
+        }
+        if let Kind::Word(word) = self.current().kind
             && let Some(rank) = caffeine_kernel::syntax::division::rank(word)
         {
             self.bump();

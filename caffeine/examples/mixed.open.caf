@@ -1,0 +1,7 @@
+spec wholeUnits(n: Int) {
+    bound: real(n) > -1.3
+    show n >= -1
+}
+proof wholeUnits {
+    close
+}

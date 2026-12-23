@@ -194,7 +194,7 @@ impl Parser<'_> {
             self.arguments(|p| {
                 let token = p.current();
                 field_spans.push(token.start..token.end);
-                p.name("a field name")
+                p.declared_name("a field name")
             })?
         } else {
             Vec::new()

@@ -2,7 +2,7 @@
 //! ordinary facts remain in scope. Any dependence on the negated target
 //! confines the row to the current refutation.
 use super::{Context, Instance, Term, UseError};
-use crate::core::arithmetic::{Checker, Failure, Rule};
+use crate::core::arithmetic::{Checker, Conversion, Failure, Rule};
 use crate::syntax::{ArithmeticRule as A, ArithmeticStep, Expr, Pos};
 use std::collections::BTreeMap;
 
@@ -237,6 +237,10 @@ fn verify(
     let (multiplier, dividend, divisor);
     let rule = match &step.rule {
         A::Norm => Rule::Norm,
+        A::Cast(name) => Rule::Conversion(Conversion::Cast(get(name)?)),
+        A::Tighten(name) => Rule::Conversion(Conversion::Tighten(get(name)?)),
+        A::FloorBounds => Rule::Conversion(Conversion::FloorBounds),
+        A::FloorUnique(a, b) => Rule::Conversion(Conversion::FloorUnique(get(a)?, get(b)?)),
         A::Division(e) => {
             dividend = factor(&e.dividend)?;
             divisor = factor(&e.divisor)?;

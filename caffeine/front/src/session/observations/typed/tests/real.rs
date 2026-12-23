@@ -62,3 +62,22 @@ fn malformed_or_oversized_real_numerals_produce_no_whole_term_text() {
         assert!(tree::arithmetic_term(&value).is_none(), "{text}");
     }
 }
+
+#[test]
+fn conversion_display_requires_the_captured_native_rank() {
+    let n = json!(["app", "n", 49167, "Int", []]);
+    let x = numeral("3");
+    for (name, kind, output, argument, text) in [
+        ("to_real", 526, "Real", &n, "real(n)"),
+        ("to_int", 527, "Int", &x, "floor(3.0)"),
+        ("is_int", 528, "Bool", &x, "is_integer(3.0)"),
+        ("to_real", 526, "Real", &x, "to_real(3.0)"),
+        ("real", 49167, "Real", &n, "\"real\"(n)"),
+        ("floor", 527, "Int", &x, "\"floor\"(3.0)"),
+        ("is_integer", 49167, "Bool", &x, "\"is_integer\"(3.0)"),
+        ("$caffeine.user.to_real", 49167, "Real", &n, "to_real(n)"),
+    ] {
+        let node = json!(["app", name, kind, output, [argument]]);
+        assert_eq!(tree::arithmetic_term(&node).as_deref(), Some(text));
+    }
+}

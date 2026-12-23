@@ -17,14 +17,24 @@ fn native_term(name: &str) -> &str {
     match name {
         "div" => "$caffeine.user.div",
         "mod" => "$caffeine.user.mod",
+        "to_real" => "$caffeine.user.to_real",
+        "to_int" => "$caffeine.user.to_int",
+        "is_int" => "$caffeine.user.is_int",
         _ => name,
     }
+}
+
+pub(super) fn requires_alias(name: &str) -> bool {
+    native_term(name) != name
 }
 
 pub(super) fn source_term(name: &str) -> &str {
     match name {
         "$caffeine.user.div" => "div",
         "$caffeine.user.mod" => "mod",
+        "$caffeine.user.to_real" => "to_real",
+        "$caffeine.user.to_int" => "to_int",
+        "$caffeine.user.is_int" => "is_int",
         _ => name,
     }
 }

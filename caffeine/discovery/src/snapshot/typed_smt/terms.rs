@@ -8,7 +8,7 @@ use super::{
 };
 use crate::snapshot::{
     declarations::{integer, logical_rank},
-    division, real,
+    division, mixed, real,
 };
 use serde_json::{Map, Value};
 use std::collections::BTreeSet;
@@ -81,6 +81,7 @@ fn application<'a>(
             catalog.function(head, inputs, output)
         }
         CONSTRUCTOR | ACCESSOR | RECOGNIZER | INDEXED_TESTER => {
+            mixed::check_declared_name(head)?;
             real::check_declared_name(head, uses_real)?;
             catalog.datatypes.application(kind, head, inputs, output)
         }
@@ -104,11 +105,15 @@ fn application<'a>(
                     Ok(text)
                 };
             }
-            let expected = interpreted_symbol(head, kind)?;
             let inputs = inputs
                 .iter()
                 .map(Sort::smt)
                 .collect::<Result<Vec<_>, _>>()?;
+            if let Some(rank) = mixed::captured(head, kind)? {
+                rank.check(&inputs, &sort)?;
+                return Ok(rank.native.into());
+            }
+            let expected = interpreted_symbol(head, kind)?;
             if expected == head && logical_rank(head, &inputs, &sort)? {
                 Ok(head.into())
             } else {

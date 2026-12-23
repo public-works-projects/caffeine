@@ -11,6 +11,7 @@ mod facts;
 mod guarded;
 mod lexer;
 mod measure;
+pub(crate) mod mixed;
 mod offers;
 mod proofs;
 mod scalar;
@@ -259,7 +260,7 @@ impl<'a> Parser<'a> {
 
     fn param_on(&mut self, indent: usize) -> Result<Param, Error> {
         self.require_continuation(indent)?;
-        let name = self.name("a binder name")?;
+        let name = self.declared_name("a binder name")?;
         self.require_continuation(indent)?;
         self.expect(Kind::Symbol(":"), "`:` after binder name")?;
         self.require_continuation(indent)?;

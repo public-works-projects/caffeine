@@ -107,9 +107,9 @@ fn application(
 }
 
 fn opaque(goal: &Obligation, name: &str, recorded: &str, args: Vec<Decoded<'_>>) -> Option<Expr> {
-    // These two native spellings are never opaque. Reopen only exact user
+    // These native spellings are never opaque. Reopen only exact user
     // aliases emitted by the encoder, and still require the source rank.
-    if matches!(name, "div" | "mod") {
+    if matches!(name, "div" | "mod" | "to_int" | "to_real" | "is_int") {
         return None;
     }
     let name = crate::session::encode::source_term(name);

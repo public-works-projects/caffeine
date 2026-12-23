@@ -4,6 +4,7 @@ mod capture;
 mod datatypes;
 mod declarations;
 mod division;
+mod mixed;
 mod parametric;
 pub use parametric::display as display_parametric;
 mod parse;
@@ -146,10 +147,11 @@ fn source_symbol(symbol: &str) -> String {
 }
 
 fn term_symbol(symbol: &str) -> String {
-    if let Some(surface) = division::surface_alias(symbol) {
+    if let Some(surface) = division::surface_alias(symbol).or_else(|| mixed::surface_alias(symbol))
+    {
         return surface.into();
     }
-    if division::head(symbol).is_some() {
+    if division::head(symbol).is_some() || mixed::native(symbol) {
         return escaped_symbol(symbol);
     }
     source_symbol(symbol)
@@ -169,7 +171,7 @@ fn original_symbol(surface: &str) -> Result<String, String> {
 }
 
 fn original_term_symbol(surface: &str) -> Result<String, String> {
-    if let Some(raw) = division::solver_alias(surface) {
+    if let Some(raw) = division::solver_alias(surface).or_else(|| mixed::solver_alias(surface)) {
         return Ok(raw.into());
     }
     decode_symbol(surface, term_symbol)
@@ -197,6 +199,7 @@ fn name(text: &str) -> bool {
     chars.next().is_some_and(|c| c == '_' || c.is_alphabetic())
         && chars.all(|c| c == '_' || c == '!' || c.is_alphanumeric())
         && !division::reserved(text)
+        && mixed::by_source(text).is_none()
         && !matches!(
             text,
             "and"

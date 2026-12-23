@@ -10,6 +10,7 @@ done
 
 audit() {
     local unit="$1" count="$2" file="Arithmetic/$1.lean"
+    local namespace="${3:-$unit}"
     local records="$out/$1.audit"
     # Lean may wrap the set of axioms onto a continuation line.
     lean -DwarningAsError=true -o "$out/Arithmetic/$unit.olean" "$file" |
@@ -20,7 +21,7 @@ audit() {
     test "$(grep -c '^#print axioms ' "$file")" -eq "$count"
     test "$(wc -l < "$records")" -eq "$count"
     test "$(cut -d"'" -f2 "$records" | sort -u | wc -l)" -eq "$count"
-    if grep -Ev "^'Caffeine\.Arithmetic\.$unit\.[A-Za-z0-9_.]+' (does not depend on any axioms|depends on axioms: \[propext(, Classical\.choice, Quot\.sound)?\])$" "$records"; then
+    if grep -Ev "^'Caffeine\.Arithmetic\.$namespace\.[A-Za-z0-9_.]+' (does not depend on any axioms|depends on axioms: \[propext(, Classical\.choice, Quot\.sound|, Quot\.sound)?\])$" "$records"; then
         exit 1
     fi
 }
@@ -29,3 +30,4 @@ audit Rational 26
 audit RealRules 33
 audit RealSparse 18
 audit Mixed 24
+audit MixedExtras 12 Mixed

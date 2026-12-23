@@ -1,0 +1,8 @@
+constant n: Int
+
+spec {
+    real(n) > (-13.0 / 10.0)
+    not n >= -1
+
+    show false
+}

@@ -177,6 +177,7 @@ fn main() {
         );
         signed_values();
         real_bounds();
+        mixed_bounds();
         limited();
         twice();
         assert!(caffeine_z3::solve("; caffeine-close\n(invalid").is_err());
@@ -187,4 +188,31 @@ fn main() {
         assert_eq!(reply["checked"], false);
         assert_eq!(reply["proposal"], Value::Null);
     }
+}
+
+#[cfg(target_os = "emscripten")]
+fn mixed_bounds() {
+    let source = include_str!("../../examples/mixed.open.caf");
+    let proof = include_str!("../../examples/mixed.caf");
+    for (text, answer) in [
+        (source.to_owned(), "unsat"),
+        (source.replace(">= -1", ">= 0"), "sat"),
+    ] {
+        let reply: Value = serde_json::from_str(&caffeine_worker::suggest_source(&text)).unwrap();
+        let page = &reply["cases"][0];
+        assert_eq!(page["solver_result"]["answer"], answer);
+        assert_eq!(reply["checked"], false);
+        assert!(
+            page["snapshots"][0]["ordered"]
+                .as_str()
+                .unwrap()
+                .contains("real(n)")
+        );
+        if answer == "sat" {
+            assert!(reply["proposal"].is_null());
+        }
+    }
+    let valid: Value = serde_json::from_str(&check_source(proof)).unwrap();
+    assert_eq!(valid["checked"], true);
+    println!("Replayed the mixed strict bound without rounding a continuous quantity");
 }

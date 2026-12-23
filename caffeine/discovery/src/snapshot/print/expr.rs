@@ -1,4 +1,4 @@
-use super::super::{Binder, Expr, Head, Id, Quant, division, real};
+use super::super::{Binder, Expr, Head, Id, Quant, division, mixed, real};
 
 const QUANTIFIER: u8 = 1;
 const IMPLICATION: u8 = 2;
@@ -85,7 +85,9 @@ fn application(name: &str, args: &[Expr], scope: &[Binder]) -> Result<(String, u
             "snapshot application '{name}' would be captured by a binder"
         ));
     }
-    if let Some(name) = division::surface(name) {
+    if let Some(name) =
+        division::surface(name).or_else(|| mixed::by_internal(name).map(|rank| rank.surface))
+    {
         Ok((format!("{name}({})", sequence(args, scope)?), ATOM))
     } else if args.is_empty() {
         Ok((name.into(), ATOM))
