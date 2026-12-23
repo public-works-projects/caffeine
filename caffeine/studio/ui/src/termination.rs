@@ -197,7 +197,7 @@ impl TerminationEditor {
 }
 
 impl Render for TerminationEditor {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let notes = self.standing(cx);
         let stale = !self.current(cx);
         let mut body =
@@ -205,7 +205,7 @@ impl Render for TerminationEditor {
         if let Search::Answered(reply) = &self.search {
             let reply = reply.clone();
             let focus = self.document.read(cx).focus();
-            let groups = (reply.groups.iter()).map(|group| table::group(group, focus, window, cx));
+            let groups = (reply.groups.iter()).map(|group| table::group(group, focus, cx));
             body = body.children(groups.collect::<Vec<_>>());
             body = body.children(self.outcome(&reply, cx));
         }

@@ -59,7 +59,7 @@ fn tie(
 /// The proposed lines that add facts up, divide and round, in words: the
 /// multipliers and the divisor are the language's, from its own lines, and
 /// are not said of Z3. Nothing when the lines are not of that shape.
-fn reconstruction(case: &Case, accepted: bool, window: &Window, cx: &App) -> Option<Div> {
+fn reconstruction(case: &Case, accepted: bool, cx: &App) -> Option<Div> {
     let (sum, round) = evidence::rounding(&case.lines)?;
     let (By::Sum(parts), By::Round { divisor, .. }) = (&sum.by, &round.by) else {
         return None;
@@ -90,7 +90,7 @@ fn reconstruction(case: &Case, accepted: bool, window: &Window, cx: &App) -> Opt
             .border_color(theme.border)
             .child(
                 (div().flex().gap_x_2())
-                    .child(icons::icon("rebuilt", Kind::ByCaffeine, window))
+                    .child(icons::icon("rebuilt", Kind::ByCaffeine))
                     .child(title),
             )
             .child(step(
@@ -110,7 +110,6 @@ pub fn block(
     at: usize,
     accepted: bool,
     document: &Entity<Document>,
-    window: &Window,
     cx: &App,
 ) -> Option<Div> {
     let events = (case.typed_events.iter()).filter(|event| event.kind == "arithmetic");
@@ -135,7 +134,7 @@ pub fn block(
         let sentence = case.observations.get(event.index)?;
         let read = evidence::read(&event.data);
         let heading = (div().flex().flex_wrap().gap_x_2())
-            .child(icons::icon("by", Kind::BySolver, window))
+            .child(icons::icon("by", Kind::BySolver))
             .child(format!("event {}", event.index + 1))
             .child(match &read {
                 Some(read) => read.title().to_owned(),
@@ -246,7 +245,7 @@ pub fn block(
         // Beside a cut the lines were made from: what the language itself
         // checked, with the numbers the solver's report does not carry.
         let rebuilt = matches!(read, Evidence::Cut { .. }) && proposed == Some(event.index);
-        let rebuilt = rebuilt.then(|| reconstruction(case, accepted, window, cx));
+        let rebuilt = rebuilt.then(|| reconstruction(case, accepted, cx));
         Some(
             (div().flex().flex_col())
                 .child(heading)

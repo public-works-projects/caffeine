@@ -125,8 +125,8 @@ fn rests_on(spec: &Spec) -> Vec<(Kind, String)> {
 }
 
 /// A row that starts with its kind's icon.
-fn row(at: usize, kind: Kind, window: &Window) -> Stateful<Div> {
-    (div().id(("row", at)).flex().flex_wrap().gap_x_2()).child(icons::icon("kind", kind, window))
+fn row(at: usize, kind: Kind) -> Stateful<Div> {
+    (div().id(("row", at)).flex().flex_wrap().gap_x_2()).child(icons::icon("kind", kind))
 }
 
 impl AnswerEditor {
@@ -171,7 +171,7 @@ impl AnswerEditor {
 }
 
 impl Render for AnswerEditor {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let error =
             (self.document.read(cx).answered()).and_then(|answered| answered.reply.error.clone());
         let arms = error.and_then(|error| self.arms(&error, cx));
@@ -193,21 +193,14 @@ impl Render for AnswerEditor {
                 Kind::Checked => cx.theme().success,
                 _ => cx.theme().danger,
             };
-            headline = Some(
-                row(0, kind, window)
-                    .px_2()
-                    .pt_1()
-                    .text_color(color)
-                    .child(line),
-            );
+            headline = Some(row(0, kind).px_2().pt_1().text_color(color).child(line));
             let open = (answered.reply.error.as_ref()).filter(|_| answered.reply.is_open());
             unfinished = open.and_then(|error| error.theorem.clone());
             after.extend(message.map(|message| (message, Tone::Plain)));
             warnings(answered.reply, &mut after);
         }
         let unfinished = unfinished.map(|spec: String| {
-            (row(1, Kind::Unfinished, window).px_2())
-                .child(format!("spec {spec} · proof unfinished"))
+            (row(1, Kind::Unfinished).px_2()).child(format!("spec {spec} · proof unfinished"))
         });
         let (mono, dim) = (
             cx.theme().mono_font_family.clone(),
@@ -216,7 +209,7 @@ impl Render for AnswerEditor {
         let totals = answered.iter().flat_map(|answered| totals(answered.reply));
         let totals = totals
             .enumerate()
-            .map(|(at, (kind, line))| row(at, kind, window).child(line));
+            .map(|(at, (kind, line))| row(at, kind).child(line));
         let totals: Vec<_> = totals.collect();
         let specs = answered.iter().flat_map(|answered| &answered.reply.specs);
         let specs = specs.enumerate().map(|(at, spec)| {
@@ -226,11 +219,9 @@ impl Render for AnswerEditor {
             let rests = rests_on(spec)
                 .into_iter()
                 .enumerate()
-                .map(|(at, (kind, rests))| {
-                    row(at, kind, window).gap_x_1().text_color(dim).child(rests)
-                });
+                .map(|(at, (kind, rests))| row(at, kind).text_color(dim).child(rests));
             // Every spec the reply lists has a proof that was checked.
-            row(at, Kind::Proved, window)
+            row(at, Kind::Proved)
                 .child(format!("spec {}", spec.name))
                 .child(statement)
                 .children(rests)

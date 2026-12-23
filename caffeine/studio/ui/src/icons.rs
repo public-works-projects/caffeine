@@ -1,17 +1,26 @@
 //! Kind icons: small bitmaps bundled as their authors drew them, 16 pixels
-//! square, and shown pixel for pixel.
+//! square, and shown with every one of their pixels a whole square of
+//! device pixels.
 //!
 //! The renderer samples images smoothly, so an icon is never stretched by
-//! it. For a display of density two or more the pixels are repeated a whole
-//! number of times here, and the result is drawn at exactly its own size in
-//! device pixels.
+//! it. The pixels are repeated a whole number of times here, the number
+//! nearest the density of the display that still fits a line of the small
+//! text, and the result is drawn at exactly its own size on whole device
+//! pixels. Between the whole densities an icon is therefore not as large
+//! beside the text as it is at them: at one and a half it is two thirds
+//! of that, since twice would be taller than the line.
+//!
+//! An icon stands in the first line of the text beside it, its middle at
+//! the middle of that text's capital letters. Most of what follows an icon
+//! begins with a name, a figure or a bracket, which are as tall as the
+//! capitals or taller.
 //!
 //! `Kind::file` is the one place that says which drawing stands for what,
 //! and `Kind::drawing` which kinds have a second drawing laid over theirs.
 //! The two are put together here, pixel on pixel, and no file is changed.
 //! The files and their licences are in `ui/assets/icons`.
 
-use std::{cell::RefCell, collections::HashMap, sync::Arc};
+use std::{cell::RefCell, collections::HashMap, panic::Location, sync::Arc};
 
 use gpui_kit::{component::tooltip::Tooltip, prelude::*, *};
 use image::{Frame, ImageFormat, RgbaImage, imageops};
@@ -210,29 +219,127 @@ fn drawn(kind: Kind, factor: u32) -> Option<Arc<RenderImage>> {
     Some(image)
 }
 
-/// The icon in a box 16 pixels square that a row of small text has room
-/// for, with a tooltip naming the kind, or `named` when the kind is one
-/// this file has no word for.
-pub fn icon(id: impl Into<ElementId>, kind: Kind, window: &Window) -> Stateful<Div> {
-    named(id, kind, kind.name(), window)
+/// The height of a line of the smallest text an icon stands in, in pixels
+/// at a density of one. No icon is drawn taller, so that no row grows and
+/// every icon on one display is the same size.
+const LINE: f32 = 19.;
+
+/// How many times each pixel is repeated: the whole number nearest the
+/// density, a half going up, and no more than fits the line.
+fn factor(density: f32) -> u32 {
+    let nearest = (density + 0.5).floor().max(1.) as u32;
+    let fits = (LINE * density / SIDE as f32).floor().max(1.) as u32;
+    nearest.min(fits)
 }
 
-pub fn named(
-    id: impl Into<ElementId>,
-    kind: Kind,
-    name: impl Into<SharedString>,
-    window: &Window,
-) -> Stateful<Div> {
-    let density = window.scale_factor();
-    let factor = (density.floor() as u32).max(1);
-    // Exactly the drawing's own size in device pixels.
-    let side = px((SIDE * factor) as f32 / density);
+/// The height of a line of the text around, as text itself is laid out: on
+/// whole device pixels.
+fn line(window: &Window) -> Pixels {
+    window.pixel_snap(window.line_height())
+}
+
+/// The nearest whole number, halves upward, so that the same place is
+/// rounded the same way in every row.
+fn whole(value: f32) -> f32 {
+    (value + 0.5).floor()
+}
+
+/// The drawing itself: as wide as it is drawn and as tall as a line of the
+/// text around it, in which it is set by the letters of that text.
+struct Bitmap(Kind);
+
+impl Element for Bitmap {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        let (density, line) = (window.scale_factor(), line(window));
+        let side = (SIDE * factor(density)) as f32 / density;
+        let mut style = Style::default();
+        style.size.width = px(side).into();
+        style.size.height = line.into();
+        style.flex_shrink = 0.;
+        (window.request_layout(style, [], cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        _: &mut Window,
+        _: &mut App,
+    ) {
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        _: &mut (),
+        window: &mut Window,
+        _: &mut App,
+    ) {
+        let (density, line) = (window.scale_factor(), line(window));
+        let factor = factor(density);
+        let Some(image) = drawn(self.0, factor) else {
+            return;
+        };
+        // Where the text of this line has the middle of its capitals.
+        let text = window.text_style();
+        let size = text.font_size.to_pixels(window.rem_size());
+        let system = window.text_system();
+        let font = system.resolve_font(&text.font());
+        // The baseline is where a line of this text has it: the letters
+        // stand in the middle of the line by the measure the line itself
+        // is laid out with, and their baseline is put on a whole device
+        // pixel, a half going up the screen.
+        let letters = system.shape_line("H".into(), size, &[text.to_run(1)], None);
+        let (ascent, descent) = (letters.ascent, letters.descent);
+        let baseline = bounds.top() + (line - ascent - descent) / 2. + ascent;
+        let baseline = (f32::from(baseline) * density - 0.5).ceil();
+        let capital = f32::from(system.cap_height(font, size)) * density;
+        let side = (SIDE * factor) as f32;
+        let left = whole(f32::from(bounds.left()) * density);
+        let top = whole(baseline - capital / 2. - side / 2.);
+        let place = Bounds::new(
+            point(px(left / density), px(top / density)),
+            gpui_kit::size(px(side / density), px(side / density)),
+        );
+        (window.paint_image(place, place, Corners::default(), image, 0, false)).ok();
+    }
+}
+
+/// The icon in the first line of the text it is put beside, with a tooltip
+/// naming the kind, or `named` when the kind is one this file has no word
+/// for. It is as tall as a line of that text, so a row may start its
+/// children at the top or set them by their middles.
+pub fn icon(id: impl Into<ElementId>, kind: Kind) -> Stateful<Div> {
+    named(id, kind, kind.name())
+}
+
+pub fn named(id: impl Into<ElementId>, kind: Kind, name: impl Into<SharedString>) -> Stateful<Div> {
     let name: SharedString = name.into();
     div()
         .id(id)
         .flex_none()
-        .size(px(SIDE as f32))
-        .mt(px(1.))
-        .children(drawn(kind, factor).map(|image| img(image).size(side)))
+        .child(Bitmap(kind))
         .tooltip(move |window, cx| Tooltip::new(name.clone()).build(window, cx))
 }

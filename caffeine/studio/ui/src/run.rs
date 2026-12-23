@@ -238,14 +238,7 @@ impl RunEditor {
         (!said.is_empty()).then(|| said.join(" · "))
     }
 
-    fn row(
-        &self,
-        trace: &Trace,
-        row: &Row,
-        long: bool,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
+    fn row(&self, trace: &Trace, row: &Row, long: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let step = &trace.steps[row.step];
         let (at, of) = (row.step, (step.case, step.group));
         let theme = cx.theme();
@@ -314,7 +307,7 @@ impl RunEditor {
             .when(self.selected == Some(at), |row| row.bg(hovered))
             .on_click(cx.listener(move |this, _, _, cx| this.select(at, of, cx)))
             .child(fold)
-            .child(icons::named("kind", icon, step.kind.clone(), window))
+            .child(icons::named("kind", icon, step.kind.clone()))
             .child(words)
             .child(figures)
     }
@@ -419,7 +412,7 @@ fn totals(trace: &Trace) -> String {
 }
 
 impl Render for RunEditor {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (trace, stale, mut notes) = self.record(cx);
         match &trace {
             Some(trace) => notes.push((totals(trace), Tone::Plain)),
@@ -441,7 +434,7 @@ impl Render for RunEditor {
                     continue;
                 }
                 folded = (row.parent && !self.open(&row, long)).then_some(row.depth);
-                body = body.child(self.row(trace, &row, long, window, cx));
+                body = body.child(self.row(trace, &row, long, cx));
                 if self.selected == Some(row.step) {
                     body = body.child(self.detail(trace, &row, cx));
                 }

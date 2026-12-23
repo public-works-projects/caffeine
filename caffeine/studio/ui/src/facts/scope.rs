@@ -121,7 +121,7 @@ impl FactsEditor {
     }
 
     /// The three lists of one scope.
-    pub(super) fn lists(&self, scope: &Scope, window: &Window, cx: &mut Context<Self>) -> Vec<Div> {
+    pub(super) fn lists(&self, scope: &Scope, cx: &mut Context<Self>) -> Vec<Div> {
         let (mono, dim, warning) = {
             let theme = cx.theme();
             (
@@ -132,8 +132,8 @@ impl FactsEditor {
         };
         // A kind without a drawing of its own is named as the language names it.
         let kind = |kind: Kind, word: &str| match kind {
-            Kind::Unknown => icons::named("kind", kind, word.to_owned(), window),
-            kind => icons::icon("kind", kind, window),
+            Kind::Unknown => icons::named("kind", kind, word.to_owned()),
+            kind => icons::icon("kind", kind),
         };
         let facts = scope.facts.iter().enumerate().map(|(at, fact)| {
             let label = fact.label.clone().map(|label| div().child(label));
@@ -180,7 +180,7 @@ impl FactsEditor {
         let allows = scope.allows.iter().enumerate().map(|(at, allow)| {
             let name = div().font_family(mono.clone()).child(allow.name.clone());
             (self.row(("allow", at), Some(allow.span), cx))
-                .child(icons::icon("kind", Kind::Allowed, window))
+                .child(icons::icon("kind", Kind::Allowed))
                 .child(name)
         });
         let allows: Vec<_> = allows.collect();

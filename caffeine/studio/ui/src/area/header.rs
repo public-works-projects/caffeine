@@ -80,9 +80,9 @@ fn returning(mut control: Control, editor: &FocusHandle) -> Control {
 }
 
 /// An example's menu entry: the icon of a text, then what loading it says.
-fn example_label(name: &str, window: &Window) -> Div {
+fn example_label(name: &str) -> Div {
     (div().flex().items_center().gap_x_2())
-        .child(icons::icon("kind", Kind::Example, window).mt_0())
+        .child(icons::icon("kind", Kind::Example))
         .child(format!("Load example: {name}"))
 }
 
@@ -93,12 +93,12 @@ fn example_items(menu: PopupMenu, topic: Topic, document: &Entity<Document>) -> 
     let listed = listed.filter(|(_, example)| example.0 == topic);
     let menu = listed.fold(menu, |menu, (index, (_, name, _, _))| {
         if index == examples::FIRST {
-            return menu.menu_element(Box::new(LoadExample), |window, _| {
-                example_label(examples::ALL[examples::FIRST].1, window)
+            return menu.menu_element(Box::new(LoadExample), |_, _| {
+                example_label(examples::ALL[examples::FIRST].1)
             });
         }
         let document = document.clone();
-        let item = PopupMenuItem::element(move |window, _| example_label(name, window));
+        let item = PopupMenuItem::element(move |_, _| example_label(name));
         menu.item(item.on_click(move |_, _, cx| examples::load(&document, index, cx)))
     });
     if topic != Topic::Data {

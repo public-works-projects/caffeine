@@ -96,7 +96,6 @@ fn case_block(
     accepted: bool,
     trace: Option<&Trace>,
     document: &Entity<Document>,
-    window: &Window,
     cx: &App,
 ) -> Div {
     // What the page is after: a statement on the way, or the arm's result.
@@ -120,18 +119,18 @@ fn case_block(
         case.snapshots.len()
     );
     let split = trace.and_then(|trace| own_split(case, trace));
-    let by = by.map(|by| icons::icon("by", by, window));
+    let by = by.map(|by| icons::icon("by", by));
     let verdict = match split {
         // Z3 was asked before the split and its answer is about that query.
         Some(_) => format!("Z3 on the query before the split: {verdict}"),
         None => verdict.to_owned(),
     };
-    let verdict = (div().flex().gap_x_1()).children(by).child(verdict);
+    let verdict = (div().flex().gap_x_2()).children(by).child(verdict);
     let split = split.map(|guard| {
         let part = |key: &str| guard.and_then(|guard| guard.input.get(key)?.as_str());
         let mono = theme.mono_font_family.clone();
-        (div().flex().flex_wrap().gap_x_1())
-            .child(icons::icon("split", Kind::ByCaffeine, window))
+        (div().flex().flex_wrap().gap_x_2())
+            .child(icons::icon("split", Kind::ByCaffeine))
             .child("The split was found by Caffeine's fallback, no further Z3 call")
             .children(part("guard").map(|guard| div().font_family(mono).child(guard.to_owned())))
             .children(part("source").map(|source| format!("from {source}")))
@@ -165,12 +164,12 @@ fn case_block(
             "solver" => Some(Kind::BySolver),
             _ => None,
         };
-        (div().flex().gap_x_1())
+        (div().flex().gap_x_2())
             .text_color(theme.muted_foreground)
-            .children(by.map(|by| icons::icon("origin", by, window)))
+            .children(by.map(|by| icons::icon("origin", by)))
             .child(came_from(origin))
     });
-    let evidence = arithmetic::block(case, at, accepted, document, window, cx);
+    let evidence = arithmetic::block(case, at, accepted, document, cx);
     let notes = case.notes.iter().map(|note| div().child(note.clone()));
     // Why Z3 was not asked, when the language says: the query's warnings,
     // as given. The Query view has them for a page that was asked.
@@ -183,7 +182,7 @@ fn case_block(
         .child(
             // The icon keeps its place when the words wrap.
             (div().flex().gap_x_2())
-                .child(icons::icon("kind", after_what, window))
+                .child(icons::icon("kind", after_what))
                 .child(
                     (div().flex().flex_wrap().gap_x_2().min_w_0().flex_1())
                         .child(heading)
@@ -300,7 +299,7 @@ impl SuggestionsEditor {
 }
 
 impl Render for SuggestionsEditor {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let document = self.document.clone();
         let document = document.read(cx);
         let mut notes = cases::standing(document);
@@ -332,7 +331,7 @@ impl Render for SuggestionsEditor {
                     Some(chosen) => Some(chosen.is(case)),
                     None => focus.map(|focus| focus.holds(&case.theorem, Some(&case.name))),
                 };
-                let block = case_block((case, at), accepted, trace, &self.document, window, cx);
+                let block = case_block((case, at), accepted, trace, &self.document, cx);
                 cases::marked(block, held, cx)
             })
             .collect();
