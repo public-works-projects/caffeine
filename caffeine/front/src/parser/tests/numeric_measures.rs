@@ -25,13 +25,13 @@ proof t {
 ";
     let document = parse(source).unwrap();
     let (measure, _) = measured(&document);
-    let offset = app("$int.mul", vec![named("$int.-1"), named("i")]);
+    let offset = app("$scalar.neg", vec![named("i")]);
     assert_eq!(
         measure.levels,
         [
             Level::Param(0),
-            Level::Integer(app("$int.add", vec![named("limit"), offset])),
-            Level::Integer(app("$int.add", vec![named("i"), named("$int.1")])),
+            Level::Integer(app("$scalar.add", vec![named("limit"), offset])),
+            Level::Integer(app("$scalar.add", vec![named("i"), named("$int.1")])),
             Level::Multiset(vec![0, 2]),
             Level::Integer(named("i")),
         ]

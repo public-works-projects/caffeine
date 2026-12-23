@@ -129,12 +129,14 @@ impl Parser<'_> {
                 let pos = self.bump().pos;
                 ParsedExpr::new(negated(Expr::False), 2, pos)
             }
-            Kind::Number(number) => {
-                self.bump();
-                Ok(ParsedExpr::leaf(self.scalars.number(number)))
-            }
+            Kind::Number(_) | Kind::RealNumber(_) => self.literal(false, self.pos()),
             Kind::Symbol("-") => self.arithmetic_negation(indent),
-            Kind::Symbol("(") => self.parenthesized(|p| p.parsed_expr(indent)),
+            Kind::Symbol("(") => self.parenthesized(|p| {
+                if let Some(quotient) = p.copied_real_quotient()? {
+                    return Ok(ParsedExpr::leaf(quotient));
+                }
+                p.parsed_expr(indent)
+            }),
             _ => self.parsed_application(indent),
         }
     }
@@ -142,12 +144,21 @@ impl Parser<'_> {
     fn arithmetic_negation(&mut self, indent: usize) -> Result<ParsedExpr, Error> {
         let pos = self.bump().pos;
         self.require_continuation(indent)?;
-        if let Kind::Number(digits) = self.current().kind {
-            self.bump();
-            return Ok(ParsedExpr::leaf(self.scalars.number(&format!("-{digits}"))));
+        if matches!(self.current().kind, Kind::Number(_) | Kind::RealNumber(_)) {
+            return self.literal(true, pos);
         }
         let operand = self.expression_at(indent, SIGN, true)?;
         ParsedExpr::new(self.scalars.negative(operand.expr), operand.height + 1, pos)
+    }
+
+    fn literal(&mut self, negative: bool, pos: Pos) -> Result<ParsedExpr, Error> {
+        let value = match self.bump().kind {
+            Kind::Number(digits) if negative => self.scalars.number(&format!("-{digits}")),
+            Kind::Number(digits) => self.scalars.number(digits),
+            Kind::RealNumber(digits) => self.scalars.real_number(digits, negative, pos)?,
+            _ => unreachable!("literal token checked"),
+        };
+        Ok(ParsedExpr::leaf(value))
     }
 
     fn quantifier(&mut self, indent: usize) -> Result<ParsedExpr, Error> {
