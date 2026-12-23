@@ -1,6 +1,4 @@
-use super::{Combination, Names, Obligation, Polynomial, SourceRow, rendered};
-use crate::session::arithmetic::source::polynomial;
-use caffeine_kernel::syntax::Expr;
+use super::{Combination, Names, Polynomial, SourceRow};
 
 pub(super) struct Consequence {
     pub(super) name: String,
@@ -18,16 +16,17 @@ impl Consequence {
 }
 
 pub(super) fn rows(
-    goal: &Obligation,
     source: &[SourceRow],
     names: &mut Names<'_>,
+    squares: Vec<(Polynomial, String)>,
 ) -> Vec<Consequence> {
     let premises: Vec<_> = source.iter().filter(|row| row.name != "@goal").collect();
     let mut result = round(&premises, names);
-    if let Some(square) = square(goal, names) {
-        result.push(square);
+    for (square, factor) in squares {
+        result.push(Consequence::new(names, square, format!("square {factor}")));
     }
-    result.extend(products(&premises, names));
+    let remaining = 24 - result.len();
+    result.extend(products(&premises, names).into_iter().take(remaining));
     result
 }
 
@@ -54,27 +53,6 @@ fn round(source: &[&SourceRow], names: &mut Names<'_>) -> Vec<Consequence> {
         }
     }
     result
-}
-
-fn square(goal: &Obligation, names: &mut Names<'_>) -> Option<Consequence> {
-    let mut pending = vec![&goal.goal];
-    for _ in 0..48 {
-        let candidate = pending.pop()?;
-        match candidate {
-            Expr::Eq(a, b) => pending.extend([a.as_ref(), b.as_ref()]),
-            Expr::App(name, args)
-                if name == "$int.mul" && args.len() == 2 && args[0] == args[1] =>
-            {
-                let factor = polynomial(goal, &args[0])?;
-                let text = rendered(goal, &args[0])?;
-                let poly = factor.multiply(&factor)?;
-                return Some(Consequence::new(names, poly, format!("square {text}")));
-            }
-            Expr::App(_, args) => pending.extend(args.iter()),
-            _ => (),
-        }
-    }
-    None
 }
 
 fn products(source: &[&SourceRow], names: &mut Names<'_>) -> Vec<Consequence> {

@@ -1,0 +1,36 @@
+spec squareGap(x: Int, y: Int) { x*x + y*y >= 2*x*y }
+proof squareGap {
+    close
+}
+
+spec twoSquares(x: Int, y: Int) { x*x + y*y >= 0 }
+proof twoSquares {
+    close
+}
+
+spec squareStep(x: Int, y: Int) {
+    step: x = y + 1
+    show x*x = y*y + 2*y + 1
+}
+proof squareStep {
+    close
+}
+
+function double(Int) -> Int
+spec double_eq(x: Int) { double(x) = x + x }
+defined double by double_eq
+spec squared(x: Int) { double(x)*double(x) = 4*x*x }
+proof squared {
+    use double(x)
+    close
+}
+
+spec volume(x: Int, y: Int, z: Int) {
+    hx: x >= 1
+    hy: y >= 1
+    hz: z >= 1
+    show x*y*z >= 1
+}
+proof volume {
+    close
+}
