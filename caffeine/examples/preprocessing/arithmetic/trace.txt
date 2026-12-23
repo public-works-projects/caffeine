@@ -56,4 +56,6 @@ spec {
 [Ordered facts]
 All facts unchanged since Asserted
 [Observations]
+Integer rewrite · (x >= ((2 * y) + 2)) → ((x + (-2 * y)) >= 2)
+Integer rewrite · (y >= ((3 * z) + 2)) → ((y + (-3 * z)) >= 2)
 Linear conflict · 1 × (not ((x + (-6 * z)) >= 6)), 1 × (((x + (-2 * y)) >= 2)), 2 × (((y + (-3 * z)) >= 2))

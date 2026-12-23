@@ -68,7 +68,9 @@ def guided():
     automatic, = inspect(example("automatic"), "--rlimit", "3000")["cases"]
     assert automatic["solver"] == "Z3 could not decide"
     weighted, = inspect(example("arithmetic"))["cases"]
-    for case in [direct, var, num, binary, first, second, automatic, weighted]:
+    parity, = inspect(example("parity"))["cases"]
+    cut, = inspect(example("integer_cut"))["cases"]
+    for case in [direct, var, num, binary, first, second, automatic, weighted, parity, cut]:
         assert not case["checked"] and case["solver"]
         answer = "unknown" if case is automatic else "unsat"
         assert case["solver_result"]["answer"] == answer
@@ -90,6 +92,8 @@ def guided():
     return {
         "twice": {"Direct": direct},
         "arithmetic": {"Direct": weighted},
+        "parity": {"Direct": parity},
+        "integer_cut": {"Direct": cut},
         "evalAgree": {"VarRef": var, "Numeral": num, "Binary": binary},
         "automatic": {"Direct": automatic},
         "adjunction": {"unit": first, "alphaMonotone": second},
@@ -157,4 +161,4 @@ proof t {
 if __name__ == "__main__":
     preprocessing_examples(guided())
     generated_symbols()
-    print("Copy checks passed for eight example queries and two generated-symbol cases")
+    print("Copy checks passed for ten example queries and two generated-symbol cases")

@@ -58,7 +58,7 @@ pub(super) fn source_working(
         json!({"source": "local_rows"}),
     );
     let mut attempted = 0;
-    let proposed = arithmetic::suggest(goal, &[], &[], |working| {
+    let proposed = arithmetic::suggest(goal, &[], &[], None, |working| {
         attempted += 1;
         let step = trace.start("recursive_arithmetic_replay", json!({"working": working}));
         let length = prefix.len();

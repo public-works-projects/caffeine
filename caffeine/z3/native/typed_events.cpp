@@ -40,20 +40,78 @@ std::string exact_assertion(std::string_view parsed, std::span<snapshot_writer::
     return {};
 }
 
+std::string unique_assertion(std::string_view parsed, std::span<snapshot_writer::range const> ranges,
+                             std::string_view root) {
+    auto match = ranges.size();
+    std::size_t end = 0;
+    for (std::size_t i = 0; i < ranges.size(); ++i) {
+        const auto [start, size] = ranges[i];
+        if (start < end || start > parsed.size() || size == 0 || size > parsed.size() - start)
+            return {};
+        end = start + size;
+        if (size == root.size() && parsed.substr(start, size) == root) {
+            if (match != ranges.size())
+                return {};
+            match = i;
+        }
+    }
+    return match == ranges.size() ? std::string{} : ",\"assertion\":" + std::to_string(match);
+}
+
 void append_row(std::string& output, arithmetic_row const& row, unsigned& term_index,
-                std::string const& origin) {
+                std::string const& origin, bool weighted) {
     if (term_index)
         output += ',';
-    output += "{\"coefficient\":\"" + row.coefficient.to_string() + '"';
+    output += '{';
+    if (weighted)
+        output += "\"coefficient\":\"" + row.coefficient.to_string() + "\",";
     if (row.rhs) {
-        output += ",\"lhs\":" + std::to_string(term_index++);
+        output += "\"lhs\":" + std::to_string(term_index++);
         output += ",\"rhs\":" + std::to_string(term_index++);
     }
     else {
-        output += ",\"atom\":" + std::to_string(term_index++);
+        output += "\"atom\":" + std::to_string(term_index++);
         output += row.negated ? ",\"negated\":true" : ",\"negated\":false";
     }
     output += origin + '}';
+}
+
+unsigned append_rows(std::string& output, snapshot_writer& terms, std::span<arithmetic_row const> rows,
+                     std::string_view parsed, std::span<snapshot_writer::range const> assertion_ranges,
+                     std::size_t limit, bool weighted) {
+    unsigned index = 0;
+    for (auto const& row : rows) {
+        if (weighted && row.coefficient.bitsize() > 4096)
+            throw std::length_error("arithmetic coefficient exceeds observation limit");
+        auto lhs = terms.append(*row.lhs);
+        auto rhs = row.rhs ? terms.append(*row.rhs) : snapshot_writer::range{0, 0};
+        auto origin = exact_assertion(parsed, assertion_ranges, assertion_prefix(row), terms.view(lhs), terms.view(rhs));
+        append_row(output, row, index, origin, weighted);
+        if (output.size() > limit)
+            throw std::length_error("arithmetic observations exceed observation limit");
+    }
+    return index;
+}
+
+constexpr std::string_view end_rows = "],\"terms\":";
+
+void finish_arithmetic(std::string& output, snapshot_writer& terms, std::size_t limit,
+                       std::string_view separator, std::string_view suffix = "") {
+    auto captured = terms.finish();
+    if (output.size() + separator.size() + captured.size() + suffix.size() + 1 > limit)
+        throw std::length_error("arithmetic observations exceed observation limit");
+    output += separator;
+    output += captured;
+    output += suffix;
+    output += '}';
+}
+
+char const* inference_name(inference_kind kind) {
+    switch (kind) {
+    case inference_kind::derived_bound: return "derived_bound";
+    case inference_kind::integer_cut: return "integer_cut";
+    }
+    throw std::logic_error("invalid arithmetic inference kind");
 }
 }
 
@@ -93,21 +151,37 @@ std::string typed_events::linear_conflict(std::span<arithmetic_row const> rows, 
                                         std::span<snapshot_writer::range const> assertion_ranges) const {
     snapshot_writer terms(m_context, m_limit);
     std::string output = "arithmetic {\"kind\":\"linear_conflict\",\"rows\":[";
-    unsigned index = 0;
-    for (auto const& row : rows) {
-        if (row.coefficient.bitsize() > 4096)
-            throw std::length_error("arithmetic coefficient exceeds observation limit");
-        auto lhs = terms.append(*row.lhs);
-        auto rhs = row.rhs ? terms.append(*row.rhs) : snapshot_writer::range{0, 0};
-        auto origin = exact_assertion(parsed, assertion_ranges, assertion_prefix(row), terms.view(lhs), terms.view(rhs));
-        append_row(output, row, index, origin);
-        if (output.size() > m_limit)
-            throw std::length_error("arithmetic observations exceed observation limit");
-    }
-    auto captured = terms.finish();
-    constexpr std::string_view end_rows = "],\"terms\":";
-    if (output.size() + end_rows.size() + captured.size() + 1 > m_limit)
-        throw std::length_error("arithmetic observations exceed observation limit");
-    return output + std::string(end_rows) + captured + '}';
+    append_rows(output, terms, rows, parsed, assertion_ranges, m_limit, true);
+    finish_arithmetic(output, terms, m_limit, end_rows);
+    return output;
+}
+
+std::string typed_events::inference(inference_kind kind, expr const& conclusion, bool negated,
+                                   std::span<arithmetic_row const> rows, std::string_view parsed,
+                                   std::span<snapshot_writer::range const> assertion_ranges) const {
+    if (rows.empty())
+        throw std::length_error("arithmetic inference support was omitted");
+    snapshot_writer terms(m_context, m_limit);
+    std::string output = std::string("arithmetic {\"kind\":\"") + inference_name(kind) + "\",\"rows\":[";
+    // R-ARITH-01. Derived weights are candidates for replay. A cut exposes its support only.
+    const auto index = append_rows(output, terms, rows, parsed, assertion_ranges, m_limit,
+                                   kind == inference_kind::derived_bound);
+    terms.append(conclusion);
+    const auto suffix = ",\"conclusion\":{\"atom\":" + std::to_string(index) +
+                        (negated ? ",\"negated\":true}" : ",\"negated\":false}");
+    finish_arithmetic(output, terms, m_limit, end_rows, suffix);
+    return output;
+}
+
+std::string typed_events::rewrite(expr const& before, expr const& after, std::string_view parsed,
+                                  std::span<snapshot_writer::range const> assertion_ranges) const {
+    snapshot_writer terms(m_context, m_limit);
+    const auto root = terms.append(before);
+    terms.append(after);
+    // R-ARITH-04. Attribute only a unique byte-identical Parsed root.
+    const auto origin = unique_assertion(parsed, assertion_ranges, terms.view(root));
+    std::string output = "arithmetic {\"kind\":\"rewrite\"";
+    finish_arithmetic(output, terms, m_limit, ",\"terms\":", origin);
+    return output;
 }
 }

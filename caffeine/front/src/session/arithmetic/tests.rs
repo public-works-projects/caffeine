@@ -3,6 +3,8 @@ use caffeine_kernel::{Obligation, syntax::Expr};
 use serde_json::{Value, json};
 
 mod decrease;
+mod inference;
+mod rewrite;
 
 fn name(name: &str) -> Expr {
     Expr::Name(name.into())
@@ -80,7 +82,7 @@ fn observed_rows_bind_scaled_terms_and_preserve_the_raw_index() {
         "batch (complete 0 0 0 0)".into(),
         format!("arithmetic {}", traced_chain()),
     ];
-    let proof = suggest(&chain(), &events, &origins(), |lines| {
+    let proof = suggest(&chain(), &events, &origins(), None, |lines| {
         assert_eq!(lines, ["arith working2: false by lin 1 @1, 1 @goal, 1 hx"]);
         true
     })
@@ -98,7 +100,7 @@ fn wrong_origin_weight_or_rank_has_no_observed_provenance() {
         let mut data = traced_chain();
         alter(&mut data);
         let events = [format!("arithmetic {data}")];
-        let (_, from_event) = suggest(&chain(), &events, &origins(), |_| true).unwrap();
+        let (_, from_event) = suggest(&chain(), &events, &origins(), None, |_| true).unwrap();
         assert_eq!(from_event, None);
     }
 }
@@ -108,7 +110,7 @@ fn candidate_rejection_by_replay_propagates() {
     let events = [format!("arithmetic {}", traced_chain())];
     let mut inspected = 0;
     assert!(
-        suggest(&chain(), &events, &origins(), |_| {
+        suggest(&chain(), &events, &origins(), None, |_| {
             inspected += 1;
             false
         })
@@ -124,7 +126,7 @@ fn source_identity_uses_integers_beyond_64_bits() {
     let lhs = app("add", huge.clone(), x.clone());
     let rhs = app("add", x, huge);
     let goal = obligation(vec![], Expr::Eq(Box::new(lhs), Box::new(rhs)));
-    let (lines, index) = suggest(&goal, &[], &[], |_| true).unwrap();
+    let (lines, index) = suggest(&goal, &[], &[], None, |_| true).unwrap();
     assert_eq!(index, None);
     assert!(lines[0].ends_with("by norm"));
     assert!(lines[0].contains("1000000000000000000000000000000000000"));
@@ -137,7 +139,7 @@ fn source_rounding_handles_negative_lower_bounds_and_parity() {
         Box::new(number(-3)),
     );
     let parity = obligation(vec![("h", equality)], Expr::False);
-    let (lines, index) = suggest(&parity, &[], &[], |_| true).unwrap();
+    let (lines, index) = suggest(&parity, &[], &[], None, |_| true).unwrap();
     assert_eq!(index, None);
     assert_eq!(lines.len(), 2);
     assert!(
@@ -152,7 +154,7 @@ fn source_search_proposes_only_needed_square_or_product_working() {
         vec![],
         app("ge", app("mul", x.clone(), x.clone()), number(0)),
     );
-    let (lines, _) = suggest(&square, &[], &[], |_| true).unwrap();
+    let (lines, _) = suggest(&square, &[], &[], None, |_| true).unwrap();
     assert_eq!(lines.len(), 2);
     assert!(lines[0].ends_with("by square x"));
     let y = name("y");
@@ -162,7 +164,7 @@ fn source_search_proposes_only_needed_square_or_product_working() {
         ("hy", app("ge", y, number(3))),
     ];
     let product = obligation(premises, target);
-    let (lines, _) = suggest(&product, &[], &[], |_| true).unwrap();
+    let (lines, _) = suggest(&product, &[], &[], None, |_| true).unwrap();
     assert_eq!(lines.len(), 2);
     assert!(lines[0].ends_with("by product hx hy"));
 }
@@ -171,7 +173,7 @@ fn source_search_proposes_only_needed_square_or_product_working() {
 fn source_search_leaves_a_counterexample_open() {
     let lower = app("ge", app("mul", number(2), name("x")), number(-2));
     let goal = obligation(vec![("h", lower)], app("ge", name("x"), number(0)));
-    assert!(suggest(&goal, &[], &[], |_| panic!("unjustified candidate")).is_none());
+    assert!(suggest(&goal, &[], &[], None, |_| panic!("unjustified candidate")).is_none());
 }
 
 fn replay_source(text: &str, events: &[String]) -> Option<(Vec<String>, Option<usize>)> {
@@ -183,7 +185,7 @@ fn replay_source(text: &str, events: &[String]) -> Option<(Vec<String>, Option<u
     let origins = crate::session::query::lower(&doc, &goal, 2000)
         .unwrap()
         .origins;
-    suggest(&goal, events, &origins, |lines| {
+    suggest(&goal, events, &origins, None, |lines| {
         let candidate = parser::insert(text, &doc.slots[0], lines);
         let proposed =
             parser::parse(&candidate).unwrap_or_else(|e| panic!("{}\n{candidate}", e.message));

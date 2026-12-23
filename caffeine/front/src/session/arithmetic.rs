@@ -18,25 +18,28 @@ pub(super) fn suggest(
     goal: &Obligation,
     events: &[String],
     origins: &[String],
+    parsed: Option<&str>,
     mut accept: impl FnMut(&[String]) -> bool,
 ) -> Option<(Proof, Option<usize>)> {
     let rows = source::source_rows(goal);
     let mut names = Names { goal, next: 0 };
     let label = names.fresh();
-    for (index, raw) in events
-        .iter()
-        .enumerate()
-        .filter(|(_, raw)| raw.starts_with("arithmetic "))
-        .take(16)
-    {
-        if raw.len() > 256 * 1024 {
-            continue;
-        }
-        if let Some(lines) = observed::replay(goal, &rows, origins, raw, &label)
+    let hints = observed::Hints::read(events);
+    for (index, data) in hints.conflicts {
+        if let Some(lines) = observed::replay(goal, &rows, origins, &data, &label)
             && accept(&lines)
         {
             return Some((lines, Some(index)));
         }
+    }
+    if let Some(found) = observed::inferences(goal, &rows, origins, hints.inferences, &mut accept) {
+        return Some(found);
+    }
+    if let Some(capture) = parsed
+        && let Some(found) =
+            observed::rewrites(goal, &rows, origins, capture, hints.rewrites, &mut accept)
+    {
+        return Some(found);
     }
     search::from_source(goal, &rows, &label, names, &mut accept).map(|lines| (lines, None))
 }

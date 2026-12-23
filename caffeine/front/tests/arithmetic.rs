@@ -226,3 +226,43 @@ fn a_valid_but_insufficient_line_is_distinct_from_an_error() {
     assert_eq!(reply["cases"][0]["arithmetic_origin"]["kind"], "source");
     assert_eq!(status(reply["proposal"].as_str().unwrap())["checked"], true);
 }
+
+#[test]
+fn signed_sparse_rounding_crosses_several_limb_boundaries() {
+    // d = 2^128 + 1. floor((-d - 1) / d) = -2, floor((d + 1) / d) = 1.
+    let divisor = "340282366920938463463374607431768211457";
+    let next = "340282366920938463463374607431768211458";
+    for (rhs, conclusion, valid) in [
+        (next, "x - y >= 2", true),
+        (next, "x - y >= 1", true),
+        (next, "x - y >= 3", false),
+        (next, "x + y >= 2", false),
+        (next, "x >= 2", false),
+        (
+            "-340282366920938463463374607431768211458",
+            "x - y >= -1",
+            true,
+        ),
+        (
+            "-340282366920938463463374607431768211458",
+            "x - y >= 0",
+            false,
+        ),
+    ] {
+        let source = proof(
+            &format!("h: {divisor}*x - {divisor}*y >= {rhs}"),
+            conclusion,
+            &format!("arith cut: {conclusion} by round h {divisor}"),
+        );
+        parse(&source).expect("control reaches replay");
+        let result = status(&source);
+        assert_eq!(result["checked"], valid, "{source}\n{result}");
+        let inexact = source.replace(&format!("{divisor}*y"), &format!("{next}*y"));
+        assert!(
+            status(&inexact)["summary"]
+                .as_str()
+                .unwrap()
+                .contains("divide each variable")
+        );
+    }
+}

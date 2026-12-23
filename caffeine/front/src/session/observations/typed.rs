@@ -5,7 +5,7 @@ use tree::{Quantifier, items, roots, single, sort, term};
 
 pub(super) fn describe(kind: &str, data: &Value) -> Option<String> {
     match kind {
-        "arithmetic" => conflict(data),
+        "arithmetic" => arithmetic(data),
         "specialize" => specialization(data),
         "der" | "skolem" => substitution(kind, data),
         _ => instantiation(super::queue_label(kind)?, data),
@@ -57,35 +57,73 @@ fn specialization(data: &Value) -> Option<String> {
     ))
 }
 
-fn conflict(data: &Value) -> Option<String> {
-    if data.get("kind")? != "linear_conflict" {
-        return None;
-    }
+fn arithmetic(data: &Value) -> Option<String> {
     let terms = roots(data.get("terms")?)?;
+    let kind = data.get("kind")?.as_str()?;
+    if kind == "rewrite" {
+        let [before, after] = terms else { return None };
+        return Some(format!(
+            "Integer rewrite · {} → {}",
+            tree::arithmetic_term(before)?,
+            tree::arithmetic_term(after)?
+        ));
+    }
+    let heading = match kind {
+        "linear_conflict" => "Linear conflict".into(),
+        "derived_bound" => format!(
+            "Derived bound · conclusion {} · candidate weighted rows",
+            arithmetic_atom(terms, data.get("conclusion")?)?
+        ),
+        "integer_cut" => format!(
+            "Integer cut · conclusion {} · support",
+            arithmetic_atom(terms, data.get("conclusion")?)?
+        ),
+        _ => return None,
+    };
     let rows = data.get("rows")?.as_array()?;
     if rows.is_empty() {
         return None;
     }
-    let row = |r: &Value| {
-        let at = |key: &str| {
-            tree::arithmetic_term(terms.get(usize::try_from(r.get(key)?.as_u64()?).ok()?)?)
-        };
-        let fact = if r.get("atom").is_some() {
-            let atom = at("atom")?;
-            if r.get("negated")?.as_bool()? {
-                format!("not {atom}")
-            } else {
-                atom
-            }
+    let row = |record: &Value| {
+        let fact = if record.get("atom").is_some() {
+            arithmetic_atom(terms, record)?
         } else {
-            format!("{} = {}", at("lhs")?, at("rhs")?)
+            if record.get("negated").is_some() {
+                return None;
+            }
+            format!(
+                "{} = {}",
+                arithmetic_operand(terms, record, "lhs")?,
+                arithmetic_operand(terms, record, "rhs")?
+            )
         };
-        Some(format!("{} × ({fact})", r.get("coefficient")?.as_str()?))
+        if kind == "integer_cut" {
+            Some(fact)
+        } else {
+            Some(format!(
+                "{} × ({fact})",
+                record.get("coefficient")?.as_str()?
+            ))
+        }
     };
-    Some(format!(
-        "Linear conflict · {}",
-        items(rows.iter().map(row))?
-    ))
+    Some(format!("{heading} · {}", items(rows.iter().map(row))?))
+}
+
+fn arithmetic_atom(terms: &[Value], record: &Value) -> Option<String> {
+    if record.get("lhs").is_some() || record.get("rhs").is_some() {
+        return None;
+    }
+    let atom = arithmetic_operand(terms, record, "atom")?;
+    Some(if record.get("negated")?.as_bool()? {
+        format!("not {atom}")
+    } else {
+        atom
+    })
+}
+
+fn arithmetic_operand(terms: &[Value], record: &Value, key: &str) -> Option<String> {
+    let index = usize::try_from(record.get(key)?.as_u64()?).ok()?;
+    tree::arithmetic_term(terms.get(index)?)
 }
 
 #[cfg(test)]

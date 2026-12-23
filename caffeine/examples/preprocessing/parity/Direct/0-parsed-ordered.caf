@@ -1,0 +1,8 @@
+constant n: Int
+
+spec {
+    2 * n = 1
+    not false
+
+    show false
+}

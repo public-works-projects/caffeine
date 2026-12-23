@@ -10,6 +10,7 @@ class fingerprint;
 }
 
 namespace caffeine {
+enum class inference_kind;
 struct arithmetic_row;
 
 struct hooks {
@@ -26,6 +27,12 @@ struct hooks {
     // arith.linear_conflict, theory_lra's LP infeasibility path. Rows hold
     // either a SAT atom and its polarity, or the two sides of an equality.
     void (*arithmetic_conflict)(ast_manager&, std::span<arithmetic_row const>) noexcept = nullptr;
+    // arith.derived_bound and arith.integer_cut, theory_lra before assignment.
+    // The bool is the conclusion's polarity (true means negated). The
+    // conclusion and row expressions are borrowed until the callback returns.
+    // Cut rows carry support only. An empty span marks trace truncation.
+    void (*arithmetic_inference)(ast_manager&, inference_kind, expr const&, bool,
+                                 std::span<arithmetic_row const>) noexcept = nullptr;
 };
 
 inline thread_local hooks observe;

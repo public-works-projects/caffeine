@@ -1,0 +1,10 @@
+constant x: Int
+constant y: Int
+
+spec {
+    2 * x + y = 1
+    x + 2 * y = 1
+    2 * x + y >= 1
+
+    show false
+}

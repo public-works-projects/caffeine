@@ -6,6 +6,7 @@ namespace polymorphism { class substitution; }
 namespace smt { class fingerprint; }
 
 namespace caffeine {
+enum class inference_kind;
 struct arithmetic_row;
 
 // Format only while borrowed. Each expression vector carries its own
@@ -25,5 +26,11 @@ public:
                          smt::fingerprint const& fingerprint) const;
     std::string linear_conflict(std::span<arithmetic_row const> rows, std::string_view parsed,
                                 std::span<snapshot_writer::range const> assertion_ranges) const;
+    std::string inference(inference_kind kind, expr const& conclusion, bool negated,
+                          std::span<arithmetic_row const> rows, std::string_view parsed,
+                          std::span<snapshot_writer::range const> assertion_ranges) const;
+    // Supply all Parsed root ranges, or an empty span to omit attribution.
+    std::string rewrite(expr const& before, expr const& after, std::string_view parsed,
+                        std::span<snapshot_writer::range const> assertion_ranges) const;
 };
 }

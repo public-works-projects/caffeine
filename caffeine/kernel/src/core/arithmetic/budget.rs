@@ -17,6 +17,16 @@ impl Default for Budget {
 }
 
 impl Budget {
+    #[cfg(test)]
+    pub(super) fn limited(left: usize) -> Self {
+        Self { left }
+    }
+
+    #[cfg(test)]
+    pub(super) fn remaining(&self) -> usize {
+        self.left
+    }
+
     pub(super) fn new() -> Self {
         Self { left: WORK }
     }

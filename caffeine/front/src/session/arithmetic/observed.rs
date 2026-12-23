@@ -8,18 +8,57 @@ use num_bigint::{BigInt, Sign};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
+mod inference;
+pub(super) use inference::inferences;
 mod links;
+mod rewrite;
+pub(super) use rewrite::rewrites;
 mod terms;
 pub(in crate::session) use links::link_assertions;
+
+// Independent windows prevent a long sequence of one kind from
+// displacing the others. Read the raw payload once, before display links.
+#[derive(Default)]
+pub(super) struct Hints {
+    pub(super) conflicts: Vec<(usize, Value)>,
+    pub(super) inferences: Vec<(usize, Value)>,
+    pub(super) rewrites: Vec<(usize, Value)>,
+}
+
+impl Hints {
+    pub(super) fn read(events: &[String]) -> Self {
+        let mut hints = Self::default();
+        for (index, raw) in events.iter().enumerate() {
+            let Some(text) = raw.strip_prefix("arithmetic ") else {
+                continue;
+            };
+            if text.len() > 256 * 1024 {
+                continue;
+            }
+            let Ok(data) = serde_json::from_str::<Value>(text) else {
+                continue;
+            };
+            let window = match data["kind"].as_str() {
+                Some("linear_conflict") => &mut hints.conflicts,
+                Some("derived_bound" | "integer_cut") => &mut hints.inferences,
+                Some("rewrite") => &mut hints.rewrites,
+                _ => continue,
+            };
+            if window.len() < 16 {
+                window.push((index, data));
+            }
+        }
+        hints
+    }
+}
 
 pub(super) fn replay(
     goal: &Obligation,
     sources: &[SourceRow],
     origins: &[String],
-    raw: &str,
+    data: &Value,
     label: &str,
 ) -> Option<Proof> {
-    let data: Value = serde_json::from_str(raw.strip_prefix("arithmetic ")?).ok()?;
     if data["kind"] != "linear_conflict" {
         return None;
     }
@@ -32,6 +71,14 @@ pub(super) fn replay(
         .iter()
         .map(|record| bind(goal, sources, origins, terms, record))
         .collect::<Option<Vec<_>>>()?;
+    let (coefficients, sum) = combine(weighted)?;
+    if coefficients.is_empty() || !sum.contradiction() {
+        return None;
+    }
+    Some(vec![super::linear_line(label, "false", &coefficients)])
+}
+
+fn combine(weighted: Vec<(&SourceRow, BigInt, BigInt)>) -> Option<(super::Weights, Row)> {
     let denominator = weighted.iter().try_fold(BigInt::from(1), |d, (_, n, b)| {
         let next = if n.sign() == Sign::NoSign {
             d
@@ -54,10 +101,7 @@ pub(super) fn replay(
     }
     coefficients.retain(|_, n| n.sign() != Sign::NoSign);
     let sum = Row { poly, equality };
-    if coefficients.is_empty() || !sum.contradiction() {
-        return None;
-    }
-    Some(vec![super::linear_line(label, "false", &coefficients)])
+    Some((coefficients, sum))
 }
 
 fn bind<'a>(
@@ -72,6 +116,20 @@ fn bind<'a>(
     if !row.equality && weight.numerator.sign() == Sign::Minus {
         return None;
     }
+    let (source, scale) = match_source(sources, origins, record, &row)?;
+    let weight = Rational::new(
+        weight.numerator * scale.numerator,
+        weight.denominator * scale.denominator,
+    )?;
+    Some((source, weight.numerator, weight.denominator))
+}
+
+fn match_source<'a>(
+    sources: &'a [SourceRow],
+    origins: &[String],
+    record: &Value,
+    row: &Row,
+) -> Option<(&'a SourceRow, Rational)> {
     let origin = match record.get("assertion") {
         Some(index) => Some(indexed(origins, index)?.as_str()),
         None => None,
@@ -83,12 +141,8 @@ fn bind<'a>(
         if origin.is_some_and(|origin| origin != source.origin) && !induction {
             continue;
         }
-        if let Some(scale) = proportional(&row, &source.row) {
-            let weight = Rational::new(
-                weight.numerator * scale.numerator,
-                weight.denominator * scale.denominator,
-            )?;
-            return Some((source, weight.numerator, weight.denominator));
+        if let Some(scale) = proportional(row, &source.row) {
+            return Some((source, scale));
         }
     }
     None
@@ -106,6 +160,9 @@ fn decode(goal: &Obligation, values: &[Value], record: &Value) -> Option<Row> {
         }
         (read(index)?, record.get("negated")?.as_bool()?)
     } else {
+        if record.get("negated").is_some() {
+            return None;
+        }
         let lhs = read(record.get("lhs")?)?;
         let rhs = read(record.get("rhs")?)?;
         if sort(goal, &lhs)? != "Int" || sort(goal, &rhs)? != "Int" {

@@ -6,8 +6,11 @@ use super::{
 use caffeine_kernel::Obligation;
 use num_bigint::{BigInt, Sign};
 
+mod chain;
 mod derived;
 mod linear;
+mod multiple;
+mod squares;
 use linear::Combination;
 
 pub(super) fn from_source(
@@ -32,13 +35,69 @@ pub(super) fn from_source(
     {
         return Some(lines);
     }
-    let consequences = derived::rows(goal, source, &mut names);
+    if let Some(lines) = multiple::prove(goal, source, label, accept) {
+        return Some(lines);
+    }
+    if let Some(lines) = chain::prove(goal, source, &mut Names { goal, next: 0 })
+        && accept(&lines)
+    {
+        return Some(lines);
+    }
+    let squares = squares::candidates(goal);
+    if let Some(lines) = direct_squares(goal, &squares, label)
+        && accept(&lines)
+    {
+        return Some(lines);
+    }
+    let consequences = derived::rows(source, &mut names, squares);
     let input: Vec<_> = input
         .into_iter()
         .chain(consequences.iter().map(|row| row.input.clone()))
         .collect();
     let lines = solve(&input, &consequences, label)?;
     accept(&lines).then_some(lines)
+}
+
+// A completed square can establish the actual mixed expression in one
+// step. Sum the positive diagonal terms directly when all are squares.
+fn direct_squares(
+    goal: &Obligation,
+    squares: &[(Polynomial, String)],
+    label: &str,
+) -> Option<Proof> {
+    let target = as_row(goal, &goal.goal)?;
+    if target.equality || target.poly.0.len() < 2 {
+        return None;
+    }
+    let text = rendered(goal, &goal.goal)?;
+    if let Some((_, factor)) = squares.iter().find(|(p, _)| p == &target.poly) {
+        return Some(vec![format!("arith {label}: {text} by square {factor}")]);
+    }
+    let mut names = Names { goal, next: 0 };
+    let mut lines = Proof::new();
+    let mut weights = Weights::new();
+    for (key, coefficient) in &target.poly.0 {
+        if coefficient.sign() != Sign::Plus {
+            return None;
+        }
+        if key.is_empty() {
+            continue;
+        }
+        let (row, factor) = squares
+            .iter()
+            .find(|(row, _)| row.0.len() == 1 && row.0.get(key) == Some(&BigInt::from(1)))?;
+        let name = names.fresh();
+        lines.push(format!(
+            "arith {name}: {} by square {factor}",
+            row.display(false)
+        ));
+        weights.insert(name, coefficient.clone());
+    }
+    if weights.len() < 2 {
+        return None;
+    }
+    lines.push(linear_line(&names.fresh(), &text, &weights));
+    Some(lines)
 }
 
 fn input_rows(source: &[SourceRow]) -> Vec<Combination> {
@@ -90,4 +149,21 @@ fn solve(
         .collect::<Vec<_>>();
     proof.push(linear_line(label, "false", &contradiction.weights));
     Some(proof)
+}
+
+// Attribute a refutation to a recovered row only if the checked
+// combination uses it. Other contradictions belong to local search.
+pub(super) fn with_bound(
+    sources: &[SourceRow],
+    label: &str,
+    row: Polynomial,
+    final_label: &str,
+) -> Option<String> {
+    let mut input = input_rows(sources);
+    input.push(Combination::input(label.to_owned(), row, 1));
+    let contradiction = linear::contradiction(&input)?;
+    contradiction
+        .weights
+        .contains_key(label)
+        .then(|| linear_line(final_label, "false", &contradiction.weights))
 }

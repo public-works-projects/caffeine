@@ -249,47 +249,7 @@ sed '/h: P(a)/d' "$examples/twice.open.caf" >"$scratch/no-seed.caf"
 expect_rejection "$caffeine_bin" prove "$scratch/no-seed.caf"
 expect_text "$scratch/stderr" 'open goal'
 
-# Keep solver provenance separate from the independent proof check.
-expect_success "$caffeine_bin" inspect "$examples/arithmetic.open.caf" --stage json
-python3 -B - "$scratch/stdout" <<'PY'
-import json
-import sys
-
-with open(sys.argv[1]) as stream:
-    reply = json.load(stream)
-case, = reply["cases"]
-steps = reply["trace"]["steps"]
-solver, = [s for s in steps if s["kind"] == "solver"]
-assert solver["output"] == case["solver_result"] and solver["case"] == 0
-count = solver["cost"]["work"]["rlimit_count"]
-assert count > 0 and f"(:rlimit-count {count})" in case["statistics"]
-assert any(s["kind"] == "proposal_replay" and s["outcome"] == "checked" for s in steps)
-choice = reply["trace"]["edits"][0]["lines"][0]["choice"]
-assert steps[choice]["kind"] == "arithmetic" and steps[choice]["outcome"] == "accepted"
-origin = case["arithmetic_origin"]
-assert not reply["checked"] and not case["checked"]
-assert origin["kind"] == "solver"
-index = origin["event"]
-assert case["event_kinds"][index] == "arithmetic"
-assert case["observations"][index].startswith("Linear conflict")
-event = json.loads(case["events"][index].split(" ", 1)[1])
-assert event["kind"] == "linear_conflict"
-typed = next(e["data"] for e in case["typed_events"] if e["index"] == index)
-assert [(r["coefficient"], case["origins"][r["assertion"]]) for r in typed["rows"]] == [
-    ("1", "Negated goal"), ("1", "Premise hx"), ("2", "Premise hy"),
-]
-assert all(r["binding"] == "normalized" for r in typed["rows"])
-assert all("assertion" not in r for r in event["rows"])
-assert sorted(row["coefficient"] for row in event["rows"]) == ["1", "1", "2"]
-assert case["lines"] == ["arith working1: false by lin 1 @goal, 1 hx, 2 hy"]
-assert reply["proposal"] == open("examples/arithmetic.caf").read().split("\n\nspec parity")[0] + "\n"
-PY
-expect_success "$caffeine_bin" prove "$examples/arithmetic.open.caf"
-replay weighted
-sed 's/6\*z + 6/6*z + 7/' "$examples/arithmetic.open.caf" >"$scratch/stronger.caf"
-expect_rejection "$caffeine_bin" prove "$scratch/stronger.caf"
-expect_success env -i PATH='' "$standalone" check --independent examples/arithmetic.caf
-expect_text "$scratch/stdout" 'checked cancel '
+source tests/arithmetic.sh
 
 # An offered sort scheme stays schematic. Its ground specialization can
 # guide discovery, but an erased proof remains open without a source use.

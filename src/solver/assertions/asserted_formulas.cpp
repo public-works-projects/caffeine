@@ -28,6 +28,7 @@ Revision History:
 #include "ast/occurs.h"
 #include "ast/arith_decl_plugin.h"
 #include "ast/bv_decl_plugin.h"
+#include "ast/caffeine_preprocess.h"
 #include "ast/seq_decl_plugin.h"
 #include "ast/simplifiers/seq_regular_simplifier.h"
 #include "solver/assertions/asserted_formulas.h"
@@ -157,23 +158,50 @@ void asserted_formulas::set_eliminate_and(bool flag) {
 }
 
 
+static bool is_integer_comparison(ast_manager const& m, expr const& e) {
+    arith_recognizers const a;
+    if (!(m.is_eq(&e) || a.is_le(&e) || a.is_ge(&e) || a.is_lt(&e) || a.is_gt(&e)))
+        return false;
+    auto const* comparison = to_app(&e);
+    return comparison->get_num_args() == 2 &&
+        a.is_int(comparison->get_arg(0)) && a.is_int(comparison->get_arg(1));
+}
+
+static caffeine::outcome observe_arithmetic_rewrite(ast_manager& m, expr const& before, expr const& after) noexcept {
+    if (!is_integer_comparison(m, before))
+        return caffeine::outcome::unsupported_kind;
+    if (&before == &after)
+        return caffeine::outcome::no_candidates;
+    if (caffeine::preprocess.arithmetic_rewrite)
+        caffeine::preprocess.arithmetic_rewrite(m, before, after);
+    return caffeine::outcome::complete;
+}
+
 void asserted_formulas::assert_expr(expr * e, proof * _in_pr) {
+    caffeine::exit_guard report(caffeine::site::arith_rewrite);
     force_push();
     proof_ref  in_pr(_in_pr, m), pr(_in_pr, m);
     expr_ref   e_ref(e, m);
     expr_ref   r(e, m);
     SASSERT(m.is_bool(e));
 
-    if (inconsistent())
+    if (inconsistent()) {
+        report.finish(caffeine::outcome::inconsistent);
         return;
+    }
 
-    if (m.is_true(e))
+    if (m.is_true(e)) {
+        report.finish(caffeine::outcome::unit_true);
         return;
+    }
 
     if (m_smt_params.m_preprocess) {
         TRACE(assert_expr_bug, tout << r << "\n";);
         set_eliminate_and(false); // do not eliminate and before nnf.
         m_rewriter(e_ref, r, pr);
+        // CAFFEINE-HOOK: arith.rewrite
+        if (report || caffeine::preprocess.arithmetic_rewrite)
+            report.finish(observe_arithmetic_rewrite(m, *e_ref, *r));
         if (m.proofs_enabled()) {
             if (e_ref == r)
                 pr = in_pr;
@@ -182,6 +210,8 @@ void asserted_formulas::assert_expr(expr * e, proof * _in_pr) {
         }
         TRACE(assert_expr_bug, tout << "after...\n" << r << "\n" << pr << "\n";);
     }
+    else
+        report.finish(caffeine::outcome::preprocess_disabled);
 
     m_has_quantifiers |= ::has_quantifiers(e_ref);
     if (!m_simplifier_factories.empty()) {

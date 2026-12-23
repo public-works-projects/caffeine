@@ -51,15 +51,9 @@ pub(super) fn suggest_case(
     }
     let step = trace.start("reconstruction", json!({"events":obs.events.len()}));
     let mut search = hints::from_query(source, doc, slot, goal, &obs.events, q, trace);
-    arithmetic_working(
-        goal,
-        &q.origins,
-        &obs.events,
-        page,
-        &mut search,
-        trace,
-        |lines| hints::replay_lines(source, slot, lines) == Some(true),
-    );
+    arithmetic_working(goal, &q.origins, &obs, page, &mut search, trace, |lines| {
+        hints::replay_lines(source, slot, lines) == Some(true)
+    });
     if search.proposal.is_none() {
         search.proposal = super::recursive::with_arithmetic(source, slot, goal, &q.plan, trace);
     }
@@ -135,23 +129,30 @@ fn show_working(slot: &Slot, lines: &[String], page: &mut Value) {
 fn arithmetic_working(
     goal: &caffeine_kernel::Obligation,
     origins: &[String],
-    events: &[String],
+    observation: &super::Observation,
     page: &mut Value,
     search: &mut hints::Search,
     trace: &Trace,
     mut accept: impl FnMut(&[String]) -> bool,
 ) {
+    let events = &observation.events;
     let mut used = None;
     let tried = search.proposal.is_none();
     let proposed = tried
         .then(|| {
             let step = trace.start("arithmetic", json!({"events":events.len()}));
-            let answer = arithmetic::suggest(goal, events, origins, |lines| {
-                let test = trace.start("arithmetic_replay", json!({"lines":lines}));
-                let ok = accept(lines);
-                test.finish(if ok { "accepted" } else { "rejected" }, Value::Null);
-                ok
-            });
+            let answer = arithmetic::suggest(
+                goal,
+                events,
+                origins,
+                observation.assertions.first().map(String::as_str),
+                |lines| {
+                    let test = trace.start("arithmetic_replay", json!({"lines":lines}));
+                    let ok = accept(lines);
+                    test.finish(if ok { "accepted" } else { "rejected" }, Value::Null);
+                    ok
+                },
+            );
             step.finish(
                 if answer.is_some() { "accepted" } else { "open" },
                 json!({"event":answer.as_ref().and_then(|(_, i)| *i)}),
