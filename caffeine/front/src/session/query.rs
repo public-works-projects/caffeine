@@ -13,7 +13,7 @@ use crate::parser::Document;
 use caffeine_discovery::snapshot;
 use caffeine_kernel::{
     Obligation,
-    syntax::{Case, Decl, DeclKind, Expr, Param},
+    syntax::{Decl, DeclKind, Expr, Param},
 };
 use std::collections::BTreeSet;
 use std::fmt::Write;
@@ -128,7 +128,7 @@ fn patterns<'a>(
     key: &str,
     expr: &Expr,
     goal: &Obligation,
-    arm: Option<(&str, &Case)>,
+    arm: Option<pattern::Arm<'_>>,
     ranks: &Ranks,
 ) -> Result<Prepared<'a>, String> {
     let Some(groups) = doc.triggers.get(key) else {
@@ -203,7 +203,14 @@ fn ordinary(doc: &Document, goal: &Obligation, mut q: Query) -> Result<Query, St
         return Err("expected theorem".into());
     };
     let scope = CaseScope::read(goal, params, requires, &proof.body().kind);
-    let selection = q.select(doc, goal, &d.sort_params)?;
+    let selection = q.select(
+        doc,
+        goal,
+        &d.sort_params,
+        scope
+            .arm
+            .map(|arm| (arm.scrutinee.name.as_str(), arm.scrutinee.sort.as_str())),
+    )?;
     q.reserved = selection.reserved;
     q.rigid_sorts(&d.sort_params);
     q.declarations(&selection.declarations, goal)?;

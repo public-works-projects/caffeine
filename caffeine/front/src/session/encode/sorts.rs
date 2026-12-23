@@ -58,6 +58,11 @@ pub(in crate::session) struct Scheme {
     ascription: bool,
 }
 
+fn occurs(formal: &str, sort: &str) -> bool {
+    formal == sort
+        || Applied::parse(sort).is_some_and(|sort| sort.args.iter().any(|arg| occurs(formal, arg)))
+}
+
 impl Scheme {
     pub(in crate::session) fn new(
         name: &str,
@@ -67,8 +72,8 @@ impl Scheme {
     ) -> Result<Self, String> {
         let mut ascription = false;
         for param in params {
-            if !domain.iter().any(|sort| sort == param) {
-                if range != param {
+            if !domain.iter().any(|sort| occurs(param, sort)) {
+                if !occurs(param, range) {
                     return Err(format!(
                         "Sort parameter '{param}' does not occur in the rank of '{name}'"
                     ));
@@ -92,16 +97,26 @@ impl Scheme {
                 self.params.len()
             ));
         }
+        let actuals = self
+            .params
+            .iter()
+            .map(String::as_str)
+            .zip(application.args.iter().copied())
+            .collect();
         let actual = |sort: &str| {
-            self.params
-                .iter()
-                .position(|formal| formal == sort)
-                .map_or(sort, |index| application.args[index])
-                .to_owned()
+            Applied::substitute(sort, &actuals).ok_or_else(|| {
+                format!(
+                    "Invalid or oversized specialized sort '{sort}' for '{}'",
+                    application.head
+                )
+            })
         };
         Ok((
-            self.domain.iter().map(|sort| actual(sort)).collect(),
-            actual(&self.range),
+            self.domain
+                .iter()
+                .map(|sort| actual(sort))
+                .collect::<Result<_, _>>()?,
+            actual(&self.range)?,
         ))
     }
 }
@@ -119,6 +134,9 @@ impl Ranks {
     }
 
     fn applied<'a>(&self, name: &'a str) -> Result<Option<(Applied<'a>, &Scheme)>, String> {
+        if name.starts_with("$ite.") {
+            return Ok(None);
+        }
         if !name.contains('[') {
             if self.0.contains_key(name) {
                 return Err(format!("Missing explicit sort arguments for '{name}'"));
