@@ -108,7 +108,7 @@ impl Kind {
             Self::Todo => file!("fugue", "sticky-note"),
             Self::Postulate => file!("fugue", "church"),
             Self::Checked => file!("fugue", "tick-circle"),
-            Self::Open => file!("fugue", "status-offline"),
+            Self::Open => file!("fugue", "construction"),
             Self::Rejected => file!("fugue", "cross-circle"),
             Self::Unknown => file!("fugue", "balloon-smiley-sad"),
             Self::Example => file!("fugue", "chalkboard-text"),
