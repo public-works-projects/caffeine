@@ -105,12 +105,14 @@ replay alphaMonotone
 expect_text "$scratch/stdout" 'checked unit '
 expect_text "$scratch/stdout" 'axioms (transitive): reflM, toLeft, toRight, transL'
 
+test "$(grep -c '^ *use evalAgree(' "$examples/evalAgree.open.caf")" -eq 2
 for example in twice evalAgree; do
     expect_success "$caffeine_bin" prove "$examples/$example.open.caf"
     if [[ $example == twice ]]; then
         cmp -- "$scratch/stdout" "examples/$example.caf"
     else
-        test "$(grep -c '^[[:space:]]*use ' "$scratch/stdout")" -eq 14
+        test "$(grep -c '^[[:space:]]*use ' "$scratch/stdout")" -eq 16
+        test "$(grep -c '^ *use evalAgree(' "$scratch/stdout")" -eq 2
     fi
     replay "$example"
 done
@@ -121,7 +123,8 @@ expect_text "$scratch/stdout" 'axioms (transitive): none'
 sed '/^            close$/d; $i\    close' "$examples/evalAgree.open.caf" >"$scratch/shared.caf"
 expect_success "$caffeine_bin" prove "$scratch/shared.caf"
 test "$(grep -c '^[[:space:]]*close$' "$scratch/stdout")" -eq 1
-test "$(grep -c '^[[:space:]]*use ' "$scratch/stdout")" -eq 14
+test "$(grep -c '^[[:space:]]*use ' "$scratch/stdout")" -eq 16
+test "$(grep -c '^ *use evalAgree(' "$scratch/stdout")" -eq 2
 replay evalAgree
 sed '/^            close$/d; $i\    close' examples/swap.caf >"$scratch/shared-match.caf"
 expect_success env -i PATH='' "$standalone" check --independent "$scratch/shared-match.caf"

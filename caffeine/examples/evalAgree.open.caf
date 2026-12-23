@@ -30,17 +30,20 @@ spec evalAgree(e: AExp, s: State, t: State) {
     show eval(e, s) = eval(e, t)
 }
 proof evalAgree {
+    decreases e
     allow eval
     allow agree
     allow free
-    induction e {
+    match e {
         VarRef(v) {
             close
         }
         Numeral(n) {
             close
         }
-        Binary(o, a, b) with ih1, ih2 {
+        Binary(o, a, b) {
+            use evalAgree(a, s, t)
+            use evalAgree(b, s, t)
             close
         }
     }

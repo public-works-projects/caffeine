@@ -91,7 +91,7 @@ fn offline_inspection_stops_at_an_open_prefix() {
 }
 
 #[test]
-fn smt_inspection_resets_between_induction_cases() {
+fn smt_inspection_resets_between_constructor_cases() {
     let output = run(&["inspect", "-", "--stage", "smt"], Some(AGREEMENT));
     assert!(output.status.success(), "{output:?}");
     let script = String::from_utf8(output.stdout).expect("UTF-8 SMT-LIB query");
