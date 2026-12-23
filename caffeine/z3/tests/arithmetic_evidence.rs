@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 
+use serde_json::Value;
+
 #[test]
 fn emits_weighted_terms_for_a_classic_linear_conflict() {
     let observed = caffeine_z3::solve(
@@ -32,4 +34,142 @@ fn emits_weighted_terms_for_a_classic_linear_conflict() {
         let term = format!(r#"["app","{variable}",49167,"Int",[]]"#);
         assert!(event.contains(&term), "{event}");
     }
+}
+
+const LOWER_BOUNDS: &str = "\
+(declare-const x Int)
+(declare-const y Int)
+(declare-const z Int)
+(declare-const flag Bool)
+(assert (>= (- x (* 2 y)) 2))
+(assert (>= y (+ (* 3 z) 2)))
+";
+
+const FRACTIONAL_SOLUTION: &str = "\
+(declare-const x Int)
+(declare-const y Int)
+(assert (= (+ (* 2 x) y) 1))
+(assert (= (+ x (* 2 y)) 1))
+(assert (>= (+ (* 4 x) (* 2 y)) 2))
+";
+
+fn arithmetic_events(body: &str, verdict: &str) -> Vec<Value> {
+    let observed = caffeine_z3::solve(&format!("; caffeine-close\n{body}")).unwrap();
+    assert_eq!(observed.output.lines().next(), Some(verdict));
+    assert!(
+        observed
+            .output
+            .lines()
+            .any(|line| line.starts_with("(:rlimit-count "))
+    );
+    assert_eq!(observed.assertions.len(), 3);
+    assert!(
+        observed
+            .events
+            .iter()
+            .all(|event| !event.starts_with("truncated "))
+    );
+    observed
+        .events
+        .iter()
+        .filter_map(|event| event.strip_prefix("arithmetic "))
+        .map(|json| serde_json::from_str(json).expect("typed arithmetic JSON"))
+        .collect()
+}
+
+fn comparison_term(term: &Value) {
+    assert_eq!(term[0], "app");
+    assert_eq!(term[3], "Bool");
+    assert!(
+        matches!(term[1].as_str(), Some("<" | "<=" | ">" | ">=")),
+        "{term}"
+    );
+    let args = term[4].as_array().expect("comparison arguments");
+    assert_eq!(args.len(), 2);
+    assert!(args.iter().all(|arg| arg[3] == "Int"), "{term}");
+}
+
+fn checked_conclusion(event: &Value, weighted: bool) -> &Value {
+    let rows = event["rows"].as_array().expect("arithmetic rows");
+    let terms = event["terms"].as_array().expect("indexed arithmetic terms");
+    assert!(!rows.is_empty());
+    let mut index = 0;
+    for row in rows {
+        if weighted {
+            assert!(
+                row["coefficient"]
+                    .as_str()
+                    .is_some_and(|coefficient| !coefficient.is_empty())
+            );
+        } else {
+            assert!(
+                row.get("coefficient").is_none(),
+                "cut support has no coefficient: {row}"
+            );
+        }
+        if row.get("atom").is_some() {
+            assert_eq!(row["atom"], index);
+            assert!(row["negated"].is_boolean());
+            comparison_term(&terms[index]);
+            index += 1;
+        } else {
+            assert_eq!(row["lhs"], index);
+            assert_eq!(row["rhs"], index + 1);
+            assert_eq!(terms[index][3], "Int");
+            assert_eq!(terms[index + 1][3], "Int");
+            index += 2;
+        }
+    }
+    let conclusion = &event["conclusion"];
+    assert_eq!(conclusion["atom"], index);
+    assert!(conclusion["negated"].is_boolean());
+    assert!(conclusion.get("assertion").is_none());
+    assert_eq!(terms.len(), index + 1);
+    comparison_term(&terms[index]);
+    &terms[index]
+}
+
+#[test]
+fn emits_the_watched_bound_with_weighted_support() {
+    let script = format!("{LOWER_BOUNDS}(assert (or (>= (- x (* 6 z)) 6) flag))\n");
+    let events = arithmetic_events(&script, "sat");
+    let [event] = events.as_slice() else {
+        panic!("expected one arithmetic event: {events:?}")
+    };
+    assert_eq!(event["kind"], "derived_bound");
+    let bound = checked_conclusion(event, true);
+    assert_eq!(event["conclusion"]["negated"], false);
+    assert_eq!(bound[1], ">=");
+    assert_eq!(bound[4][1][1], "6");
+    let term = bound[4][0].to_string();
+    for variable in ["x", "z"] {
+        assert!(term.contains(&format!("\"{variable}\"")), "{term}");
+    }
+    let rows = event["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().any(|row| row["coefficient"] == "2"), "{rows:?}");
+}
+
+#[test]
+fn integer_cut_keeps_its_conclusion_and_unweighted_support() {
+    let events = arithmetic_events(FRACTIONAL_SOLUTION, "unsat");
+    let cut = events
+        .iter()
+        .position(|event| event["kind"] == "integer_cut")
+        .expect("integer cut");
+    let bound = checked_conclusion(&events[cut], false);
+    assert_eq!(events[cut]["conclusion"]["negated"], false);
+    assert_eq!(bound[1], "<=");
+    assert_eq!(bound[4][1][1], "0");
+    assert!(
+        events[cut + 1..]
+            .iter()
+            .any(|event| event["kind"] == "linear_conflict")
+    );
+}
+
+#[test]
+fn absence_of_a_watch_or_integer_cut_produces_no_inference_event() {
+    assert!(arithmetic_events(LOWER_BOUNDS, "sat").is_empty());
+    assert!(arithmetic_events(&FRACTIONAL_SOLUTION.replace("Int", "Real"), "sat").is_empty());
 }

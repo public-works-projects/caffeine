@@ -4,10 +4,13 @@
 #include "api/api_context.h"
 #include "ast/ast.h"
 #include "ast/rewriter/der.h"
+#include "smt/caffeine_arithmetic.h"
 #include "smt/caffeine_hooks.h"
 #include "solver/solver.h"
 
+#include <algorithm>
 #include <iostream>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -16,6 +19,12 @@
 namespace {
 using caffeine::outcome;
 using caffeine::site;
+using caffeine::inference_kind;
+
+struct inference {
+    inference_kind kind;
+    std::string packet;
+};
 
 struct run {
     caffeine::audit_report audit;
@@ -23,12 +32,15 @@ struct run {
     std::array<std::size_t, static_cast<std::size_t>(outcome::count)> batches{};
     std::string result;
     std::vector<unsigned> assertion_ids;
+    std::vector<unsigned> ast_counts;
+    std::vector<std::string> recycled_ids;
     unsigned substitutions = 0;
     unsigned constants = 0;
     unsigned functions = 0;
     Z3_context context = nullptr;
     std::vector<std::string> specializations;
     std::vector<std::string> linear_conflicts;
+    std::vector<inference> inferences;
     std::size_t deferred_in_batches = 0;
 
     std::size_t count(site s, outcome o) const {
@@ -74,6 +86,18 @@ void on_arithmetic_conflict(ast_manager&, std::span<caffeine::arithmetic_row con
     }
 }
 
+void on_arithmetic_inference(ast_manager&, inference_kind kind, expr const& conclusion, bool negated,
+                             std::span<caffeine::arithmetic_row const> rows) noexcept {
+    try {
+        caffeine::typed_events writer(current->context, 65536);
+        current->inferences.push_back({kind, rows.empty() ? std::string{} :
+            writer.inference(kind, conclusion, negated, rows)});
+    }
+    catch (...) {
+        ++current->audit.failures;
+    }
+}
+
 void on_batch(outcome reason, unsigned, unsigned, unsigned deferred, unsigned) noexcept {
     ++current->batches[static_cast<std::size_t>(reason)];
     current->deferred_in_batches += deferred;
@@ -84,6 +108,12 @@ void snapshot(solver const& solver) noexcept {
         current->assertion_ids.push_back(solver.get_num_assertions());
         for (unsigned i = 0; i < solver.get_num_assertions(); ++i)
             current->assertion_ids.push_back(solver.get_assertion(i)->get_id());
+        // Read the allocator state at the same boundaries without creating terms.
+        auto& manager = solver.get_manager();
+        current->ast_counts.push_back(manager.get_num_asts());
+        std::ostringstream ids;
+        manager.display_free_ids(ids);
+        current->recycled_ids.push_back(ids.str());
     }
     catch (...) {
         ++current->audit.failures;
@@ -97,7 +127,8 @@ struct scope {
             caffeine::audit = &r.audit;
             caffeine::preprocess.der = on_der;
             caffeine::preprocess.skolem = on_skolem;
-            caffeine::observe = {on_instance, on_batch, on_specialize, on_arithmetic_conflict};
+            caffeine::observe = {on_instance, on_batch, on_specialize, on_arithmetic_conflict,
+                                 on_arithmetic_inference};
         }
     }
     ~scope() {
@@ -145,8 +176,11 @@ run compare(char const* script, std::string_view verdict) {
     const auto disabled = solve(script, false);
     const auto active = solve(script, true);
     require(active.result.starts_with(verdict), "unexpected live verdict");
+    require(active.result.find("(:rlimit-count ") != std::string::npos, "no resource counts compared");
     require(active.result == disabled.result, "observation changed verdict or resource count");
     require(active.assertion_ids == disabled.assertion_ids, "observation changed snapshot assertion ids");
+    require(active.ast_counts == disabled.ast_counts, "observation changed snapshot AST counts");
+    require(active.recycled_ids == disabled.recycled_ids, "observation changed recycled AST ids");
     require(active.audit.balanced() && disabled.audit.balanced(), "invalid live exit accounting");
     require(!active.assertion_ids.empty(), "no snapshots compared");
     check_queue_callbacks(active);
@@ -184,6 +218,44 @@ void arithmetic_paths() {
     require(r.linear_conflicts.size() == 1, "expected one observed linear conflict");
     require(r.linear_conflicts[0].find("\"coefficient\":\"2\"") != std::string::npos,
             "missing the non-unit multiplier from the LP row");
+}
+
+void check_inference(run const& r, inference_kind kind, site source, std::string_view header) {
+    const auto count = [&](bool omitted) {
+        return static_cast<std::size_t>(std::count_if(r.inferences.begin(), r.inferences.end(),
+            [&](inference const& event) { return event.kind == kind && event.packet.empty() == omitted; }));
+    };
+    require(count(false) == r.count(source, outcome::complete), "inference capture count differs from audit");
+    require(count(true) == r.count(source, outcome::resource_limit),
+            "omitted inference count differs from audit");
+    require(count(false) > 0, "expected a captured arithmetic inference");
+    for (auto const& event : r.inferences)
+        if (event.kind == kind && !event.packet.empty())
+            require(event.packet.starts_with(header), "wrong arithmetic event kind");
+}
+
+void arithmetic_inference_paths() {
+    const auto derived = compare(R"(
+(declare-const x Int)
+(declare-const y Int)
+(declare-const z Int)
+(declare-const flag Bool)
+(assert (>= (- x (* 2 y)) 2))
+(assert (>= y (+ (* 3 z) 2)))
+(assert (or (>= (- x (* 6 z)) 6) flag))
+)", "sat\n");
+    check_inference(derived, inference_kind::derived_bound, site::arith_derived_bound,
+                    "arithmetic {\"kind\":\"derived_bound\"");
+
+    const auto cut = compare(R"(
+(declare-const x Int)
+(declare-const y Int)
+(assert (= (+ (* 2 x) y) 1))
+(assert (= (+ x (* 2 y)) 1))
+(assert (>= (+ (* 4 x) (* 2 y)) 2))
+)", "unsat\n");
+    check_inference(cut, inference_kind::integer_cut, site::arith_integer_cut,
+                    "arithmetic {\"kind\":\"integer_cut\"");
 }
 
 void der_paths() {
@@ -310,6 +382,7 @@ int main() {
         queue_veto();
         specialization_paths();
         arithmetic_paths();
+        arithmetic_inference_paths();
     }
     catch (std::exception const& e) {
         std::cerr << e.what() << '\n';
