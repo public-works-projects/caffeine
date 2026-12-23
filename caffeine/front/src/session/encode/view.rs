@@ -1,4 +1,4 @@
-use super::{SortView, sort_smt, sort_source, symbol};
+use super::{SortView, sort_smt, sort_source, symbol, term_symbol};
 use std::fmt::Write;
 
 pub(super) struct Text {
@@ -10,6 +10,8 @@ pub(super) fn int_operator(name: &str) -> Option<&'static str> {
     match name {
         "$int.add" => Some("+"),
         "$int.mul" => Some("*"),
+        "$int.div" => Some("div"),
+        "$int.mod" => Some("mod"),
         "$int.lt" => Some("<"),
         "$int.gt" => Some(">"),
         "$int.le" => Some("<="),
@@ -21,7 +23,7 @@ pub(super) fn int_operator(name: &str) -> Option<&'static str> {
 impl Text {
     pub(super) fn name(name: &str) -> Self {
         Self {
-            smt: symbol(name),
+            smt: term_symbol(name),
             caffeine: name.strip_prefix("$int.").unwrap_or(name).into(),
         }
     }
@@ -34,7 +36,7 @@ impl Text {
         let op = if conditional {
             "ite".into()
         } else {
-            symbol(name)
+            term_symbol(name)
         };
         let smt = format!("({op} {})", join(args, " ", |x| &x.smt));
         let caffeine = match args {
@@ -106,7 +108,7 @@ impl Text {
         }
         let smt_binders = binders
             .iter()
-            .map(|(name, sort)| format!("({} {})", symbol(name), sort_smt(sort, view.native)))
+            .map(|(name, sort)| format!("({} {})", term_symbol(name), sort_smt(sort, view.native)))
             .collect::<Vec<_>>()
             .join(" ");
         let caf_binders = binders
