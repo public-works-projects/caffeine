@@ -3,9 +3,12 @@
 mod polynomial;
 mod row;
 
-use super::{Failure, Normalizer, Result, Rule, invalid, normalize::visit};
+use super::{
+    Failure, Normalizer, Result, Rule, invalid,
+    normalize::{EMBED, IntegerTerm, REAL, RingOp, embed_operand, integer_term, visit},
+};
 use crate::core::{Kind, Term};
-use caffeine_rational::{Error, Rational};
+use caffeine_rational::{Budget, Error, Rational};
 use polynomial::Polynomial;
 use row::{Relation::*, Row};
 use std::cmp::Ordering;
@@ -122,30 +125,78 @@ fn derive(normal: &mut Normalizer<'_>, rule: Rule<'_>) -> Result<Row> {
 
 fn normalize(term: &Term, normal: &mut Normalizer<'_>, depth: usize) -> Result<Polynomial> {
     visit(depth, normal.work)?;
-    if term.sort() != "Real" {
+    if term.sort() != REAL {
         return Err(invalid("expected a Real operand"));
     }
-    if let Kind::App(name, args) = term.kind()
-        && let Some(op) = name.strip_prefix("$real.")
-    {
-        match (op, args.as_slice()) {
-            ("add" | "mul", [a, b]) => {
-                let mut a = normalize(a, normal, depth + 1)?;
-                let b = normalize(b, normal, depth + 1)?;
-                if op == "mul" {
-                    return a.product(&b, normal.work.coefficients());
-                }
-                a.sum(b, normal.work.coefficients())?;
-                return Ok(a);
-            }
-            (literal, []) => {
-                return Ok(Polynomial::constant(Rational::parse(
-                    literal,
-                    normal.work.coefficients(),
-                )?));
-            }
-            _ => return Err(invalid("invalid Real operator rank")),
+    let Kind::App(name, args) = term.kind() else {
+        return Ok(Polynomial::atom(normal.atom_id(term, depth)?));
+    };
+    if name == EMBED {
+        return normalize_embedding(embed_operand(args)?, normal, depth);
+    }
+    let Some(op) = name.strip_prefix("$real.") else {
+        return Ok(Polynomial::atom(normal.atom_id(term, depth)?));
+    };
+    match (op, args.as_slice()) {
+        ("add" | "mul", [a, b]) => {
+            let operation = if op == "add" {
+                RingOp::Add
+            } else {
+                RingOp::Mul
+            };
+            let a = normalize(a, normal, depth + 1)?;
+            let b = normalize(b, normal, depth + 1)?;
+            ring(operation, a, b, normal.work.coefficients())
+        }
+        (literal, []) => Ok(Polynomial::constant(Rational::parse(
+            literal,
+            normal.work.coefficients(),
+        )?)),
+        _ => Err(invalid("invalid Real operator rank")),
+    }
+}
+
+// MR-NORM. [SMTLIBRealsInts27], to_real, and Mixed.int_add/int_mul.
+// Expose the Int ring structure under the embedding. An embedded opaque
+// leaf gets the same atom as its explicitly embedded typed Core term.
+fn normalize_embedding(
+    term: &Term,
+    normal: &mut Normalizer<'_>,
+    depth: usize,
+) -> Result<Polynomial> {
+    match integer_term(term, depth + 1, normal.work)? {
+        IntegerTerm::Ring(operation, a, b) => {
+            let a = normalize_embedding(a, normal, depth + 1)?;
+            let b = normalize_embedding(b, normal, depth + 1)?;
+            ring(operation, a, b, normal.work.coefficients())
+        }
+        IntegerTerm::Constant(value) => Ok(Polynomial::constant(Rational::fraction(
+            value,
+            1.into(),
+            normal.work.coefficients(),
+        )?)),
+        IntegerTerm::FloorOfEmbed(operand) => normalize_embedding(operand, normal, depth + 2),
+        IntegerTerm::Atom => {
+            let embed = Term::new(REAL, Kind::App(EMBED.into(), vec![term.clone()]));
+            Ok(Polynomial::atom(normal.atom_id(&embed, depth)?))
         }
     }
-    Ok(Polynomial::atom(normal.atom_id(term, depth)?))
 }
+
+fn ring(
+    operation: RingOp,
+    mut a: Polynomial,
+    b: Polynomial,
+    work: &mut Budget,
+) -> Result<Polynomial> {
+    match operation {
+        RingOp::Add => {
+            a.sum(b, work)?;
+            Ok(a)
+        }
+        RingOp::Mul => a.product(&b, work),
+    }
+}
+
+#[cfg(test)]
+mod mixed_tests;
