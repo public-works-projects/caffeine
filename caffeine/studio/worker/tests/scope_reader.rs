@@ -86,8 +86,10 @@ fn a_use_is_named_as_written_and_leads_to_its_spec() {
     let step = |argument: &str| Some(format!("step({argument})"));
     assert_eq!(origins, [None, step("a"), None, step("f(a)")]);
     let spec = scope.declared("step").unwrap();
+    // The place is that of the word `spec`, also after `postulate`.
     let line = SEGMENTS.lines().nth(spec.line - 1).unwrap();
-    assert!(line.starts_with("spec step("), "{line}");
+    let from: String = line.chars().skip(spec.column - 1).collect();
+    assert!(from.starts_with("spec step("), "{line}");
     assert!(scope.declared("h").is_none());
 }
 

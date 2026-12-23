@@ -13,7 +13,7 @@ use crate::{
     document::{CheckState, Document},
     editor::{Editor, EditorCtx},
     icons::{self, Kind},
-    reply::{Diagnostic, Reply, Spec},
+    reply::{Diagnostic, Form, Reply, Spec},
 };
 
 pub struct AnswerEditor {
@@ -94,39 +94,51 @@ fn warnings(reply: &Reply, notes: &mut Notes) {
 
 /// What the whole text assumes and what it leaves unfinished, set after
 /// the specs, each of which says the same of itself.
-fn totals(reply: &Reply) -> Vec<(Kind, String)> {
-    let lists = [
-        (
-            Kind::Postulate,
-            "Assumptions (postulates",
-            &reply.postulates,
-        ),
-        (Kind::Todo, "Unfinished (todo", &reply.todo),
-    ];
-    let lists = lists.into_iter().filter(|(_, _, names)| !names.is_empty());
-    let line = |(kind, heading, names): (Kind, &str, &Vec<String>)| {
-        let line = format!("{heading}, {}): {}", names.len(), names.join(", "));
-        (kind, line)
+fn totals(reply: &Reply) -> Vec<(Kind, Option<Form>, String)> {
+    let line = |heading: &str, names: &[&str]| {
+        format!("{heading}, {}): {}", names.len(), names.join(", "))
     };
-    lists.map(line).collect()
+    let assumed = reply.by_form(&reply.postulates).into_iter();
+    let mut lines: Vec<_> = assumed
+        .map(|(form, names)| (Kind::Postulate, Some(form), line(form.words().0, &names)))
+        .collect();
+    if !reply.todo.is_empty() {
+        let names: Vec<&str> = reply.todo.iter().map(String::as_str).collect();
+        lines.push((Kind::Todo, None, line("Unfinished (todo", &names)));
+    }
+    lines
 }
 
 /// What one spec rests on, to set after its statement.
-fn rests_on(spec: &Spec) -> Vec<(Kind, String)> {
-    let lists = [
-        (Kind::Postulate, "assumes", &spec.postulates),
-        (Kind::Todo, "unfinished", &spec.todo),
-    ];
-    let lists = lists.into_iter().filter(|(_, _, names)| !names.is_empty());
-    let part = |(kind, word, names): (Kind, &str, &Vec<String>)| {
-        (kind, format!("{word} {}", names.join(", ")))
-    };
-    lists.map(part).collect()
+fn rests_on(reply: &Reply, spec: &Spec) -> Vec<(Kind, Option<Form>, String)> {
+    let assumed = reply.by_form(&spec.postulates).into_iter();
+    let mut parts: Vec<_> = assumed
+        .map(|(form, names)| {
+            let part = format!("{} {}", form.words().1, names.join(", "));
+            (Kind::Postulate, Some(form), part)
+        })
+        .collect();
+    if !spec.todo.is_empty() {
+        let part = format!("unfinished {}", spec.todo.join(", "));
+        parts.push((Kind::Todo, None, part));
+    }
+    parts
 }
 
-/// A row that starts with its kind's icon.
-fn row(at: usize, kind: Kind) -> Stateful<Div> {
-    (div().id(("row", at)).flex().flex_wrap().gap_x_2()).child(icons::icon("kind", kind))
+/// A row that starts with its kind's icon. Each list of rows has a name
+/// of its own, so that no two rows beside one another are called the same.
+fn row(id: (&'static str, usize), kind: Kind) -> Stateful<Div> {
+    (div().id(id).flex().flex_wrap().gap_x_2()).child(icons::icon("kind", kind))
+}
+
+/// A row of what is assumed or left unfinished. Postulates of either form
+/// have the one icon, which says on request how they were written.
+fn rest(id: (&'static str, usize), kind: Kind, form: Option<Form>) -> Stateful<Div> {
+    let icon = match form {
+        Some(form) => icons::named("kind", kind, form.written()),
+        None => icons::icon("kind", kind),
+    };
+    (div().id(id).flex().flex_wrap().gap_x_2()).child(icon)
 }
 
 impl AnswerEditor {
@@ -193,14 +205,21 @@ impl Render for AnswerEditor {
                 Kind::Checked => cx.theme().success,
                 _ => cx.theme().danger,
             };
-            headline = Some(row(0, kind).px_2().pt_1().text_color(color).child(line));
+            headline = Some(
+                row(("verdict", 0), kind)
+                    .px_2()
+                    .pt_1()
+                    .text_color(color)
+                    .child(line),
+            );
             let open = (answered.reply.error.as_ref()).filter(|_| answered.reply.is_open());
             unfinished = open.and_then(|error| error.theorem.clone());
             after.extend(message.map(|message| (message, Tone::Plain)));
             warnings(answered.reply, &mut after);
         }
         let unfinished = unfinished.map(|spec: String| {
-            (row(1, Kind::Unfinished).px_2()).child(format!("spec {spec} · proof unfinished"))
+            (row(("unfinished", 0), Kind::Unfinished).px_2())
+                .child(format!("spec {spec} · proof unfinished"))
         });
         let (mono, dim) = (
             cx.theme().mono_font_family.clone(),
@@ -209,19 +228,22 @@ impl Render for AnswerEditor {
         let totals = answered.iter().flat_map(|answered| totals(answered.reply));
         let totals = totals
             .enumerate()
-            .map(|(at, (kind, line))| row(at, kind).child(line));
+            .map(|(at, (kind, form, line))| rest(("total", at), kind, form).child(line));
         let totals: Vec<_> = totals.collect();
-        let specs = answered.iter().flat_map(|answered| &answered.reply.specs);
-        let specs = specs.enumerate().map(|(at, spec)| {
+        let specs = answered.iter().flat_map(|answered| {
+            let specs = answered.reply.specs.iter();
+            specs.map(move |spec| (answered.reply, spec))
+        });
+        let specs = specs.enumerate().map(|(at, (reply, spec))| {
             let statement = div()
                 .font_family(mono.clone())
                 .child(spec.statement.clone());
-            let rests = rests_on(spec)
-                .into_iter()
-                .enumerate()
-                .map(|(at, (kind, rests))| row(at, kind).text_color(dim).child(rests));
+            let rests =
+                (rests_on(reply, spec).into_iter().enumerate()).map(|(at, (kind, form, rests))| {
+                    rest(("rests", at), kind, form).text_color(dim).child(rests)
+                });
             // Every spec the reply lists has a proof that was checked.
-            row(at, Kind::Proved)
+            row(("spec", at), Kind::Proved)
                 .child(format!("spec {}", spec.name))
                 .child(statement)
                 .children(rests)

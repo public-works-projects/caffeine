@@ -27,21 +27,24 @@ pub enum Topic {
     Basics,
     Recursion,
     Arithmetic,
+    Numbers,
     Data,
 }
 
 impl Topic {
-    pub const ALL: [(Topic, &str); 4] = [
+    pub const ALL: [(Topic, &str); 5] = [
         (Topic::Basics, "Basics"),
         (Topic::Recursion, "Recursion"),
-        (Topic::Arithmetic, "Arithmetic"),
+        (Topic::Arithmetic, "Integer arithmetic"),
+        (Topic::Numbers, "Reals and words"),
         (Topic::Data, "Sorts and data"),
     ];
 }
 
 /// Topic, name, file name and text, in the order of the menu.
-pub const ALL: [(Topic, &str, &str, &str); 29] = [
+pub const ALL: [(Topic, &str, &str, &str); 40] = [
     example!(Basics, "twice", "twice.caf"),
+    example!(Basics, "twice (open)", "twice.open.caf"),
     example!(Recursion, "mutual", "mutual.caf"),
     example!(Basics, "evalAgree", "evalAgree.caf"),
     example!(Basics, "evalAgree (open)", "evalAgree.open.caf"),
@@ -55,6 +58,8 @@ pub const ALL: [(Topic, &str, &str, &str); 29] = [
     example!(Basics, "conditional", "conditional.caf"),
     example!(Basics, "ordered", "ordered.caf"),
     example!(Basics, "compare", "compare.caf"),
+    example!(Basics, "sign", "sign.caf"),
+    example!(Basics, "sign (open)", "sign.open.caf"),
     example!(Arithmetic, "integer cut (open)", "integer_cut.open.caf"),
     example!(Arithmetic, "derived bound (open)", "derived_bound.open.caf"),
     example!(Arithmetic, "parity (open)", "parity.open.caf"),
@@ -70,12 +75,16 @@ pub const ALL: [(Topic, &str, &str, &str); 29] = [
         "signed divisor (open)",
         "signed_divisor.open.caf"
     ),
-    example!(Arithmetic, "real (provisional spelling)", "real.caf"),
-    example!(
-        Arithmetic,
-        "real (open) (provisional spelling)",
-        "real.open.caf"
-    ),
+    example!(Numbers, "real", "real.caf"),
+    example!(Numbers, "real (open)", "real.open.caf"),
+    example!(Numbers, "real square", "real_square.caf"),
+    example!(Numbers, "real square (open)", "real_square.open.caf"),
+    example!(Numbers, "mixed", "mixed.caf"),
+    example!(Numbers, "mixed (open)", "mixed.open.caf"),
+    example!(Numbers, "mixed cut", "mixed_cut.caf"),
+    example!(Numbers, "mixed cut (open)", "mixed_cut.open.caf"),
+    example!(Numbers, "word", "word.caf"),
+    example!(Numbers, "word (open)", "word.open.caf"),
     example!(Data, "sort parameters", "polymorphic.caf"),
     example!(Data, "rose tree", "rose.caf"),
 ];

@@ -6,7 +6,7 @@
 #[path = "../../ui/src/reply.rs"]
 mod reply;
 
-use reply::Reply;
+use reply::{Form, Reply};
 use serde_json::{Value, json};
 
 const TWICE: &str = include_str!("../../../examples/twice.caf");
@@ -83,4 +83,59 @@ fn an_empty_list_is_read_under_either_name() {
         reply[list] = json!([]);
         assert!(Reply::parse(&reply.to_string()).unwrap().specs.is_empty());
     }
+}
+
+/// One postulate written each way, and a third the map says nothing of.
+const BOTH: &str = "sort A
+predicate P(A)
+predicate Q(A)
+postulate spec law(x: A) { P(x) }
+spec claim(x: A) { P(x) implies Q(x) }
+postulate claim
+spec both(a: A) { Q(a) }
+proof both {
+    allow law
+    allow claim
+    use law(a)
+    use claim(a)
+    close
+}
+";
+
+/// The language says how each postulate was written, and the names a proof
+/// rests on fall into the two groups by it, in the order they were given.
+#[test]
+fn postulates_are_grouped_by_the_form_the_language_reports() {
+    let json = caffeine_front::service::check_source(BOTH);
+    let reply = Reply::parse(&json).unwrap();
+    assert!(reply.checked, "{json}");
+    let groups = reply.by_form(&reply.postulates);
+    assert_eq!(
+        groups,
+        [(Form::Inline, vec!["law"]), (Form::Separate, vec!["claim"])],
+        "{json}"
+    );
+    assert_eq!(reply.by_form(&reply.specs[0].postulates), groups);
+    let twice = Reply::parse(&caffeine_front::service::check_source(TWICE)).unwrap();
+    assert_eq!(
+        twice.by_form(&twice.postulates),
+        [(Form::Inline, vec!["step"])]
+    );
+}
+
+/// Without the map every name keeps the ordinary label; a name the map
+/// lacks or says an unknown word of does too, and no group is empty.
+#[test]
+fn postulates_keep_the_ordinary_label_where_the_form_is_not_told() {
+    let reply = Reply::parse(&checked("specs")).unwrap();
+    let names = &reply.specs[1].postulates;
+    assert_eq!(reply.by_form(names), [(Form::Untold, vec!["step", "base"])]);
+    let mut told: Value = serde_json::from_str(&checked("specs")).unwrap();
+    told["postulate_forms"] = json!({ "step": "separate", "base": "elsewhere" });
+    let reply = Reply::parse(&told.to_string()).unwrap();
+    assert_eq!(
+        reply.by_form(names),
+        [(Form::Separate, vec!["step"]), (Form::Untold, vec!["base"])]
+    );
+    assert!(reply.by_form(&[]).is_empty());
 }

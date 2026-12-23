@@ -169,6 +169,18 @@ mod tests {
         assert_eq!(kind_at(third, "0.125").as_deref(), Some("number"));
     }
 
+    /// A postulate written in one go is headed like any spec, after a
+    /// keyword more.
+    #[test]
+    fn an_inline_postulate_is_headed_like_a_spec() {
+        let twice = include_str!("../../../examples/twice.caf");
+        assert!(twice.contains("postulate spec step(x: A)"), "{twice}");
+        assert_eq!(kind_at(twice, "postulate").as_deref(), Some("keyword"));
+        assert_eq!(kind_at(twice, "spec step").as_deref(), Some("keyword"));
+        assert_eq!(kind_at(twice, "step(x").as_deref(), Some("spec"));
+        assert_eq!(kind_at(twice, "x: A").as_deref(), Some("parameter"));
+    }
+
     fn kinds(source: &str) -> Vec<(u64, u64, u64, String)> {
         let reply: Value = serde_json::from_str(&tokens_json(source)).unwrap();
         reply["tokens"]

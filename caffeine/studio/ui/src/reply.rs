@@ -1,5 +1,7 @@
 //! The checker's reply, as the worker serialises it. No language logic here.
 
+use std::collections::HashMap;
+
 use serde::Deserialize;
 
 #[derive(Clone, Debug, Deserialize)]
@@ -23,6 +25,69 @@ pub struct Reply {
     /// Every statement whose proof the text leaves unfinished.
     #[serde(default)]
     pub todo: Vec<String>,
+    /// How the text wrote each postulate, by the bare name of its spec:
+    /// `inline` or `separate`. A reply may have no such map, and a map
+    /// may lack a name or say something else of it.
+    pub postulate_forms: Option<HashMap<String, String>>,
+}
+
+/// How a postulate was written. The two have the same force; the text's
+/// author tells by them a rule of the world from a claim taken on trust.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Form {
+    /// `postulate spec name(...) { ... }`, in one go.
+    Inline,
+    /// `spec name(...) { ... }` and, apart from it, `postulate name`.
+    Separate,
+    /// The reply does not say, or says a word this reader does not know.
+    Untold,
+}
+
+impl Form {
+    /// What a list of postulates of this form is headed, and what one spec
+    /// is said to do with them.
+    pub fn words(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Inline => ("Rules of the world (assumed", "rules of the world:"),
+            Self::Separate => ("Taken on trust (assumed", "taken on trust:"),
+            Self::Untold => ("Assumptions (postulates", "assumes"),
+        }
+    }
+
+    /// How the text wrote them, in plain words.
+    pub fn written(self) -> &'static str {
+        match self {
+            Self::Inline => "written in one go: postulate spec name",
+            Self::Separate => "written apart: spec name, then postulate name",
+            Self::Untold => "postulate",
+        }
+    }
+}
+
+impl Reply {
+    /// The names by the form each was written in, in the order above, each
+    /// group in the order given; no group is empty. Only the names given
+    /// are grouped: the map says how each was written, not what is assumed.
+    pub fn by_form<'a>(&self, names: &'a [String]) -> Vec<(Form, Vec<&'a str>)> {
+        let form = |name: &str| {
+            let said = self.postulate_forms.as_ref()?.get(name)?;
+            match said.as_str() {
+                "inline" => Some(Form::Inline),
+                "separate" => Some(Form::Separate),
+                _ => None,
+            }
+        };
+        let mut groups: Vec<(Form, Vec<&str>)> = Vec::new();
+        for name in names {
+            let form = form(name).unwrap_or(Form::Untold);
+            match groups.iter_mut().find(|group| group.0 == form) {
+                Some(group) => group.1.push(name),
+                None => groups.push((form, vec![name])),
+            }
+        }
+        groups.sort_by_key(|group| group.0);
+        groups
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]
