@@ -208,6 +208,9 @@ proof t {
 
 
 if __name__ == "__main__":
+    cut, = inspect(example("mixed_cut"))["cases"]
+    assert cut["solver_result"]["answer"] == "unsat"
+    check_copies(cut)
     mixed, = inspect(example("mixed"))["cases"]
     assert mixed["solver_result"]["answer"] == "unsat"
     assert "(to_real n)" in mixed["smt"]
@@ -241,6 +244,7 @@ if __name__ == "__main__":
         **guided(),
         "real": {"Direct": positive},
         "mixed": {"Direct": mixed},
+        "mixed_cut": {"Direct": cut},
         "derived_bound": {"Direct": watched},
         "euclidean": division_examples("euclidean"),
         "signed_divisor": {"Direct": signed},
@@ -248,4 +252,4 @@ if __name__ == "__main__":
     })
     division_names_and_zero()
     generated_symbols()
-    print("Copy checks passed for twenty example queries and a weakened bound, five division controls and two generated-symbol cases")
+    print("Copy checks passed for twenty-one example queries and a weakened bound, five division controls and two generated-symbol cases")

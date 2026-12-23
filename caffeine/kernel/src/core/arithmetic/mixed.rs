@@ -9,7 +9,10 @@ use super::{
 };
 use crate::core::{BOOL, Kind, Term};
 
+mod integral;
+
 pub(crate) enum Conversion<'a> {
+    Integral(Option<&'a Term>),
     Cast(&'a Term),
     Tighten(&'a Term),
     FloorBounds,
@@ -174,19 +177,23 @@ fn unique(goal: Comparison<'_>, lo: Comparison<'_>, hi: Comparison<'_>) -> bool 
 }
 
 pub(super) fn check(work: &mut Budget, target: &Term, step: Conversion<'_>) -> Result<()> {
-    let goal = Comparison::read(target, work)?;
     let valid = match step {
+        Conversion::Integral(fact) => return integral::check(work, target, fact),
         Conversion::Cast(fact) => {
+            let goal = Comparison::read(target, work)?;
             let fact = Comparison::read(fact, work)?;
             cast(&goal, &fact) || cast(&fact, &goal)
         }
         Conversion::Tighten(fact) => {
+            let goal = Comparison::read(target, work)?;
             let fact = Comparison::read(fact, work)?;
             tighten(work, goal, fact)?
         }
-        Conversion::FloorBounds => interval(goal).is_some_and(|(x, m)| floor_of(m) == Some(x)),
+        Conversion::FloorBounds => {
+            interval(Comparison::read(target, work)?).is_some_and(|(x, m)| floor_of(m) == Some(x))
+        }
         Conversion::FloorUnique(lo, hi) => unique(
-            goal,
+            Comparison::read(target, work)?,
             Comparison::read(lo, work)?,
             Comparison::read(hi, work)?,
         ),

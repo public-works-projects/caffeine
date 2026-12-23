@@ -2,6 +2,7 @@
 //! The carrier is an ordered field. Only coefficients are rational.
 mod polynomial;
 mod row;
+pub(super) mod split;
 
 use super::{
     Failure, Normalizer, Result, Rule, invalid,
@@ -116,7 +117,9 @@ fn derive(normal: &mut Normalizer<'_>, rule: Rule<'_>) -> Result<Row> {
             }
             (a.poly, Equal)
         }
-        Rule::Conversion(..) => return Err(invalid("conversion requires mixed arithmetic replay")),
+        Rule::Conversion(..) | Rule::Split(..) => {
+            return Err(invalid("conversion requires mixed arithmetic replay"));
+        }
         Rule::Round(..) | Rule::Division(..) => {
             return Err(invalid("this arithmetic rule requires integer terms"));
         }

@@ -178,6 +178,7 @@ fn main() {
         signed_values();
         real_bounds();
         mixed_bounds();
+        mixed_split();
         limited();
         twice();
         assert!(caffeine_z3::solve("; caffeine-close\n(invalid").is_err());
@@ -210,9 +211,35 @@ fn mixed_bounds() {
         );
         if answer == "sat" {
             assert!(reply["proposal"].is_null());
+        } else {
+            assert_eq!(reply["proposal"], proof);
+            assert_eq!(page["arithmetic_origin"]["kind"], "source");
         }
     }
     let valid: Value = serde_json::from_str(&check_source(proof)).unwrap();
     assert_eq!(valid["checked"], true);
     println!("Replayed the mixed strict bound without rounding a continuous quantity");
+}
+
+#[cfg(target_os = "emscripten")]
+fn mixed_split() {
+    let source = include_str!("../../examples/mixed_cut.open.caf");
+    let proof = include_str!("../../examples/mixed_cut.caf");
+    let reply: Value = serde_json::from_str(&caffeine_worker::suggest_source(source)).unwrap();
+    let page = &reply["cases"][0];
+    assert_eq!(page["solver_result"]["answer"], "unsat");
+    assert_eq!(reply["checked"], false);
+    let events = page["typed_events"].as_array().unwrap();
+    let sides: Vec<_> = events
+        .iter()
+        .filter(|e| e["data"]["kind"] == "linear_conflict")
+        .map(|e| e["data"]["rows"][0]["negated"].as_bool().unwrap())
+        .collect();
+    assert_eq!(sides, [true, false]);
+    let valid: Value = serde_json::from_str(&check_source(proof)).unwrap();
+    assert_eq!(valid["checked"], true);
+    let wrong = proof.replace("right 1 @guard", "right 2 @guard");
+    let invalid: Value = serde_json::from_str(&check_source(&wrong)).unwrap();
+    assert_eq!(invalid["status"], "input-error");
+    println!("Replayed both sides of the mixed split and rejected an altered right arm");
 }

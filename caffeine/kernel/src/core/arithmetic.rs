@@ -26,7 +26,10 @@ pub(crate) struct Checker {
     work: Budget,
 }
 
+pub(crate) type Arm<'a> = Vec<(&'a str, Option<&'a Term>)>;
+
 pub(crate) enum Rule<'a> {
+    Split(&'a Term, &'a str, Arm<'a>, Arm<'a>),
     Norm,
     Conversion(Conversion<'a>),
     Division(
@@ -63,12 +66,15 @@ impl Checker {
         if let Rule::Conversion(step) = rule {
             return mixed::check(normal.work, conclusion, step);
         }
+        if let Rule::Split(n, k, left, right) = rule {
+            return real::split::check(&mut normal, conclusion, n, k, left, right);
+        }
         if real::applies(conclusion, &rule) {
             return real::check(&mut normal, conclusion, rule);
         }
         let goal = normal.goal(conclusion)?;
         match rule {
-            Rule::Conversion(_) => Err(invalid("expected an integer rule")),
+            Rule::Conversion(_) | Rule::Split(..) => Err(invalid("expected an integer rule")),
             Rule::Division(convention, law, n, d, premise) => {
                 division::check(&mut normal, &goal, convention, law, n, d, premise)
             }

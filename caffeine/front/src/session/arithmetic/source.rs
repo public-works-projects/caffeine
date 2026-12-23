@@ -231,8 +231,32 @@ fn application(
         .collect::<Option<Vec<_>>>()?
         .into_iter()
         .unzip();
+    if name.starts_with('$') {
+        return scalar_application(name, &texts, &sorts);
+    }
+    if !identifier(name) {
+        return None;
+    }
+    if args.is_empty()
+        && let Some(sort) = goal.locals.get(name)
+    {
+        return Some((name.into(), sort.clone()));
+    }
+    let (inputs, output) = goal.signatures.get(name)?;
+    if *inputs != sorts {
+        return None;
+    }
+    let text = if texts.is_empty() {
+        name.into()
+    } else {
+        format!("{name}({})", texts.join(", "))
+    };
+    Some((text, output.clone()))
+}
+
+fn scalar_application(name: &str, texts: &[String], sorts: &[String]) -> Option<(String, String)> {
     if let Some(conversion) = crate::parser::mixed::rank(name) {
-        let [argument] = texts.as_slice() else {
+        let [argument] = texts else {
             return None;
         };
         return (sorts == [conversion.input]).then(|| {
@@ -256,7 +280,7 @@ fn application(
         operator(scalar.as_deref().unwrap_or(name))
     };
     if let Some(op) = call.or(infix) {
-        let [a, b] = texts.as_slice() else {
+        let [a, b] = texts else {
             return None;
         };
         let domain = if is_real { "Real" } else { "Int" };
@@ -273,22 +297,5 @@ fn application(
         };
         return Some((format!("({a} {op} {b})"), sort.into()));
     }
-    if !identifier(name) {
-        return None;
-    }
-    if args.is_empty()
-        && let Some(sort) = goal.locals.get(name)
-    {
-        return Some((name.into(), sort.clone()));
-    }
-    let (inputs, output) = goal.signatures.get(name)?;
-    if *inputs != sorts {
-        return None;
-    }
-    let text = if texts.is_empty() {
-        name.into()
-    } else {
-        format!("{name}({})", texts.join(", "))
-    };
-    Some((text, output.clone()))
+    None
 }

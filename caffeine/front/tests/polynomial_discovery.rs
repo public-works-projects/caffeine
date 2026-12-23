@@ -185,7 +185,15 @@ fn references(rule: &Rule) -> Vec<&str> {
         Rule::Product(a, b) | Rule::Antisymm(a, b) | Rule::FloorUnique(a, b) => vec![a, b],
         Rule::Round(source, _) | Rule::Scale(source, _) => vec![source],
         Rule::Division(step) => step.guard.as_deref().into_iter().collect(),
-        Rule::Cast(source) | Rule::Tighten(source) => vec![source],
+        Rule::Cast(source) | Rule::Tighten(source) | Rule::IntegralFrom(source) => vec![source],
+        Rule::Split(step) => step
+            .left
+            .iter()
+            .chain(&step.right)
+            .filter(|(_, source)| source != "@guard")
+            .map(|(_, source)| source.as_str())
+            .collect(),
+        Rule::Integral => vec![],
         Rule::Norm | Rule::Square(_) | Rule::FloorBounds => vec![],
     }
 }

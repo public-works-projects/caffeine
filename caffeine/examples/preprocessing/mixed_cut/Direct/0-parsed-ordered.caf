@@ -1,0 +1,10 @@
+constant n: Int
+constant x: Real
+
+spec {
+    real(n) + x >= (1.0 / 2.0)
+    x >= 0.0
+    not real(n) + 2.0 * x >= 1.0
+
+    show false
+}
