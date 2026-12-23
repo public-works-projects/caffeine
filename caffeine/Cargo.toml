@@ -1,6 +1,6 @@
 [workspace]
-members = ["limbs", "ordered", "kernel", "front", "evidence", "discovery", "z3", "worker"]
-default-members = ["limbs", "ordered", "kernel", "front", "evidence", "discovery"]
+members = ["limbs", "ordered", "rational", "kernel", "front", "evidence", "discovery", "z3", "worker"]
+default-members = ["limbs", "ordered", "rational", "kernel", "front", "evidence", "discovery"]
 resolver = "3"
 
 [workspace.package]
