@@ -3,6 +3,7 @@ use crate::core::{BOOL, Env, Locals, Term};
 use crate::syntax::{Constructor, Decl, DeclKind, Expr, Param, Pos};
 
 mod extended;
+mod parameterized;
 
 const POS: Pos = Pos { line: 1, column: 1 };
 
