@@ -1,10 +1,10 @@
 //! Encode a checked obligation, retaining source binders where capture permits.
+mod division;
 pub(super) mod scalar;
-mod signed;
 mod sorts;
 mod view;
 
-use self::signed::{Division, Divisor};
+use self::division::Division;
 use self::view::Text;
 use super::pattern::Prepared;
 use caffeine_kernel::syntax::{Expr, Param};
@@ -154,7 +154,7 @@ impl Formula<'_> {
             }
             Expr::App(f, args) => {
                 // Only trigger subtrees are encoded with labelling disabled.
-                let division = Division::parse(f).map(|op| (op, Divisor::of(args)));
+                let division = Division::parse(f).map(|op| (op, op.divisor(args)));
                 if let Some((op, divisor)) = division
                     && !labelled
                     && !op.native(divisor)
@@ -189,7 +189,7 @@ impl Formula<'_> {
             Ok(Text::specialized(&source, &head, args))
         } else {
             self.uses_definition |= self.definitions.contains(name);
-            Text::application(name, args, view.metadata)
+            Text::application(name, args)
         }
     }
 
