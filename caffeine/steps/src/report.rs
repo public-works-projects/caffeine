@@ -22,12 +22,15 @@ impl Program<'_> {
             Origin::Assume => ("assume", "assume".to_owned(), vec![]),
             Origin::Refl => ("reflexivity", "refl".to_owned(), vec![]),
             Origin::Application { reason, premises } => {
-                let mut inputs = Vec::new();
-                for index in premises {
-                    inputs.push(input("premise", &proof.facts[*index].span));
-                }
+                let mut inputs = premise_inputs(proof, premises);
                 inputs.push(input("rule", &self.book.specs[reason.name].span));
                 ("application", reason.to_string(), inputs)
+            }
+            Origin::Implication { source, premises } => {
+                let mut inputs = premise_inputs(proof, premises);
+                let cited = &proof.facts[*source];
+                inputs.push(input("implication", &cited.span));
+                ("implication", cited.formula.to_string(), inputs)
             }
             Origin::Substitution {
                 input: premise,
@@ -109,4 +112,11 @@ impl Program<'_> {
 
 fn input(kind: &str, span: &Span) -> Value {
     json!({"kind":kind, "start":span.start, "end":span.end})
+}
+
+fn premise_inputs(proof: &Proof, premises: &[usize]) -> Vec<Value> {
+    premises
+        .iter()
+        .map(|i| input("premise", &proof.facts[*i].span))
+        .collect()
 }

@@ -214,20 +214,13 @@ impl<'a> Reader<'a> {
                 return fail(
                     "unsupported",
                     self.here(),
-                    "Steps expects `assume F`, `F by rule(args)`, `t = t by refl`, `F by s = t` or `close`",
+                    "Steps expects `assume F`, `F by rule(args)`, `t = t by refl`, `F by s = t`, `F by G implies H` or `close`",
                 );
             }
             _ => {
                 let (written, _) = self.formula(0)?;
                 self.expect("by")?;
-                let reason = self.atom()?;
-                if self.current() == "implies" {
-                    return fail(
-                        "unsupported",
-                        self.here(),
-                        "Steps cannot yet cite a local implication",
-                    );
-                }
+                let (reason, _) = self.formula(0)?;
                 Line::By(written, reason)
             }
         };

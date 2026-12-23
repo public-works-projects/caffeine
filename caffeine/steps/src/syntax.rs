@@ -92,6 +92,6 @@ impl<'a> Spec<'a> {
 
 pub(crate) enum Line<'a> {
     Assume(Atom<'a>),
-    By(Formula<'a>, Atom<'a>),
+    By(Formula<'a>, Formula<'a>),
     Close,
 }

@@ -27,6 +27,10 @@ pub(crate) enum Origin<'a> {
         reason: Term<'a>,
         premises: Vec<usize>,
     },
+    Implication {
+        source: usize,
+        premises: Vec<usize>,
+    },
     Substitution {
         input: usize,
         equation: usize,
@@ -117,12 +121,16 @@ impl<'a> Proof<'a> {
         &mut self,
         book: &Book<'a>,
         formula: Formula<'a>,
-        reason: Atom<'a>,
+        reason: Formula<'a>,
         span: Span,
         fuel: &mut usize,
     ) -> Result<()> {
         let locals = &book.specs[self.name].params;
         book.signature.formula(&formula, locals, &span)?;
+        let Formula::Atomic(reason) = reason else {
+            book.signature.formula(&reason, locals, &span)?;
+            return self.eliminate(formula, &reason, span);
+        };
         match reason {
             // R-STEPS-03. [PopescuRosu2015] Term-Generic Logic, §2.4.
             // Identity relates the value of each sorted term to itself.
@@ -152,6 +160,28 @@ impl<'a> Proof<'a> {
                 self.replace(formula, &reason, span)
             }
         }
+    }
+
+    // R-STEPS-05. [Gentzen1935I] §II.2.21, FB. The local implication
+    // supplies the instance directly. Require at least one elimination.
+    fn eliminate(&mut self, formula: Formula<'a>, reason: &Formula, span: Span) -> Result<()> {
+        let Some(source) = self.facts.iter().position(|fact| fact.formula == *reason) else {
+            return fail("open", span, format!("Still need {reason} before using it"));
+        };
+        if formula == *reason {
+            return fail(
+                "invalid",
+                span,
+                "Remove at least one condition from the cited implication",
+            );
+        }
+        let premises = self.inputs(reason, &formula, reason, &span)?;
+        self.facts.push(Fact {
+            formula,
+            span,
+            origin: Origin::Implication { source, premises },
+        });
+        Ok(())
     }
 
     fn replace(&mut self, formula: Formula<'a>, reason: &Atom, span: Span) -> Result<()> {
@@ -231,7 +261,7 @@ impl<'a> Proof<'a> {
         &self,
         instance: &Formula,
         written: &Formula,
-        reason: &Term,
+        reason: &impl std::fmt::Display,
         span: &Span,
     ) -> Result<Vec<usize>> {
         let mut rest = instance;
@@ -242,7 +272,7 @@ impl<'a> Proof<'a> {
                     format!("{reason} concludes {rest}, not {written}")
                 } else {
                     format!(
-                        "{reason} gives {instance}. Remove only leading conditions to obtain a result"
+                        "Remove only leading conditions from {instance}. This cannot give {written}"
                     )
                 };
                 return fail("invalid", span.clone(), message);
