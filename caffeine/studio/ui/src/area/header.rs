@@ -188,7 +188,7 @@ impl Area {
             .ghost()
             .compact()
             .label("Area")
-            .dropdown_menu(move |menu, window, _| {
+            .dropdown_menu(move |menu, window, cx| {
                 // Tall enough for every entry in a window of ordinary height;
                 // in a shorter one the menu scrolls.
                 let menu = menu.max_h(window.viewport_size().height * MENU_SHARE);
@@ -208,15 +208,23 @@ impl Area {
                 .menu("Close area", Box::new(CloseArea))
                 .separator()
                 .menu("Reset layout", Box::new(ResetLayout))
-                .separator()
-                .label("Examples")
-                .menu_element(Box::new(LoadExample), |window, _| {
-                    example_label("twice", window)
-                });
+                .separator();
+                // The examples are a menu of their own, so that this one fits
+                // a window of ordinary height without scrolling.
+                let share = window.viewport_size().height * MENU_SHARE;
+                let target = target.clone();
+                let document = document.clone();
+                menu.submenu("Examples", window, cx, move |menu, _, _| {
+                    let menu = (menu.max_h(share).scrollable(true))
+                        .action_context(target.clone())
+                        .menu_element(Box::new(LoadExample), |window, _| {
+                            example_label("twice", window)
+                        });
+                    example_items(menu, &document)
+                })
                 // The icons' authors and licences, as the site serves them.
-                example_items(menu, &document)
-                    .separator()
-                    .link("Icon credits", CREDITS)
+                .separator()
+                .link("Icon credits", CREDITS)
             })
     }
 

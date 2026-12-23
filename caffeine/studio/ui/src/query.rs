@@ -165,7 +165,7 @@ fn reasons(case: &Case, cx: &App) -> Stateful<Div> {
     );
     div()
         .id("reasons")
-        .flex_none()
+        .min_h_0()
         .max_h(px(170.))
         .overflow_y_scroll()
         .flex()
@@ -201,7 +201,8 @@ impl Render for QueryEditor {
         let stale = observed.is_some_and(|observed| observed.stale);
         let body = div()
             .flex_1()
-            .min_h_0()
+            .min_h(cases::BODY)
+            .overflow_hidden()
             .when(stale, |body| body.opacity(0.5));
         let body = match (case.is_some(), inspection && !self.smt) {
             (false, _) => body,
@@ -217,6 +218,7 @@ impl Render for QueryEditor {
         div()
             .track_focus(&self.focus)
             .size_full()
+            .overflow_hidden()
             .flex()
             .flex_col()
             .child(cases::block(notes, cx))

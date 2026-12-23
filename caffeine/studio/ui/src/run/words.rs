@@ -58,6 +58,20 @@ fn words(kind: &str) -> &str {
     }
 }
 
+/// What a key of a step's input, output or work is called. Only keys the
+/// language's interface notes explain have words of their own; any other
+/// is shown as it is spelled, with spaces for its underscores.
+pub fn label(key: &str) -> String {
+    let known = match key {
+        "rlimit" => "Z3 resource limit",
+        "rlimit_count" => "Z3 resources used",
+        "answer" => "Z3's answer",
+        "reason_unknown" => "Z3's reason for unknown",
+        _ => return key.replace('_', " "),
+    };
+    known.to_owned()
+}
+
 /// The parts of a step's input that say what it was about, in the order
 /// they are shown. Only the first two present are.
 pub const ABOUT: [&str; 11] = [

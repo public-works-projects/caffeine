@@ -171,6 +171,12 @@ impl Render for Area {
                     .size_full(),
             )
             .child(self.header(active, window, cx))
-            .child(div().flex_1().min_h_0().child(self.editor.view()))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_hidden()
+                    .child(self.editor.view()),
+            )
     }
 }

@@ -217,6 +217,34 @@ pub fn payload(value: &Value) -> Option<String> {
     }
 }
 
+/// A payload as rows of key and value, when it is an object that came
+/// whole: a value is one line, or one line for each text of a list of
+/// texts. Anything else is left to [`payload`].
+pub fn fields(value: &Value) -> Option<Vec<(&str, Vec<String>)>> {
+    if omitted(value).is_some() {
+        return None;
+    }
+    let rows = value.as_object()?.iter().map(|(key, value)| {
+        let texts = value
+            .as_array()
+            .filter(|all| !all.is_empty())
+            .and_then(|all| {
+                let texts = all.iter().map(|one| one.as_str().map(str::to_owned));
+                texts.collect::<Option<Vec<String>>>()
+            });
+        let lines = match (texts, value) {
+            (Some(texts), _) => texts,
+            (None, Value::Null) => vec!["none".to_owned()],
+            (None, Value::Bool(true)) => vec!["yes".to_owned()],
+            (None, Value::Bool(false)) => vec!["no".to_owned()],
+            (None, Value::String(text)) => vec![text.clone()],
+            (None, value) => vec![value.to_string()],
+        };
+        (key.as_str(), lines)
+    });
+    Some(rows.collect())
+}
+
 /// Inclusive microseconds as milliseconds.
 pub fn milliseconds(us: u64) -> String {
     format!("{:.1} ms", us as f64 / 1000.)

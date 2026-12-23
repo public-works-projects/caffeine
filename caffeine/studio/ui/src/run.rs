@@ -305,9 +305,28 @@ impl RunEditor {
             ("gave", &step.output),
             ("work", &step.cost.work),
         ];
+        // A payload that came whole is a row for each key; one that was
+        // left out, or is not an object, is a line as it stands.
         let payloads = payloads.into_iter().filter_map(|(name, value)| {
-            let text = trace::payload(value)?;
-            Some(div().child(format!("{name} {text}")))
+            let part = div().w(px(44.)).flex_none().child(name);
+            let Some(fields) = trace::fields(value) else {
+                let text = trace::payload(value)?;
+                return Some(div().flex().child(part).child(text));
+            };
+            if fields.is_empty() {
+                return None;
+            }
+            let rows = fields.into_iter().map(|(key, lines)| {
+                (div().flex().gap_x_2())
+                    .child(div().w(px(190.)).flex_none().child(words::label(key)))
+                    .child(
+                        (div().flex_1().min_w_0().flex().flex_col())
+                            .text_color(plain)
+                            .children(lines.into_iter().map(|line| div().child(line))),
+                    )
+            });
+            let rows = div().flex_1().min_w_0().flex().flex_col().children(rows);
+            Some(div().flex().child(part).child(rows))
         });
         let after = step.depends_on.iter().map(|before| {
             let kind = trace.steps.get(*before).map(|step| step.kind.as_str());

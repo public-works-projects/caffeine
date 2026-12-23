@@ -71,3 +71,23 @@ fn a_payload_that_was_left_out_says_how_much() {
     );
     assert_eq!(trace::milliseconds(51_900), "51.9 ms");
 }
+
+#[test]
+fn a_whole_payload_is_a_row_for_each_key() {
+    let value = serde_json::json!({
+        "answer": "unsat",
+        "reason_unknown": null,
+        "checked": false,
+        "lines": ["use step", "close"],
+        "ranks": [0],
+    });
+    let rows = trace::fields(&value).unwrap();
+    let row = |key: &str| rows.iter().find(|row| row.0 == key).unwrap().1.join("|");
+    assert_eq!(row("answer"), "unsat");
+    assert_eq!(row("reason_unknown"), "none");
+    assert_eq!(row("checked"), "no");
+    assert_eq!(row("lines"), "use step|close");
+    assert_eq!(row("ranks"), "[0]");
+    assert!(trace::fields(&serde_json::json!({"omitted_bytes": 9000})).is_none());
+    assert!(trace::fields(&serde_json::json!("text")).is_none());
+}

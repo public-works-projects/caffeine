@@ -191,7 +191,8 @@ impl Render for PreprocessingEditor {
         let stale = observed.is_some_and(|observed| observed.stale);
         let body = div()
             .flex_1()
-            .min_h_0()
+            .min_h(cases::BODY)
+            .overflow_hidden()
             .when(stale, |body| body.opacity(0.5));
         let body = match stage.map(|stage| self.text(stage)) {
             Some((reason, true)) => {
@@ -208,6 +209,7 @@ impl Render for PreprocessingEditor {
         div()
             .track_focus(&self.focus)
             .size_full()
+            .overflow_hidden()
             .flex()
             .flex_col()
             .child(cases::block(notes, cx))

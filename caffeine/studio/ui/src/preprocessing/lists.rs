@@ -184,18 +184,19 @@ pub fn region(headings: &str, state: &ListState, rows: &Rc<Vec<Row>>, cx: &App) 
         Some(found) => row(found, cx),
         None => div().into_any_element(),
     });
-    let headings = (div().px_2().py_1().text_xs())
+    let headings = (div().flex_none().px_2().py_1().text_xs())
         .text_color(theme.muted_foreground)
         .child(headings.to_owned());
     div()
-        .flex_none()
+        .min_h_0()
+        .overflow_hidden()
         .flex()
         .flex_col()
         .border_t_1()
         .border_color(theme.border)
         .child(headings)
         .child(
-            (div().relative().h(HEIGHT).w_full())
+            (div().relative().h(HEIGHT).min_h_0().w_full())
                 .child(drawn.size_full())
                 .vertical_scrollbar(state),
         )

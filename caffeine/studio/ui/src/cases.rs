@@ -238,7 +238,12 @@ pub fn raw(text: String, cx: &App) -> Div {
         .child(text)
 }
 
+/// The least height of the text under the notes: in a short area the lists
+/// below it give way first, and the text is never squeezed to nothing.
+pub const BODY: Pixels = px(60.);
+
 /// A tight block of notes, one per line.
+
 pub fn block(notes: Notes, cx: &App) -> Div {
     let theme = cx.theme();
     let mut lines: Vec<Div> = Vec::new();
