@@ -116,3 +116,25 @@ fn working_that_refutes_the_goal_is_private_to_it() {
     assert_eq!(private.len(), 1);
     assert_eq!(private[0].label.as_deref(), Some("working1"));
 }
+
+/// A formula is shown without the brackets the language prints round the
+/// whole of it, and only those.
+#[test]
+fn only_the_brackets_round_a_whole_formula_are_left_out() {
+    assert_eq!(
+        focus::bare("(P(a) implies P(f(a)))"),
+        "P(a) implies P(f(a))"
+    );
+    assert_eq!(focus::bare("P(a)"), "P(a)");
+    assert_eq!(focus::bare("(a + b) <= (c + d)"), "(a + b) <= (c + d)");
+    assert_eq!(focus::bare("((a))"), "(a)");
+    assert_eq!(focus::bare("(a"), "(a");
+    assert_eq!(focus::bare("()"), "");
+    let scope = after(SEGMENTS, "use step(f(a))");
+    let shown: Vec<_> = scope
+        .facts
+        .iter()
+        .map(|fact| focus::bare(&fact.text))
+        .collect();
+    assert!(shown.iter().all(|text| !text.is_empty()), "{shown:?}");
+}

@@ -8,7 +8,7 @@ use gpui_kit::{component::ActiveTheme, prelude::*, *};
 
 use super::FactsEditor;
 use crate::{
-    focus::{Fact, Scope, Span},
+    focus::{Fact, Scope, Span, bare},
     icons::{self, Kind},
 };
 
@@ -135,25 +135,36 @@ impl FactsEditor {
             Kind::Unknown => icons::named("kind", kind, word.to_owned()),
             kind => icons::icon("kind", kind),
         };
+        // What holds comes first, in the colour of the text; where it came
+        // from follows it, stepped back, and gives way when the row is
+        // too narrow for both.
+        let body = |formula: Div, source: Div| {
+            (div().flex().flex_1().min_w_0().gap_x_2())
+                .child(formula.flex_shrink_0().max_w(relative(0.8)))
+                .child(
+                    (source.flex().gap_x_2().min_w_0())
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_color(dim),
+                )
+        };
+        let formula = |text: &str| div().font_family(mono.clone()).child(bare(text).to_owned());
         let facts = scope.facts.iter().enumerate().map(|(at, fact)| {
             let label = fact.label.clone().map(|label| div().child(label));
             let origin =
                 (self.origin(at, fact, scope, cx)).map(|origin| origin.font_family(mono.clone()));
-            let text = div().font_family(mono.clone()).child(fact.text.clone());
-            // Beside what a use is called, its formula steps back.
-            let text = text.when(origin.is_some(), |text| text.text_color(dim));
+            let source = (div().children(label).children(origin))
+                .children(self.licence(at, fact, cx))
+                .children(
+                    fact.local_to_goal
+                        .then(|| div().text_color(warning).child(PRIVATE)),
+                );
+            // Dimmed and tagged: later steps may not use it.
+            let text = formula(&fact.text).when(fact.local_to_goal, |text| text.text_color(dim));
             (self
                 .row(("fact", at), fact.span, cx)
                 .child(kind(Kind::of_fact(&fact.kind), &fact.kind)))
-            .children(label)
-            .children(origin)
-            .children(self.licence(at, fact, cx))
-            // Dimmed and tagged: later steps may not use it.
-            .child(text.when(fact.local_to_goal, |text| text.text_color(dim)))
-            .children(
-                fact.local_to_goal
-                    .then(|| div().text_color(warning).child(PRIVATE)),
-            )
+            .child(body(text, source))
         });
         let facts: Vec<_> = facts.collect();
         let variables = scope.bindings.iter().enumerate().map(|(at, binding)| {
@@ -168,13 +179,13 @@ impl FactsEditor {
             let arm = goal.arm.as_ref().map(|arm| format!("arm {arm}"));
             // A goal with a place of its own is what the use there waits for.
             let needed = goal.span.map(|_| div().text_color(warning).child(NEEDED));
+            let source = (div().children(which.map(|which| div().child(which))))
+                .children(arm.map(|arm| div().child(arm)))
+                .children(needed);
             (self
                 .row(("goal", at), goal.span, cx)
                 .child(kind(Kind::of_goal(&goal.kind), &goal.kind)))
-            .children(needed)
-            .children(which.map(|which| div().child(which)))
-            .children(arm.map(|arm| div().child(arm)))
-            .child(div().font_family(mono.clone()).child(goal.text.clone()))
+            .child(body(formula(&goal.text), source))
         });
         let goals: Vec<_> = goals.collect();
         let allows = scope.allows.iter().enumerate().map(|(at, allow)| {

@@ -176,6 +176,35 @@ pub fn read(json: &str) -> Answer {
     Answer { point, stopped }
 }
 
+/// A formula as it is shown: without the one pair of brackets the language
+/// prints round the whole of it. Brackets that do not enclose the whole
+/// stay, as does everything inside.
+pub fn bare(formula: &str) -> &str {
+    let Some(inner) = formula
+        .strip_prefix('(')
+        .and_then(|rest| rest.strip_suffix(')'))
+    else {
+        return formula;
+    };
+    // The first bracket closes only at the end if the depth inside never
+    // falls below nothing.
+    let mut depth = 0i32;
+    for letter in inner.chars() {
+        match letter {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            _ => {}
+        }
+        if depth < 0 {
+            return formula;
+        }
+    }
+    match depth {
+        0 => inner,
+        _ => formula,
+    }
+}
+
 impl Fact {
     /// A use as the text has it: the name, then the arguments if any.
     pub fn origin(&self) -> Option<String> {
