@@ -13,6 +13,7 @@ mod guarded;
 mod native_snapshots;
 mod numeric_measures;
 mod ordered_cases;
+mod ordering_reservation;
 mod real;
 mod real_division;
 mod real_snapshots;
