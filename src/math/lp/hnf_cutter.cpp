@@ -12,6 +12,7 @@ Author:
 #include "math/lp/int_solver.h"
 #include "math/lp/lar_solver.h"
 #include "math/lp/hnf_cutter.h"
+#include "math/lp/caffeine_hnf_capture.h"
 
 namespace lp  {
 
@@ -223,6 +224,10 @@ branch y_i >= ceil(y0_i) is impossible.
         fill_term(f, t);
         k = floor(b[cut_row]);
         upper = true;
+        // Supplemental evidence for arith.integer_cut, before flattening.
+        if (caffeine::hnf_scope::get(lra))
+            caffeine::capture_hnf(lra, basis_rows, m_terms, m_terms_upper, m_right_sides,
+                                 m_constraints_for_explanation, row, b[cut_row], k);
         if (lra.dep_manager().proofs_enabled()) {
             u_dependency* support = nullptr;
             for (auto* dep : m_constraints_for_explanation)

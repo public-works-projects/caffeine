@@ -8,6 +8,7 @@ namespace smt { class fingerprint; }
 namespace caffeine {
 enum class inference_kind;
 struct arithmetic_row;
+struct hnf_cut;
 
 // Format only while borrowed. Each expression vector carries its own
 // declaration metadata, even when the other vector has different ranks.
@@ -28,7 +29,8 @@ public:
                                 std::span<snapshot_writer::range const> assertion_ranges) const;
     std::string inference(inference_kind kind, expr const& conclusion, bool negated,
                           std::span<arithmetic_row const> rows, std::string_view parsed,
-                          std::span<snapshot_writer::range const> assertion_ranges) const;
+                          std::span<snapshot_writer::range const> assertion_ranges,
+                          hnf_cut const* hnf) const;
     // Supply all Parsed root ranges, or an empty span to omit attribution.
     std::string rewrite(expr const& before, expr const& after, std::string_view parsed,
                         std::span<snapshot_writer::range const> assertion_ranges) const;

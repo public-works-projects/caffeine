@@ -19,6 +19,7 @@
 
   --*/
 #include "util/stopwatch.h"
+#include "math/lp/caffeine_hnf.h"
 #include "math/lp/indexed_value.h"
 #include "math/lp/lar_solver.h"
 #include "math/lp/nla_solver.h"
@@ -2081,13 +2082,15 @@ public:
         }
     }
     // create a bound atom representing term >= k is lower_bound is true, and term <= k if it is false
-    expr_ref mk_bound(lp::lar_term const& term, rational const& k, bool lower_bound) {
+    expr_ref mk_bound(lp::lar_term const& term, rational const& k, bool lower_bound,
+                      bool* unchanged = nullptr) {
         rational offset;
         expr_ref t(m);
-        return mk_bound(term, k, lower_bound, offset, t);
+        return mk_bound(term, k, lower_bound, offset, t, unchanged);
     }
 
-    expr_ref mk_bound(lp::lar_term const& term, rational const& k, bool lower_bound, rational& offset, expr_ref& t) {
+    expr_ref mk_bound(lp::lar_term const& term, rational const& k, bool lower_bound, rational& offset, expr_ref& t,
+                      bool* unchanged = nullptr) {
         offset = k;
         u_map<rational> coeffs;
         term2coeffs(term, coeffs);
@@ -2101,6 +2104,8 @@ public:
             lc = lcm(lc, denominator(kv.m_value));
         }
 
+        if (unchanged)
+            *unchanged = is_int && lc.is_one();
         // ensure that coefficients are integers when all variables are integers as well.
         if (is_int && !lc.is_one()) {
             SASSERT(lc.is_pos());
@@ -2113,6 +2118,8 @@ public:
             // 3x + 6y <= 5 -> x + 3y <= 1
             rational g = gcd_reduce(coeffs);
             if (!g.is_one()) {
+                if (unchanged)
+                    *unchanged = false;
                 if (lower_bound) {
                     TRACE(arith, tout << "lower: " << offset << " / " << g << " = " << offset / g << " >= " << ceil(offset / g) << "\n";);
                     offset = ceil(offset / g);
@@ -2124,6 +2131,8 @@ public:
             }
         }
         if (!coeffs.empty() && coeffs.begin()->m_value.is_neg()) {
+            if (unchanged)
+                *unchanged = false;
             offset.neg();
             lower_bound = !lower_bound;
             for (auto& kv : coeffs) kv.m_value.neg();
@@ -2258,13 +2267,21 @@ public:
         out << "(check-sat)\n";            
     }
     
+    lp::lia_move check_integer(caffeine::hnf_cut& hnf) {
+        if (!caffeine::observe.arithmetic_inference)
+            return m_lia->check(&m_explanation);
+        caffeine::hnf_scope capture(lp(), &hnf);
+        return m_lia->check(&m_explanation);
+    }
+
     final_check_status check_lia() {
         TRACE(arith,);
         if (!m.inc()) {
             TRACE(arith, tout << "canceled\n";);
             return FC_CONTINUE;
         }
-        auto cr = m_lia->check(&m_explanation);
+        caffeine::hnf_cut hnf;
+        auto cr = check_integer(hnf);
         if (cr != lp::lia_move::sat && ctx().get_fparams().m_arith_ignore_int) 
             return FC_GIVEUP;
 
@@ -2313,8 +2330,10 @@ public:
             std::vector<caffeine::arithmetic_row> support;
             auto observed = caffeine::outcome::complete;
             if (caffeine::observe.arithmetic_inference)
-                observed = capture_inference_rows(support, /*weighted=*/false);
-            expr_ref b = mk_bound(m_lia->get_term(), m_lia->offset(), !m_lia->is_upper());
+                observed = capture_inference_rows(support, /*weighted=*/false, &hnf);
+            bool unchanged = false;
+            expr_ref b = mk_bound(m_lia->get_term(), m_lia->offset(), !m_lia->is_upper(),
+                                  hnf.premises.empty() ? nullptr : &unchanged);
             if (m.has_trace_stream()) {
                 th.log_axiom_instantiation(b);
                 m.trace_stream() << "[end-of-instance]\n";
@@ -2327,7 +2346,8 @@ public:
                   display(tout););
             // CAFFEINE-HOOK: arith.integer_cut
             if (caffeine::observe.arithmetic_inference)
-                observed = emit_arithmetic_inference(caffeine::inference_kind::integer_cut, *b, false, support, observed);
+                observed = emit_arithmetic_inference(caffeine::inference_kind::integer_cut, *b, false,
+                                                     support, observed, unchanged ? &hnf : nullptr);
             assign(lit, m_core, m_eqs, m_params);
             report.finish(observed);
             return FC_CONTINUE;
@@ -4197,7 +4217,45 @@ public:
         return a.is_le(atom) || a.is_lt(atom) || a.is_ge(atom) || a.is_gt(atom);
     }
 
-    caffeine::outcome collect_arithmetic_rows(std::vector<caffeine::arithmetic_row>& rows, bool weighted) {
+    bool exact_hnf_bound(unsigned index, literal lit, expr const* atom, bool upper) {
+        // Only the direct positive weak literal is an exact presentation of
+        // the native bound. The opposite integer literal may shift RHS by 1.
+        if (lit.sign() || lit.var() >= m_bool_var2bound.size())
+            return false;
+        auto const* bound = m_bool_var2bound[lit.var()];
+        auto const& original = lp().constraints()[index];
+        if (!bound || !bound->is_int() || bound->get_constraint(true) != index ||
+            bound->column_index() != original.column() || bound->get_value() != original.rhs())
+            return false;
+        expr *term, *numeral;
+        bool literal_upper = a.is_le(atom, term, numeral);
+        if (!literal_upper && !a.is_ge(atom, term, numeral))
+            return false;
+        if (a.is_numeral(term)) {
+            std::swap(term, numeral);
+            literal_upper = !literal_upper;
+        }
+        return upper == literal_upper && term == get_expr(bound->get_var()) &&
+               a.is_numeral(numeral) &&
+               to_app(numeral)->get_decl()->get_parameter(0).get_rational() == bound->get_value();
+    }
+
+    void mark_hnf_support(caffeine::hnf_cut& hnf, unsigned index, literal lit, expr const* atom,
+                          unsigned support) {
+        for (auto& premise : hnf.premises) {
+            if (premise.constraint != index)
+                continue;
+            if (premise.support != caffeine::hnf_cut::premise::unlinked ||
+                !exact_hnf_bound(index, lit, atom, premise.upper)) {
+                hnf.premises.clear();
+                return;
+            }
+            premise.support = support;
+        }
+    }
+
+    caffeine::outcome collect_arithmetic_rows(std::vector<caffeine::arithmetic_row>& rows, bool weighted,
+                                              caffeine::hnf_cut* hnf = nullptr) {
         // Non-proof LP explanations can flatten derived bounds. The row
         // terms come from current SAT literals and enode equalities, whose
         // source scope and candidate weights must be checked during replay.
@@ -4221,6 +4279,8 @@ public:
                 auto const* atom = ctx().bool_var2expr(lit.var());
                 if (!atom || !is_observed_bound(atom) || !lp().constraints()[index].bound_eps().is_zero())
                     return caffeine::outcome::rejected_candidates;
+                if (hnf && !hnf->premises.empty())
+                    mark_hnf_support(*hnf, index, lit, atom, static_cast<unsigned>(rows.size()));
                 rows.push_back({atom, nullptr, weighted ? abs(ev.coeff()) : rational::zero(), lit.sign()});
                 break;
             }
@@ -4238,12 +4298,17 @@ public:
                 return caffeine::outcome::rejected_candidates;
             }
         }
+        if (hnf && any_of(hnf->premises, [](auto const& premise) {
+                return premise.support == caffeine::hnf_cut::premise::unlinked;
+            }))
+            hnf->premises.clear();
         return rows.empty() ? caffeine::outcome::rejected_candidates : caffeine::outcome::complete;
     }
 
-    caffeine::outcome capture_inference_rows(std::vector<caffeine::arithmetic_row>& rows, bool weighted) noexcept {
+    caffeine::outcome capture_inference_rows(std::vector<caffeine::arithmetic_row>& rows, bool weighted,
+                                             caffeine::hnf_cut* hnf = nullptr) noexcept {
         try {
-            return collect_arithmetic_rows(rows, weighted);
+            return collect_arithmetic_rows(rows, weighted, hnf);
         }
         catch (...) {
             return caffeine::outcome::resource_limit;
@@ -4252,7 +4317,7 @@ public:
 
     caffeine::outcome emit_arithmetic_inference(caffeine::inference_kind kind, expr const& conclusion,
                                                bool negated, std::vector<caffeine::arithmetic_row> const& rows,
-                                               caffeine::outcome observed) noexcept {
+                                               caffeine::outcome observed, caffeine::hnf_cut const* hnf = nullptr) noexcept {
         // A missing translation is local to this inference. Sending an
         // empty span would instead truncate the whole observation stream.
         if (observed == caffeine::outcome::rejected_candidates || !is_observed_bound(&conclusion))
@@ -4260,7 +4325,8 @@ public:
         std::span<caffeine::arithmetic_row const> captured;
         if (observed == caffeine::outcome::complete)
             captured = {rows.data(), rows.size()};
-        caffeine::observe.arithmetic_inference(m, kind, conclusion, negated, captured);
+        caffeine::observe.arithmetic_inference(m, kind, conclusion, negated, captured,
+                                              captured.empty() ? nullptr : hnf);
         return observed;
     }
 

@@ -216,7 +216,7 @@ fn emits_the_watched_bound_with_weighted_support() {
 }
 
 #[test]
-fn integer_cut_keeps_its_conclusion_and_unweighted_support() {
+fn integer_cut_keeps_unweighted_support_and_links_the_exact_hnf_rows() {
     let events = arithmetic_events(FRACTIONAL_SOLUTION, "unsat");
     let cut = events
         .iter()
@@ -226,11 +226,88 @@ fn integer_cut_keeps_its_conclusion_and_unweighted_support() {
     assert_eq!(events[cut]["conclusion"]["negated"], false);
     assert_eq!(bound[1], "<=");
     assert_eq!(bound[4][1][1], "0");
+    let hnf = &events[cut]["hnf"];
+    assert_eq!(hnf["pre_floor"], "2/3");
+    assert_eq!(hnf["floor"], "0");
+    let support = events[cut]["rows"].as_array().unwrap();
+    let terms = events[cut]["terms"].as_array().unwrap();
+    let premises = hnf["premises"].as_array().unwrap();
+    assert_eq!(premises.len(), 2);
+    let mut linked = Vec::new();
+    for premise in premises {
+        assert_eq!(premise["coefficient"], "1/3");
+        assert_eq!(premise["direction"], "upper");
+        let row = premise["row"].as_u64().unwrap() as usize;
+        linked.push(row);
+        assert_eq!(support[row]["negated"], false);
+        let atom = support[row]["atom"].as_u64().unwrap() as usize;
+        assert_eq!(terms[atom][1], "<=");
+        assert_eq!(terms[atom][4][1][1], "1");
+    }
+    linked.sort_unstable();
+    assert_eq!(linked, [0, 1]);
     assert!(
         events[cut + 1..]
             .iter()
             .any(|event| event["kind"] == "linear_conflict")
     );
+}
+
+#[test]
+fn integer_cut_with_a_shifted_sat_bound_keeps_only_support() {
+    let events = arithmetic_events(
+        "(declare-const x Int)
+(declare-const y Int)
+(assert (>= (+ (* 2 x) y) 1))
+(assert (not (>= (+ (* 2 x) y) 2)))
+(assert (= (+ x (* 2 y)) 1))
+",
+        "unsat",
+    );
+    let cut = events
+        .iter()
+        .find(|event| event["kind"] == "integer_cut")
+        .expect("integer cut with a shifted SAT bound");
+    checked_conclusion(cut, false);
+    assert!(
+        cut["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["negated"] == true)
+    );
+    assert!(cut.get("hnf").is_none(), "{cut}");
+}
+
+#[test]
+fn asymmetric_hnf_weights_follow_their_support_rows() {
+    let events = arithmetic_events(
+        "(declare-const x Int)
+(declare-const y Int)
+(assert (= (+ (* 2 x) y) 1))
+(assert (= (+ x (* 3 y)) 1))
+(assert (>= (+ (* 4 x) (* 2 y)) 2))
+",
+        "unsat",
+    );
+    let event = events
+        .iter()
+        .find(|event| event["kind"] == "integer_cut")
+        .expect("asymmetric integer cut");
+    let hnf = &event["hnf"];
+    assert_eq!(hnf["pre_floor"], "3/5");
+    assert_eq!(hnf["floor"], "0");
+    let mut assignments = Vec::new();
+    for premise in hnf["premises"].as_array().unwrap() {
+        let row = premise["row"].as_u64().unwrap() as usize;
+        let atom = event["rows"][row]["atom"].as_u64().unwrap() as usize;
+        let terms = event["terms"][atom][4][0][4].as_array().unwrap();
+        let product = terms.iter().find(|term| term[1] == "*").unwrap();
+        let variable = product[4][1][1].as_str().unwrap();
+        assignments.push((variable, premise["coefficient"].as_str().unwrap()));
+    }
+    assignments.sort_unstable();
+    assert_eq!(assignments, [("x", "2/5"), ("y", "1/5")]);
 }
 
 #[test]
