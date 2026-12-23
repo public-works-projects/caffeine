@@ -131,3 +131,72 @@ fn keep_pre_specialization_sorts_and_skolem_arguments() {
     assert!(descriptions[1].ends_with("x: 'A ↦ x!0(var[0]: K): 'A"));
     assert!(descriptions[2].starts_with("Event unavailable"));
 }
+
+fn inference() -> Value {
+    let local = json!(["app", "x", 49167, "Int", []]);
+    let int = |value: &str| json!(["app", value, 512, "Int", []]);
+    let product = json!(["app", "*", 521, "Int", [int("2"), local]]);
+    json!({
+        "kind": "derived_bound",
+        "terms": [
+            ["app", ">=", 515, "Bool", [product, int("3")]],
+            ["app", ">=", 515, "Bool", [local, int("2")]],
+            {"datatypes": []}
+        ],
+        "rows": [{"atom": 0, "negated": false, "coefficient": "1/2"}],
+        "conclusion": {"atom": 1, "negated": false}
+    })
+}
+
+#[test]
+fn distinguishes_weighted_bounds_from_unweighted_cut_support_and_conflicts() {
+    let weighted = inference();
+    let mut cut = weighted.clone();
+    cut["kind"] = json!("integer_cut");
+    cut["rows"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("coefficient");
+    cut["conclusion"]["negated"] = json!(true);
+    let mut conflict = weighted.clone();
+    conflict["kind"] = json!("linear_conflict");
+    conflict.as_object_mut().unwrap().remove("conclusion");
+    let (_, descriptions) = render(&[
+        event("arithmetic", weighted),
+        event("arithmetic", cut),
+        event("arithmetic", conflict),
+    ]);
+    assert_eq!(
+        descriptions,
+        [
+            "Derived bound · conclusion (x >= 2) · candidate weighted rows · 1/2 × (((2 * x) >= 3))",
+            "Integer cut · conclusion not (x >= 2) · support · ((2 * x) >= 3)",
+            "Linear conflict · 1/2 × (((2 * x) >= 3))"
+        ]
+    );
+}
+
+#[test]
+fn missing_or_out_of_range_conclusions_leave_the_raw_inference_available() {
+    let mut missing = inference();
+    missing.as_object_mut().unwrap().remove("conclusion");
+    let mut no_polarity = inference();
+    no_polarity["conclusion"]
+        .as_object_mut()
+        .unwrap()
+        .remove("negated");
+    let mut metadata_index = inference();
+    metadata_index["conclusion"]["atom"] = json!(2);
+    let mut out_of_range = inference();
+    out_of_range["conclusion"]["atom"] = json!(100);
+    let events =
+        [missing, no_polarity, metadata_index, out_of_range].map(|data| event("arithmetic", data));
+    let (kinds, descriptions) = render(&events);
+    assert_eq!(kinds, [Some("arithmetic"); 4]);
+    assert!(
+        descriptions
+            .iter()
+            .all(|d| d.starts_with("Event unavailable"))
+    );
+    assert_eq!(typed_events(&events).len(), events.len());
+}
