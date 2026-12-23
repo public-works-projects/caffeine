@@ -63,14 +63,14 @@ fn comparison_arms_keep_each_of_the_six_source_orders() {
 }
 
 #[test]
-fn comparison_match_can_follow_a_common_prefix_and_use_an_ordinary_compare_function() {
-    let source = "function compare(Int) -> Int
+fn comparison_match_can_follow_a_common_prefix_and_use_an_ordinary_function() {
+    let source = "function operand(Int) -> Int
 spec t(x: Int, y: Int) { show x = x }
 proof t {
     allow shared
-    use ready(compare(x))
+    use ready(operand(x))
     close x = x
-    match compare(compare(x),
+    match compare(operand(x),
         y) {
         Greater { close }
         Equal {}
@@ -89,7 +89,7 @@ proof t {
     else {
         panic!("expected comparison match");
     };
-    assert_eq!(**left, app("compare", vec![named("x")]));
+    assert_eq!(**left, app("operand", vec![named("x")]));
     assert!(matches!(
         prefix.as_slice(),
         [ProofLine::Use(_), ProofLine::Check { .. }]
@@ -106,7 +106,7 @@ proof t {
         }
     ));
     let guard = document.guard_span("t", 0).unwrap();
-    assert_eq!(&source[guard.clone()], "compare(compare(x),\n        y)");
+    assert_eq!(&source[guard.clone()], "compare(operand(x),\n        y)");
     assert!(document.guard_span("t", 1).is_none());
     let before_split = document.point_at(guard.start).unwrap();
     assert!(before_split.path.is_empty());
@@ -119,15 +119,15 @@ proof t {
 }
 
 #[test]
-fn compare_is_still_a_valid_datatype_parameter_and_arm_identifier() {
-    let source = "data Outcome = Less | Equal | Greater
-spec t(compare: Outcome) { show compare = compare }
-proof t { match compare { Less {} Equal {} Greater {} } close }
+fn an_ordinary_datatype_match_keeps_its_parameter_and_arm_identifiers() {
+    let source = "data Outcome = Start | Middle | End
+spec t(outcome: Outcome) { show outcome = outcome }
+proof t { match outcome { Start {} Middle {} End {} } close }
 ";
     let document = parse(source).unwrap();
     assert!(
         matches!(&theorem(&document).kind, ProofKind::Match { var, cases, close: true }
-        if var == "compare" && cases.len() == 3)
+        if var == "outcome" && cases.len() == 3)
     );
     assert!(document.guard_span("t", 0).is_none());
     assert!(!document.decls.iter().any(|decl| decl.name == "$int.lt"));

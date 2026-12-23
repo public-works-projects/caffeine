@@ -138,14 +138,14 @@ fn the_kernel_type_checks_both_operands_even_if_each_arm_closes_trivially() {
 }
 
 #[test]
-fn comparison_is_contextual_and_the_parser_checks_comparison_patterns() {
-    let datatype = "data Outcome = Less | Equal | Greater
-spec result(compare: Outcome) { compare = compare }
+fn the_parser_distinguishes_datatype_arms_from_comparison_patterns() {
+    let datatype = "data Outcome = Start | Middle | End
+spec result(outcome: Outcome) { outcome = outcome }
 proof result {
-    match compare {
-        Less { close }
-        Equal { close }
-        Greater { close }
+    match outcome {
+        Start { close }
+        Middle { close }
+        End { close }
     }
 }";
     assert_eq!(reply(datatype)["status"], "checked");

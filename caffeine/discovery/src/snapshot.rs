@@ -202,6 +202,7 @@ fn name(text: &str) -> bool {
         && chars.all(|c| c == '_' || c == '!' || c.is_alphanumeric())
         && !division::reserved(text)
         && mixed::by_source(text).is_none()
+        && !caffeine_kernel::syntax::ordering::reserved(text)
         && text != real::SURFACE_QUOTIENT
         && !matches!(
             text,
