@@ -35,6 +35,18 @@ bool snapshot_writer::sort_variable(sort* type) {
     return true;
 }
 
+unsigned snapshot_writer::word_width(sort* type) {
+    const auto native = of_sort(type);
+    if (Z3_get_sort_kind(m_context, native) != Z3_BV_SORT)
+        return 0;
+    const auto width = Z3_get_bv_sort_size(m_context, native);
+    // A supported source word can widen during preprocessing. For example,
+    // the carry computation on a 64-bit word extracts bit 64 of a 65-bit sum.
+    if (!width || width > 128)
+        throw unsupported_snapshot_sort{};
+    return width;
+}
+
 void snapshot_writer::sort_name(sort* type, unsigned depth) {
     if (!type)
         throw std::runtime_error("unresolved datatype field sort");
@@ -42,6 +54,12 @@ void snapshot_writer::sort_name(sort* type, unsigned depth) {
         throw std::length_error("solver snapshot sort exceeds nesting limit");
     if (sort_variable(type))
         return;
+    if (const auto width = word_width(type)) {
+        text("{\"word\":");
+        number(width);
+        text("}");
+        return;
+    }
 
     const auto& sort = type->get_name();
     const unsigned count = type->get_num_parameters();

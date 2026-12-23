@@ -4,6 +4,8 @@ use serde_json::Value;
 
 #[path = "arithmetic_evidence/rewrites.rs"]
 mod rewrites;
+#[path = "arithmetic_evidence/words.rs"]
+mod words;
 
 // The native bridge accepts only one query per process. Use the libtest
 // binary as a scratch worker to preserve the same one-shot contract.
