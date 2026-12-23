@@ -1,0 +1,6 @@
+spec squares(x: Real, y: Real) {
+    show 1/2 * x * x + 1/4 * y * y >= 0.0
+}
+proof squares {
+    close
+}

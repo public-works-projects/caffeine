@@ -208,8 +208,19 @@ proof t {
 
 
 if __name__ == "__main__":
+    squares, = inspect(example("real_square"))["cases"]
+    assert squares["solver_result"]["answer"] == "unsat"
+    assert squares["arithmetic_origin"]["kind"] == "source"
+    check_copies(squares)
+    repeating, = inspect(example("real_square").replace("1/4", "1/3"))["cases"]
+    folded = repeating["snapshots"][1]["ordered"]
+    assert "1/3" in folded
+    reopened, = inspect(folded)["cases"]
+    assert "1.0 / 3.0" in reopened["snapshots"][0]["ordered"]
+    assert any("changes the Parsed term shape" in w for w in reopened["warnings"])
     cut, = inspect(example("mixed_cut"))["cases"]
     assert cut["solver_result"]["answer"] == "unsat"
+    assert cut["arithmetic_origin"]["kind"] == "source"
     check_copies(cut)
     mixed, = inspect(example("mixed"))["cases"]
     assert mixed["solver_result"]["answer"] == "unsat"
@@ -245,6 +256,7 @@ if __name__ == "__main__":
         "real": {"Direct": positive},
         "mixed": {"Direct": mixed},
         "mixed_cut": {"Direct": cut},
+        "real_square": {"Direct": squares},
         "derived_bound": {"Direct": watched},
         "euclidean": division_examples("euclidean"),
         "signed_divisor": {"Direct": signed},
@@ -252,4 +264,4 @@ if __name__ == "__main__":
     })
     division_names_and_zero()
     generated_symbols()
-    print("Copy checks passed for twenty-one example queries and a weakened bound, five division controls and two generated-symbol cases")
+    print("Copy checks passed for twenty-two example queries and a weakened bound, five division controls and two generated-symbol cases")

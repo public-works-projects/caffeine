@@ -179,6 +179,11 @@ fn main() {
         real_bounds();
         mixed_bounds();
         mixed_split();
+        replay(
+            include_str!("../../examples/real_square.open.caf"),
+            include_str!("../../examples/real_square.caf"),
+            1,
+        );
         limited();
         twice();
         assert!(caffeine_z3::solve("; caffeine-close\n(invalid").is_err());
@@ -227,6 +232,8 @@ fn mixed_split() {
     let proof = include_str!("../../examples/mixed_cut.caf");
     let reply: Value = serde_json::from_str(&caffeine_worker::suggest_source(source)).unwrap();
     let page = &reply["cases"][0];
+    assert_eq!(reply["proposal"], proof);
+    assert_eq!(page["arithmetic_origin"]["kind"], "source");
     assert_eq!(page["solver_result"]["answer"], "unsat");
     assert_eq!(reply["checked"], false);
     let events = page["typed_events"].as_array().unwrap();

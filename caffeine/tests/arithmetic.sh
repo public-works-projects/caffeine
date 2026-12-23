@@ -178,3 +178,11 @@ expect_text "$scratch/stdout" 'checked adjustment '
 sed 's/right 1 @guard/right 2 @guard/' examples/mixed_cut.caf >"$scratch/bad-split.caf"
 expect_rejection env -i PATH='' "$standalone" check --independent "$scratch/bad-split.caf"
 expect_text "$scratch/stderr" 'right split arm'
+
+for name in mixed_cut real_square; do
+    expect_success "$caffeine_bin" prove "$examples/$name.open.caf"
+    cmp "$scratch/stdout" "examples/$name.caf"
+    expect_success env -i PATH='' "$standalone" check --independent "examples/$name.caf"
+done
+sed 's/1\/4 working2/1\/2 working2/' examples/real_square.caf >"$scratch/bad-square.caf"
+expect_rejection env -i PATH='' "$standalone" check --independent "$scratch/bad-square.caf"

@@ -91,11 +91,12 @@ fn polynomial(goal: &Obligation, expr: &Expr, depth: usize) -> Option<Fraction> 
 
 impl Row {
     pub(super) fn read(goal: &Obligation, fact: &Expr, negate: bool) -> Option<Self> {
+        let (fact, negate) = match fact {
+            Expr::Imp(body, bottom) if **bottom == Expr::False => (body.as_ref(), !negate),
+            _ => (fact, negate),
+        };
         let (left, right, relation) = match fact {
             Expr::Eq(a, b) if !negate => (a.as_ref(), b.as_ref(), Equal),
-            Expr::Imp(body, bottom) if **bottom == Expr::False && !negate => {
-                return Self::read(goal, body, true);
-            }
             Expr::App(head, args) => {
                 let [a, b] = args.as_slice() else {
                     return None;

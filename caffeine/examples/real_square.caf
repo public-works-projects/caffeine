@@ -1,0 +1,9 @@
+spec squares(x: Real, y: Real) {
+    show 1/2 * x * x + 1/4 * y * y >= 0.0
+}
+proof squares {
+    arith working1: x * x >= 0.0 by square (x)
+    arith working2: y * y >= 0.0 by square (y)
+    arith working3: false by lin 1 @goal, 1/2 working1, 1/4 working2
+    close
+}

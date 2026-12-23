@@ -86,3 +86,11 @@ fn solver_verdict_cannot_supply_missing_sign_or_equality() {
         assert!(response["proposal"].is_null(), "{spec}\n{response}");
     }
 }
+
+#[test]
+fn negated_strict_square_goal_replays_at_the_correct_polarity() {
+    let proof = proposal("spec claim(x: Real) { show not (x * x < 0.0) }");
+    assert!(proof.contains("by square (x)"), "{proof}");
+    let bad = discover("spec claim(x: Real) { show not (x * x <= 0.0) }", "unsat");
+    assert!(bad["proposal"].is_null());
+}
