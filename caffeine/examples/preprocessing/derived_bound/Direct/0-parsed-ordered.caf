@@ -1,0 +1,13 @@
+constant flag: Bool
+constant x: Int
+constant y: Int
+constant z: Int
+
+spec {
+    x + -1 * (2 * y) >= 2
+    y >= 3 * z + 2
+    x + -1 * (6 * z) >= 6 or flag
+    not false
+
+    show false
+}

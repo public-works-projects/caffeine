@@ -4,7 +4,7 @@ use super::{
     BTreeSet, Decl, DeclKind, Query, Scheme, Write, declaration_origin, sort_smt, sort_source,
     symbol,
 };
-use crate::session::encode::SortNames;
+use crate::session::encode::{SortNames, term_symbol};
 use caffeine_kernel::{
     components,
     syntax::{Applied, Constructor},
@@ -195,7 +195,7 @@ fn validate_nesting(members: &[&Family<'_>]) -> Result<(), String> {
 }
 
 fn constructor_smt(ctor: &Constructor, names: &SortNames) -> String {
-    let name = symbol(&ctor.name);
+    let name = term_symbol(&ctor.name);
     let mut result = format!("({name}");
     for (index, sort) in ctor.fields.iter().enumerate() {
         write!(

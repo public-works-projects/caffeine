@@ -11,7 +11,7 @@
         src = pkgs.lib.cleanSource ./.;
         cargoLock.lockFile = ./Cargo.lock;
         cargoBuildFlags = [ "-p" "caffeine-front" ];
-        cargoTestFlags = [ "-p" "caffeine-front" "-p" "caffeine-kernel" "-p" "caffeine-evidence" "-p" "caffeine-discovery" ];
+        cargoTestFlags = [ "-p" "caffeine-rational" "-p" "caffeine-front" "-p" "caffeine-kernel" "-p" "caffeine-evidence" "-p" "caffeine-discovery" ];
         meta.mainProgram = "caffeine";
       };
     in {
@@ -50,6 +50,7 @@
           if grep -Ev "(does not depend on any axioms|depends on axioms: \[propext\])$" "$out/audit"; then
             exit 1
           fi
+          bash check-real.sh
         '';
       };
       apps.${system}.default = {

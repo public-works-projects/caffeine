@@ -200,3 +200,71 @@ fn missing_or_out_of_range_conclusions_leave_the_raw_inference_available() {
     );
     assert_eq!(typed_events(&events).len(), events.len());
 }
+
+#[test]
+fn arithmetic_fields_preserve_the_tree_but_order_numeric_sums() {
+    let x = json!(["app", "x", 49167, "Int", []]);
+    let y = json!(["app", "y", 49167, "Int", []]);
+    let one = json!(["app", "1", 512, "Int", []]);
+    let sum = json!(["app", "+", 518, "Int", [y, x, x, one]]);
+    let less = json!(["app", "<=", 514, "Bool", [sum, one]]);
+    let mut data = inference();
+    data["terms"] = json!([less, one, sum, x]);
+    data["rows"] =
+        json!([{"atom":0,"negated":true,"coefficient":"2"},{"lhs":2,"rhs":1,"coefficient":"-2"}]);
+    data["conclusion"]["atom"] = json!(0);
+    let raw = event("arithmetic", data.clone());
+    let events = typed_events(&[raw]);
+    let fields = &events[0]["data"];
+    assert_eq!(fields["terms"], data["terms"]);
+    assert_eq!(fields["conclusion"]["text"], "((x + x + y + 1) <= 1)");
+    assert_eq!(fields["rows"][0]["text"], "not ((x + x + y + 1) <= 1)");
+    assert_eq!(fields["rows"][1]["text"], "(x + x + y + 1) = 1");
+    assert_eq!(fields["rows"][1]["coefficient"], "-2");
+}
+
+#[test]
+fn never_offer_abbreviated_or_malformed_text_as_a_whole_row() {
+    let mut data = inference();
+    data["conclusion"]["atom"] = json!(9);
+    let long = vec![json!(["app", "x", 49167, "Int", []]); 7];
+    data["terms"][0][4][0] = json!(["app", "+", 518, "Int", long]);
+    let events = typed_events(&[event("arithmetic", data)]);
+    let fields = &events[0]["data"];
+    assert!(fields["conclusion"]["text"].is_null());
+    assert!(fields["rows"][0]["text"].is_null());
+    assert_eq!(fields["terms"][0][4][0][4].as_array().unwrap().len(), 7);
+}
+
+#[test]
+fn sum_order_uses_the_arguments_of_an_opaque_factor() {
+    let product = |coefficient: &str, operand: &str| {
+        json!([
+            "app",
+            "*",
+            521,
+            "Int",
+            [
+                [
+                    "app",
+                    "f",
+                    49167,
+                    "Int",
+                    [["app", operand, 49167, "Int", []]]
+                ],
+                ["app", coefficient, 512, "Int", []]
+            ]
+        ])
+    };
+    let x = product("3", "x");
+    let y = product("2", "y");
+    let sum = |a: &Value, b: &Value| json!(["app", "+", 518, "Int", [a, b]]);
+    let raw = event(
+        "arithmetic",
+        json!({"kind":"rewrite","terms":[sum(&y,&x),sum(&x,&y)]}),
+    );
+    let entries = typed_events(&[raw]);
+    let data = &entries[0]["data"];
+    assert_eq!(data["before_text"], "((3 * f(x)) + (2 * f(y)))");
+    assert_eq!(data["before_text"], data["after_text"]);
+}

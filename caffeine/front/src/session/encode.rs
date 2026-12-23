@@ -8,6 +8,29 @@ use caffeine_kernel::syntax::{Expr, Param};
 pub(super) use sorts::{Ranks, Scheme, SortNames, SortView, sort_smt, sort_source};
 use std::collections::{BTreeMap, BTreeSet};
 
+// [BarrettEtAlSMTLIB27] Barrett, Fontaine and Tinelli, The SMT-LIB
+// Standard 2.7 (2026), §3.1. Quoting preserves symbol identity. Use SMT
+// term names outside the source identifier grammar. Sorts and QIDs are separate.
+fn native_term(name: &str) -> &str {
+    match name {
+        "div" => "$caffeine.user.div",
+        "mod" => "$caffeine.user.mod",
+        _ => name,
+    }
+}
+
+pub(super) fn source_term(name: &str) -> &str {
+    match name {
+        "$caffeine.user.div" => "div",
+        "$caffeine.user.mod" => "mod",
+        _ => name,
+    }
+}
+
+pub(super) fn term_symbol(name: &str) -> String {
+    symbol(native_term(name))
+}
+
 pub(super) fn symbol(s: &str) -> String {
     if let Some(op) = view::int_operator(s) {
         return op.into();
@@ -160,18 +183,19 @@ impl Formula<'_> {
         // solving so copying the capture never shadows those declarations.
         while self.reserved.contains(&fresh)
             || source_sorts.values().any(|name| name == &fresh)
-            || self.order.contains(&fresh)
+            || self.order.iter().any(|name| name == native_term(&fresh))
             || (fresh != param.name && free(body, &fresh))
         {
             fresh.push('_');
         }
-        if fresh != *name {
-            self.aliases.push(format!("binder {name} → {fresh}"));
+        let native = native_term(&fresh);
+        if native != name {
+            self.aliases.push(format!("binder {name} → {native}"));
         }
         if let Some(src) = source {
             triggers.insert(src.name.clone(), fresh.clone());
         }
-        self.order.push(fresh.clone());
+        self.order.push(native.into());
         fresh
     }
 

@@ -1,4 +1,4 @@
-use super::super::{Quant, declarations::integer, name};
+use super::super::{Quant, declarations::integer, division, name};
 use super::{Binder, Expr, Head, Id, new_head, tokens::Tokens};
 
 impl Tokens<'_> {
@@ -46,10 +46,12 @@ impl Tokens<'_> {
                 values.push(self.expression(scope, right_power)?);
             }
         }
-        Ok(Expr::app(
-            if token == "implies" { "=>" } else { token },
-            values,
-        ))
+        let head = if token == "implies" {
+            "=>"
+        } else {
+            division::head(token).unwrap_or(token)
+        };
+        Ok(Expr::app(head, values))
     }
 
     fn prefix(&mut self, scope: &[Binder]) -> Result<Expr, String> {
@@ -168,7 +170,7 @@ fn operator(token: &str) -> Option<(&str, u8)> {
         "and" => 4,
         "=" | "!=" | "<" | "<=" | ">" | ">=" => 6,
         "+" => 7,
-        "*" => 8,
+        "*" | "div" | "mod" => 8,
         _ => return None,
     };
     Some((token, power))

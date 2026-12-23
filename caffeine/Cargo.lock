@@ -61,6 +61,16 @@ name = "caffeine-ordered"
 version = "0.1.0"
 
 [[package]]
+name = "caffeine-rational"
+version = "0.1.0"
+dependencies = [
+ "caffeine-limbs",
+ "num-bigint",
+ "num-integer",
+ "num-traits",
+]
+
+[[package]]
 name = "caffeine-worker"
 version = "0.1.0"
 dependencies = [

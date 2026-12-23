@@ -1,0 +1,27 @@
+spec recompose(n: Int) {
+    show n = (n div -5) * -5 + (n mod -5)
+}
+proof recompose {
+    close
+}
+
+spec signedPair {
+    show -17 div -5 = 4 and -17 mod -5 = 3
+}
+proof signedPair {
+    close
+}
+
+spec range(n: Int) {
+    show 0 <= n mod -5 and n mod -5 < 5
+}
+proof range {
+    close
+}
+
+spec sumBound(x: Int, y: Int) {
+    show x mod 5 + y mod 3 <= 6
+}
+proof sumBound {
+    close
+}

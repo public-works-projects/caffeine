@@ -137,6 +137,8 @@ pub(super) fn operator(name: &str) -> Option<&'static str> {
     Some(match name {
         "$int.add" => "+",
         "$int.mul" => "*",
+        "$int.div" => "div",
+        "$int.mod" => "mod",
         "$int.le" => "<=",
         "$int.lt" => "<",
         "$int.ge" => ">=",
@@ -226,7 +228,7 @@ fn application(
             ([a, b], [x, y]) if x == "Int" && y == "Int" => (a, b),
             _ => return None,
         };
-        let sort = if matches!(op, "+" | "*") {
+        let sort = if matches!(op, "+" | "*" | "div" | "mod") {
             "Int"
         } else {
             "Bool"

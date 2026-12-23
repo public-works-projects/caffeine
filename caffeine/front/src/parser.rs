@@ -54,13 +54,19 @@ pub struct Document {
     pub snapshot: Option<String>,
     /// Number of internal scalar ranks added to the source declaration sequence.
     pub synthetic_decls: usize,
+    builtin_sorts: BTreeSet<usize>,
 }
 
 impl Document {
-    /// True at the starting UTF-8 byte of a comparison header, outcome
-    /// or ordered default. The same word elsewhere can be an ordinary name.
+    /// True at the starting UTF-8 byte of a comparison header, outcome,
+    /// ordered default or infix div/mod. The same word elsewhere can be an ordinary name.
     pub fn contextual_keyword(&self, start: usize) -> bool {
         self.contextual.contains(&start)
+    }
+
+    /// True at the starting UTF-8 byte of `Bool` or `Int` used as a sort.
+    pub fn builtin_sort(&self, start: usize) -> bool {
+        self.builtin_sorts.contains(&start)
     }
 
     pub(crate) fn point_at(&self, offset: usize) -> Option<SourcePoint> {

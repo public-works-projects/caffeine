@@ -100,6 +100,51 @@ def guided():
     }
 
 
+def euclidean():
+    # Before any suggestions a multi-spec run may stop at the first open proof.
+    pages = {}
+    for text in example("euclidean").strip().split("\n\n"):
+        label = text.split()[1].split("(")[0]
+        page, = inspect(text)["cases"]
+        assert page["solver_result"]["answer"] == "unsat", page
+        assert not page["checked"] and "(mod " in page["smt"]
+        check_copies(page)
+        pages[label] = page
+    assert set(pages) == {"recompose", "signedPair", "range", "sumBound"}
+    assert "(div n -5)" in pages["recompose"]["smt"]
+    assert "(div -17 -5)" in pages["signedPair"]["smt"]
+    return pages
+
+
+def division_names_and_zero():
+    declarations = "function div(Int, Int) -> Int\nfunction mod(Int, Int) -> Int\n"
+    controls = [
+        (declarations, "(n: Int) { div(n, 2) = n div 2 or mod(n, 2) = n mod 2 }"),
+        ("", "(div: Int, mod: Int) { div mod mod = 2 }"),
+        # Both the proposed values and alternatives must be possible at zero.
+        ("", " { 7 mod 0 = 0 or 7 div 0 = 7 }"),
+        ("", " { 7 mod 0 != 0 or 7 div 0 != 7 }"),
+    ]
+    for prefix, body in controls:
+        reply = inspect(f"{prefix}spec test{body}\nproof test {{ close }}")
+        page, = reply["cases"]
+        assert page["solver_result"]["answer"] == "sat", page
+        assert not reply["proposal"] and not reply["checked"]
+        check_copies(page)
+        if prefix:
+            parsed = page["snapshots"][0]["ordered"]
+            for op in ["div", "mod"]:
+                assert f"($caffeine.user.{op} n 2)" in page["smt"]
+                assert f"{op}(n, 2) = n {op} 2" in parsed
+    bound, = inspect("""spec test {
+    native: forall div: Int. div mod 3 = div div 2
+    show false
+}
+proof test { close }""")["cases"]
+    assert "spec native(div: Int)" in bound["snapshots"][0]["ordered"]
+    check_copies(bound)
+
+
 def preprocessing_examples(runs):
     root = EXAMPLES / "preprocessing"
     expected = {}
@@ -159,6 +204,13 @@ proof t {
 
 
 if __name__ == "__main__":
-    preprocessing_examples(guided())
+    signed, = inspect(example("signed_divisor"))["cases"]
+    assert signed["solver_result"]["answer"] == "unsat"
+    check_copies(signed)
+    watched, = inspect(example("derived_bound"))["cases"]
+    assert watched["solver_result"]["answer"] == "sat"
+    check_copies(watched)
+    preprocessing_examples({**guided(), "derived_bound": {"Direct":watched}, "euclidean": euclidean(), "signed_divisor": {"Direct": signed}})
+    division_names_and_zero()
     generated_symbols()
-    print("Copy checks passed for ten example queries and two generated-symbol cases")
+    print("Copy checks passed for sixteen example queries, five division controls and two generated-symbol cases")

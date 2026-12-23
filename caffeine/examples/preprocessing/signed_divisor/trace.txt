@@ -1,0 +1,51 @@
+negativeBound / Direct
+Open
+[Submitted proof]
+The goal remains open. `close` does not infer integer bounds or calculate sums and products. If the proof needs integer arithmetic, supply it with `arith` lines before `close`.
+Z3 thinks the goal follows
+[Parsed]
+constant d: Int
+constant n: Int
+
+spec {
+    d < 0
+    not n mod d < -1 * d
+
+    show false
+}
+
+[Ordered facts]
+Fact 1 · Premise neg
+Fact 2 · Negated goal
+[Asserted]
+constant d: Int
+constant n: Int
+
+spec {
+    not d >= 0
+    d + n mod d >= 0
+
+    show false
+}
+
+[Ordered facts]
+Fact 1 is new or changed since Parsed
+Fact 2 is new or changed since Parsed
+Parsed fact 1 no longer appears unchanged
+Parsed fact 2 no longer appears unchanged
+[Returned]
+constant d: Int
+constant n: Int
+
+spec {
+    not d >= 0
+    d + n mod d >= 0
+
+    show false
+}
+
+[Ordered facts]
+All facts unchanged since Asserted
+[Observations]
+Integer rewrite · (d < 0) → not((d >= 0))
+Linear conflict · 1 × ((((n mod d) + d) <= -1)), 1 × ((((n mod d) + d) >= 0))

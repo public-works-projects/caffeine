@@ -22,6 +22,16 @@ use crate::{GroundAssignment, Names, Result};
 
 const USE_NODES: usize = 500_000;
 
+// Branch guards and anonymous facts participate in ground checking but
+// have no authored label. Reject direct AST references before a use or
+// arithmetic step can give them a second, public name.
+fn explicit_reference(name: &str, pos: Pos) -> Result<()> {
+    if name.starts_with("$guard.") || name.starts_with("$fact.") {
+        return Err(pos.error("an internal fact cannot be named in a proof step"));
+    }
+    Ok(())
+}
+
 pub(super) enum Outcome {
     Checked(Names),
     Open(Open),
@@ -166,6 +176,7 @@ impl Context<'_> {
         used: &mut Names,
         budget: &mut usize,
     ) -> std::result::Result<PreparedUse, UseError> {
+        explicit_reference(&item.name, item.pos)?;
         let call = if item.name.contains(['[', ']', ',']) {
             Applied::parse(&item.name)
                 .ok_or_else(|| item.pos.error("invalid sort arguments on use"))?

@@ -3,7 +3,7 @@ use super::{BigInt, Polynomial, Sign, Weights};
 use crate::session::arithmetic::polynomial::{Monomial, gcd};
 use std::collections::{BTreeMap, BTreeSet};
 
-const MAX_ROWS: usize = 100;
+pub(super) const MAX_ROWS: usize = 100;
 const MAX_PAIRS: usize = 256;
 
 #[derive(Clone)]

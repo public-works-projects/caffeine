@@ -1,4 +1,4 @@
-use super::{DeclKind, Expr, Obligation, Param, Prepared, Query, binders, patterns};
+use super::{DeclKind, Expr, Obligation, Origin, Param, Prepared, Query, binders, patterns};
 use crate::parser::Document;
 use caffeine_kernel::syntax::Pos;
 
@@ -82,7 +82,7 @@ impl Query {
         Ok(())
     }
 
-    pub(super) fn instances(&mut self, goal: &Obligation) -> Result<(), String> {
+    pub(super) fn instances(&mut self, doc: &Document, goal: &Obligation) -> Result<(), String> {
         let calls = std::mem::take(&mut self.plan.calls);
         for call in &calls {
             let kind = if self.plan.numeric {
@@ -102,9 +102,13 @@ impl Query {
         }
         self.plan.calls = calls;
         for (pos, name, facts) in &goal.instances {
+            let span = doc.use_span(*pos);
             for fact in facts {
                 self.assert(
-                    format!("use {name} at line {}", pos.line),
+                    Origin {
+                        label: format!("use {name} at line {}", pos.line),
+                        span: span.clone(),
+                    },
                     "",
                     &[],
                     &Prepared::default(),

@@ -6,7 +6,7 @@
 use caffeine_kernel::syntax::Pos;
 use std::{collections::BTreeMap, ops::Range};
 
-use super::{Parser, offers::SearchHistory};
+use super::{Parser, Token, offers::SearchHistory};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct SourcePoint {
@@ -30,7 +30,10 @@ pub(super) struct SourceIndex {
     proofs: Vec<(String, ScopeSpans)>,
     by_name: BTreeMap<String, usize>,
     premises: BTreeMap<String, BTreeMap<String, Range<usize>>>,
+    goals: BTreeMap<String, Range<usize>>,
+    parameters: BTreeMap<String, Vec<Range<usize>>>,
     uses: BTreeMap<usize, UseSite>,
+    use_positions: BTreeMap<(usize, usize), usize>,
     continuation_bytes: Vec<usize>,
 }
 
@@ -38,12 +41,14 @@ pub(super) struct SourceIndex {
 struct UseSite {
     head: String,
     args: Vec<Range<usize>>,
+    witnesses: Vec<Range<usize>>,
 }
 
 #[derive(Debug, Default)]
 pub(super) struct ScopeSpans {
     pub range: Range<usize>,
     pub header: Option<Range<usize>>,
+    pub fields: Vec<Range<usize>>,
     pub case: Option<String>,
     pub search: SearchHistory,
     pub lines: Vec<Range<usize>>,
@@ -90,23 +95,56 @@ impl SourceIndex {
             .or_insert(span);
     }
 
-    pub fn remove_premise(&mut self, theorem: &str, label: &str) {
-        if let Some(premises) = self.premises.get_mut(theorem) {
-            premises.remove(label);
+    pub fn promote_goal(&mut self, theorem: &str, label: &str) {
+        if let Some(span) = self.premises.get_mut(theorem).and_then(|p| p.remove(label)) {
+            self.add_goal(theorem, span);
         }
+    }
+
+    pub fn add_goal(&mut self, theorem: &str, span: Range<usize>) {
+        self.goals.insert(theorem.to_owned(), span);
     }
 
     pub fn premise(&self, theorem: &str, label: &str) -> Option<Range<usize>> {
         self.premises.get(theorem)?.get(label).cloned()
     }
 
-    pub fn add_use(&mut self, start: usize, head: String, args: Vec<Range<usize>>) {
-        self.uses.insert(start, UseSite { head, args });
+    pub fn add_parameter(&mut self, spec: &str, name: Range<usize>) {
+        self.parameters.entry(spec.into()).or_default().push(name);
+    }
+
+    pub fn add_use(
+        &mut self,
+        start: usize,
+        head: String,
+        args: Vec<Range<usize>>,
+        witnesses: Vec<Range<usize>>,
+    ) {
+        self.uses.insert(
+            start,
+            UseSite {
+                head,
+                args,
+                witnesses,
+            },
+        );
     }
 
     pub fn use_site(&self, start: usize) -> Option<(&str, &[Range<usize>])> {
         let site = self.uses.get(&start)?;
         Some((&site.head, &site.args))
+    }
+
+    pub fn index_uses(&mut self, tokens: &[Token<'_>]) {
+        if self.uses.is_empty() {
+            return;
+        }
+        for token in tokens {
+            if self.uses.contains_key(&token.start) {
+                self.use_positions
+                    .insert((token.pos.line, token.pos.column), token.start);
+            }
+        }
     }
 
     pub fn scope(&self, theorem: &str, path: &[usize]) -> Option<&ScopeSpans> {
@@ -192,5 +230,68 @@ impl ScopeSpans {
             .find(|span| span.contains(&offset))
             .cloned()
             .unwrap_or(offset..offset)
+    }
+}
+
+impl super::Document {
+    pub(crate) fn goal_span(&self, theorem: &str) -> Option<Range<usize>> {
+        self.source_index.goals.get(theorem).cloned()
+    }
+
+    pub(crate) fn checkpoint_span(
+        &self,
+        theorem: &str,
+        case: Option<&str>,
+        check: usize,
+    ) -> Option<Range<usize>> {
+        self.slots
+            .iter()
+            .find(|slot| {
+                slot.theorem == theorem && slot.case.as_deref() == case && slot.check == Some(check)
+            })
+            .map(|slot| slot.body_start..slot.body_end)
+    }
+
+    pub(crate) fn use_span(&self, pos: Pos) -> Option<Range<usize>> {
+        let start = *self
+            .source_index
+            .use_positions
+            .get(&(pos.line, pos.column))?;
+        // A use of a defined function elaborates to its equation name.
+        // The exact authored use token identifies either spelling.
+        self.use_site(start)?;
+        let span = self.point_at(start)?.span;
+        (span.start == start && !span.is_empty()).then_some(span)
+    }
+
+    /// Only the kernel decides which names are visible. Associate its locals
+    /// with the authored binders on this path, including successful use lines.
+    pub(crate) fn binding_spans<'s>(
+        &self,
+        source: &'s str,
+        point: &SourcePoint,
+        uses: impl Iterator<Item = usize>,
+    ) -> BTreeMap<&'s str, Range<usize>> {
+        let index = &self.source_index;
+        let mut spans = BTreeMap::new();
+        let mut collect = |names: &[Range<usize>]| {
+            for name in names {
+                spans.insert(&source[name.clone()], name.clone());
+            }
+        };
+        if let Some(names) = index.parameters.get(&point.theorem) {
+            collect(names);
+        }
+        for depth in 1..=point.path.len() {
+            if let Some(arm) = index.scope(&point.theorem, &point.path[..depth]) {
+                collect(&arm.fields);
+            }
+        }
+        for start in uses {
+            if let Some(site) = index.uses.get(&start) {
+                collect(&site.witnesses);
+            }
+        }
+        spans
     }
 }

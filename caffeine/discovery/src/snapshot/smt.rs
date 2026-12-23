@@ -1,12 +1,22 @@
 use super::{
     Binder, Expr, Head, Id, Quant,
     declarations::{Signature, integer, logical_rank},
-    original_symbol,
+    division, original_symbol, original_term_symbol,
     parse::Read,
 };
 use caffeine_evidence::LIMIT;
 
 pub(super) fn script(Read { signature, facts }: Read) -> Result<String, String> {
+    for (head, rank) in &signature.ranks {
+        if !rank.inputs.is_empty()
+            && rank.inputs.iter().all(|sort| sort == "Int")
+            && division::head(&original_term_symbol(head)?).is_some()
+        {
+            return Err(format!(
+                "snapshot function '{head}' collides with a native integer rank"
+            ));
+        }
+    }
     let mut script = String::new();
     for sort in signature.opaque_sorts() {
         line(
@@ -21,7 +31,7 @@ pub(super) fn script(Read { signature, facts }: Read) -> Result<String, String> 
             .iter()
             .map(|s| sort_name(s))
             .collect::<Result<Vec<_>, _>>()?;
-        let symbol = source_name(name)?;
+        let symbol = term_name(name)?;
         let output = sort_name(&rank.output)?;
         line(
             &mut script,
@@ -56,6 +66,10 @@ pub(super) fn source_name(name: &str) -> Result<String, String> {
     symbol(&original_symbol(name)?)
 }
 
+pub(super) fn term_name(name: &str) -> Result<String, String> {
+    symbol(&original_term_symbol(name)?)
+}
+
 fn symbol(name: &str) -> Result<String, String> {
     if name.is_empty() || name.contains(['|', '\\']) || name.chars().any(char::is_control) {
         return Err(format!(
@@ -86,7 +100,7 @@ fn term(expr: &Expr, signature: &Signature, scope: &[Binder]) -> Result<(String,
                 .rev()
                 .nth(*index)
                 .ok_or("unbound snapshot variable")?;
-            Ok((source_name(&binding.name)?, binding.sort.clone()))
+            Ok((term_name(&binding.name)?, binding.sort.clone()))
         }
         Expr::Quant(quant) => Ok((quantifier(quant, signature, scope)?, "Bool".into())),
         Expr::App(head, args) => application(head, args, signature, scope),
@@ -118,11 +132,24 @@ fn application(
             return Err(format!("ill-sorted snapshot application '{head}'"));
         }
         let symbol = match signature.tester(head) {
-            Some(ctor) => format!("(_ is {})", source_name(ctor)?),
-            None => source_name(head)?,
+            Some(ctor) => format!("(_ is {})", term_name(ctor)?),
+            None => term_name(head)?,
         };
         (symbol, rank.output.clone())
+    } else if let Some(operator) = division::operator(head) {
+        for binder in scope {
+            if original_term_symbol(&binder.name)? == operator {
+                return Err(format!(
+                    "native snapshot operator '{operator}' is hidden by a binder"
+                ));
+            }
+        }
+        logical_rank(operator, &inputs, "Int")?;
+        (operator.into(), "Int".into())
     } else {
+        if division::head(head).is_some() {
+            return Err(format!("undeclared snapshot symbol '{head}'"));
+        }
         let sort = match head {
             "ite" => inputs
                 .get(1)
@@ -164,7 +191,7 @@ fn quantifier(quant: &Quant, signature: &Signature, parents: &[Binder]) -> Resul
         }
         binders.push(format!(
             "({} {})",
-            source_name(&binding.name)?,
+            term_name(&binding.name)?,
             sort_name(&binding.sort)?
         ));
         scope.push(binding.clone());

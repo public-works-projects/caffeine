@@ -73,11 +73,42 @@ origin = case["arithmetic_origin"]
 assert origin["kind"] == "solver"
 [cut] = [e["data"] for e in case["typed_events"] if e["index"] == origin["event"]]
 assert cut["kind"] == "integer_cut"
+assert cut["conclusion"]["text"] == "((x + y) <= 0)"
+raw = json.loads(case["events"][origin["event"]].split(" ", 1)[1])
+assert raw["terms"] == cut["terms"]
+assert [x[1] for x in raw["terms"][raw["conclusion"]["atom"]][4][0][4]] == ["y", "x"]
+source = open("examples/integer_cut.open.caf","rb").read()
+def reveal(row):
+    span = case["origin_spans"][row["assertion"]]
+    return source[span["start"]:span["end"]].decode()
+assert [reveal(row) for row in cut["rows"]] == ["a: 2*x + y = 1","b: x + 2*y = 1"]
+assert all(row["binding"] == "equality_side" for row in cut["rows"])
+rewrite, _, conflict = [e["data"] for e in case["typed_events"]]
+assert reveal(rewrite) == "c: 4*x + 2*y >= 2"
+assert "4 * x" in rewrite["before_text"] and "2 * x" in rewrite["after_text"]
+assert conflict["rows"][-1]["text"] == cut["conclusion"]["text"]
+assert "assertion" not in conflict["rows"][-1]
 assert len(cut["rows"]) == 2 and all("coefficient" not in row for row in cut["rows"])
 assert " by round " in reply["proposal"] and "false by lin " in reply["proposal"]
 PY
 expect_success "$caffeine_bin" prove examples/integer_cut.open.caf
 replay integer_cut
+
+# The watched literal produces a real derived bound in a satisfiable query.
+expect_success "$caffeine_bin" inspect examples/derived_bound.open.caf --stage json
+python3 -B - "$scratch/stdout" <<'PY'
+import json, sys
+
+reply = json.load(open(sys.argv[1]))
+[case] = reply["cases"]
+assert not reply["checked"] and not reply["proposal"]
+assert case["solver_result"]["answer"] == "sat"
+[bound] = [e["data"] for e in case["typed_events"] if e["data"]["kind"] == "derived_bound"]
+assert bound["conclusion"]["text"] == "((x + (-6 * z)) >= 6)"
+assert [r["coefficient"] for r in bound["rows"]] == ["1", "2"]
+assert [r["assertion"] for r in bound["rows"]] == [0, 1]
+assert all(r["binding"] == "normalized" and r["text"] for r in bound["rows"])
+PY
 
 # The matched fork suggests working. Every proof checks without it.
 expect_success "$caffeine_bin" prove "$examples/polynomial.open.caf"
@@ -88,3 +119,29 @@ for name in squareGap twoSquares squareStep squared; do
 done
 sed 's/show x\*y\*z >= 1/show x*y*z >= 2/' "$examples/polynomial.open.caf" >"$scratch/volume.caf"
 expect_rejection "$caffeine_bin" prove "$scratch/volume.caf"
+
+expect_success env -i PATH='' "$standalone" check --independent examples/euclidean.caf
+for name in recompose signedPair range; do
+    expect_text "$scratch/stdout" "checked $name "
+done
+# A wrong remainder invalidates the quotient certificate too.
+sed 's/quotient(-17, -5, 4, 3)/quotient(-17, -5, 4, 2)/' examples/euclidean.caf >"$scratch/wrong.caf"
+expect_rejection env -i PATH='' "$standalone" check --independent "$scratch/wrong.caf"
+expect_text "$scratch/stderr" 'quotient and remainder do not match'
+expect_success env -i PATH='' "$standalone" check --independent examples/signed_divisor.caf
+expect_text "$scratch/stdout" 'checked negativeBound '
+sed 's/neg: d < 0/neg: d <= 0/' examples/signed_divisor.caf >"$scratch/weak.caf"
+expect_rejection env -i PATH='' "$standalone" check --independent "$scratch/weak.caf"
+expect_text "$scratch/stderr" 'strict sign guard'
+
+for example in euclidean signed_divisor; do
+    expect_success "$caffeine_bin" prove "$examples/$example.open.caf"
+    cmp "$scratch/stdout" "examples/$example.caf"
+    if [[ $example == euclidean ]]; then
+        replay sumBound
+    else
+        replay negativeBound
+    fi
+done
+sed 's/y mod 3 <= 6/y mod 3 <= 5/' examples/euclidean.open.caf >"$scratch/too_strong.caf"
+expect_rejection "$caffeine_bin" prove "$scratch/too_strong.caf"

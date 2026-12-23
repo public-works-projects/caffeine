@@ -1,5 +1,6 @@
 use super::shape::{Application, binder, ground_name};
 use super::{Document, MAX_DEPTH, Obligation, Quantifier, Substitution, Value};
+use crate::session::encode::source_term;
 use crate::session::hints::{BTreeMap, BTreeSet, terms::leading_sorts};
 use caffeine_kernel::syntax::{Applied, DeclKind, Expr};
 
@@ -108,13 +109,24 @@ impl<'a> Scope<'a> {
 
     fn term(&self, tree: &Value, expected: &str, depth: usize) -> Option<String> {
         let depth = depth.checked_sub(1)?;
-        let app = Application::read(tree)?;
+        let mut app = Application::read(tree)?;
         if self.sort(app.sort)? != expected {
             return None;
+        }
+        if app.kind == 49167 {
+            if matches!(app.name, "div" | "mod") {
+                return None;
+            }
+            app.name = source_term(app.name);
         }
         match (app.kind, app.name, expected, app.args) {
             (256, "true", "Bool", []) | (257, "false", "Bool", []) => Some(app.name.into()),
             (512, name, "Int", []) if decimal(name) => Some(name.into()),
+            (523, "div", "Int", [left, right]) | (525, "mod", "Int", [left, right]) => {
+                let left = self.term(left, "Int", depth)?;
+                let right = self.term(right, "Int", depth)?;
+                Some(format!("({left} {} {right})", app.name))
+            }
             (49167, name, _, _) if Applied::parse(name)?.args.is_empty() => {
                 if let Some(sort) = self.goal.locals.get(name) {
                     return (sort == expected && app.args.is_empty()).then(|| name.into());

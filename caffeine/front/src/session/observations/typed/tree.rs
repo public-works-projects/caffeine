@@ -1,5 +1,6 @@
 // These descriptions are projections of captures, separate from proof syntax.
 // Keep exact trees in the event data even when their descriptions are abbreviated.
+use crate::session::encode::source_term;
 use serde_json::Value;
 
 const ITEMS: usize = 6;
@@ -33,6 +34,42 @@ fn symbol(value: &Value) -> Option<String> {
         });
     }
     Some(format!("#{}", value.get("int")?.as_i64()?))
+}
+
+fn term_symbol(value: &Value) -> Option<String> {
+    if let Some(name) = value.as_str() {
+        let source = source_term(name);
+        if source != name {
+            return Some(source.into());
+        }
+    }
+    symbol(value)
+}
+
+fn head(value: &Value, kind: u64) -> Option<String> {
+    match kind {
+        49167 | 45102 | 2048..=2051 => term_symbol(value),
+        _ => symbol(value),
+    }
+}
+
+fn division<'a>(
+    name: &str,
+    kind: u64,
+    ty: &Value,
+    args: &'a [Value],
+) -> Option<(&'a Value, &'a Value)> {
+    let [left, right] = args else { return None };
+    let integer = |node: &Value| match node.as_array().map(Vec::as_slice) {
+        Some([tag, _, _, sort, _]) if tag == "app" => sort == "Int",
+        Some([tag, _, sort]) if tag == "var" => sort == "Int",
+        _ => false,
+    };
+    (matches!((name, kind), ("div", 523) | ("mod", 525))
+        && ty == "Int"
+        && integer(left)
+        && integer(right))
+    .then_some((left, right))
 }
 
 pub(super) fn sort(node: &Value) -> Option<String> {
@@ -81,13 +118,20 @@ pub(super) fn describe(node: &Value) -> Option<String> {
 
 fn term_at(node: &Value, depth: usize) -> Option<String> {
     match node.as_array()?.as_slice() {
-        [tag, name, kind, _, args] if tag == "app" && kind.is_u64() => {
-            let name = symbol(name)?;
-            let args = args.as_array()?;
+        [tag, name, kind, ty, args] if tag == "app" => {
+            let kind = kind.as_u64()?;
+            let name = head(name, kind)?;
+            let args = args.as_array()?.as_slice();
             if args.is_empty() {
                 Some(name)
             } else if depth == 0 {
                 Some(format!("{name}(…)"))
+            } else if let Some((left, right)) = division(&name, kind, ty, args) {
+                Some(format!(
+                    "({} {name} {})",
+                    term_at(left, depth - 1)?,
+                    term_at(right, depth - 1)?,
+                ))
             } else {
                 let args =
                     items(args.iter().map(|arg| {
@@ -111,7 +155,7 @@ fn binder(value: &Value) -> Option<String> {
     let [name, ty] = value.as_array()?.as_slice() else {
         return None;
     };
-    Some(format!("{}: {}", symbol(name)?, sort(ty)?))
+    Some(format!("{}: {}", term_symbol(name)?, sort(ty)?))
 }
 
 pub(super) struct Quantifier<'a> {
@@ -179,14 +223,19 @@ fn ranks(body: &Value) -> Option<String> {
             continue;
         }
         match node.as_array()?.as_slice() {
-            [tag, name, kind, ty, args] if tag == "app" && kind.is_u64() => {
-                let args = args.as_array()?;
-                let name = symbol(name)?;
+            [tag, name, kind, ty, args] if tag == "app" => {
+                let kind = kind.as_u64()?;
+                let args = args.as_array()?.as_slice();
+                let name = head(name, kind)?;
                 if !args.is_empty()
                     && !matches!(name.as_str(), "and" | "or" | "=>" | "not" | "ite" | "=")
                 {
-                    let domain = items(args.iter().map(result))?;
-                    let rank = format!("{name}({domain}) → {}", sort(ty)?);
+                    let rank = if division(&name, kind, ty, args).is_some() {
+                        format!("Int {name} Int → Int")
+                    } else {
+                        let domain = items(args.iter().map(result))?;
+                        format!("{name}({domain}) → {}", sort(ty)?)
+                    };
                     if !printed.contains(&rank) {
                         printed.push(rank);
                     }
@@ -216,14 +265,15 @@ pub(super) fn arithmetic_term(node: &Value) -> Option<String> {
 }
 
 fn arithmetic_at(node: &Value, depth: usize) -> Option<String> {
-    let [tag, name, kind, _, args] = node.as_array()?.as_slice() else {
+    let [tag, name, kind, ty, args] = node.as_array()?.as_slice() else {
         return term(node);
     };
     if tag != "app" {
         return None;
     }
-    let name = symbol(name)?;
-    let args = args.as_array()?;
+    let kind = kind.as_u64()?;
+    let name = head(name, kind)?;
+    let args = args.as_array()?.as_slice();
     if args.is_empty() {
         return Some(name);
     }
@@ -231,7 +281,10 @@ fn arithmetic_at(node: &Value, depth: usize) -> Option<String> {
         return Some("…".into());
     }
     let render = |node| arithmetic_at(node, depth - 1);
-    match (name.as_str(), kind.as_u64()?, args.as_slice()) {
+    if let Some((left, right)) = division(&name, kind, ty, args) {
+        return Some(format!("({} {name} {})", render(left)?, render(right)?));
+    }
+    match (name.as_str(), kind, args) {
         ("-", 520, [one]) => Some(format!("-({})", render(one)?)),
         ("=" | "<" | ">" | "<=" | ">=" | "+" | "-" | "*", 258 | 514..=519 | 521, [_, _, ..]) => {
             let mut operands = args
@@ -239,6 +292,21 @@ fn arithmetic_at(node: &Value, depth: usize) -> Option<String> {
                 .take(ITEMS)
                 .map(render)
                 .collect::<Option<Vec<_>>>()?;
+            if args.len() <= ITEMS
+                && matches!((name.as_str(), kind), ("+", 518) | ("*", 521))
+                && (ty == "Int" || ty == "Real")
+                && args.iter().all(|arg| arg.get(3) == Some(ty))
+            {
+                // Match the source polynomial printer's variable order while
+                // preserving coefficients, grouping and repeated operands.
+                let mut positions = (0..args.len()).collect::<Vec<_>>();
+                positions
+                    .sort_by_cached_key(|&i| order_key(&args[i], &operands[i], kind, depth - 1));
+                operands = positions
+                    .into_iter()
+                    .map(|i| std::mem::take(&mut operands[i]))
+                    .collect();
+            }
             if args.len() > ITEMS {
                 operands.push("…".into());
             }
@@ -246,4 +314,33 @@ fn arithmetic_at(node: &Value, depth: usize) -> Option<String> {
         }
         _ => Some(format!("{name}({})", items(args.iter().map(render))?)),
     }
+}
+
+fn order_key(node: &Value, text: &str, operation: u64, depth: usize) -> (bool, String, String) {
+    let constant = node[2] == 512;
+    let key = if operation == 518 && node[2] == 521 && node[1] == "*" {
+        node[4]
+            .as_array()
+            .filter(|args| args.len() <= ITEMS)
+            .and_then(|args| {
+                let mut factors = args
+                    .iter()
+                    .filter(|a| a[2] != 512)
+                    .map(|a| arithmetic_at(a, depth.checked_sub(1)?))
+                    .collect::<Option<Vec<_>>>()?;
+                factors.sort();
+                Some(factors.join(" * "))
+            })
+    } else {
+        None
+    };
+    (
+        if operation == 518 {
+            constant
+        } else {
+            !constant
+        },
+        key.unwrap_or_else(|| text.into()),
+        text.into(),
+    )
 }

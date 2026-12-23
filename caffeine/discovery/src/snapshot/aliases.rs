@@ -1,4 +1,4 @@
-use super::{ALIAS_PREFIX, Expr, Head, original_symbol, parse::Read};
+use super::{ALIAS_PREFIX, Expr, Head, original_symbol, original_term_symbol, parse::Read};
 use std::collections::BTreeSet;
 
 pub(super) fn report(read: Read) -> Result<Vec<String>, String> {
@@ -10,7 +10,7 @@ pub(super) fn report(read: Read) -> Result<Vec<String>, String> {
         .into_iter()
         .filter(|s| s.starts_with(ALIAS_PREFIX))
         .map(|name| {
-            let original = original_symbol(&name)?;
+            let original = original_symbol(&name).or_else(|_| original_term_symbol(&name))?;
             Ok(format!("{name} represents {original:?}"))
         })
         .collect()

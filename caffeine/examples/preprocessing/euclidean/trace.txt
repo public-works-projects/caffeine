@@ -1,0 +1,162 @@
+recompose / Direct
+Open
+[Submitted proof]
+The goal remains open. `close` does not infer integer bounds or calculate sums and products. If the proof needs integer arithmetic, supply it with `arith` lines before `close`.
+Z3 thinks the goal follows
+[Parsed]
+constant n: Int
+
+spec {
+    n != (n div -5) * -5 + n mod -5
+
+    show false
+}
+
+[Ordered facts]
+Fact 1 · Negated goal
+[Asserted]
+constant n: Int
+
+spec {
+    n + 5 * (n div -5) + -1 * (n mod -5) != 0
+
+    show false
+}
+
+[Ordered facts]
+Fact 1 is new or changed since Parsed
+Parsed fact 1 no longer appears unchanged
+[Returned]
+constant n: Int
+
+spec {
+    n + 5 * (n div -5) + -1 * (n mod -5) != 0
+
+    show false
+}
+
+[Ordered facts]
+All facts unchanged since Asserted
+signedPair / Direct
+Open
+[Preview assumes earlier edits to]
+recompose
+[Submitted proof]
+The goal remains open. `close` does not infer integer bounds or calculate sums and products. If the proof needs integer arithmetic, supply it with `arith` lines before `close`.
+Z3 thinks the goal follows
+[Parsed]
+spec {
+    not not (-17 div -5 != 4 or -17 mod -5 != 3)
+
+    show false
+}
+
+[Ordered facts]
+Fact 1 · Negated goal
+[Asserted]
+spec {
+    false
+
+    show false
+}
+
+[Ordered facts]
+Fact 1 is new or changed since Parsed
+Parsed fact 1 no longer appears unchanged
+[Returned]
+spec {
+    false
+
+    show false
+}
+
+[Ordered facts]
+All facts unchanged since Asserted
+range / Direct
+Open
+[Preview assumes earlier edits to]
+recompose
+signedPair
+[Submitted proof]
+The goal remains open. `close` does not infer integer bounds or calculate sums and products. If the proof needs integer arithmetic, supply it with `arith` lines before `close`.
+Z3 thinks the goal follows
+[Parsed]
+constant n: Int
+
+spec {
+    not not (not 0 <= n mod -5 or not n mod -5 < 5)
+
+    show false
+}
+
+[Ordered facts]
+Fact 1 · Negated goal
+[Asserted]
+constant n: Int
+
+spec {
+    not n mod -5 >= 0 or n mod -5 >= 5
+
+    show false
+}
+
+[Ordered facts]
+Fact 1 is new or changed since Parsed
+Parsed fact 1 no longer appears unchanged
+[Returned]
+spec {
+    false
+
+    show false
+}
+
+[Ordered facts]
+Fact 1 is new or changed since Asserted
+Asserted fact 1 no longer appears unchanged
+sumBound / Direct
+Open
+[Preview assumes earlier edits to]
+recompose
+signedPair
+range
+[Submitted proof]
+The goal remains open. `close` does not infer integer bounds or calculate sums and products. If the proof needs integer arithmetic, supply it with `arith` lines before `close`.
+Z3 thinks the goal follows
+[Parsed]
+constant x: Int
+constant y: Int
+
+spec {
+    not x mod 5 + y mod 3 <= 6
+
+    show false
+}
+
+[Ordered facts]
+Fact 1 · Negated goal
+[Asserted]
+constant x: Int
+constant y: Int
+
+spec {
+    not x mod 5 + y mod 3 <= 6
+
+    show false
+}
+
+[Ordered facts]
+All facts unchanged since Parsed
+[Returned]
+constant x: Int
+constant y: Int
+
+spec {
+    not x mod 5 + y mod 3 <= 6
+
+    show false
+}
+
+[Ordered facts]
+All facts unchanged since Asserted
+[Observations]
+Linear conflict · 1 × (((y mod 3) <= 2)), 1 × (((x mod 5) <= 4)), 1 × (not (((x mod 5) + (y mod 3)) <= 6))

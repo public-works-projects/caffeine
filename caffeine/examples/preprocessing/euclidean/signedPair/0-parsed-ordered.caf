@@ -1,0 +1,5 @@
+spec {
+    not not (-17 div -5 != 4 or -17 mod -5 != 3)
+
+    show false
+}

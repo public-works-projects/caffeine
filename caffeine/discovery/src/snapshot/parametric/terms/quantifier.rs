@@ -1,4 +1,4 @@
-use super::{Binder, Reader, Term, append, array, name, symbol};
+use super::{Binder, Reader, Term, append, array, name, symbol, term_symbol};
 use crate::snapshot::parametric::sorts::Sort;
 use serde_json::{Map, Value};
 use std::collections::BTreeSet;
@@ -40,7 +40,7 @@ impl<'a> Reader<'a> {
             let [head, sort] = array(value)? else {
                 return Err("expected a snapshot binder and sort".into());
             };
-            let mut label = symbol(name(head)?);
+            let mut label = term_symbol(name(head)?);
             if names.contains(&label) {
                 label.push_str(&format!("@{}", scope.len()));
             }

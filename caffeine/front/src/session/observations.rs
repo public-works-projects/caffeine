@@ -1,4 +1,5 @@
 //! Reports explain recorded events. They confer no proof authority.
+use super::encode::source_term;
 use caffeine_discovery::SExpr;
 use serde_json::{Value, json};
 
@@ -13,11 +14,20 @@ pub(super) fn roots(data: &Value) -> Option<&[Value]> {
 }
 
 fn atom<'a>(node: &SExpr<'a>) -> Option<&'a str> {
+    read_atom(node, |name| name)
+}
+
+fn term_atom<'a>(node: &SExpr<'a>) -> Option<&'a str> {
+    read_atom(node, source_term)
+}
+
+fn read_atom<'a>(node: &SExpr<'a>, resolve: impl FnOnce(&'a str) -> &'a str) -> Option<&'a str> {
     let raw = node.atom()?;
-    let text = raw
+    let name = raw
         .strip_prefix('|')
         .and_then(|s| s.strip_suffix('|'))
         .unwrap_or(raw);
+    let text = resolve(name);
     (!text.is_empty()
         && text
             .chars()
@@ -26,7 +36,7 @@ fn atom<'a>(node: &SExpr<'a>) -> Option<&'a str> {
 }
 
 fn term(node: &SExpr<'_>) -> Option<String> {
-    if let Some(name) = atom(node) {
+    if let Some(name) = term_atom(node) {
         return Some(name.to_owned());
     }
     let (symbol, args) = node.list()?.split_first()?;
@@ -37,12 +47,12 @@ fn term(node: &SExpr<'_>) -> Option<String> {
         ("not", [p]) => Some(format!("not ({p})")),
         ("ite", [c, a, b]) => Some(format!("(if {c} then {a} else {b})")),
         ("=>", [a, b]) => Some(format!("({a} implies {b})")),
-        ("=" | "<" | "<=" | ">" | ">=", [a, b]) => Some(format!("({a} {op} {b})")),
+        ("=" | "<" | "<=" | ">" | ">=" | "div" | "mod", [a, b]) => Some(format!("({a} {op} {b})")),
         ("+" | "*" | "or" | "and", [_, _, ..]) => {
             Some(format!("({})", terms.join(&format!(" {op} "))))
         }
         ("let" | "forall" | "exists" | "!" | "as" | "_", _) => None,
-        _ => Some(format!("{}({})", atom(symbol)?, terms.join(", "))),
+        _ => Some(format!("{}({})", term_atom(symbol)?, terms.join(", "))),
     }
 }
 
@@ -75,7 +85,10 @@ pub(super) fn typed_events(events: &[String]) -> Vec<Value> {
         .iter()
         .enumerate()
         .filter_map(|(index, raw)| {
-            let (kind, data) = typed_event(raw)?;
+            let (kind, mut data) = typed_event(raw)?;
+            if kind == "arithmetic" {
+                typed::display_fields(&mut data);
+            }
             Some(json!({"index": index, "kind": kind, "data": data}))
         })
         .collect()
@@ -114,12 +127,20 @@ fn describe(kind: &str, event: &SExpr<'_>) -> Option<String> {
             Some(format!(
                 "{action} · {} · {} ↦ {}",
                 atom(name)?,
-                atom(binder)?,
+                term_atom(binder)?,
                 term(value)?
             ))
         }
         ("inconsistent", [_, ..]) => Some(queue_label(kind)?.into()),
-        (_, [_, ..]) => Some(format!("{} · {}", queue_label(kind)?, term(event)?)),
+        (_, [name, args @ ..]) => {
+            let terms = args.iter().map(term).collect::<Option<Vec<_>>>()?;
+            Some(format!(
+                "{} · {}({})",
+                queue_label(kind)?,
+                atom(name)?,
+                terms.join(", ")
+            ))
+        }
         _ => None,
     }
 }

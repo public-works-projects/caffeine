@@ -1,5 +1,5 @@
 //! Inspection only. A unique normalized match identifies an equivalent query
-//! row, not a record of which premises the solver used during preprocessing.
+//! row or one side of an equality. Solver preprocessing can use other premises.
 use super::{Row, as_row, decode, terms};
 use caffeine_kernel::Obligation;
 use serde_json::{Value, json};
@@ -54,12 +54,13 @@ pub(in crate::session) fn link_assertions(
                     return None;
                 }
                 let row = decode(goal, terms, record)?;
-                Some((i, unique(&assertions, &row)?))
+                let (index, binding) = unique(&assertions, &row)?;
+                Some((i, index, binding))
             })
             .collect();
-        for (i, index) in links {
+        for (i, index, binding) in links {
             data["rows"][i]["assertion"] = json!(index);
-            data["rows"][i]["binding"] = json!("normalized");
+            data["rows"][i]["binding"] = json!(binding);
         }
     }
 }
@@ -79,13 +80,32 @@ fn parsed_row(goal: &Obligation, root: &Value) -> Option<Row> {
     as_row(goal, &terms::read(goal, root, 16)?)
 }
 
-fn unique(assertions: &[Option<Row>], row: &Row) -> Option<usize> {
+fn unique(assertions: &[Option<Row>], row: &Row) -> Option<(usize, &'static str)> {
+    let reverse = if row.equality {
+        None
+    } else {
+        row.poly.scale(&(-1).into())
+    };
     let mut matches = assertions
         .iter()
         .enumerate()
-        .filter(|(_, candidate)| candidate.as_ref() == Some(row));
-    let (index, _) = matches.next()?;
-    matches.next().is_none().then_some(index)
+        .filter_map(|(index, candidate)| {
+            let candidate = candidate.as_ref()?;
+            if candidate == row {
+                return Some((index, "normalized"));
+            }
+            // An equality can support either closed half-space. The link
+            // identifies a possible source, never an exact solver dependency.
+            if !row.equality
+                && candidate.equality
+                && (candidate.poly == row.poly || Some(&candidate.poly) == reverse.as_ref())
+            {
+                return Some((index, "equality_side"));
+            }
+            None
+        });
+    let first = matches.next()?;
+    matches.next().is_none().then_some(first)
 }
 
 #[cfg(test)]
@@ -93,6 +113,31 @@ mod tests {
     use super::*;
     use crate::parser::parse;
     use caffeine_kernel::close_cases;
+
+    #[test]
+    fn ambiguous_equality_sides_have_no_display_origin() {
+        let polynomial = super::super::Polynomial::atom("x".into());
+        let equality = Row {
+            poly: polynomial.clone(),
+            equality: true,
+        };
+        let half = Row {
+            poly: polynomial,
+            equality: false,
+        };
+        let opposite = Row {
+            poly: half.poly.scale(&(-1).into()).unwrap(),
+            equality: false,
+        };
+        let assertions = [Some(equality.clone()), Some(half.clone())];
+        assert_eq!(unique(&assertions[..1], &half), Some((0, "equality_side")));
+        assert_eq!(
+            unique(&assertions[..1], &opposite),
+            Some((0, "equality_side"))
+        );
+        assert_eq!(unique(&assertions, &half), None);
+        assert_eq!(unique(&assertions[1..], &equality), None);
+    }
 
     #[test]
     fn links_only_unique_antecedents_of_a_bound_or_cut() {

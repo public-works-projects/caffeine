@@ -6,7 +6,7 @@ use crate::core::{Kind, Term};
 pub(super) const INT: &str = "Int";
 const MAX_DEPTH: usize = 128;
 pub(super) const MAX_ATOMS: usize = 256;
-const MAX_ATOM_SIZE: usize = 2048;
+pub(super) const MAX_ATOM_SIZE: usize = 2048;
 
 pub(super) struct Normalizer<'work> {
     pub(super) work: &'work mut Budget,
@@ -55,6 +55,10 @@ impl<'work> Normalizer<'work> {
                     a.product(&b, self.work)
                 }
             }
+            // [SMTLIBInts27], Tinelli, Ints 2.7, div/mod definition and zero
+            // note. Keep applications opaque even at zero. R-ARITH-06 gives
+            // them numerical properties only under a checked nonzero guard.
+            ("div" | "mod", [n, d]) if n.sort() == INT && d.sort() == INT => self.atom(term, depth),
             (literal, []) => Ok(Polynomial::constant(self.work.number(literal)?)),
             _ => Err(invalid("invalid integer operator rank")),
         }
@@ -88,7 +92,12 @@ fn visit(depth: usize, work: &mut Budget) -> Result<()> {
     work.spend(1)
 }
 
-fn measure(term: &Term, depth: usize, available: &mut usize, work: &mut Budget) -> Result<()> {
+pub(super) fn measure(
+    term: &Term,
+    depth: usize,
+    available: &mut usize,
+    work: &mut Budget,
+) -> Result<()> {
     visit(depth, work)?;
     let symbol = match term.kind() {
         Kind::Local(name) | Kind::App(name, _) => name.len(),

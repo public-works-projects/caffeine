@@ -59,6 +59,7 @@ pub(super) fn read_file(parser: &mut Parser<'_>) -> Result<(), Error> {
         }
     }
     specs.finish(parser)?;
+    parser.document.source_index.index_uses(&parser.tokens);
     parser.document.slots.sort_by_key(|slot| slot.insert);
     Ok(())
 }
@@ -170,14 +171,18 @@ impl Parser<'_> {
         let sort_params = self.sort_binders(start.indent)?;
         self.require_continuation(start.indent)?;
         let mut params = if self.at(Kind::Symbol("(")) {
-            self.arguments(Self::param)?
+            self.arguments(|p| p.spec_parameter(&name, p.current().indent))?
         } else {
             Vec::new()
         };
         let annotations = self.annotations(start.pos, start.indent)?;
         self.require_continuation(start.indent)?;
         self.expect(Kind::Symbol("{"), "`{` before the spec statement")?;
-        self.local_constants(&mut params)?;
+        while self.at(Kind::Word("constant")) {
+            let indent = self.bump().indent;
+            params.push(self.spec_parameter(&name, indent)?);
+            self.statement_break(indent)?;
+        }
         let mut requires = self.facts(&name)?;
         let goal = self.spec_goal(&name, &mut requires)?;
         let annotations = self.spec_tail(annotations)?;
@@ -199,20 +204,31 @@ impl Parser<'_> {
         })
     }
 
+    fn spec_parameter(&mut self, spec: &str, indent: usize) -> Result<super::Param, Error> {
+        let token = self.current();
+        let param = self.param_on(indent)?;
+        self.document
+            .source_index
+            .add_parameter(spec, token.start..token.end);
+        Ok(param)
+    }
+
     fn spec_goal(
         &mut self,
         theorem: &str,
         requires: &mut Vec<(String, Expr)>,
     ) -> Result<Expr, Error> {
         if self.at(Kind::Word("show")) {
-            let indent = self.bump().indent;
-            let goal = self.expr(indent)?;
-            self.statement_break(indent)?;
+            let start = self.bump();
+            let goal = self.expr(start.indent)?;
+            self.statement_break(start.indent)?;
+            let span = start.start..self.last_end();
+            self.document.source_index.add_goal(theorem, span);
             return Ok(goal);
         }
         if requires.len() == 1 && requires[0].0 == "$fact.0" {
             let (label, goal) = requires.pop().expect("one statement");
-            self.document.source_index.remove_premise(theorem, &label);
+            self.document.source_index.promote_goal(theorem, &label);
             return Ok(goal);
         }
         Err(self.expected("one statement or `show` after the spec premises"))
