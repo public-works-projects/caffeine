@@ -1,7 +1,6 @@
 #![forbid(unsafe_code)]
 
 mod cli;
-mod studio;
 
 use caffeine_front::{diagnostic, parser, session};
 use caffeine_kernel::Report;
@@ -89,12 +88,11 @@ fn main() -> ExitCode {
     match cli::parse(&args) {
         Some(Invocation::Help) => println!("{HELP}"),
         Some(Invocation::Version) => println!("caffeine {}", env!("CARGO_PKG_VERSION")),
-        Some(Invocation::Studio(path)) => {
-            let source = path.map(read_source).transpose().map_err(|e| e.to_string());
-            if let Err(e) = source.and_then(|s| studio::serve(&s.unwrap_or_default())) {
-                eprintln!("{e}");
-                return ExitCode::FAILURE;
-            }
+        Some(Invocation::RetiredStudio) => {
+            eprintln!(
+                "The embedded `caffeine studio` command has been retired. Open your file in the standalone Caffeine Studio desktop application."
+            );
+            return ExitCode::from(2);
         }
         Some(Invocation::Run(command)) => {
             if let Err((status, message)) = run(command) {

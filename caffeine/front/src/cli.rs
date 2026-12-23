@@ -2,7 +2,6 @@ use caffeine_front::session::{Options, Stage};
 
 pub const HELP: &str = "Caffeine • discovery and independent proof checking
 
-  caffeine studio [FILE]
   caffeine check [--independent] FILE [THEOREM]
   caffeine prove FILE [THEOREM] [--induct NAME|auto] [--rlimit N]
   caffeine inspect FILE [THEOREM] [--stage STAGE [--induct NAME|auto] [--rlimit N]]
@@ -16,7 +15,7 @@ Discovery writes source to stdout and never edits your files.";
 pub enum Invocation<'a> {
     Help,
     Version,
-    Studio(Option<&'a str>),
+    RetiredStudio,
     Run(Command<'a>),
 }
 
@@ -43,9 +42,7 @@ pub fn parse(args: &[String]) -> Option<Invocation<'_>> {
     let rest = match action.as_str() {
         "-h" | "--help" => return Some(Invocation::Help),
         "-V" | "--version" => return Some(Invocation::Version),
-        "studio" if rest.len() <= 1 => {
-            return Some(Invocation::Studio(rest.first().map(String::as_str)));
-        }
+        "studio" if rest.len() <= 1 => return Some(Invocation::RetiredStudio),
         "check" if rest.first().is_some_and(|s| s == "--independent") => &rest[1..],
         "check" | "inspect" | "prove" | "explain-trust" => rest,
         _ => return None,

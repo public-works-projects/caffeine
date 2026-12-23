@@ -56,6 +56,20 @@ fn empty_and_invalid_invocations_report_usage_on_stderr() {
 }
 
 #[test]
+fn the_retired_studio_command_points_to_the_desktop_application() {
+    let absent = "/dev/null/caffeine-test.caf";
+    for args in [&["studio"][..], &["studio", absent]] {
+        let output = run(args, None);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(output.stdout.is_empty());
+        let diagnostic = String::from_utf8(output.stderr).expect("UTF-8 migration diagnostic");
+        assert!(diagnostic.contains("embedded `caffeine studio` command has been retired"));
+        assert!(diagnostic.contains("standalone Caffeine Studio desktop application"));
+        assert!(!diagnostic.contains(absent));
+    }
+}
+
+#[test]
 fn selected_proof_leaves_later_open_untouched() {
     let source = r#"
 sort A
