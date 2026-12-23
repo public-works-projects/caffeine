@@ -1,7 +1,7 @@
 use super::{
     append, array, name,
     sorts::{Sort, Sorts, sort_list},
-    symbol,
+    symbol, term_symbol,
 };
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -31,7 +31,7 @@ pub(super) struct Rank<'a> {
 
 impl Rank<'_> {
     pub(super) fn declaration(&self) -> String {
-        let name = symbol(self.name);
+        let name = term_symbol(self.name);
         match self.role {
             Role::Function if self.inputs.is_empty() => format!("constant {name}: {}", self.result),
             Role::Function if self.result == Sort::Named("Bool") => {
@@ -61,7 +61,7 @@ impl Rank<'_> {
     }
 
     pub(super) fn application(&self, args: &[String]) -> String {
-        let name = symbol(self.name);
+        let name = term_symbol(self.name);
         if self.inputs.is_empty() {
             return format!("({name}: {})", self.result);
         }
@@ -296,14 +296,14 @@ impl<'a> Constructor<'a> {
     }
 
     fn display(&self) -> String {
-        let name = symbol(self.name);
+        let name = term_symbol(self.name);
         if self.fields.is_empty() {
             return name;
         }
         let fields = self
             .fields
             .iter()
-            .map(|(field, sort)| format!("{}: {sort}", symbol(field)))
+            .map(|(field, sort)| format!("{}: {sort}", term_symbol(field)))
             .collect::<Vec<_>>()
             .join(", ");
         format!("{name}({fields})")

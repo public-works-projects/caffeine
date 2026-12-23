@@ -1,7 +1,7 @@
 mod datatypes;
 
 use super::{BTreeSet, Decl, DeclKind, Obligation, Query, Write, symbol};
-use crate::session::encode::{Scheme, sort_smt, sort_source};
+use crate::session::encode::{Scheme, sort_smt, sort_source, term_symbol};
 use caffeine_kernel::syntax::Applied;
 
 pub(super) fn native_sort(name: &str) -> bool {
@@ -114,7 +114,7 @@ impl Query {
         writeln!(
             self.script,
             "(declare-fun {} ({domain}) {})",
-            symbol(&decl.name),
+            term_symbol(&decl.name),
             sort_smt(out, &sorts)
         )
         .unwrap();
@@ -134,7 +134,7 @@ impl Query {
                 writeln!(
                     self.script,
                     "(declare-const {} {})",
-                    symbol(n),
+                    term_symbol(n),
                     sort_smt(sort, &self.rigids)
                 )
                 .unwrap();

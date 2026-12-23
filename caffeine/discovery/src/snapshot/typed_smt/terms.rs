@@ -6,7 +6,10 @@ use super::{
     sorts::Sort,
     symbol,
 };
-use crate::snapshot::declarations::{integer, logical_rank};
+use crate::snapshot::{
+    declarations::{integer, logical_rank},
+    division,
+};
 use serde_json::{Map, Value};
 use std::collections::BTreeSet;
 use std::fmt::Write;
@@ -94,6 +97,7 @@ fn application<'a>(
                 517 => ">",
                 518 => "+",
                 521 => "*",
+                _ if division::captured(head, kind)?.is_some() => head,
                 _ => {
                     return Err(format!(
                         "unsupported typed snapshot symbol '{head}' of kind {kind}"

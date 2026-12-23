@@ -1,0 +1,7 @@
+constant n: Int
+
+spec {
+    not n mod -5 >= 0 or n mod -5 >= 5
+
+    show false
+}

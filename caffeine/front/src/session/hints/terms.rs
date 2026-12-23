@@ -1,4 +1,5 @@
 use super::{BTreeSet, Obligation, SExpr, bindings::symbol};
+use crate::session::encode::source_term;
 use caffeine_kernel::syntax::Expr;
 
 const MAX_WITNESSES_PER_USE: usize = 96;
@@ -46,6 +47,10 @@ impl<'a, F: Fn(&str) -> Option<&'a str>> Terms<'a, F> {
         if let Some(text) = builtin(name, &args) {
             return Some(text);
         }
+        if matches!(name, "div" | "mod") {
+            return None;
+        }
+        let name = source_term(name);
         let (domain, _) = self.goal.signatures.get(name)?;
         if args.len() != domain.len() || name.starts_with('$') {
             return None;
@@ -65,7 +70,7 @@ impl<'a, F: Fn(&str) -> Option<&'a str>> Terms<'a, F> {
         let (head, args) = value.list()?.split_first()?;
         let rank = &self.goal.signatures.get(ctor)?.0;
         if self.constructors.contains(ctor)
-            && symbol(head) == Some(ctor)
+            && symbol(head).and_then(unaliased_atom) == Some(ctor)
             && args.len() == rank.len()
         {
             args.get(field.parse::<usize>().ok()?)
@@ -79,7 +84,7 @@ impl<'a, F: Fn(&str) -> Option<&'a str>> Terms<'a, F> {
             return self.known_sort(field);
         }
         if let Some(name) = symbol(node) {
-            let resolved = (self.witness)(name).unwrap_or(name);
+            let resolved = (self.witness)(name).or_else(|| unaliased_atom(name))?;
             return match resolved {
                 "true" | "false" => Some("Bool"),
                 n if decimal(n.strip_prefix('-').unwrap_or(n)) => Some("Int"),
@@ -91,15 +96,16 @@ impl<'a, F: Fn(&str) -> Option<&'a str>> Terms<'a, F> {
                     .map(String::as_str),
             };
         }
-        let (head, _) = node.list()?.split_first()?;
+        let (head, args) = node.list()?.split_first()?;
         let name = symbol(head)?;
         match name {
             "+" | "*" | "-" => Some("Int"),
+            "div" | "mod" => (args.len() == 2).then_some("Int"),
             "not" | "and" | "or" | "=>" | "=" | "<" | ">" | "<=" | ">=" => Some("Bool"),
             _ => self
                 .goal
                 .signatures
-                .get(name)
+                .get(source_term(name))
                 .map(|(_, sort)| sort.as_str()),
         }
     }
@@ -108,6 +114,7 @@ impl<'a, F: Fn(&str) -> Option<&'a str>> Terms<'a, F> {
         if let Some(witness) = (self.witness)(name) {
             return Some(witness.into());
         }
+        let name = unaliased_atom(name)?;
         if (plain
             && (decimal(name.strip_prefix('-').unwrap_or(name))
                 || matches!(name, "true" | "false")))
@@ -123,6 +130,10 @@ impl<'a, F: Fn(&str) -> Option<&'a str>> Terms<'a, F> {
             None
         }
     }
+}
+
+fn unaliased_atom(name: &str) -> Option<&str> {
+    (!matches!(name, "div" | "mod")).then_some(source_term(name))
 }
 
 pub(super) fn fresh_application<'a>(node: &SExpr<'a>) -> Option<&'a str> {
@@ -141,7 +152,7 @@ fn builtin(name: &str, args: &[String]) -> Option<String> {
         ("not", [value]) => Some(format!("(not {value})")),
         ("ite", [guard, yes, no]) => Some(format!("(if {guard} then {yes} else {no})")),
         ("=>", [a, b]) => Some(format!("({a} implies {b})")),
-        ("=" | "+" | "*" | "<" | ">" | "<=" | ">=" | "or" | "and", [a, b]) => {
+        ("=" | "+" | "*" | "div" | "mod" | "<" | ">" | "<=" | ">=" | "or" | "and", [a, b]) => {
             Some(format!("({a} {name} {b})"))
         }
         _ => None,

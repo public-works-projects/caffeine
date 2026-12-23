@@ -1,5 +1,6 @@
 use super::super::bindings::symbol;
 use super::{BTreeSet, Candidate, Candidates, Group, Search, witness_sorts_after};
+use crate::session::encode::source_term;
 
 pub(super) struct Witness {
     pub(super) name: String,
@@ -30,7 +31,7 @@ impl Candidates<'_> {
             .flat_map(|group| &group.terms)
             .filter_map(|term| symbol(term))
         {
-            if !seen.insert(id) || self.taken.contains(id) {
+            if !seen.insert(id) || self.taken.contains(source_term(id)) {
                 ambiguous.insert(id);
             }
         }

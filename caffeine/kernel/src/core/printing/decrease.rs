@@ -20,7 +20,7 @@ fn write(term: &Term, minimum: u8, out: &mut String) {
         "or" => 1,
         "and" => 2,
         "+" | "-" => 4,
-        "*" => 5,
+        "*" | "div" | "mod" => 5,
         _ => 3,
     };
     if power < minimum {

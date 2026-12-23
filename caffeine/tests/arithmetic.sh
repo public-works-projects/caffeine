@@ -88,3 +88,12 @@ for name in squareGap twoSquares squareStep squared; do
 done
 sed 's/show x\*y\*z >= 1/show x*y*z >= 2/' "$examples/polynomial.open.caf" >"$scratch/volume.caf"
 expect_rejection "$caffeine_bin" prove "$scratch/volume.caf"
+
+expect_success env -i PATH='' "$standalone" check --independent examples/euclidean.caf
+for name in recompose signedPair range; do
+    expect_text "$scratch/stdout" "checked $name "
+done
+# A wrong remainder invalidates the quotient certificate too.
+sed 's/quotient(-17, -5, 4, 3)/quotient(-17, -5, 4, 2)/' examples/euclidean.caf >"$scratch/wrong.caf"
+expect_rejection env -i PATH='' "$standalone" check --independent "$scratch/wrong.caf"
+expect_text "$scratch/stderr" 'quotient and remainder do not match'

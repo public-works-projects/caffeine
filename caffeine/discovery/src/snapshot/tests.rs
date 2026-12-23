@@ -2,6 +2,7 @@ use super::*;
 use serde_json::json;
 
 mod datatypes;
+mod division;
 mod reopen;
 
 fn node(name: &str, sort: &str, args: Vec<Value>) -> Value {
@@ -16,6 +17,8 @@ fn node(name: &str, sort: &str, args: Vec<Value>) -> Value {
         "<" => 516,
         "+" => 518,
         "*" => 521,
+        "div" => 523,
+        "mod" => 525,
         n if declarations::integer(n) => 512,
         _ => 49167,
     };

@@ -55,6 +55,10 @@ impl<'work> Normalizer<'work> {
                     a.product(&b, self.work)
                 }
             }
+            // [SMTLIBInts27], Tinelli, Ints 2.7, div/mod definition and zero
+            // note. Keep applications opaque even at zero. R-ARITH-06 gives
+            // them numerical properties only under a checked nonzero guard.
+            ("div" | "mod", [n, d]) if n.sort() == INT && d.sort() == INT => self.atom(term, depth),
             (literal, []) => Ok(Polynomial::constant(self.work.number(literal)?)),
             _ => Err(invalid("invalid integer operator rank")),
         }

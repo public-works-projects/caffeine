@@ -1,5 +1,6 @@
 //! Exact ground arithmetic replay for the integer fragment in R-ARITH-01.
 mod budget;
+mod euclidean;
 mod lookup;
 mod normalize;
 mod polynomial;
@@ -23,6 +24,7 @@ pub(crate) struct Checker {
 
 pub(crate) enum Rule<'a> {
     Norm,
+    Euclid(&'a crate::syntax::EuclideanLaw, &'a Term, &'a Term),
     Lin(Vec<(&'a str, &'a Term)>),
     Round(&'a Term, &'a str),
     Product(&'a Term, &'a Term),
@@ -49,6 +51,7 @@ impl Checker {
         let mut normal = Normalizer::new(&mut self.work);
         let goal = normal.goal(conclusion)?;
         match rule {
+            Rule::Euclid(law, n, d) => euclidean::check(&mut normal, &goal, law, n, d),
             Rule::Norm => goal.check(&Row::zero(), normal.work),
             Rule::Lin(rows) => linear(&mut normal, &goal, rows),
             Rule::Round(fact, divisor) => round(&mut normal, &goal, fact, divisor),

@@ -264,6 +264,24 @@ pub enum ArithmeticRule {
     Square(Expr),
     Scale(String, Expr),
     Antisymm(String, String),
+    Euclid(Box<EuclideanStep>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EuclideanStep {
+    pub law: EuclideanLaw,
+    pub dividend: Expr,
+    pub divisor: Expr,
+}
+
+/// Both value selectors carry the same ordered (quotient, remainder) witness.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EuclideanLaw {
+    Identity,
+    Lower,
+    Upper,
+    Quotient(String, String),
+    Remainder(String, String),
 }
 
 impl ArithmeticStep {
@@ -271,7 +289,7 @@ impl ArithmeticStep {
     pub fn references_goal(&self) -> bool {
         use ArithmeticRule as A;
         match &self.rule {
-            A::Norm | A::Square(_) => false,
+            A::Norm | A::Square(_) | A::Euclid(_) => false,
             A::Lin(pairs) => pairs.iter().any(|(_, name)| name == "@goal"),
             A::Round(name, _) | A::Scale(name, _) => name == "@goal",
             A::Product(a, b) | A::Antisymm(a, b) => a == "@goal" || b == "@goal",

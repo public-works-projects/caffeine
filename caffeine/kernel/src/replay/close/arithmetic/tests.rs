@@ -376,3 +376,44 @@ fn a_suspended_refutation_cannot_resume_under_another_goal() {
     checker.reset_goal(&child);
     checker.resume_goal();
 }
+
+#[test]
+fn euclid_checks_both_operands_before_lowering_or_publishing() {
+    use crate::syntax::{EuclideanLaw, EuclideanStep};
+    let theory = theory();
+    let scope = scope(&theory);
+    let goal = lower(&scope, &bound("$int.ge", "x"));
+    let mut checker = Arithmetic::new(&goal);
+    let wide = Expr::App(
+        "undeclared".into(),
+        vec![Expr::False; super::super::USE_NODES],
+    );
+    let small = name("x");
+    for trees in [
+        [&wide, &small, &small],
+        [&small, &wide, &small],
+        [&small, &small, &wide],
+    ] {
+        assert!(matches!(
+            operands::preflight(trees, checker.nodes, POS),
+            Err(UseError::Limit)
+        ));
+    }
+    let rule = A::Euclid(Box::new(EuclideanStep {
+        law: EuclideanLaw::Lower,
+        dividend: small,
+        divisor: wide,
+    }));
+    let item = step("huge", name("unknown"), rule);
+    assert!(matches!(
+        checker.check(&scope, &[], &item),
+        Err(UseError::Limit)
+    ));
+    assert!(!checker.has_label("huge"));
+    assert_eq!(checker.nodes, super::super::USE_NODES);
+    check_steps(
+        &mut checker,
+        &scope,
+        [(step("next", equal(name("x"), name("x")), A::Norm), false)],
+    );
+}

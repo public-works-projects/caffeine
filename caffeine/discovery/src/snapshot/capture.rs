@@ -2,7 +2,7 @@ use super::{
     Binder, Expr, Head, Id, Quant,
     datatypes::{self, sort_reference},
     declarations::{Role, Signature, logical_rank},
-    source_symbol,
+    division, term_symbol,
 };
 use serde_json::{Map, Value};
 
@@ -103,7 +103,7 @@ fn application(
     sort: &str,
     signature: &mut Signature,
 ) -> Result<String, String> {
-    let name = source_symbol(symbol);
+    let name = term_symbol(symbol);
     let role = match kind {
         FORK_UNINTERPRETED | STOCK_4_13_3_UNINTERPRETED => {
             signature.record_application(&name, inputs, sort)?;
@@ -116,8 +116,11 @@ fn application(
             signature.check_datatype_application(&tester, inputs, sort, &Role::Tester(name))?;
             return Ok(tester);
         }
-        _ if logical_rank(symbol, inputs, sort)? => return Ok(symbol.into()),
         _ => {
+            let division = division::captured(symbol, kind)?;
+            if logical_rank(symbol, inputs, sort)? {
+                return Ok(division.unwrap_or(symbol).into());
+            }
             return Err(format!(
                 "unsupported interpreted snapshot symbol '{symbol}' of kind {kind}"
             ));
@@ -164,7 +167,7 @@ fn binder(node: &Value, signature: &mut Signature) -> Result<Binder, String> {
     let [identifier, sort] = array(node)? else {
         return Err("expected a binder and sort".into());
     };
-    let identifier = source_symbol(text(identifier)?);
+    let identifier = term_symbol(text(identifier)?);
     let sort = sort_name(sort, signature)?;
     Ok(Binder {
         name: identifier,

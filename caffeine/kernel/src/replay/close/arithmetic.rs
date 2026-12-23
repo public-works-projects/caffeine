@@ -6,6 +6,8 @@ use crate::core::arithmetic::{Checker, Failure, Rule};
 use crate::syntax::{ArithmeticRule as A, ArithmeticStep, Expr, Pos};
 use std::collections::BTreeMap;
 
+mod operands;
+
 #[cfg(test)]
 mod tests;
 
@@ -175,6 +177,9 @@ impl Arithmetic {
             error.message = format!("arith {}: {}", step.name, error.message);
             UseError::Malformed(error)
         };
+        if let A::Euclid(e) = &step.rule {
+            operands::preflight([&step.conclusion, &e.dividend, &e.divisor], self.nodes, pos)?;
+        }
         let value = scope
             .theory
             .formula(&step.conclusion, &scope.locals, pos)
@@ -262,9 +267,14 @@ fn verify(
         }
         Ok(term)
     };
-    let multiplier;
+    let (multiplier, dividend, divisor);
     let rule = match &step.rule {
         A::Norm => Rule::Norm,
+        A::Euclid(e) => {
+            dividend = factor(&e.dividend)?;
+            divisor = factor(&e.divisor)?;
+            Rule::Euclid(&e.law, &dividend, &divisor)
+        }
         A::Lin(inputs) => {
             let mut sum = Vec::with_capacity(inputs.len());
             for (weight, name) in inputs {

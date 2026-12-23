@@ -1,0 +1,7 @@
+constant n: Int
+
+spec {
+    n != (n div -5) * -5 + n mod -5
+
+    show false
+}

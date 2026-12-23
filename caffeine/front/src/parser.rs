@@ -57,8 +57,8 @@ pub struct Document {
 }
 
 impl Document {
-    /// True at the starting UTF-8 byte of a comparison header, outcome
-    /// or ordered default. The same word elsewhere can be an ordinary name.
+    /// True at the starting UTF-8 byte of a comparison header, outcome,
+    /// ordered default or infix div/mod. The same word elsewhere can be an ordinary name.
     pub fn contextual_keyword(&self, start: usize) -> bool {
         self.contextual.contains(&start)
     }

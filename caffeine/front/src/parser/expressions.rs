@@ -101,13 +101,16 @@ impl Parser<'_> {
                 }
                 operators += 1;
                 compared |= op.precedence == COMPARE;
-                let pos = p.bump().pos;
+                let token = p.bump();
+                if matches!(op.spelling, "div" | "mod") {
+                    p.document.contextual.insert(token.start);
+                }
                 let right = p.expression_at(
                     indent,
                     op.precedence + u8::from(op.left_associative()),
                     true,
                 )?;
-                left = p.apply_operator(op, left, right, pos)?;
+                left = p.apply_operator(op, left, right, token.pos)?;
             }
             Ok(left)
         })
@@ -250,6 +253,8 @@ impl Operator {
             Kind::Symbol(op @ ("=" | "!=" | "<" | "<=" | ">" | ">=")) => (op, COMPARE),
             Kind::Symbol(op @ ("+" | "-")) => (op, ADD),
             Kind::Symbol("*") => ("*", MUL),
+            Kind::Word("div") => ("div", MUL),
+            Kind::Word("mod") => ("mod", MUL),
             _ => return None,
         };
         Some(Self {

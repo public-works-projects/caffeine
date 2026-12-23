@@ -1,4 +1,4 @@
-use super::super::{Binder, Expr, Head, Id, Quant};
+use super::super::{Binder, Expr, Head, Id, Quant, division};
 
 const QUANTIFIER: u8 = 1;
 const IMPLICATION: u8 = 2;
@@ -50,7 +50,7 @@ fn application(name: &str, args: &[Expr], scope: &[Binder]) -> Result<(String, u
         "=" | "<" | "<=" | ">" | ">=" => Some((name, COMPARISON)),
         "+" => Some(("+", ADD)),
         "*" => Some(("*", MUL)),
-        _ => None,
+        _ => division::operator(name).map(|op| (op, MUL)),
     };
     if let Some((operator, power)) = infix {
         return infix_text(operator, args, scope, power);

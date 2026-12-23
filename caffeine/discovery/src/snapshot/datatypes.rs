@@ -1,5 +1,5 @@
 //! Monomorphic datatype signatures taken from Z3's captured declarations.
-use super::{name, original_symbol, smt, source_symbol};
+use super::{name, original_symbol, original_term_symbol, smt, source_symbol, term_symbol};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
@@ -66,7 +66,7 @@ pub(super) fn decode(value: &Value) -> Result<(Vec<Datatype>, Vec<TypeReference>
             let [name, constructors] = array(row)? else {
                 return Err("invalid snapshot datatype entry".into());
             };
-            let name = captured_name(name)?;
+            let name = captured_name(name, source_symbol)?;
             let constructors = array(constructors)?
                 .iter()
                 .map(|c| constructor(c, &mut references))
@@ -84,14 +84,14 @@ fn constructor(value: &Value, references: &mut Vec<TypeReference>) -> Result<Con
     let [name, fields] = array(value)? else {
         return Err("invalid snapshot constructor entry".into());
     };
-    let name = captured_name(name)?;
+    let name = captured_name(name, term_symbol)?;
     let fields = array(fields)?
         .iter()
         .map(|row| {
             let [name, sort] = array(row)? else {
                 return Err("invalid snapshot selector entry".into());
             };
-            let name = captured_name(name)?;
+            let name = captured_name(name, term_symbol)?;
             let class = sort_reference(sort)?;
             let sort = class.0.clone();
             references.push(class);
@@ -108,10 +108,10 @@ fn array(value: &Value) -> Result<&[Value], String> {
         .ok_or_else(|| "expected a snapshot datatype array".into())
 }
 
-fn captured_name(value: &Value) -> Result<String, String> {
+fn captured_name(value: &Value, display: fn(&str) -> String) -> Result<String, String> {
     value
         .as_str()
-        .map(source_symbol)
+        .map(display)
         .ok_or_else(|| "expected a snapshot datatype name".into())
 }
 
@@ -120,7 +120,7 @@ impl Datatype {
         let (sort, cases) = text
             .split_once('=')
             .ok_or("expected `=` in snapshot datatype")?;
-        let sort = read_name(sort.trim())?;
+        let sort = read_name(sort.trim(), original_symbol)?;
         let constructors = cases
             .split('|')
             .map(|c| Constructor::parse(c.trim()))
@@ -146,30 +146,33 @@ impl Constructor {
     fn parse(text: &str) -> Result<Self, String> {
         let Some((ctor, fields)) = text.split_once('(') else {
             return Ok(Self {
-                name: read_name(text)?,
+                name: read_name(text, original_term_symbol)?,
                 fields: vec![],
             });
         };
-        let name = read_name(ctor.trim())?;
+        let name = read_name(ctor.trim(), original_term_symbol)?;
         let fields = fields
             .strip_suffix(')')
             .ok_or("unclosed snapshot constructor fields")?;
-        let original = original_symbol(&name)?;
+        let original = original_term_symbol(&name)?;
         let fields = fields
             .split(',')
             .enumerate()
             .map(|(index, field)| {
                 let (selector, sort) = if let Some((selector, sort)) = field.split_once(':') {
-                    (read_name(selector.trim())?, sort.trim())
+                    (
+                        read_name(selector.trim(), original_term_symbol)?,
+                        sort.trim(),
+                    )
                 } else {
                     (
-                        source_symbol(&format!("$caffeine.field.{original}.{index}")),
+                        term_symbol(&format!("$caffeine.field.{original}.{index}")),
                         field.trim(),
                     )
                 };
                 Ok(Field {
                     name: selector,
-                    sort: read_name(sort)?,
+                    sort: read_name(sort, original_symbol)?,
                 })
             })
             .collect::<Result<_, String>>()?;
@@ -190,9 +193,9 @@ impl Constructor {
     }
 
     fn smt(&self) -> Result<String, String> {
-        let mut ctor = format!("({}", smt::source_name(&self.name)?);
+        let mut ctor = format!("({}", smt::term_name(&self.name)?);
         for field in &self.fields {
-            let name = smt::source_name(&field.name)?;
+            let name = smt::term_name(&field.name)?;
             let sort = smt::sort_name(&field.sort)?;
             write!(ctor, " ({name} {sort})").unwrap();
         }
@@ -201,11 +204,11 @@ impl Constructor {
     }
 }
 
-fn read_name(text: &str) -> Result<String, String> {
+fn read_name(text: &str, original: fn(&str) -> Result<String, String>) -> Result<String, String> {
     if !name(text) {
         return Err(format!("invalid snapshot datatype symbol '{text}'"));
     }
-    original_symbol(text)?;
+    original(text)?;
     Ok(text.into())
 }
 

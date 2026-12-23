@@ -6,6 +6,7 @@ mod checkpoints;
 mod compare;
 mod copies;
 mod defined;
+mod euclidean;
 mod forms;
 mod generic_data;
 mod guarded;

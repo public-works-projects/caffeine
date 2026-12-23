@@ -2,7 +2,7 @@
 //! [BarrettEtAlSMTLIB27] §§3.5–3.6.3 and Figure 5.3 specify ranks and
 //! result ascriptions. [BlanchettePaskevich2013] §5.1 explains why the
 //! rank cannot distinguish actuals that are absent from the entire rank.
-use super::symbol;
+use super::{symbol, term_symbol};
 use caffeine_kernel::syntax::Applied;
 use std::collections::BTreeMap;
 
@@ -174,7 +174,7 @@ impl Ranks {
         if domain.len() != arity {
             return Err(format!("Wrong argument count for '{name}' in the query"));
         }
-        let head = symbol(actual.head);
+        let head = term_symbol(actual.head);
         let smt = if rank.ascription {
             format!("(as {head} {})", sort_smt(&range, sorts.native))
         } else {

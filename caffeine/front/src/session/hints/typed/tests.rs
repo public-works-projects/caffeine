@@ -305,3 +305,35 @@ fn datatype_footer_is_not_a_term_argument() {
     });
     assert_eq!(search.proposal.unwrap().lines, ["use id[Color](n)"]);
 }
+
+#[test]
+fn colliding_typed_user_names_require_the_native_alias() {
+    for name in ["div", "mod"] {
+        let source = EXAMPLE.replace("    use id[Int](n)\n", "").replace(
+            "spec integer(n: Int) { f[Int, Int](n) = n }",
+            &format!("spec integer({name}: Int) {{ f[Int, Int]({name}) = {name} }}"),
+        );
+        let search = |native: &str| {
+            solve(&source, "integer", |q| {
+                events(
+                    &q.sort_offers["id"][0],
+                    &json!("Int"),
+                    json!(["app", native, 49167, "Int", []]),
+                )
+                .into()
+            })
+        };
+        let good = search(&format!("$caffeine.user.{name}"));
+        assert_eq!(
+            good.proposal.unwrap().lines,
+            [format!("use id[Int]({name})")]
+        );
+        let bad = search(name);
+        assert!(bad.proposal.is_none());
+        assert!(
+            bad.untranslatable_events
+                .iter()
+                .any(|e| e.reason == "untranslatable_arguments")
+        );
+    }
+}
