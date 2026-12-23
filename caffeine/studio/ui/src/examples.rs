@@ -1,6 +1,8 @@
 //! The language's own examples, bundled from its `examples` directory when
 //! the interface is built. Studio keeps no copy of them.
 
+use std::sync::LazyLock;
+
 use gpui_kit::{App, Entity};
 use web_sys::console;
 
@@ -44,8 +46,24 @@ impl Topic {
     ];
 }
 
-/// Topic, name, file name and text, in the order of the menu.
-pub const ALL: [(Topic, &str, &str, &str); 42] = [
+/// Topic, name, file name and text.
+type Example = (Topic, &'static str, &'static str, &'static str);
+
+/// The examples for the Steps checker: every file of the language's
+/// `examples/steps`, by name, as the build found them. Name, file name
+/// and text.
+const STEPS: &[(&str, &str, &str)] = include!(concat!(env!("OUT_DIR"), "/steps_examples.rs"));
+
+/// Every example, in the order of the menu: the listed ones, then those
+/// for Steps.
+pub static ALL: LazyLock<Vec<Example>> = LazyLock::new(|| {
+    let steps = STEPS.iter();
+    let steps = steps.map(|&(name, file, text)| (Topic::Steps, name, file, text));
+    LISTED.into_iter().chain(steps).collect()
+});
+
+/// The examples for the default checker, each put under its topic here.
+const LISTED: [Example; 40] = [
     example!(Basics, "twice", "twice.caf"),
     example!(Basics, "twice (open)", "twice.open.caf"),
     example!(Recursion, "mutual", "mutual.caf"),
@@ -90,8 +108,6 @@ pub const ALL: [(Topic, &str, &str, &str); 42] = [
     example!(Numbers, "word (open)", "word.open.caf"),
     example!(Data, "sort parameters", "polymorphic.caf"),
     example!(Data, "rose tree", "rose.caf"),
-    example!(Steps, "twice", "steps/twice.caf"),
-    example!(Steps, "replace", "steps/replace.caf"),
 ];
 
 /// Whether `file` is an example written for the Steps checker.
