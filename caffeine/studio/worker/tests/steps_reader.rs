@@ -71,7 +71,7 @@ fn the_facts_grow_line_by_line() {
     // An application leads first to its premise, then to the rule.
     let last = &scope.facts[2];
     assert_eq!(text(TWICE, last.span), "P(f(f(a))) by step(f(a))");
-    assert!(!last.assumed() && last.how() == "got by a rule");
+    assert!(!last.assumed() && last.how() == "got by a rule; used P(f(a))");
     assert_eq!(text(TWICE, last.inputs()[0]), "P(f(a)) by step(a)");
     assert!(text(TWICE, last.rule().unwrap()).starts_with("postulate spec step"));
     assert_eq!(text(TWICE, scope.goal_span.unwrap()), "P(f(f(a)))");
@@ -188,6 +188,61 @@ fn a_reason_of_a_kind_not_met_before_is_read() {
     let later = later.replace(r#""kind":"rule""#, r#""kind":"lemma""#);
     let scope = Reply::parse(&later).unwrap().scope.unwrap();
     let last = scope.facts.last().unwrap();
-    assert_eq!(last.how(), "got by rewriting");
+    assert_eq!(last.how(), "got by rewriting; used P(f(a))");
     assert!(!last.assumed() && last.rule().is_none() && last.inputs().len() == 2);
+}
+
+/// A conjunction is listed as its parts, each leading to the whole; and
+/// every part of the goal says whether it is met and by what.
+#[test]
+fn a_conjunction_is_its_parts_and_a_goal_has_parts_too() {
+    let parts = include_str!("../../../examples/steps/parts.caf");
+    let scope = read(parts, parts.rfind("close").unwrap() + 1)
+        .scope
+        .unwrap();
+    let part = scope
+        .facts
+        .iter()
+        .find(|fact| fact.formula == "R(a)")
+        .unwrap();
+    assert!(part.conjunct() && part.part == Some(1));
+    let whole = scope.whole(part).unwrap();
+    assert_eq!(whole.formula, "Q(a) and R(a)");
+    assert_eq!(
+        part.part_of(whole),
+        "part 2 of Q(a) and R(a), which was got by pair(a)"
+    );
+    let last = scope.facts.last().unwrap();
+    assert_eq!(last.how(), "got by a rule; used P(a), Q(a)");
+    assert!(scope.whole(last).is_none());
+    assert_eq!(scope.goals.len(), 3);
+    assert!(scope.goals.iter().all(|goal| goal.met));
+    assert_eq!(scope.goals[2].found().as_deref(), Some("S(a) is in scope"));
+    assert_eq!(
+        text(parts, scope.goals[2].witnesses[0].span),
+        "S(a) by finish(a)"
+    );
+
+    let either = include_str!("../../../examples/steps/either.caf");
+    let scope = read(either, either.rfind("close").unwrap() + 1)
+        .scope
+        .unwrap();
+    let whole = scope.whole(&scope.facts[0]).unwrap();
+    assert_eq!(
+        scope.facts[0].part_of(whole),
+        "part 1 of P(a) and Q(a), which was assumed"
+    );
+    assert_eq!(
+        scope.goals[1].found().as_deref(),
+        Some("needed R(a) or P(a); found P(a)")
+    );
+
+    let open = include_str!("../../../examples/steps/parts.open.caf");
+    let scope = read(open, open.rfind("close").unwrap() + 1).scope.unwrap();
+    assert!(
+        scope
+            .goals
+            .iter()
+            .all(|goal| !goal.met && goal.found().is_none())
+    );
 }

@@ -76,9 +76,36 @@ pub struct Scope {
     pub goal: Option<String>,
     /// The part of the spec's statement the goal is.
     pub goal_span: Option<Span>,
-    /// In the order the proof's lines gave them.
+    /// The parts of the goal, in order, each said to be met or not; none
+    /// once `close` was accepted, and none from a checker that does not
+    /// take a goal apart.
+    #[serde(default)]
+    pub goals: Vec<Goal>,
+    /// In the order the proof's lines gave them. A conjunction is listed
+    /// as its parts.
     #[serde(default)]
     pub facts: Vec<Fact>,
+    /// The conjunctions the parts were taken from, each as its line gave
+    /// it, with the reason and inputs of that line.
+    #[serde(default)]
+    pub conjunctions: Vec<Fact>,
+}
+
+/// One part of what a proof has to show.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Goal {
+    pub formula: String,
+    #[serde(default)]
+    pub met: bool,
+    /// The facts in scope that meet it.
+    #[serde(default)]
+    pub witnesses: Vec<Witness>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Witness {
+    pub formula: String,
+    pub span: Span,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -94,6 +121,12 @@ pub struct Fact {
     /// rule. None for `assume`.
     #[serde(default)]
     inputs: Vec<Input>,
+    /// Of a part of a conjunction: which part, from zero.
+    pub part: Option<usize>,
+    /// The earlier formulas an application or a local implication
+    /// actually used, in the order of its premises.
+    #[serde(default)]
+    pub witnesses: Vec<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -182,19 +215,73 @@ impl Spec {
     }
 }
 
+impl Goal {
+    /// What met the goal, in plain words: a goal met by something other
+    /// than itself, as an `or` is by one of its sides, says both.
+    pub fn found(&self) -> Option<String> {
+        let found: Vec<&str> = (self.witnesses.iter())
+            .map(|witness| witness.formula.as_str())
+            .collect();
+        match found[..] {
+            [] => None,
+            [same] if same == self.formula => Some(format!("{same} is in scope")),
+            _ => Some(format!(
+                "needed {}; found {}",
+                self.formula,
+                found.join(", ")
+            )),
+        }
+    }
+}
+
+impl Scope {
+    /// The conjunction a part was taken from: the one on the part's line.
+    pub fn whole(&self, part: &Fact) -> Option<&Fact> {
+        let on_line = |whole: &&Fact| whole.span == part.span;
+        self.conjunctions
+            .iter()
+            .find(on_line)
+            .filter(|_| part.conjunct())
+    }
+}
+
 impl Fact {
+    /// A part of a conjunction as its tooltip says it: which part of
+    /// what, and how the whole was got.
+    pub fn part_of(&self, whole: &Fact) -> String {
+        let which = self
+            .part
+            .map_or_else(|| "a part".to_owned(), |part| format!("part {}", part + 1));
+        let got = match whole.assumed() {
+            true => "assumed".to_owned(),
+            false => format!("got by {}", whole.reason),
+        };
+        format!("{which} of {}, which was {got}", whole.formula)
+    }
+
     /// Whether the checker says the fact was assumed.
     pub fn assumed(&self) -> bool {
         self.reason_kind == "assume"
     }
 
-    /// How a fact that was not assumed was got, in plain words. A kind
-    /// this reader has not met is said as the checker names it.
+    /// Whether the checker says the fact is one part of a conjunction.
+    pub fn conjunct(&self) -> bool {
+        self.reason_kind == "conjunct"
+    }
+
+    /// How a fact that was not assumed was got, in plain words, with the
+    /// earlier formulas it used where the checker names them. A kind this
+    /// reader has not met is said as the checker names it.
     pub fn how(&self) -> String {
-        match self.reason_kind.as_str() {
+        let how = match self.reason_kind.as_str() {
             "application" => "got by a rule".to_owned(),
             "substitution" => "got by putting equals for equals".to_owned(),
+            "implication" => "got by an implication in the proof".to_owned(),
             other => format!("got by {other}"),
+        };
+        match self.witnesses.is_empty() {
+            true => how,
+            false => format!("{how}; used {}", self.witnesses.join(", ")),
         }
     }
 

@@ -11,7 +11,7 @@ use crate::{
     cases::{self, Notes, Tone},
     focus::Span,
     icons::{self, Kind},
-    steps::{Fact, Scope},
+    steps::{Fact, Goal, Scope},
 };
 
 impl FactsEditor {
@@ -50,13 +50,17 @@ impl FactsEditor {
     fn reason(
         &self,
         at: usize,
-        fact: &Fact,
+        (fact, whole): (&Fact, Option<&Fact>),
         current: bool,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let reason = div().id(("reason", at));
         if fact.assumed() {
             return reason.child(fact.reason.clone());
+        }
+        // A part of a conjunction came from the whole, on the same line.
+        if let Some(whole) = whole {
+            return reason.child(format!("from {}", whole.formula));
         }
         let rule: Option<Span> = fact.rule().filter(|_| current);
         let link = cx.theme().link;
@@ -104,6 +108,30 @@ impl FactsEditor {
             .on_click(go)
     }
 
+    /// The row of a goal that is met: it points out what meets it under
+    /// the pointer, and keeps pointing when clicked.
+    fn met(&self, row: Stateful<Div>, spans: Vec<Span>, cx: &mut Context<Self>) -> Stateful<Div> {
+        let Some((&first, rest)) = spans.split_first() else {
+            return row;
+        };
+        let (rest, more) = (rest.to_vec(), rest.to_vec());
+        let over = cx.listener(move |this, over: &bool, _, cx| {
+            this.over.0 = over.then_some(first);
+            let (span, with) = (this.over.0, if *over { &rest[..] } else { &[] });
+            this.document
+                .update(cx, |document, cx| document.hover_with(span, with, cx));
+        });
+        let keep = cx.listener(move |this, _, _, cx| {
+            this.document
+                .update(cx, |document, cx| document.pin_with(first, &more, cx));
+        });
+        let hovered = cx.theme().secondary;
+        row.cursor_pointer()
+            .hover(move |row| row.bg(hovered))
+            .on_hover(over)
+            .on_click(keep)
+    }
+
     fn step_lists(&self, scope: &Scope, current: bool, cx: &mut Context<Self>) -> Vec<Div> {
         let (mono, dim) = {
             let theme = cx.theme();
@@ -121,34 +149,65 @@ impl FactsEditor {
         let facts = scope.facts.iter().enumerate().map(|(at, fact)| {
             // Whatever was not assumed was got from earlier lines by a
             // step the checker accepted, of a kind it names and may add to.
-            let icon = match fact.assumed() {
-                true => icons::named("kind", Kind::Premise, "assumed".to_owned()),
-                false => icons::named("kind", Kind::Use, fact.how()),
+            let whole = scope.whole(fact);
+            let icon = match (fact.assumed(), whole) {
+                (true, _) => icons::named("kind", Kind::Premise, "assumed".to_owned()),
+                (false, Some(whole)) => icons::named("kind", Kind::Use, fact.part_of(whole)),
+                (false, None) => icons::named("kind", Kind::Use, fact.how()),
             };
-            let reason = (self.reason(at, fact, current, cx).font_family(mono.clone()))
-                .min_w_0()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_color(dim);
+            let reason = (self
+                .reason(at, (fact, whole), current, cx)
+                .font_family(mono.clone()))
+            .min_w_0()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_color(dim);
             let body = (div().flex().flex_1().min_w_0().gap_x_2())
                 .child(formula(&fact.formula).flex_shrink_0().max_w(relative(0.8)))
                 .child(reason);
             self.step(at, fact, current, cx).child(icon).child(body)
         });
         let facts: Vec<_> = facts.collect();
-        let goals: Vec<Stateful<Div>> = (scope.goal.iter())
-            .map(|goal| {
-                let row = div().id(("goal", 0usize)).flex().flex_wrap().gap_x_2();
-                (self.leading(row, scope.goal_span.filter(|_| current), cx))
-                    .child(icons::icon("kind", Kind::Goal))
-                    .child(formula(goal))
+        // One close checks every part of the goal: each is listed, and
+        // one that is met already says what meets it. A checker that
+        // sends no parts has the whole goal as its one row.
+        let whole = [Goal {
+            formula: scope.goal.clone().unwrap_or_default(),
+            met: false,
+            witnesses: Vec::new(),
+        }];
+        let parts = match (scope.goals.is_empty(), &scope.goal) {
+            (true, Some(_)) => &whole[..],
+            _ => &scope.goals[..],
+        };
+        let count = parts.iter().filter(|goal| !goal.met).count();
+        let goals: Vec<Stateful<Div>> = (parts.iter().enumerate())
+            .map(|(at, goal)| {
+                let row = div().id(("goal", at)).flex().flex_wrap().gap_x_2();
+                if !goal.met {
+                    return (self.leading(row, scope.goal_span.filter(|_| current), cx))
+                        .child(icons::icon("kind", Kind::Goal))
+                        .child(formula(&goal.formula));
+                }
+                let found = goal.found().unwrap_or_else(|| "met".to_owned());
+                let by: Vec<&str> = (goal.witnesses.iter())
+                    .map(|witness| witness.formula.as_str())
+                    .collect();
+                let by = (!by.is_empty()).then(|| {
+                    (div().font_family(mono.clone()).text_color(dim))
+                        .child(format!("met by {}", by.join(", ")))
+                });
+                let spans: Vec<Span> = goal.witnesses.iter().map(|witness| witness.span).collect();
+                (self.met(row, if current { spans } else { Vec::new() }, cx))
+                    .child(icons::named("kind", Kind::Checked, found))
+                    .child(formula(&goal.formula).text_color(dim))
+                    .children(by)
             })
             .collect();
         // The checker sends no goal once it has accepted the proof's close.
         let closed = scope.goal.is_none().then(|| {
             (div().id(("goal", 0usize)).text_color(dim)).child("None: close was accepted.")
         });
-        let count = goals.len();
         let goals = goals.into_iter().chain(closed).collect();
         vec![
             self.section(
