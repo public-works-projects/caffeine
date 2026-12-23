@@ -1,14 +1,12 @@
 //! Kind icons: small bitmaps bundled as their authors drew them, 16 pixels
-//! square, and shown with every one of their pixels a whole square of
-//! device pixels.
+//! square, and shown that size beside the text at every density of display.
 //!
 //! The renderer samples images smoothly, so an icon is never stretched by
-//! it. The pixels are repeated a whole number of times here, the number
-//! nearest the density of the display that still fits a line of the small
-//! text, and the result is drawn at exactly its own size on whole device
-//! pixels. Between the whole densities an icon is therefore not as large
-//! beside the text as it is at them: at one and a half it is two thirds
-//! of that, since twice would be taller than the line.
+//! it: the drawing is made here at the size it has in device pixels and
+//! drawn at exactly that size on whole device pixels. Where the density is
+//! a whole number every pixel is repeated that many times and nothing else
+//! is done. In between it is resampled with the Lanczos window of three
+//! lobes, which the owner chose by eye among eight ways of doing it.
 //!
 //! An icon stands in the first line of the text beside it, its middle at
 //! the middle of that text's capital letters. Most of what follows an icon
@@ -178,14 +176,96 @@ impl Kind {
 }
 
 thread_local! {
-    /// Each drawing at each whole factor it has been asked for.
+    /// Each drawing at each size in device pixels it has been asked for.
     static DRAWN: RefCell<HashMap<(Kind, u32), Arc<RenderImage>>> = RefCell::default();
 }
 
-/// The drawing with every pixel repeated `factor` times each way, in the
-/// byte order the renderer takes. `None` if the file is not a picture.
-fn drawn(kind: Kind, factor: u32) -> Option<Arc<RenderImage>> {
-    if let Some(image) = DRAWN.with_borrow(|drawn| drawn.get(&(kind, factor)).cloned()) {
+/// How far the resampling looks to either side, in pixels of the drawing.
+const LOBES: i32 = 3;
+
+/// The Lanczos window: how much a pixel of the drawing `away` pixels from
+/// a place counts there.
+fn window(away: f32) -> f32 {
+    let lobes = LOBES as f32;
+    if away == 0. {
+        return 1.;
+    }
+    if away.abs() >= lobes {
+        return 0.;
+    }
+    let turn = std::f32::consts::PI * away;
+    lobes * turn.sin() * (turn / lobes).sin() / (turn * turn)
+}
+
+/// The pixels of the drawing that count for the device pixel `at` of
+/// `side` in a row, each with its weight; the weights add up to one. Some
+/// of the pixels are off the edge of the drawing.
+fn counted(at: u32, side: u32) -> impl Iterator<Item = (i32, f32)> {
+    let middle = (at as f32 + 0.5) * SIDE as f32 / side as f32 - 0.5;
+    let first = middle.floor() as i32 - LOBES + 1;
+    let weight = move |pixel: i32| window(middle - pixel as f32);
+    let sum: f32 = (first..first + 2 * LOBES).map(weight).sum();
+    (first..first + 2 * LOBES).map(move |pixel| (pixel, weight(pixel) / sum))
+}
+
+/// The drawing resampled to `side` device pixels square.
+///
+/// Colours are weighed by how solid their pixel is, so nothing leaks out
+/// of what is see-through, and what is off the edge is see-through. They
+/// are mixed as the numbers of the file, not as amounts of light. The
+/// window overshoots beside a hard edge; a result is held to what a pixel
+/// can be, no colour more than solid, so that no fringe shows on the pane.
+fn stretched(source: &RgbaImage, side: u32) -> RgbaImage {
+    let solid = |x: i32, y: i32| -> [f32; 4] {
+        let inside = |at: i32| (0..SIDE as i32).contains(&at);
+        if !inside(x) || !inside(y) {
+            return [0.; 4];
+        }
+        let [red, green, blue, alpha] = source.get_pixel(x as u32, y as u32).0;
+        let alpha = alpha as f32 / 255.;
+        [
+            red as f32 * alpha,
+            green as f32 * alpha,
+            blue as f32 * alpha,
+            alpha * 255.,
+        ]
+    };
+    let add = |sum: &mut [f32; 4], pixel: [f32; 4], weight: f32| {
+        for (sum, part) in sum.iter_mut().zip(pixel) {
+            *sum += part * weight;
+        }
+    };
+    // Across first, each row of the drawing by itself, then down.
+    let across = |x: u32, row: i32| {
+        let mut sum = [0.; 4];
+        for (column, weight) in counted(x, side) {
+            add(&mut sum, solid(column, row), weight);
+        }
+        sum
+    };
+    RgbaImage::from_fn(side, side, |x, y| {
+        let mut sum = [0.; 4];
+        for (row, weight) in counted(y, side) {
+            add(&mut sum, across(x, row), weight);
+        }
+        let alpha = sum[3].clamp(0., 255.);
+        if alpha < 0.5 {
+            return image::Rgba([0; 4]);
+        }
+        let colour = |sum: f32| (sum.clamp(0., alpha) * 255. / alpha + 0.5) as u8;
+        image::Rgba([
+            colour(sum[0]),
+            colour(sum[1]),
+            colour(sum[2]),
+            (alpha + 0.5) as u8,
+        ])
+    })
+}
+
+/// The drawing `side` device pixels square, in the byte order the renderer
+/// takes. `None` if the file is not a picture.
+fn drawn(kind: Kind, side: u32) -> Option<Arc<RenderImage>> {
+    if let Some(image) = DRAWN.with_borrow(|drawn| drawn.get(&(kind, side)).cloned()) {
         return Some(image);
     }
     let read = |file| {
@@ -207,29 +287,25 @@ fn drawn(kind: Kind, factor: u32) -> Option<Arc<RenderImage>> {
     if let Some((over, (right, down))) = drawing.over {
         imageops::overlay(&mut source, &read(over)?, right, down);
     }
-    let mut scaled =
-        RgbaImage::from_fn(source.width() * factor, source.height() * factor, |x, y| {
-            *source.get_pixel(x / factor, y / factor)
-        });
+    let mut scaled = match side % SIDE {
+        // A whole number of times: the pixels as they are, repeated.
+        0 => RgbaImage::from_fn(side, side, |x, y| {
+            *source.get_pixel(x * SIDE / side, y * SIDE / side)
+        }),
+        _ => stretched(&source, side),
+    };
     for pixel in scaled.pixels_mut() {
         pixel.0.swap(0, 2);
     }
     let image = Arc::new(RenderImage::new(vec![Frame::new(scaled)]));
-    DRAWN.with_borrow_mut(|drawn| drawn.insert((kind, factor), image.clone()));
+    DRAWN.with_borrow_mut(|drawn| drawn.insert((kind, side), image.clone()));
     Some(image)
 }
 
-/// The height of a line of the smallest text an icon stands in, in pixels
-/// at a density of one. No icon is drawn taller, so that no row grows and
-/// every icon on one display is the same size.
-const LINE: f32 = 19.;
-
-/// How many times each pixel is repeated: the whole number nearest the
-/// density, a half going up, and no more than fits the line.
-fn factor(density: f32) -> u32 {
-    let nearest = (density + 0.5).floor().max(1.) as u32;
-    let fits = (LINE * density / SIDE as f32).floor().max(1.) as u32;
-    nearest.min(fits)
+/// The side of an icon in device pixels: 16 pixels beside the text, to the
+/// nearest whole device pixel.
+fn side(density: f32) -> u32 {
+    (whole(SIDE as f32 * density) as u32).max(1)
 }
 
 /// The height of a line of the text around, as text itself is laid out: on
@@ -268,7 +344,7 @@ impl Element for Bitmap {
         cx: &mut App,
     ) -> (LayoutId, ()) {
         let (density, line) = (window.scale_factor(), line(window));
-        let side = (SIDE * factor(density)) as f32 / density;
+        let side = side(density) as f32 / density;
         let mut style = Style::default();
         style.size.width = px(side).into();
         style.size.height = line.into();
@@ -298,8 +374,8 @@ impl Element for Bitmap {
         _: &mut App,
     ) {
         let (density, line) = (window.scale_factor(), line(window));
-        let factor = factor(density);
-        let Some(image) = drawn(self.0, factor) else {
+        let side = side(density);
+        let Some(image) = drawn(self.0, side) else {
             return;
         };
         // Where the text of this line has the middle of its capitals.
@@ -316,7 +392,7 @@ impl Element for Bitmap {
         let baseline = bounds.top() + (line - ascent - descent) / 2. + ascent;
         let baseline = (f32::from(baseline) * density - 0.5).ceil();
         let capital = f32::from(system.cap_height(font, size)) * density;
-        let side = (SIDE * factor) as f32;
+        let side = side as f32;
         let left = whole(f32::from(bounds.left()) * density);
         let top = whole(baseline - capital / 2. - side / 2.);
         let place = Bounds::new(
