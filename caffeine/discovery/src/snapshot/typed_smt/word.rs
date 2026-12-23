@@ -2,7 +2,7 @@
 //! may be replayed from their typed capture. They have no editable Caffeine
 //! syntax. The fork pins the operator kinds and records both extract indices.
 use super::{array, sorts::Sort};
-use crate::snapshot::word::Width;
+use crate::snapshot::word::{self, Width};
 use serde_json::Value;
 
 const CONCAT: u64 = 1056;
@@ -54,12 +54,27 @@ pub(super) fn indexed(
     Ok(format!("(_ extract {hi} {lo})"))
 }
 
-pub(super) fn plain(
+pub(super) fn interpreted(
     head: &str,
     kind: u64,
     inputs: &[Sort<'_>],
     output: &Sort<'_>,
-) -> Result<bool, String> {
+) -> Result<Option<String>, String> {
+    if let Some(literal) = word::captured_literal(head, kind, output.word(), inputs.len())? {
+        return Ok(Some(literal.smt()));
+    }
+    if let Some(rank) = word::captured(head, kind)? {
+        rank.check_result(
+            inputs.iter().map(Sort::word),
+            output.word(),
+            output == &Sort::Builtin("Bool"),
+        )?;
+        return Ok(Some(rank.native.into()));
+    }
+    plain(head, kind, inputs, output).map(|matched| matched.then(|| head.into()))
+}
+
+fn plain(head: &str, kind: u64, inputs: &[Sort<'_>], output: &Sort<'_>) -> Result<bool, String> {
     let Some((_, expected)) = PLAIN.iter().find(|(id, _)| *id == kind) else {
         return Ok(false);
     };

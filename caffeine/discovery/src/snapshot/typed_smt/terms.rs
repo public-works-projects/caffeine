@@ -104,56 +104,53 @@ fn application<'a>(
             real::check_declared_name(head, uses_real)?;
             catalog.datatypes.application(kind, head, inputs, output)
         }
-        _ => {
-            let native = crate::snapshot::interpreted_head(head, kind)?;
-            if native != head {
-                unshadowed(native, scope)?;
+        _ => interpreted_application(head, kind, inputs, output, scope, uses_real),
+    }
+}
+
+fn interpreted_application(
+    head: &str,
+    kind: u64,
+    inputs: &[Sort<'_>],
+    output: &Sort<'_>,
+    scope: &[Binder<'_>],
+    uses_real: bool,
+) -> Result<String, String> {
+    let native = crate::snapshot::interpreted_head(head, kind)?;
+    if native != head {
+        unshadowed(native, scope)?;
+    }
+    let head = native;
+    if let Some(text) = super::word::interpreted(head, kind, inputs, output)? {
+        return Ok(text);
+    }
+    real::require_kind(head, kind, uses_real)?;
+    let sort = output.smt()?;
+    let inputs = inputs
+        .iter()
+        .map(Sort::smt)
+        .collect::<Result<Vec<_>, _>>()?;
+    if let Some(special) = real::special(head, kind, &sort, &inputs)? {
+        return if special == real::QUOTIENT {
+            Ok("/".into())
+        } else {
+            let (text, uses_division) =
+                real::smt_number(&special).ok_or("invalid captured Real numeral")?;
+            if uses_division {
+                unshadowed("/", scope)?;
             }
-            let head = native;
-            if let Some(literal) = word::captured_literal(head, kind, output.word(), inputs.len())?
-            {
-                return Ok(literal.smt());
-            }
-            if let Some(rank) = word::captured(head, kind)? {
-                rank.check_result(
-                    inputs.iter().map(Sort::word),
-                    output.word(),
-                    output == &Sort::Builtin("Bool"),
-                )?;
-                return Ok(rank.native.into());
-            }
-            if super::word::plain(head, kind, inputs, output)? {
-                return Ok(head.into());
-            }
-            real::require_kind(head, kind, uses_real)?;
-            let sort = output.smt()?;
-            let inputs = inputs
-                .iter()
-                .map(Sort::smt)
-                .collect::<Result<Vec<_>, _>>()?;
-            if let Some(special) = real::special(head, kind, &sort, &inputs)? {
-                return if special == real::QUOTIENT {
-                    Ok("/".into())
-                } else {
-                    let (text, uses_division) =
-                        real::smt_number(&special).ok_or("invalid captured Real numeral")?;
-                    if uses_division {
-                        unshadowed("/", scope)?;
-                    }
-                    Ok(text)
-                };
-            }
-            if let Some(rank) = mixed::captured(head, kind)? {
-                rank.check(&inputs, &sort)?;
-                return Ok(rank.native.into());
-            }
-            let expected = interpreted_symbol(head, kind)?;
-            if expected == head && logical_rank(head, &inputs, &sort)? {
-                Ok(head.into())
-            } else {
-                Err(format!("invalid interpreted snapshot rank for '{head}'"))
-            }
-        }
+            Ok(text)
+        };
+    }
+    if let Some(rank) = mixed::captured(head, kind)? {
+        rank.check(&inputs, &sort)?;
+        return Ok(rank.native.into());
+    }
+    let expected = interpreted_symbol(head, kind)?;
+    if expected == head && logical_rank(head, &inputs, &sort)? {
+        Ok(head.into())
+    } else {
+        Err(format!("invalid interpreted snapshot rank for '{head}'"))
     }
 }
 
