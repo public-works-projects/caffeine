@@ -53,11 +53,6 @@ impl Text {
         if conditional && let [guard, yes, no] = args {
             return Ok(Self::conditional(guard, yes, no));
         }
-        if matches!(name, "$int.div" | "$int.mod")
-            && let [left, right] = args
-        {
-            return Ok(Self::euclidean(name, left, right));
-        }
         let op = if conditional {
             "ite".into()
         } else {

@@ -4,6 +4,7 @@ mod signed;
 mod sorts;
 mod view;
 
+use self::signed::{Division, Divisor};
 use self::view::Text;
 use super::pattern::Prepared;
 use caffeine_kernel::syntax::{Expr, Param};
@@ -153,14 +154,22 @@ impl Formula<'_> {
             }
             Expr::App(f, args) => {
                 // Only trigger subtrees are encoded with labelling disabled.
-                if !labelled && let Some(division) = signed::Division::parse(f) {
+                let division = Division::parse(f).map(|op| (op, Divisor::of(args)));
+                if let Some((op, divisor)) = division
+                    && !labelled
+                    && !op.native(divisor)
+                {
                     return Err(format!(
-                        "Trigger contains {}. Its conditional expansion is unsupported in Z3 patterns",
-                        division.source()
+                        "Trigger contains {}. Its division rewrite is unsupported in Z3 patterns",
+                        op.source()
                     ));
                 }
                 let args = args.iter().map(child).collect::<Result<Vec<_>, _>>()?;
-                self.application(f, &args, view)?
+                if let Some((op, divisor)) = division {
+                    op.expand(args, divisor, self.signed_bytes, view.metadata)?
+                } else {
+                    self.application(f, &args, view)?
+                }
             }
             Expr::Eq(a, b) => Text::infix("=", "=", &child(a)?, &child(b)?),
             Expr::Imp(a, b) if **b == Expr::False => child(a)?.negate(),
@@ -176,9 +185,7 @@ impl Formula<'_> {
         args: &[Text],
         view: &SortView<'_>,
     ) -> Result<Text, String> {
-        if let Some(division) = signed::Division::parse(name) {
-            division.expand(args, self.signed_bytes)
-        } else if let Some((head, source)) = self.ranks.application(name, view, args.len())? {
+        if let Some((head, source)) = self.ranks.application(name, view, args.len())? {
             Ok(Text::specialized(&source, &head, args))
         } else {
             self.uses_definition |= self.definitions.contains(name);
