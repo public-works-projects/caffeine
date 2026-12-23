@@ -31,11 +31,26 @@ impl Display for Term<'_> {
     }
 }
 
+#[derive(Eq, PartialEq)]
+pub(crate) enum Atom<'a> {
+    Predicate(Term<'a>),
+    Equal(Term<'a>, Term<'a>),
+}
+
+impl Display for Atom<'_> {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Predicate(term) => write!(out, "{term}"),
+            Self::Equal(left, right) => write!(out, "{left} = {right}"),
+        }
+    }
+}
+
 pub(crate) struct Spec<'a> {
     pub name: &'a str,
     pub params: Vec<Parameter<'a>>,
-    pub premise: Option<Term<'a>>,
-    pub conclusion: Term<'a>,
+    pub premise: Option<Atom<'a>>,
+    pub conclusion: Atom<'a>,
     pub span: Span,
     pub statement_span: Span,
     pub conclusion_span: Span,
@@ -51,7 +66,7 @@ impl Display for Spec<'_> {
 }
 
 pub(crate) enum Line<'a> {
-    Assume(Term<'a>),
-    By(Term<'a>, Term<'a>),
+    Assume(Atom<'a>),
+    By(Atom<'a>, Atom<'a>),
     Close,
 }

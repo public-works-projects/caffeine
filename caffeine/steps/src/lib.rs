@@ -5,6 +5,7 @@ mod highlight;
 mod lex;
 mod program;
 mod read;
+mod replace;
 mod replay;
 mod report;
 mod syntax;
