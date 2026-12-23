@@ -132,6 +132,16 @@ impl Polynomial {
         }
     }
 
+    pub(super) fn require_affine(&self, work: &mut Budget) -> Result<()> {
+        work.spend(self.0.len())?;
+        if self.0.keys().any(|key| key.len() > 1) {
+            return Err(Failure::Invalid(
+                "split working requires affine Real rows".into(),
+            ));
+        }
+        Ok(())
+    }
+
     // RR-LIN compares the constant residual only after checking the exact
     // nonconstant coefficients in the requested orientation.
     pub(super) fn compare(
