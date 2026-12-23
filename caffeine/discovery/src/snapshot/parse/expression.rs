@@ -46,16 +46,17 @@ impl Tokens<'_> {
                 values.push(self.expression(scope, right_power)?);
             }
         }
-        let head = if token == "implies" {
-            "=>"
-        } else {
-            division::head(token).unwrap_or(token)
-        };
+        let head = if token == "implies" { "=>" } else { token };
         Ok(Expr::app(head, values))
     }
 
     fn prefix(&mut self, scope: &[Binder]) -> Result<Expr, String> {
-        match self.next()? {
+        let token = self.next()?;
+        if let Some(head) = division::source_head(token) {
+            self.need("(")?;
+            return Ok(Expr::app(head, self.arguments(scope)?));
+        }
+        match token {
             "(" => {
                 let child = self.expression(scope, 0)?;
                 self.need(")")?;
@@ -170,7 +171,7 @@ fn operator(token: &str) -> Option<(&str, u8)> {
         "and" => 4,
         "=" | "!=" | "<" | "<=" | ">" | ">=" => 6,
         "+" => 7,
-        "*" | "div" | "mod" => 8,
+        "*" => 8,
         _ => return None,
     };
     Some((token, power))

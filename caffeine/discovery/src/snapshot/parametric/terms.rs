@@ -171,12 +171,16 @@ fn logical<'a>(
     args: &[String],
     result: Sort<'a>,
 ) -> Result<Term<'a>, String> {
-    division::captured(head, kind)?;
+    let division = division::captured(head, kind)?.and_then(division::surface);
     let inputs = inputs.iter().map(ToString::to_string).collect::<Vec<_>>();
     if !logical_rank(head, &inputs, &result.to_string())? {
         return Err(format!(
             "unsupported interpreted snapshot symbol '{head}' of kind {kind}"
         ));
+    }
+    if let Some(operator) = division {
+        let text = format!("{operator}({})", args.join(", "));
+        return Ok(Term { text, sort: result });
     }
     let text = match (head, args) {
         ("not", [value]) => format!("not {value}"),
