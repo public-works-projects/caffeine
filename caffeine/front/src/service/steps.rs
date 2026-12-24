@@ -37,11 +37,13 @@ pub fn suggest_steps_source(
     let mut reply = json!({
         "checker":"steps","can_suggest":submitted["can_suggest"],"checked":submitted["checked"],"status":submitted["status"],
         "diagnostic":submitted["error"],"proposal":null,"edit":null,"lines":[],
-        "solver_failed":false,"error":null,"cases":[]
+        "solver_failed":false,"error":submitted["offer_error"]["message"],
+        "offer_error":submitted["offer_error"],"cases":[]
     });
     if let Some(prefix) = prefix {
         let mut failed = false;
         let mut page = json!({"theorem":prefix.target.name,"name":"Direct","events":[],"lines":[],
+            "unused_allows":null, "not_offered":prefix.not_offered, "allows":submitted["scope"]["allows"],
             "source_range":submitted["scope"]["span"]});
         trace.case(Some(0));
         if let Err(error) = complete(
@@ -101,11 +103,36 @@ fn complete(
     }
     step.finish("checked", json!({"spec":prefix.target.name}));
     trace.edit(at, &text, Some(at), replay);
+    page["unused_allows"] = unused_allows(source, prefix, &lines);
     page["lines"] = json!(lines.iter().map(|line| &line.text).collect::<Vec<_>>());
     reply["lines"] = Value::Array(lines.iter().map(Line::report).collect());
     reply["edit"] = json!({"start":at,"end":at,"text":text});
     reply["proposal"] = json!(proposal);
     Ok(())
+}
+
+// Count only citations in the final replayed edit. Requested instances
+// and applications discarded by the backward slice do not count as uses.
+fn unused_allows(source: &str, prefix: &Prefix, lines: &[Line]) -> Value {
+    let used: std::collections::BTreeSet<_> = lines
+        .iter()
+        .filter_map(|l| l.offer)
+        .map(|id| prefix.rules[id].name)
+        .collect();
+    let mut line = 1;
+    let mut last = 0;
+    let mut unused = vec![];
+    for (name, span) in &prefix.allows {
+        if !used.contains(name) {
+            line += source[last..span.start]
+                .replace("\r\n", "\n")
+                .matches(['\r', '\n'])
+                .count();
+            last = span.start;
+            unused.push(json!({"line":line, "name":name}));
+        }
+    }
+    Value::Array(unused)
 }
 
 fn search(

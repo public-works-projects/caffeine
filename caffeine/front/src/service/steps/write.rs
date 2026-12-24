@@ -15,6 +15,7 @@ use std::collections::BTreeSet;
 
 pub(super) struct Line {
     pub text: String,
+    pub offer: Option<usize>,
     observed: Value,
     reason: Option<String>,
     kind: &'static str,
@@ -31,6 +32,7 @@ impl Line {
         };
         Self {
             text,
+            offer: None,
             observed: Value::Null,
             reason: None,
             kind,
@@ -51,10 +53,10 @@ fn application(
     goal: &Formula,
     reason: String,
     observed: Value,
-    kind: &'static str,
+    offer: Option<usize>,
 ) -> Result<Line> {
     if matches!(instance, Formula::Implies(..)) {
-        structural::alternatives(pool, instance, goal, &reason, &observed, kind)?;
+        structural::alternatives(pool, instance, goal, &reason, &observed, offer)?;
     }
     let mut instance = instance;
     let mut premises = vec![];
@@ -97,8 +99,13 @@ fn application(
     Ok(Line {
         text: format!("{instance} {reason}"),
         reason: Some(reason),
+        kind: match offer {
+            None => "local",
+            Some(_) if observed.is_null() => "ground_rule",
+            Some(_) => "application",
+        },
         observed,
-        kind,
+        offer,
         formula,
         premises,
     })
@@ -127,7 +134,7 @@ fn requested<'a>(
         args: Some(args),
     }
     .to_string();
-    application(pool, &instance, task.goal, reason, seen, "application").map(Some)
+    application(pool, &instance, task.goal, reason, seen, Some(id)).map(Some)
 }
 
 fn candidates<'a>(
@@ -147,11 +154,11 @@ fn candidates<'a>(
                 goal,
                 fact.to_string(),
                 Value::Null,
-                "local",
+                None,
             )?);
         }
     }
-    for rule in &task.scope.rules {
+    for (id, rule) in task.scope.rules.iter().enumerate() {
         if rule.params.is_empty() {
             lines.push(application(
                 pool,
@@ -159,7 +166,7 @@ fn candidates<'a>(
                 goal,
                 format!("{}()", rule.name),
                 Value::Null,
-                "ground_rule",
+                Some(id),
             )?);
         }
     }
@@ -226,7 +233,7 @@ pub(super) fn plan<'a>(
     let (mut available, skipped, limited) = candidates(&mut pool, task, names, events, trace)?;
     available.append(&mut pool.structural);
     Proof::new(known, trace)
-        .derive(available, &pool, &goal)
+        .derive(available, &pool, &goal, &task.scope.not_offered)
         .map_err(|mut e| {
             if events.iter().any(|e| e.starts_with("truncated ")) {
                 e.push_str(" Z3 observations were cut short. Some instances may be missing.");

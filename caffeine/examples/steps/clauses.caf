@@ -9,6 +9,7 @@ postulate spec qr(x: A) { Q(x) implies R(x) }
 
 spec never(a: A) { not (P(a) and Q(a)) }
 proof never {
+    allow excl
     not (P(a) and Q(a)) by excl(a)
     close
 }

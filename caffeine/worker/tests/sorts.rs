@@ -233,6 +233,23 @@ fn steps_writer_uses_fresh_processes_and_keeps_observed_argument_order() {
         });
         serde_json::from_str(&raw).unwrap()
     };
+    let control = run(include_str!(
+        "../../examples/steps/twice-unoffered.open.caf"
+    ));
+    assert!(control["proposal"].is_null(), "{control}");
+    assert_eq!(control["cases"][0]["not_offered"], json!(["step"]));
+    assert!(
+        !control["cases"][0]["smt"]
+            .as_str()
+            .unwrap()
+            .contains(":qid")
+    );
+    assert!(
+        control["error"]
+            .as_str()
+            .unwrap()
+            .contains("Not offered: step")
+    );
     let open = include_str!("../../examples/steps/twice.open.caf");
     let reply = run(open);
     assert_eq!(
@@ -247,7 +264,7 @@ fn steps_writer_uses_fresh_processes_and_keeps_observed_argument_order() {
 
     let multi = "sort A sort B predicate P(A,B) predicate Q(B,A)
         postulate spec swap(x:A,y:B) { P(x,y) implies Q(y,x) }
-        spec trial(a:A,b:B) { P(a,b) implies Q(b,a) } proof trial { close }";
+        spec trial(a:A,b:B) { P(a,b) implies Q(b,a) } proof trial { allow swap\nclose }";
     let reply = run(multi);
     assert_eq!(
         reply["lines"][1]["observed"]["arguments"],
@@ -256,7 +273,7 @@ fn steps_writer_uses_fresh_processes_and_keeps_observed_argument_order() {
     );
     let both = include_str!("../../examples/steps/both.caf");
     let empty = format!(
-        "{}proof trial {{}}",
+        "{}proof trial {{ allow both, supply\n}}",
         both.split_once("proof trial").unwrap().0
     );
     let reply = run(&empty);

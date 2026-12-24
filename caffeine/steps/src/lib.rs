@@ -6,6 +6,7 @@ mod highlight;
 pub mod inspection;
 mod key;
 mod lex;
+mod offers;
 mod program;
 mod read;
 mod replace;

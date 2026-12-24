@@ -11,6 +11,7 @@ predicate Q(A)
 postulate spec excl(x: A) { P(x) implies (Q(x) implies false) }
 spec never(a: A) { not (P(a) and Q(a)) }
 proof never {
+    allow excl
     close
 }";
 

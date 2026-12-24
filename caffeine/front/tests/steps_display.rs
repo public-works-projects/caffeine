@@ -122,6 +122,7 @@ fn maps_duplicate_facts_and_distinguishes_prior_proofs_from_separate_postulates(
         spec lemma { assumed() } proof lemma { assumed() by ax()
             close }
         spec trial { B() } proof trial {
+            allow ax, lemma
             assumed() by ax()
             assumed() by lemma()
             close }";
@@ -149,13 +150,13 @@ fn maps_duplicate_facts_and_distinguishes_prior_proofs_from_separate_postulates(
 fn reason_is_independent_of_observation_and_absent_on_framing() {
     let source = "sort T predicate P(T) predicate Q(T)
         postulate spec rule(x:T) { P(x) implies Q(x) }
-        spec trial(x:T) { P(x) implies Q(x) } proof trial {}";
+        spec trial(x:T) { P(x) implies Q(x) } proof trial { allow rule\n}";
     let reply = suggest(source, &["requested (r0 v0)"]);
     assert_eq!(reply["lines"][0]["reason"], Value::Null);
     assert_eq!(reply["lines"][1]["reason"], "by rule(x)");
     assert_eq!(reply["lines"][2]["reason"], Value::Null);
     let local = source.replace(
-        "trial {}",
+        "trial { allow rule\n}",
         "trial { assume P(x)\nP(x) implies Q(x) by rule(x)\nclose }",
     );
     let reply = suggest(&local, &[]);

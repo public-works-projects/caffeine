@@ -6,6 +6,7 @@ postulate spec undo(x: A) { g(f(x)) = x }
 
 spec oneToOne(a: A, b: A) { f(a) = f(b) implies a = b }
 proof oneToOne {
+    allow undo
     assume f(a) = f(b)
     close
 }

@@ -90,6 +90,13 @@ pub(super) fn scope(
         "spec_span": range(&spec.span), "statement_span": range(&spec.statement_span),
         "goal": goal, "goal_span": goal_span,
     });
+    result["allows"] = Value::Array(
+        proof
+            .offers
+            .at(offset)
+            .map(|(name, span)| json!({"name": name, "span": range(&span)}))
+            .collect(),
+    );
     result["facts"] = Value::Array(rows.facts);
     result["conjunctions"] = Value::Array(rows.conjunctions);
     result["goals"] = Value::Array(goals);

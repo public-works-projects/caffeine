@@ -115,7 +115,9 @@ fn nested_congruence_mixed_orientation_and_repeated_arguments() {
         "f(f(a(),a()),a()) = f(f(c(),c()),c())",
     ] {
         let r = run(
-            &format!("{pre} spec trial {{ {goal} }} proof trial {{ close }}"),
+            &format!(
+                "{pre} spec trial {{ {goal} }} proof trial {{ allow first, second, input\nclose }}"
+            ),
             &[],
         );
         assert!(r["proposal"].is_string(), "{goal} {}", r["error"]);
@@ -129,7 +131,7 @@ fn repeated_rounds_and_unseeded_cycles() {
         postulate spec eq { a() = b() }
         postulate spec link { P(b()) implies b() = c() }
         postulate spec finish { P(c()) implies Q(c()) }
-        spec trial { Q(a()) } proof trial { close }";
+        spec trial { Q(a()) } proof trial { allow seed, eq, link, finish\nclose }";
     assert!(run(source, &[])["proposal"].is_string());
     let cycle = source.replace(
         "postulate spec eq { a() = b() }",
@@ -143,7 +145,7 @@ fn does_not_confuse_predicates_or_rewrite_an_implication_body() {
     let src = "sort A function f(A) -> A predicate P(A) predicate Q(A)
         postulate spec eq(x:A,y:A) { x = y }
         spec trial(a:A,b:A) { P(a) implies (Q(b) implies P(b)) }
-        proof trial { assume P(a)
+        proof trial { allow eq\nassume P(a)
         close }";
     assert!(run(src, &["requested (r0 v0 v1)"])["proposal"].is_null());
     let src = src.replace("(Q(b) implies P(b))", "Q(b)");
@@ -156,7 +158,7 @@ fn middle_edge_extends_in_both_directions() {
         postulate spec ba { b() = a() }
         postulate spec bc { b() = c() }
         postulate spec dc { d() = c() }
-        spec trial { a() = d() } proof trial { close }";
+        spec trial { a() = d() } proof trial { allow ba, bc, dc\nclose }";
     let r = run(source, &[]);
     assert_eq!(
         r["cases"][0]["lines"],
@@ -182,7 +184,7 @@ fn stops_at_text_or_specialization_budget_even_on_exact_boundary() {
         let source = format!(
             "sort A function {name}(A) -> A predicate P(A)
             postulate spec known(x:A) {{ P({term}) }}
-            spec trial(a:A) {{ P(a) }} proof trial {{ close }}"
+            spec trial(a:A) {{ P(a) }} proof trial {{ allow known\nclose }}"
         );
         let r = run(&source, &vec![A; 2049]);
         assert!(r["error"].as_str().unwrap().contains(why), "{}", r["error"]);
@@ -198,7 +200,7 @@ fn counts_a_retained_implication_suffix_toward_storage() {
         "sort A function {name}(A) -> A predicate P(A)
         postulate spec known(x:A) {{ P(x) implies P({term}) }}
         spec trial(x:A) {{ P(x) implies (P(x) implies P({term})) }}
-        proof trial {{ assume P(x)
+        proof trial {{ allow known\nassume P(x)
             close }}"
     );
     let r = run(&source, &vec![A; 600]);

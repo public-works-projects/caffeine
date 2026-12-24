@@ -337,7 +337,7 @@ impl<'a> Reader<'a> {
                 self.expect("assume")?;
                 Line::Assume(self.relation(0, false)?)
             }
-            "use" | "allow" | "show" | "arith" | "match" | "cases" | "if" | "induction" => {
+            "use" | "show" | "arith" | "match" | "cases" | "if" | "induction" => {
                 return fail(
                     "unsupported",
                     self.here(),
