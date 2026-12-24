@@ -6,6 +6,7 @@ pub(crate) struct Reader<'a> {
     source: &'a str,
     tokens: Vec<Span>,
     index: usize,
+    deepest: usize,
 }
 
 impl<'a> Reader<'a> {
@@ -14,6 +15,7 @@ impl<'a> Reader<'a> {
             source,
             tokens: tokens(source, |_| {})?,
             index: 0,
+            deepest: 0,
         })
     }
 
@@ -129,6 +131,7 @@ impl<'a> Reader<'a> {
     }
 
     fn primary(&mut self, depth: usize) -> Result<Formula<'a>> {
+        self.deepest = self.deepest.max(depth);
         if depth >= 40 {
             return fail(
                 "unsupported",
@@ -178,41 +181,74 @@ impl<'a> Reader<'a> {
         self.relation(depth, true)
     }
 
-    // R-STEPS-17/21. Prefix negation binds before conjunction and
-    // disjunction. Parenthesize nested infix relations.
+    // R-STEPS-17/21. Implication associates to the right, below "or".
+    // Keep mixed or repeated infix equivalences explicitly grouped.
     fn relation(&mut self, depth: usize, allow_implies: bool) -> Result<Formula<'a>> {
         let start = self.here().start;
-        let head = self.disjunction(depth)?;
-        let op = self.current();
-        if !(op == "iff" || (op == "implies" && allow_implies)) {
-            return Ok(head);
+        let mut tail = self.disjunction(depth)?;
+        if self.eat("iff") {
+            let right = self.disjunction(depth)?;
+            self.end_relation()?;
+            return equivalent_operands(tail, right, self.through(start));
         }
-        let head_span = self.through(start);
-        self.index += 1;
-        if op == "implies" && !head.condition() {
-            return fail(
-                "unsupported",
-                head_span,
-                "Steps does not accept an implication inside a condition",
-            );
+        if !allow_implies {
+            return Ok(tail);
         }
-        let tail = self.disjunction(depth)?;
+        let mut heads = Vec::new();
+        let mut from = start;
+        while self.current() == "implies" {
+            if !tail.condition() {
+                return fail(
+                    "unsupported",
+                    self.through(from),
+                    "Steps does not accept an implication inside a condition",
+                );
+            }
+            self.index += 1;
+            from = self.here().start;
+            let next = self.next_operand(depth + heads.len(), from)?;
+            heads.push(tail);
+            tail = next;
+        }
+        self.end_relation()?;
+        for head in heads.into_iter().rev() {
+            tail = Formula::Implies(Box::new(head), Box::new(tail));
+        }
+        Ok(tail)
+    }
+
+    // Only another arrow tells us this operand is the head of a
+    // grouped tail. Account for its surrounding group without reparsing.
+    fn next_operand(&mut self, depth: usize, from: usize) -> Result<Formula<'a>> {
+        let outer = std::mem::take(&mut self.deepest);
+        let operand = self.disjunction(depth)?;
+        if self.current() == "implies" {
+            self.deepest += 1;
+            if self.deepest >= 40 {
+                return fail(
+                    "unsupported",
+                    self.through(from),
+                    "Steps formula nesting limit exceeded",
+                );
+            }
+        }
+        self.deepest = outer.max(self.deepest);
+        Ok(operand)
+    }
+
+    fn end_relation(&self) -> Result<()> {
         if matches!(self.current(), "implies" | "iff") {
             return fail(
                 "unsupported",
                 self.here(),
-                "Use parentheses to nest `implies` and `iff`",
+                "Use parentheses to group a chain containing `iff`",
             );
         }
-        if op == "iff" {
-            equivalent_operands(head, tail, self.through(start))
-        } else {
-            Ok(Formula::Implies(Box::new(head), Box::new(tail)))
-        }
+        Ok(())
     }
 
-    // The shallowest implication of a root implication is unique. Strip
-    // just its enclosing parentheses, keeping groups belonging to each side.
+    // The first implication at minimum depth is the outermost one.
+    // Strip only the parentheses enclosing the entire statement.
     fn sides(&self, first: usize, statement: &Formula, span: &Span) -> (Span, Span) {
         if !matches!(statement, Formula::Implies(..)) {
             return (span.clone(), span.clone());

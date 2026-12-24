@@ -1,0 +1,18 @@
+sort T
+predicate P(T)
+predicate Q(T)
+predicate R(T)
+predicate X(T)
+
+postulate spec px(x: T) { P(x) implies X(x) }
+postulate spec fin(x: T) { (X(x) and Q(x)) implies R(x) }
+
+spec both(a: T) { (P(a) implies (Q(a) implies R(a))) and (Q(a) implies (P(a) implies R(a))) }
+proof both {
+    assume P(a)
+    X(a) by px(a)
+    assume Q(a)
+    R(a) by fin(a)
+    Q(a) implies P(a) implies R(a) by P(a) implies Q(a) implies R(a)
+    close
+}

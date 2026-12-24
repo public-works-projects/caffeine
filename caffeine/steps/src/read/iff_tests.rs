@@ -91,3 +91,59 @@ fn exact_iff_fact_typechecks_and_both_operands_are_checked() {
         assert_eq!(report(&bad)["status"], "invalid");
     }
 }
+
+#[test]
+fn implication_chains_fold_right_and_preserve_the_tail_range() {
+    let text = "A() or B() implies C() and D() implies not E() implies F()";
+    let formula = parse(text);
+    assert!(formula == parse("A() or B() implies (C() and D() implies (not E() implies F()))"));
+    assert!(parse(&formula.to_string()) == formula);
+    let source = format!("spec chain {{ ({text}) }}");
+    let spec = Reader::new(&source).ok().unwrap().spec(0).ok().unwrap();
+    assert_eq!(&source[spec.head_span], "A() or B()");
+    assert_eq!(
+        &source[spec.conclusion_span],
+        "C() and D() implies not E() implies F()"
+    );
+    for bad in [
+        "A() implies B() implies C() iff D()",
+        "A() iff B() implies C() implies D()",
+        "A() implies (B() implies C()) implies D()",
+        "A() implies B() implies",
+    ] {
+        assert!(Reader::new(bad).ok().unwrap().formula(0).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn implication_chains_respect_the_explicit_nesting_budget() {
+    for n in [40, 41] {
+        let text = format!("{}A()", "A() implies ".repeat(n));
+        let mut reader = Reader::new(&text).ok().unwrap();
+        if n == 40 {
+            let f = reader.formula(0).ok().unwrap();
+            assert!(parse(&f.to_string()) == f);
+        } else {
+            assert_eq!(reader.formula(0).err().unwrap().status, "unsupported");
+        }
+    }
+}
+
+#[test]
+fn intermediate_operands_include_their_implicit_group_in_the_depth_limit() {
+    for n in [38, 39] {
+        let middle = format!("{}B()", "not ".repeat(n));
+        for text in [
+            format!("A() implies {middle} implies C()"),
+            format!("A() implies ({middle} implies C())"),
+        ] {
+            let mut reader = Reader::new(&text).ok().unwrap();
+            if n == 38 {
+                let f = reader.formula(0).ok().unwrap();
+                assert!(parse(&f.to_string()) == f);
+            } else {
+                assert_eq!(reader.formula(0).err().unwrap().status, "unsupported");
+            }
+        }
+    }
+}

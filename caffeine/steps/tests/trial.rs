@@ -148,7 +148,7 @@ fn legacy_and_deferred_syntax_never_reach_another_checker() {
         include_str!("../../examples/twice.caf").to_owned(),
         TWICE.replace("P(a) implies", "h: P(a)\n    show"),
         TWICE.replace("P(a) implies", "show P(a) implies"),
-        TWICE.replace("P(a) implies", "P(a) implies P(a) implies"),
+        TWICE.replace("P(a) implies", "P(a) iff P(a) implies"),
         TWICE.replace("P(a) implies", "forall y: A. P(y) implies"),
         TWICE.replace(FIRST, "use step(a)"),
     ] {
