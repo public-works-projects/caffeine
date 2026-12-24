@@ -220,22 +220,26 @@ fn no_case_join_without_both_arms_and_the_disjunction() {
 }
 
 #[test]
-fn self_implication_only_licenses_the_arm_that_lacks_a_rule() {
+fn a_shared_alternative_uses_the_observed_disjunction_in_either_order() {
     let src = "predicate A() predicate B() predicate C()
         postulate spec split { A() or B() }
         postulate spec bc { B() implies C() }
         spec t { A() or C() } proof t { allow split, bc\nclose }";
-    let r = run(src, &[]);
-    let ids: Vec<_> = r["lines"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|l| l["constructed"]["kind"] == "identity")
-        .collect();
-    assert_eq!(ids.len(), 1, "{r}");
-    assert_eq!(ids[0]["text"], "A() implies A() by lem(A())");
-    assert!(ids[0]["observed"].is_null());
-    assert!(run(&src.replace("allow split, bc", "allow split"), &[])["proposal"].is_null());
+    for split in ["A() or B()", "B() or A()"] {
+        let r = run(&src.replace("A() or B()", split), &[]);
+        assert_eq!(
+            r["cases"][0]["lines"],
+            json!([
+                "not A() implies B() by split()",
+                "assume not A()",
+                "C() by bc()"
+            ]),
+            "{r}"
+        );
+    }
+    for keep in ["split", "bc"] {
+        assert!(run(&src.replace("split, bc", keep), &[])["proposal"].is_null());
+    }
 }
 
 #[test]
@@ -274,5 +278,28 @@ fn complementary_cases_use_the_ground_pivot_and_both_observations() {
     assert_eq!(r["lines"][1]["observed"]["event"], 1);
     for event in events {
         assert!(run(&src, &[event])["proposal"].is_null());
+    }
+}
+
+#[test]
+fn identity_goals_request_the_whole_statement_and_never_open_it() {
+    for goal in [
+        "P() implies P()",
+        "(P() and P()) or not P()",
+        "P() implies (P() or P())",
+        "P() iff (P() and P())",
+    ] {
+        let src = format!("predicate P() spec t {{ {goal} }} proof t {{ close }}");
+        let r = run(&src, &[]);
+        let page = &r["cases"][0];
+        assert_eq!(page["facts"], json!([]));
+        assert_eq!(page["lines"], json!(["P() or not P() by lem(P())"]), "{r}");
+        assert_eq!(r["lines"][0]["constructed"]["kind"], "lem");
+        assert!(r["lines"][0]["observed"].is_null());
+        assert!(!page["query"].as_str().unwrap().contains("assume"));
+        let span = &page["origin_spans"][0];
+        let text =
+            &src[span["start"].as_u64().unwrap() as usize..span["end"].as_u64().unwrap() as usize];
+        assert_eq!(text, goal);
     }
 }

@@ -3,7 +3,7 @@
 //! selects a proof without adding a fact or changing the opening licence.
 use super::*;
 
-// K(A implies G) is the multiset union of the alternatives of not A
+// K(A implies G) is the set union of the alternatives of not A
 // and G. An exact match with not A requires a refutation, handled below.
 fn residual<'a>(target: &Key<'a>, negative: &Key<'a>) -> Option<Formula<'a>> {
     let rest = target.removed(negative)?;

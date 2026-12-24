@@ -168,6 +168,18 @@ enum Outcome {
 }
 
 fn flat<'a>(task: &Task<'_, 'a>, instances: &[Instance<'a>], trace: &Trace) -> Result<Outcome> {
+    // R-STEPS-26. Excluded middle proves a requested goal directly.
+    // It never grants permission to start a branch.
+    if let Some(pivot) = task.goal.lem_pivot() {
+        let reason = format!("lem({pivot})");
+        let split = Formula::Or(vec![pivot.clone(), Formula::Not(Box::new(pivot))]);
+        return Ok(Outcome::Solved(vec![Line::inference(
+            &split,
+            reason,
+            vec![],
+            "lem",
+        )]));
+    }
     let mut pool = Pool::default();
     let mut known: BTreeSet<_> = task.facts.iter().map(structural::key).collect();
     for part in task.opening.into_iter().flat_map(Formula::parts) {

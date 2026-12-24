@@ -78,7 +78,11 @@ fn disjunction_is_opaque_but_alternatives_can_reorder() {
     for goal in ["P()", "Q()"] {
         assert_eq!(entails("P() or Q()", goal)["status"], "open", "{goal}");
     }
-    assert_eq!(entails("P() or Q()", "Q() or P()")["checked"], true);
+    let reordered = format!(
+        "{BASE} postulate spec either {{ P() or Q() }}
+        spec test {{ Q() or P() }} proof test {{ P() or Q() by either()\nclose }}"
+    );
+    assert_eq!(check(&reordered)["checked"], true);
     assert_eq!(
         entails("P() or Q()", "(P() or Q()) or R()")["checked"],
         true

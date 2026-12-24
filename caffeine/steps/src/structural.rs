@@ -6,7 +6,7 @@ use crate::key::Key;
 use crate::syntax::Formula;
 use crate::{Result, Span, fail};
 // R-STEPS-21. Preserve the authored premise order on forward uses.
-// Other orientations use sorted multiset subtraction. In particular,
+// Other orientations use sorted set subtraction. In particular,
 // no permutation of conditions requires guessing a new intermediate.
 pub(crate) fn requirements<'a>(
     instance: &Formula<'a>,

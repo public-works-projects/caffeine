@@ -72,7 +72,11 @@ fn complete(
     solve: &mut dyn FnMut(String) -> Result<Observation, String>,
 ) -> Result<(), String> {
     let opening = match &prefix.target.statement {
-        Formula::Implies(h, _) if prefix.facts.is_empty() => Some(h.as_ref()),
+        Formula::Implies(h, _)
+            if prefix.facts.is_empty() && prefix.target.statement.lem_pivot().is_none() =>
+        {
+            Some(h.as_ref())
+        }
         _ => None,
     };
     let task = Task {

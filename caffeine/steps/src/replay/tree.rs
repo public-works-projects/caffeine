@@ -18,6 +18,7 @@ impl<'a> Proof<'a> {
 
     fn goal(&mut self, scope: usize, formula: Formula<'a>) {
         self.goals.push(Goal {
+            identity: formula.lem_pivot().is_some(),
             scope,
             formula,
             opened: None,
@@ -28,7 +29,7 @@ impl<'a> Proof<'a> {
     // Inheritance alone cannot recursively manufacture new children.
     fn fact_licences(&self, head: &Formula, groups: &mut BTreeMap<usize, Vec<usize>>) {
         for f in &self.facts {
-            if matches!(&f.formula,Formula::Implies(h,_) if **h==*head) {
+            if !f.identity && matches!(&f.formula, Formula::Implies(h, _) if **h == *head) {
                 groups.entry(f.scope).or_default();
             }
         }
@@ -41,6 +42,18 @@ impl<'a> Proof<'a> {
         }
     }
 
+    // A differently written identity can explain a failed opening.
+    // It never creates an edge or overrides another eligible source.
+    fn blocked_identity(&self, head: &Formula) -> Option<&Formula<'a>> {
+        let identity = Formula::Implies(Box::new(head.clone()), Box::new(head.clone()));
+        self.facts
+            .iter()
+            .filter(|f| f.identity)
+            .map(|f| &f.formula)
+            .chain(self.goals.iter().filter(|g| g.identity).map(|g| &g.formula))
+            .find(|f| matches!(f, Formula::Implies(h, _) if **h == *head) || f.same_key(&identity))
+    }
+
     pub(super) fn open(&mut self, head: Formula<'a>, span: &Span) -> Result<()> {
         let mut groups = BTreeMap::<usize, Vec<usize>>::new();
         let mut expected = None;
@@ -51,7 +64,8 @@ impl<'a> Proof<'a> {
         )?;
         self.fact_licences(&head, &mut groups);
         for (id, g) in self.goals.iter().enumerate() {
-            if g.opened.is_none()
+            if !g.identity
+                && g.opened.is_none()
                 && let Formula::Implies(h, _) = &g.formula
             {
                 expected.get_or_insert(h);
@@ -61,6 +75,13 @@ impl<'a> Proof<'a> {
             }
         }
         if groups.is_empty() {
+            if let Some(formula) = self.blocked_identity(&head) {
+                return fail(
+                    "invalid",
+                    span.clone(),
+                    format!("`{formula}` cannot be opened. It gives no reason to assume `{head}`"),
+                );
+            }
             return match expected {
                 Some(h) => fail(
                     "invalid",
@@ -149,7 +170,9 @@ impl<'a> Proof<'a> {
                     msg += &format!(" under {}", self.facts[a].formula);
                     scope = self.scopes[scope].parent.unwrap();
                 }
-                if let Formula::Implies(h, _) = &goal.formula {
+                if !goal.identity
+                    && let Formula::Implies(h, _) = &goal.formula
+                {
                     msg += &format!("; try `assume {h}`")
                 }
                 return fail("open", span.clone(), msg);
@@ -177,6 +200,7 @@ impl<'a> Proof<'a> {
         let key = crate::key::Key::of(&formula);
         let directions = key.directions();
         let mut fact = Fact {
+            identity: key.lem_pivot().is_some(),
             key,
             directions,
             scope,
@@ -255,7 +279,7 @@ impl<'a> Proof<'a> {
             if id >= before && matches!(self.facts[id].formula, Formula::Iff(..)) {
                 self.project_iff(id, span)?;
             }
-            if matches!(self.facts[id].formula, Formula::Implies(..)) {
+            if !self.facts[id].identity && matches!(self.facts[id].formula, Formula::Implies(..)) {
                 let start = if id < before { prior_scopes } else { 1 };
                 self.open_fact(id, start, span)?;
             }

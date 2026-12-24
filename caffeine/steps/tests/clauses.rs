@@ -57,7 +57,7 @@ fn a_local_negative_citation_can_project_without_drawing_both_parts() {
 }
 
 #[test]
-fn clause_keys_allow_classical_conversions_but_no_distribution_or_contraction() {
+fn clause_keys_allow_contraction_but_no_distribution_or_absorption() {
     for (left, right, valid) in [
         ("P() implies Q()", "not Q() implies not P()", true),
         ("P() implies false", "not P()", true),
@@ -68,7 +68,9 @@ fn clause_keys_allow_classical_conversions_but_no_distribution_or_contraction() 
             "(P() implies Q()) and (P() implies R())",
             false,
         ),
-        ("P() or P()", "P()", false),
+        ("P() or P()", "P()", true),
+        ("P()", "P() and P()", true),
+        ("P()", "P() or (P() and Q())", false),
         ("P() or not P()", "not false", false),
     ] {
         let src = format!(
