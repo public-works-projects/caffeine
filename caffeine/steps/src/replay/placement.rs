@@ -43,6 +43,7 @@ impl<'a> Proof<'a> {
                     }
                 }
             }
+            self.fill_discharges(&key, &mut ids, span)?;
             if ids.iter().all(Option::is_none) {
                 return fail(
                     "open",
