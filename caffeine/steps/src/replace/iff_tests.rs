@@ -88,3 +88,11 @@ fn an_explicitly_cited_change_of_grouping_is_a_real_swap() {
     assert!(valid(a, b, a, b));
     assert!(!valid(a, a, a, b));
 }
+
+#[test]
+fn negation_keeps_the_authored_child_and_false_is_unchanged() {
+    assert!(valid("false or not P()", "false or not Q()", "P()", "Q()"));
+    assert!(valid("not (P() and Q())", "not S()", "P() and Q()", "S()"));
+    assert!(!valid("not (P() and Q())", "not S()", "Q() and P()", "S()"));
+    assert!(!valid("not not P()", "Q()", "P()", "Q()"));
+}

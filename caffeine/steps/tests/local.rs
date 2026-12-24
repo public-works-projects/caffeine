@@ -54,7 +54,13 @@ fn cite_multiple_conditions_for_partial_or_complete_elimination() {
     assert_eq!(facts[2]["inputs"], json!([p, i]));
     assert_eq!(facts[4]["inputs"], json!([p, q, i]));
     let skip = src.replace(&partial, &format!("P(a) implies R(a) by {WHOLE}"));
-    assert_eq!(check(&skip)["status"], "invalid");
+    assert_eq!(check(&skip)["status"], "open");
+    assert!(
+        check(&skip)["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("needs Q(a)")
+    );
 }
 
 #[test]

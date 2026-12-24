@@ -129,6 +129,19 @@ impl<'a> Reader<'a> {
     }
 
     fn primary(&mut self, depth: usize) -> Result<Formula<'a>> {
+        if depth >= 40 {
+            return fail(
+                "unsupported",
+                self.here(),
+                "Steps formula nesting limit exceeded",
+            );
+        }
+        if self.eat("not") {
+            return Ok(Formula::Not(Box::new(self.primary(depth + 1)?)));
+        }
+        if self.eat("false") {
+            return Ok(Formula::False);
+        }
         if self.eat("(") {
             let part = self.formula(depth + 1)?;
             self.expect(")")?;
@@ -165,16 +178,9 @@ impl<'a> Reader<'a> {
         self.relation(depth, true)
     }
 
-    // R-STEPS-17. Conjunction and disjunction bind more tightly than
-    // implication and equivalence. Parenthesize nested infix relations.
+    // R-STEPS-17/21. Prefix negation binds before conjunction and
+    // disjunction. Parenthesize nested infix relations.
     fn relation(&mut self, depth: usize, allow_implies: bool) -> Result<Formula<'a>> {
-        if depth >= 40 {
-            return fail(
-                "unsupported",
-                self.here(),
-                "Steps formula nesting limit exceeded",
-            );
-        }
         let start = self.here().start;
         let head = self.disjunction(depth)?;
         let op = self.current();
@@ -299,14 +305,21 @@ impl<'a> Reader<'a> {
                 return fail(
                     "unsupported",
                     self.here(),
-                    "Steps expects `assume F`, `F by rule(args)`, `t = t by refl`, `F by s = t`, `F by G implies H`, `F by G iff H` or `close`",
+                    "Steps expects `assume F`, `F by rule(args)`, `F by G`, `t = t by refl` or `close`",
                 );
             }
             _ => {
                 let written = self.formula(0)?;
                 self.expect("by")?;
-                let reason = self.formula(0)?;
-                Line::By(written, reason)
+                if matches!(written, Formula::False) && self.eat("lnc") {
+                    self.expect("(")?;
+                    let pivot = self.formula(0)?;
+                    self.expect(")")?;
+                    Line::Clash(pivot)
+                } else {
+                    let reason = self.formula(0)?;
+                    Line::By(written, reason)
+                }
             }
         };
         if !matches!(self.current(), "" | "}") && !self.newline() {
@@ -333,3 +346,5 @@ fn equivalent_operands<'a>(
 
 #[cfg(test)]
 mod iff_tests;
+#[cfg(test)]
+mod negation_tests;

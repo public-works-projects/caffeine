@@ -58,7 +58,16 @@ fn application(
     }
     let mut instance = instance;
     let mut premises = vec![];
-    while instance != goal {
+    loop {
+        // A whole citation can already meet the written goal by its key.
+        // Keep the goal's authored tree and do not consume any conditions.
+        if instance == goal {
+            break;
+        }
+        if instance.same_key(goal) {
+            instance = goal;
+            break;
+        }
         let Formula::Implies(h, tail) = instance else {
             break;
         };

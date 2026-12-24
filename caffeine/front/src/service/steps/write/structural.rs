@@ -4,12 +4,12 @@ use super::{Line, Result, application, equality::Pool};
 use caffeine_steps::inspection::Formula;
 use serde_json::Value;
 
-// Writer dependencies agree with Formula equality. Keep the original
-// tree for the suggested line and for any later occurrence replacement.
+// Keep the writer's existing conjunction grouping for search dependencies.
+// Whole citations compare against the checker separately in application.
 pub(super) fn key(f: &Formula) -> String {
     fn normalized<'a>(f: &Formula<'a>) -> Formula<'a> {
         match f {
-            Formula::Atomic(_) => f.clone(),
+            Formula::Atomic(_) | Formula::False | Formula::Not(_) => f.clone(),
             Formula::And(_) => Formula::And(f.parts().into_iter().map(normalized).collect()),
             Formula::Or(v) => Formula::Or(v.iter().map(normalized).collect()),
             Formula::Implies(a, b) => Formula::Implies(normalized(a).into(), normalized(b).into()),
@@ -41,7 +41,7 @@ impl Pool {
     pub(super) fn require(&mut self, f: &Formula) -> Result<()> {
         match f {
             Formula::Atomic(a) => self.record(a),
-            Formula::Implies(..) | Formula::Iff(..) => Ok(()),
+            Formula::Implies(..) | Formula::Iff(..) | Formula::Not(_) | Formula::False => Ok(()),
             Formula::And(parts) | Formula::Or(parts) => {
                 let key = self::key(f);
                 if self.demands.contains(&key) {

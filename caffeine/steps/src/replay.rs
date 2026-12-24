@@ -18,6 +18,8 @@ pub(crate) struct Book<'a> {
 }
 
 pub(crate) struct Fact<'a> {
+    key: crate::key::Key<'a>,
+    directions: Vec<crate::key::Key<'a>>,
     pub formula: Formula<'a>,
     pub span: Span,
     pub origin: Origin<'a>,
@@ -46,11 +48,16 @@ pub(crate) enum Origin<'a> {
         assumption: usize,
     },
     Refl,
+    Clash {
+        pivot: Formula<'a>,
+        witnesses: Vec<usize>,
+    },
     Application {
         reason: Term<'a>,
         premises: Vec<Premise<'a>>,
     },
     Implication {
+        citation: String,
         via: Vec<usize>,
         source: usize,
         premises: Vec<Premise<'a>>,
@@ -72,6 +79,7 @@ impl Fact<'_> {
         use Origin::*;
         match &self.origin {
             Refl | Assume => vec![],
+            Clash { witnesses, .. } => witnesses.clone(),
             Part { source, .. } | IffDirection { source, .. } => vec![*source],
             Opened { source, assumption } => vec![*source, *assumption],
             Substitution {
@@ -232,6 +240,10 @@ impl<'a> Proof<'a> {
                     error
                 })
             }
+            Line::Clash(pivot) => {
+                book.signature.formula(&pivot, &spec.params, span)?;
+                self.place_clash(pivot, span)
+            }
             Line::Close => self.finish(span),
         }
     }
@@ -260,7 +272,9 @@ impl<'a> Proof<'a> {
                 }
                 self.record(0, formula, Origin::Refl, span)
             }
-            Formula::Atomic(Atom::Predicate(rule)) => {
+            Formula::Atomic(Atom::Predicate(rule))
+                if !book.signature.symbols.contains_key(rule.name) =>
+            {
                 let instance = self.specialize(book, &rule, span, fuel)?;
                 self.place_application(formula, &instance, Some(rule), span)?;
                 Ok(())
@@ -269,14 +283,13 @@ impl<'a> Proof<'a> {
                 book.signature
                     .formula(&reason, &book.specs[self.name].params, span)?;
                 match &reason {
-                    Formula::Atomic(atom) => self.place_replacement(formula, atom, span),
-                    Formula::Implies(..) => self.place_application(formula, &reason, None, span),
-                    Formula::Iff(..) => self.place_equivalence(formula, &reason, span),
-                    _ => fail(
-                        "invalid",
-                        span.clone(),
-                        "Cite a rule, an implication, an equation, an equivalence or refl",
-                    ),
+                    Formula::Atomic(atom @ Atom::Equal(..)) if !formula.same_key(&reason) => {
+                        self.place_replacement(formula, atom, span)
+                    }
+                    Formula::Iff(..) if !formula.same_key(&reason) => {
+                        self.place_equivalence(formula, &reason, span)
+                    }
+                    _ => self.place_application(formula, &reason, None, span),
                 }
             }
         }

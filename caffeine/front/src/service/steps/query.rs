@@ -100,6 +100,8 @@ impl<'a> Names<'a> {
     fn formula(&self, f: &Formula, vars: &BTreeMap<&str, String>) -> String {
         match f {
             Formula::Atomic(a) => self.atom(a, vars),
+            Formula::False => "false".into(),
+            Formula::Not(body) => format!("(not {})", self.formula(body, vars)),
             Formula::And(parts) | Formula::Or(parts) => {
                 let op = if matches!(f, Formula::And(_)) {
                     "and"

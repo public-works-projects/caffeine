@@ -31,7 +31,18 @@ impl<'a> Proof<'a> {
                 self.facts.len().saturating_mul(instance.to_string().len()),
                 span,
             )?;
-            let ids = self.query(span, |f| f == instance)?;
+            let key = crate::key::Key::of(instance);
+            let mut ids = self.query_fact(span, |f| f.key == key)?;
+            if ids.iter().any(Option::is_none) {
+                let projected = self.query_fact(span, |f| {
+                    f.key.projects(&key) || f.directions.binary_search(&key).is_ok()
+                })?;
+                for (hit, extra) in ids.iter_mut().zip(projected) {
+                    if hit.is_none() {
+                        *hit = extra;
+                    }
+                }
+            }
             if ids.iter().all(Option::is_none) {
                 return fail(
                     "open",
@@ -43,7 +54,7 @@ impl<'a> Proof<'a> {
                 return fail(
                     "invalid",
                     span.clone(),
-                    "Remove at least one condition from the cited implication",
+                    "Use a different written form or remove a justified alternative",
                 );
             }
             for (present, id) in eligible.iter_mut().zip(&ids) {
@@ -70,7 +81,7 @@ impl<'a> Proof<'a> {
             .map_or_else(|| instance.to_string(), ToString::to_string);
         let mut inputs = vec![];
         for needed in requirements(instance, &formula, &label, span)? {
-            let hits = self.available(needed, span)?;
+            let hits = self.available(&needed, span)?;
             if hits.iter().all(Option::is_none) {
                 return fail("open", span.clone(), format!("{label} needs {needed}"));
             }
@@ -84,7 +95,7 @@ impl<'a> Proof<'a> {
                     format!("{label} needs {needed} together with its other premises in one scope"),
                 );
             }
-            inputs.push((std::rc::Rc::new(needed.clone()), hits));
+            inputs.push((std::rc::Rc::new(needed), hits));
         }
         let sites = self.highest(&eligible);
         let bytes = label.len()
@@ -107,12 +118,51 @@ impl<'a> Proof<'a> {
                     premises,
                 },
                 None => Origin::Implication {
+                    citation: label.clone(),
                     source: local[scope].as_ref().unwrap()[0],
                     via: local[scope].as_ref().unwrap()[1..].to_vec(),
                     premises,
                 },
             };
             self.record(scope, formula.clone(), origin, span)?;
+        }
+        Ok(())
+    }
+
+    // R-STEPS-21. A two-valued interpretation cannot satisfy a
+    // formula and its negation. Both proofs must meet at this use.
+    pub(super) fn place_clash(&mut self, pivot: Formula<'a>, span: &Span) -> Result<()> {
+        let positive = self.available(&pivot, span)?;
+        let negative = self.available(&Formula::Not(Box::new(pivot.clone())), span)?;
+        let eligible: Vec<_> = positive
+            .iter()
+            .zip(&negative)
+            .map(|(x, y)| x.is_some() && y.is_some())
+            .collect();
+        if !eligible.contains(&true) {
+            return fail(
+                "open",
+                span.clone(),
+                format!("lnc needs both {pivot} and its negation in one scope"),
+            );
+        }
+        for scope in self.highest(&eligible) {
+            self.charge(pivot.to_string().len(), span)?;
+            let witnesses = positive[scope]
+                .iter()
+                .chain(&negative[scope])
+                .flatten()
+                .copied()
+                .collect();
+            self.record(
+                scope,
+                Formula::False,
+                Origin::Clash {
+                    pivot: pivot.clone(),
+                    witnesses,
+                },
+                span,
+            )?;
         }
         Ok(())
     }

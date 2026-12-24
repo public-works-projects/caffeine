@@ -1,8 +1,10 @@
 #![forbid(unsafe_code)]
 
 mod check;
+mod clause;
 mod highlight;
 pub mod inspection;
+mod key;
 mod lex;
 mod program;
 mod read;

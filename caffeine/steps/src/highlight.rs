@@ -25,6 +25,7 @@ impl<'a> Names<'a> {
                 return None;
             }
             "(" | ")" | ":" | "," | "->" | "=" => return None,
+            "lnc" if prev == "by" && next == "(" => return Some("keyword"),
             "refl" if prev == "by" && !matches!(next, "(" | "=") => return Some("keyword"),
             "true" | "false" => return Some("boolean"),
             _ if lex::reserved(text) => return Some("keyword"),

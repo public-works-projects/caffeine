@@ -161,7 +161,11 @@ impl<'a> Proof<'a> {
         origin: Origin<'a>,
         span: &Span,
     ) -> Result<()> {
+        let key = crate::key::Key::of(&formula);
+        let directions = key.directions();
         let mut fact = Fact {
+            key,
+            directions,
             scope,
             formula,
             origin,

@@ -79,6 +79,8 @@ impl<'a> Signature<'a> {
         loop {
             match formula {
                 Formula::Atomic(atom) => return self.atom(atom, locals, span),
+                Formula::False => return Ok(()),
+                Formula::Not(inner) => formula = inner,
                 Formula::And(parts) | Formula::Or(parts) => {
                     return parts.iter().try_for_each(|p| self.formula(p, locals, span));
                 }
@@ -189,6 +191,14 @@ impl<'a> Formula<'a> {
     ) -> Result<Self> {
         Ok(match self {
             Self::Atomic(atom) => Self::Atomic(atom.instantiate(args, fuel, span)?),
+            Self::False => {
+                charge(fuel, span)?;
+                Self::False
+            }
+            Self::Not(inner) => {
+                charge(fuel, span)?;
+                Self::Not(Box::new(inner.instantiate(args, fuel, span)?))
+            }
             Self::Or(parts) => Self::Or(
                 parts
                     .iter()

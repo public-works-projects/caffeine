@@ -75,20 +75,19 @@ fn missing_conditions_do_not_become_facts_via_an_implication() {
 }
 
 #[test]
-fn skipping_or_permuting_conditions_is_invalid_even_with_both_present() {
-    for target in [
-        "P(a) implies R(a)",
-        "Q(a) implies (P(a) implies R(a))",
-        "P(a) implies (Q(a) implies P(a))",
-    ] {
-        let wrong = format!("{target} by both(a)");
-        let src = BOTH.replace(FULL, &wrong);
-        let doc = check(&src);
-        assert_eq!(doc["status"], "invalid", "{doc}");
-        assert_eq!(text(&src, &doc["error"]["span"]), wrong);
-        assert_eq!(doc["scope"]["facts"].as_array().unwrap().len(), 4);
-        assert_eq!(doc["specs"], json!([]));
+fn any_supported_residual_is_valid_but_the_conclusion_cannot_change() {
+    for target in ["P(a) implies R(a)", "Q(a) implies (P(a) implies R(a))"] {
+        let line = format!("    {target} by both(a)");
+        let src = BOTH.replace(FULL, &format!("{line}\n{FULL}"));
+        assert_eq!(check(&src)["status"], "checked");
     }
+    let wrong = "P(a) implies (Q(a) implies P(a)) by both(a)";
+    let src = BOTH.replace(FULL, wrong);
+    let doc = check(&src);
+    assert_eq!(doc["status"], "invalid", "{doc}");
+    assert_eq!(text(&src, &doc["error"]["span"]), wrong);
+    assert_eq!(doc["scope"]["facts"].as_array().unwrap().len(), 4);
+    assert_eq!(doc["specs"], json!([]));
 }
 
 #[test]
@@ -125,8 +124,9 @@ fn outer_assumption_preserves_the_entire_remaining_goal_and_its_range() {
         "(Q(a) implies R(a))"
     );
     assert_eq!(doc["specs"][0]["postulates"], json!(["both"]));
-    let missing = src.replace(PART, &format!("{SUPPLY}\n    {FULL}"));
-    assert_eq!(check(&missing)["status"], "open");
+    let supplied = src.replace(PART, &format!("{SUPPLY}\n    {FULL}"));
+    // The established R is itself an alternative of (not Q or R).
+    assert_eq!(check(&supplied)["status"], "checked");
     assert_eq!(check(&src.replace(PART, "assume Q(a)"))["status"], "open");
 }
 

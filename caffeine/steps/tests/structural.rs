@@ -71,16 +71,14 @@ fn introduction_records_only_the_successful_side() {
 }
 
 #[test]
-fn disjunction_is_opaque_and_grouping_matters() {
-    for goal in [
-        "P()",
-        "Q()",
-        "Q() or P()",
-        "P() or (Q() or R())",
-        "P() or Q() or R()",
-    ] {
+fn disjunction_is_opaque_but_alternatives_can_reorder() {
+    for goal in ["P() or (Q() or R())", "P() or Q() or R()"] {
+        assert_eq!(entails("P() or Q()", goal)["status"], "checked", "{goal}");
+    }
+    for goal in ["P()", "Q()"] {
         assert_eq!(entails("P() or Q()", goal)["status"], "open", "{goal}");
     }
+    assert_eq!(entails("P() or Q()", "Q() or P()")["checked"], true);
     assert_eq!(
         entails("P() or Q()", "(P() or Q()) or R()")["checked"],
         true
@@ -108,7 +106,7 @@ fn every_part_is_required_and_a_projection_is_a_separate_choice() {
     );
     assert_eq!(
         check(&one.replace("Q(a) by pair", "R(a) and Q(a) by pair"))["checked"],
-        false
+        true
     );
     assert_eq!(
         check(&PARTS.replace("Q(a) and R(a) by pair", "Q(a) and S(a) by pair"))["checked"],
@@ -121,7 +119,7 @@ fn every_part_is_required_and_a_projection_is_a_separate_choice() {
 }
 
 #[test]
-fn grouped_conditions_consume_only_a_supported_ordered_prefix() {
+fn grouped_conditions_can_consume_any_supported_subset() {
     let trial = |h: &str, result: &str| {
         check(&format!(
             "{BASE}
@@ -132,18 +130,15 @@ fn grouped_conditions_consume_only_a_supported_ordered_prefix() {
         ))
     };
     for (h, goal) in [
+        ("Q()", "(P() and R()) implies S()"),
+        ("P()", "Q() implies (R() implies S())"),
         ("P()", "(Q() and R()) implies S()"),
         ("Q() and P()", "R() implies S()"),
         ("R() and Q() and P()", "S()"),
     ] {
         assert_eq!(trial(h, goal)["checked"], true, "{h} {goal}");
     }
-    for (h, goal) in [
-        ("Q()", "(P() and R()) implies S()"),
-        ("P()", "R() implies S()"),
-        ("P()", "Q() implies (R() implies S())"),
-        ("Q() and R()", "S()"),
-    ] {
+    for (h, goal) in [("P()", "R() implies S()"), ("Q() and R()", "S()")] {
         assert_eq!(trial(h, goal)["checked"], false, "{h} {goal}");
     }
 }
@@ -153,14 +148,14 @@ fn one_requirement_can_use_multiple_witnesses_without_merging_repeated_condition
     let src = format!(
         "{BASE}
         postulate spec rule {{ ((R() or (P() and Q())) and (R() or (P() and Q()))) implies S() }}
-        spec trial {{ (Q() and P()) implies S() }}
-        proof trial {{ assume Q() and P()
+        spec trial {{ (Q() and P() and S()) implies S() }}
+        proof trial {{ assume Q() and P() and S()
         S() by rule()
         close }}"
     );
     let reply = check(&src);
     assert_eq!(reply["checked"], true, "{reply}");
-    let fact = &reply["scope"]["facts"][2];
+    let fact = &reply["scope"]["facts"][3];
     let need = "R() or P() and Q()";
     assert_eq!(fact["needed"], json!([need, null, need, null]));
     assert_eq!(fact["witnesses"], json!(["P()", "Q()", "P()", "Q()"]));

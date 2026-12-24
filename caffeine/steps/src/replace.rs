@@ -42,11 +42,13 @@ pub(crate) fn equivalent(
     !grouped(before, after) && same_or_swapped(before, after, left, right)
 }
 
-// Ordinary support ignores association. A slot in a replacement must
-// have the precise grouping of the cited side, even below another node.
+// R-STEPS-21 keeps comparison keys out of replacement. A slot must have
+// the precise grouping of the cited side, even below another node.
 fn grouped(a: &Formula, b: &Formula) -> bool {
     match (a, b) {
         (Formula::Atomic(x), Formula::Atomic(y)) => x == y,
+        (Formula::False, Formula::False) => true,
+        (Formula::Not(x), Formula::Not(y)) => grouped(x, y),
         (Formula::And(xs), Formula::And(ys)) | (Formula::Or(xs), Formula::Or(ys)) => {
             xs.len() == ys.len() && xs.iter().zip(ys).all(|(x, y)| grouped(x, y))
         }
@@ -64,6 +66,7 @@ fn same_or_swapped(before: &Formula, after: &Formula, left: &Formula, right: &Fo
         return true;
     }
     match (before, after) {
+        (Formula::Not(x), Formula::Not(y)) => same_or_swapped(x, y, left, right),
         (Formula::And(xs), Formula::And(ys)) | (Formula::Or(xs), Formula::Or(ys)) => {
             xs.len() == ys.len()
                 && xs

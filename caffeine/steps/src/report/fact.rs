@@ -33,6 +33,14 @@ impl Program<'_> {
                     ],
                 )
             }
+            Origin::Clash { pivot, witnesses } => (
+                "clash",
+                format!("lnc({pivot})"),
+                witnesses
+                    .iter()
+                    .map(|&id| input("premise", &proof.facts[id].span))
+                    .collect(),
+            ),
             Origin::Refl => ("reflexivity", "refl".to_owned(), vec![]),
             Origin::Application { reason, premises } => {
                 let rule = &self.book.specs[reason.name];
@@ -46,16 +54,24 @@ impl Program<'_> {
                 );
             }
             Origin::Implication {
-                source, premises, ..
+                source,
+                premises,
+                citation,
+                ..
             } => {
                 let cited = &proof.facts[*source];
+                let kind = if matches!(cited.formula, crate::syntax::Formula::Implies(..)) {
+                    "implication"
+                } else {
+                    "local"
+                };
                 return application(
                     proof,
                     fact,
                     premises,
-                    "implication",
-                    cited.formula.to_string(),
-                    input("implication", &cited.span),
+                    kind,
+                    citation.clone(),
+                    input(kind, &cited.span),
                 );
             }
             Origin::Substitution {

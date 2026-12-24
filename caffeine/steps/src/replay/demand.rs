@@ -3,8 +3,24 @@
 //! wherever its actual open assumptions have independent proofs.
 //! Never treat a requested goal, or the line being checked, as evidence.
 use super::*;
+use crate::key::Key;
 
 type Evidence = Vec<Option<Vec<usize>>>;
+
+impl<'a> Fact<'a> {
+    // Only whole alternatives, positive projections and iff directions.
+    // Never descend through an unproved conditional or negated iff.
+    fn clauses(&self) -> impl Iterator<Item = &Key<'a>> {
+        let parts = match &self.key {
+            Key::And(parts) => parts.as_slice(),
+            key => std::slice::from_ref(key),
+        };
+        parts
+            .iter()
+            .chain(&self.directions)
+            .filter(|key| matches!(key, Key::Or(_)))
+    }
+}
 
 struct Demand<'p, 'a> {
     proof: &'p Proof<'a>,
@@ -58,8 +74,39 @@ impl Demand<'_, '_> {
     }
 
     fn formula(&mut self, f: &Formula) -> Option<Option<Vec<usize>>> {
-        self.charge(self.end.saturating_mul(f.to_string().len()))?;
-        if let Some(ids) = self.exact(&|_, prior| prior == f)? {
+        let size = f.to_string().len();
+        self.charge(self.end.saturating_mul(size))?;
+        let target = Key::of(f);
+        let facts = &self.proof.facts;
+        if let Some(ids) = self.exact(&|i, _| facts[i].key == target)? {
+            return Some(Some(ids));
+        }
+        if let Some(ids) = self.exact(&|i, _| facts[i].key.projects(&target))? {
+            return Some(Some(ids));
+        }
+        if let Some(ids) = self.exact(&|i, _| facts[i].directions.binary_search(&target).is_ok())? {
+            return Some(Some(ids));
+        }
+        // Grouping cannot decide whether a known disjunction is
+        // included in a larger one. Never weaken the empty clause.
+        if matches!(target, Key::Or(_)) {
+            let mut hits = vec![false; self.end];
+            for (i, fact) in facts[..self.end].iter().enumerate() {
+                for clause in fact.clauses() {
+                    self.charge(size)?;
+                    if target.removed(clause).is_some() {
+                        hits[i] = true;
+                        break;
+                    }
+                }
+            }
+            if let Some(ids) = self.exact(&|i, _| hits[i])? {
+                return Some(Some(ids));
+            }
+        }
+        if self.scope != 0
+            && let Some(ids) = self.under_assumptions(&target)?
+        {
             return Some(Some(ids));
         }
         match f {
@@ -81,8 +128,50 @@ impl Demand<'_, '_> {
                 }
                 Some(None)
             }
-            _ => Some(None),
+            // A negative spelling may ask for a conjunction or
+            // disjunction. Re-enter only at a structural root, never
+            // recurse on a signed atom, constant or unexpanded iff.
+            _ => match target.formula() {
+                normal @ (Formula::And(_) | Formula::Or(_)) => self.formula(&normal),
+                _ => Some(None),
+            },
         }
+    }
+
+    // R-STEPS-21. The tree shows authored openings only. A checked
+    // clause can justify a demand under the current assumptions without
+    // adding a row. Never consult siblings or the goal, or chain guesses.
+    fn under_assumptions(&mut self, target: &Key) -> Option<Option<Vec<usize>>> {
+        let facts = &self.proof.facts;
+        for (id, fact) in facts[..self.end].iter().enumerate() {
+            if !self.proof.ancestor(fact.scope, self.scope) {
+                continue;
+            }
+            let mut clauses = fact.clauses().peekable();
+            if clauses.peek().is_none() {
+                continue;
+            }
+            self.charge(fact.formula.to_string().len())?;
+            for clause in clauses {
+                let Some(removed) = clause.removed(target) else {
+                    continue;
+                };
+                let needed = match removed.as_slice() {
+                    [item] => item.negated(),
+                    _ => Key::Or(removed.into_iter().cloned().collect()).negated(),
+                };
+                let mut scope = self.scope;
+                while scope > fact.cursor {
+                    let a = self.proof.scopes[scope].assumption?;
+                    self.charge(1)?;
+                    if a < self.end && facts[a].key.projects(&needed) {
+                        return Some(Some(vec![id, a]));
+                    }
+                    scope = self.proof.scopes[scope].parent?;
+                }
+            }
+        }
+        Some(None)
     }
 
     // Only open hypotheses can create new obligations. A cycle of
@@ -164,9 +253,17 @@ impl<'a> Proof<'a> {
         span: &Span,
         lookup: impl Fn(&Formula) -> bool,
     ) -> Result<Evidence> {
+        self.query_fact(span, |fact| lookup(&fact.formula))
+    }
+
+    pub(super) fn query_fact(
+        &mut self,
+        span: &Span,
+        lookup: impl Fn(&Fact) -> bool,
+    ) -> Result<Evidence> {
         let mut work = self.work;
         let mut results = vec![];
-        let hits: Vec<_> = self.facts.iter().map(|f| lookup(&f.formula)).collect();
+        let hits: Vec<_> = self.facts.iter().map(lookup).collect();
         for scope in 0..self.scopes.len() {
             let Some(ids) = self
                 .demand(scope, self.facts.len(), &mut work)
