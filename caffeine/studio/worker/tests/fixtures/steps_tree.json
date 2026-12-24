@@ -29,7 +29,7 @@
       ],
       "facts": [
         {
-          "id": 0, "scope": 0, "support": [], "sources": [],
+          "id": 0, "scope": 0, "support": [], "sources": [], "folded_into": [2],
           "formula": "P(a) implies Q(a)", "reason": "assume", "reason_kind": "assume",
           "span": { "start": 130, "end": 154 }, "inputs": [], "witnesses": []
         },
@@ -39,7 +39,7 @@
           "span": { "start": 130, "end": 154 }, "inputs": [], "witnesses": []
         },
         {
-          "id": 2, "scope": 1, "support": [1], "sources": [0, 1],
+          "id": 2, "scope": 1, "support": [1], "sources": [0, 1], "implication": 0, "assumption": 1,
           "formula": "Q(a)", "reason": "P(a) implies Q(a)", "reason_kind": "opened",
           "span": { "start": 130, "end": 154 },
           "inputs": [
@@ -50,7 +50,7 @@
         }
       ],
       "placements": [{ "span": { "start": 130, "end": 154 }, "facts": [0, 1, 2] }],
-      "goals": [{ "id": 0, "scope": 1, "formula": "R(a)", "met": false, "witnesses": [] }]
+      "goals": [{ "id": 0, "scope": 1, "formula": "R(a)", "met": false, "span": { "start": 90, "end": 107 }, "witnesses": [] }]
     }
   }
 }

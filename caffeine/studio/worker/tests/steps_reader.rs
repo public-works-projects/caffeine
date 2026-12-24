@@ -248,67 +248,98 @@ fn a_conjunction_is_its_parts_and_a_goal_has_parts_too() {
     );
 }
 
-/// The reply planned for a proof held as a tree of suppositions, written
-/// by hand: no checker sends it yet. The root has the implication alone;
-/// under the supposition P(a) are the Q(a) it opens and the goal R(a).
+/// A tree of suppositions written by hand in the shape the checker
+/// sends. The implication at the root was opened by the supposition
+/// P(a), so it is not drawn: under P(a) are the Q(a) it opens and the
+/// goal R(a).
 #[test]
 fn a_tree_of_suppositions_is_read_into_its_rows() {
-    let reply = Reply::parse(include_str!("fixtures/steps_tree.json")).unwrap();
-    let scope = reply.scope.unwrap();
-    let tree = scope.tree.as_ref().unwrap();
-    let rows: Vec<String> = (tree.rows().iter())
-        .map(|row| match row {
-            Row::Supposition(depth, formula, _) => format!("{depth} suppose {formula}"),
-            Row::Fact(depth, fact, from) => {
-                let from = from.map_or(String::new(), |from| format!(" from {from}"));
-                format!("{depth} fact {}{from}", fact.fact.formula)
-            }
-            Row::Goal(depth, goal) => format!("{depth} goal {} met {}", goal.formula, goal.met),
-        })
-        .collect();
+    let fixture = include_str!("fixtures/steps_tree.json");
+    let scope = Reply::parse(fixture).unwrap().scope.unwrap();
+    let line = Span {
+        start: 130,
+        end: 154,
+    };
+    let goal = Some(Span {
+        start: 90,
+        end: 107,
+    });
     let drawn = [
-        "0 fact P(a) implies Q(a)",
-        "0 suppose P(a)",
-        "1 fact Q(a) from P(a) implies Q(a)",
-        "1 goal R(a) met false",
+        Row::Supposition(0, "P(a)", Some(line)),
+        Row::Fact(1, "Q(a)", line),
+        Row::Goal(1, "R(a)", false, goal),
     ];
-    assert_eq!(rows, drawn);
+    assert_eq!(scope.tree.as_ref().unwrap().rows(), drawn);
+    // An implication nothing opened is a row at the root.
+    let kept = fixture.replace(r#""folded_into": [2],"#, "");
+    let scope = Reply::parse(&kept).unwrap().scope.unwrap();
+    let rows = scope.tree.as_ref().unwrap().rows();
+    assert_eq!(rows[0], Row::Fact(0, "P(a) implies Q(a)", line));
+    assert_eq!(rows.len(), 4);
 }
 
-/// A folded supposition is left out with all under it; a met goal names
-/// the facts that meet it; a tree with nothing in it draws nothing; and
-/// a reply without a tree has none.
+/// A folded supposition is left out with all under it; a goal without a
+/// span leads nowhere; a tree with nothing in it draws nothing; and a
+/// reply without a tree has none.
 #[test]
 fn a_tree_is_read_leniently() {
-    let folded = include_str!("fixtures/steps_tree.json").replace(
+    let fixture = include_str!("fixtures/steps_tree.json");
+    let folded = fixture.replace(
         r#""assumption": 1, "span": { "start": 130, "end": 154 }, "folded": false"#,
         r#""assumption": 1, "folded": true"#,
     );
+    assert_ne!(folded, fixture);
     let scope = Reply::parse(&folded).unwrap().scope.unwrap();
-    assert_eq!(scope.tree.unwrap().rows().len(), 1);
-    let met = include_str!("fixtures/steps_tree.json").replace(
-        r#""formula": "R(a)", "met": false, "witnesses": [] }]
-    }"#,
-        r#""formula": "Q(a)", "met": true, "witnesses": [2] }]
-    }"#,
+    assert!(scope.tree.unwrap().rows().is_empty());
+    let nowhere = fixture.replace(
+        r#""span": { "start": 90, "end": 107 }, "witnesses""#,
+        r#""witnesses""#,
     );
-    let scope = Reply::parse(&met).unwrap().scope.unwrap();
+    assert_ne!(nowhere, fixture);
+    let scope = Reply::parse(&nowhere).unwrap().scope.unwrap();
     let rows = scope.tree.as_ref().unwrap().rows();
-    let Some(Row::Goal(1, goal)) = rows.last() else {
-        panic!("{rows:?}");
-    };
-    assert!(goal.met && goal.witnesses[0].formula == "Q(a)");
+    assert_eq!(rows.last(), Some(&Row::Goal(1, "R(a)", false, None)));
     let bare = r#"{"checker":"steps","checked":false,"status":"open","scope":{"spec":"s","span":{"start":0,"end":1},"goal":null,"tree":{}}}"#;
-    assert!(
-        Reply::parse(bare)
-            .unwrap()
-            .scope
-            .unwrap()
-            .tree
-            .unwrap()
-            .rows()
-            .is_empty()
+    let scope = Reply::parse(bare).unwrap().scope.unwrap();
+    assert!(scope.tree.unwrap().rows().is_empty());
+}
+
+/// The checker's own tree for a proof of two branches: one line gives
+/// R(a) under each supposition, a row in each, both of the same line.
+#[test]
+fn one_line_is_a_row_under_each_supposition_it_serves() {
+    let source = include_str!("../../../examples/steps/branches.caf");
+    let scope = read(source, source.find("close").unwrap()).scope.unwrap();
+    let at = |text: &str| {
+        let start = source.find(text).unwrap();
+        Span {
+            start,
+            end: start + text.len(),
+        }
+    };
+    let rows = scope.tree.as_ref().unwrap().rows();
+    let line = at("R(a) by finish(a)");
+    let shown: Vec<String> = rows
+        .iter()
+        .map(|row| match row {
+            Row::Supposition(depth, formula, _) => format!("{depth} suppose {formula}"),
+            Row::Fact(depth, formula, _) => format!("{depth} fact {formula}"),
+            Row::Goal(depth, formula, met, _) => format!("{depth} goal {formula} met {met}"),
+        })
+        .collect();
+    let drawn = [
+        "0 suppose P(a)",
+        "1 fact R(a)",
+        "1 goal R(a) met true",
+        "0 suppose Q(a)",
+        "1 fact R(a)",
+        "1 goal R(a) met true",
+    ];
+    assert_eq!(shown, drawn);
+    assert_eq!(
+        rows[0],
+        Row::Supposition(0, "P(a)", Some(at("assume P(a)")))
     );
-    let scope = read(TWICE, TWICE.find("close").unwrap()).scope.unwrap();
-    assert!(scope.tree.is_none());
+    assert_eq!(rows[1], Row::Fact(1, "R(a)", line));
+    assert_eq!(rows[4], Row::Fact(1, "R(a)", line));
 }

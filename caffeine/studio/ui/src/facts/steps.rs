@@ -133,12 +133,10 @@ impl FactsEditor {
     }
 
     /// A fact's row: what holds, then where it came from, stepped back.
-    /// `from` is said in place of the reason, for a fact no line gave.
     pub(super) fn fact_row(
         &self,
         at: usize,
         (fact, whole): (&Fact, Option<&Fact>),
-        from: Option<String>,
         current: bool,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
@@ -153,10 +151,7 @@ impl FactsEditor {
             (false, Some(whole)) => icons::named("kind", Kind::Use, fact.part_of(whole)),
             (false, None) => icons::named("kind", Kind::Use, fact.how()),
         };
-        let reason = match from {
-            Some(from) => div().id(("reason", at)).child(from),
-            None => self.reason(at, (fact, whole), current, cx),
-        };
+        let reason = self.reason(at, (fact, whole), current, cx);
         let reason = (reason.font_family(mono.clone()))
             .min_w_0()
             .overflow_hidden()
@@ -229,7 +224,7 @@ impl FactsEditor {
             .facts
             .iter()
             .enumerate()
-            .map(|(at, fact)| self.fact_row(at, (fact, scope.whole(fact)), None, current, cx));
+            .map(|(at, fact)| self.fact_row(at, (fact, scope.whole(fact)), current, cx));
         let facts: Vec<_> = facts.collect();
         // One close checks every part of the goal: each is listed, and
         // one that is met already says what meets it. A checker that

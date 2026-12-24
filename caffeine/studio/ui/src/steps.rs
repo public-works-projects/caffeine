@@ -123,20 +123,23 @@ struct Supposition {
     folded: bool,
 }
 
-/// A fact as the lists have it, and where in the tree it sits.
+/// A fact as the lists have it, and where in the tree it sits. A line
+/// that gives a fact under several suppositions has one of these for each.
 #[derive(Clone, Debug, Deserialize)]
-pub struct Placed {
-    pub id: usize,
+struct Placed {
+    id: usize,
     #[serde(default)]
     scope: usize,
-    /// The facts it was got from, by id.
+    /// Of an implication that a supposition opened: the facts it became.
+    /// The supposition with those beneath it is the implication, so it
+    /// is not drawn as well.
     #[serde(default)]
-    sources: Vec<usize>,
+    folded_into: Vec<usize>,
     #[serde(flatten)]
-    pub fact: Fact,
+    fact: Fact,
 }
 
-/// A goal of the tree. Its witnesses are facts, by id.
+/// A goal of the tree.
 #[derive(Clone, Debug, Deserialize)]
 struct Sought {
     #[serde(default)]
@@ -144,19 +147,20 @@ struct Sought {
     formula: String,
     #[serde(default)]
     met: bool,
-    #[serde(default)]
-    witnesses: Vec<usize>,
+    /// The statement it is of, to lead to; a reply may give none.
+    span: Option<Span>,
 }
 
-/// A row of the tree as it is drawn, with how deep it is set in.
-#[derive(Clone, Debug)]
+/// A row of the tree as it is drawn: how deep it is set in, its formula
+/// and where in the text it is. Where a row came from is not said.
+#[derive(Clone, Debug, PartialEq)]
 pub enum Row<'a> {
-    /// What is supposed, and where the text supposes it.
+    /// What is supposed, and the line that supposes it.
     Supposition(usize, &'a str, Option<Span>),
-    /// A fact; for one opened by its supposition, with no line of its
-    /// own, the formula it was opened from.
-    Fact(usize, &'a Placed, Option<&'a str>),
-    Goal(usize, Goal),
+    /// A fact, and the line that gave it.
+    Fact(usize, &'a str, Span),
+    /// A goal, whether it is met, and the statement it is of.
+    Goal(usize, &'a str, bool, Option<Span>),
 }
 
 impl Tree {
@@ -184,30 +188,12 @@ impl Tree {
         // What is supposed is the supposition's own row, not a fact under it.
         let own = supposed(scope);
         let facts = self.facts.iter().filter(|fact| fact.scope == scope);
+        let facts = facts.filter(|fact| fact.folded_into.is_empty());
         for fact in facts.filter(|fact| Some(fact.id) != own) {
-            // An opening was made by no line: it is from the implication
-            // it opens, which is the source that is not the supposition.
-            let opened = fact.fact.opened().then(|| {
-                let sources = fact.sources.iter().filter(|source| Some(**source) != own);
-                let from = sources.filter_map(|source| self.fact(*source)).next();
-                from.map_or(fact.fact.reason.as_str(), |from| from.fact.formula.as_str())
-            });
-            rows.push(Row::Fact(depth, fact, opened));
+            rows.push(Row::Fact(depth, &fact.fact.formula, fact.fact.span));
         }
         for goal in self.goals.iter().filter(|goal| goal.scope == scope) {
-            let witnesses = goal.witnesses.iter().filter_map(|id| self.fact(*id));
-            let witnesses = witnesses.map(|fact| Witness {
-                formula: fact.fact.formula.clone(),
-                span: fact.fact.span,
-            });
-            rows.push(Row::Goal(
-                depth,
-                Goal {
-                    formula: goal.formula.clone(),
-                    met: goal.met,
-                    witnesses: witnesses.collect(),
-                },
-            ));
+            rows.push(Row::Goal(depth, &goal.formula, goal.met, goal.span));
         }
         let inner = self
             .scopes
@@ -215,9 +201,11 @@ impl Tree {
             .filter(|inner| inner.parent == Some(scope));
         // A supposition that names itself its own parent is not followed.
         for inner in inner.filter(|inner| !inner.folded && inner.id != scope) {
-            let formula = inner.assumption.and_then(|id| self.fact(id));
-            let formula = formula.map_or("", |fact| fact.fact.formula.as_str());
-            rows.push(Row::Supposition(depth, formula, inner.span));
+            let supposed = inner.assumption.and_then(|id| self.fact(id));
+            let formula = supposed.map_or("", |fact| fact.fact.formula.as_str());
+            // The line that supposes it is the line of what is supposed.
+            let span = supposed.map(|fact| fact.fact.span).or(inner.span);
+            rows.push(Row::Supposition(depth, formula, span));
             self.under(inner.id, depth + 1, rows);
         }
     }
@@ -402,12 +390,6 @@ impl Fact {
     /// Whether the checker says the fact was assumed.
     pub fn assumed(&self) -> bool {
         self.reason_kind == "assume"
-    }
-
-    /// Whether the checker says the fact was opened by a supposition:
-    /// no line of the proof gave it.
-    pub fn opened(&self) -> bool {
-        self.reason_kind == "opened"
     }
 
     /// Whether the checker says the fact is one part of a conjunction.
