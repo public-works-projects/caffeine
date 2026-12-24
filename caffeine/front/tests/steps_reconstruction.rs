@@ -102,3 +102,106 @@ fn optional_rewrite_never_displaces_a_forward_proof_with_different_grouping() {
     assert!(bad["proposal"].is_null());
     assert!(!bad["error"].as_str().unwrap().contains("replay"));
 }
+
+fn from_scratch(example: &str, offers: &str) -> String {
+    let (start, rest) = example.split_once("proof ").unwrap();
+    let (name, rest) = rest.split_once('{').unwrap();
+    let (_, after) = rest.split_once('}').unwrap();
+    format!("{start}proof {name}{{\n    allow {offers}\n    close\n}}{after}")
+}
+
+#[test]
+fn each_arm_must_establish_its_own_input_even_for_a_shared_line() {
+    let src = from_scratch(include_str!("../../examples/steps/branches.caf"), "finish");
+    let events = ["requested (r0 v0)"];
+    let r = run(&src, &events);
+    assert_eq!(
+        r["cases"][0]["lines"],
+        json!(["assume P(a)", "assume Q(a)", "R(a) by finish(a)"])
+    );
+    assert!(r["lines"][0]["observed"].is_null());
+    assert_eq!(r["lines"][2]["observed"]["event"], 0);
+    for need in ["P(x)", "Q(x)", "(P(x) and Q(x))"] {
+        let bad = src.replace("(P(x) or Q(x))", need);
+        assert!(run(&bad, &events)["proposal"].is_null());
+    }
+}
+
+#[test]
+fn two_directions_require_separate_derivations() {
+    let src = from_scratch(
+        include_str!("../../examples/steps/iff.caf"),
+        "forward, backward",
+    );
+    let r = run(&src, &[]);
+    assert_eq!(
+        r["cases"][0]["lines"],
+        json!([
+            "assume P()",
+            "assume Q()",
+            "Q() by forward()",
+            "P() by backward()"
+        ])
+    );
+    for keep in ["forward", "backward"] {
+        let bad = src.replace("forward, backward", keep);
+        assert!(run(&bad, &[])["proposal"].is_null());
+    }
+}
+
+#[test]
+fn nested_goals_share_applications_only_after_both_paths_open() {
+    let src = from_scratch(include_str!("../../examples/steps/chains.caf"), "px, fin");
+    let events = ["requested (r0 v0)", "requested (r1 v0)"];
+    let r = run(&src, &events);
+    assert_eq!(
+        r["cases"][0]["lines"],
+        json!([
+            "assume P(a)",
+            "assume Q(a)",
+            "assume P(a)",
+            "X(a) by px(a)",
+            "R(a) by fin(a)"
+        ])
+    );
+    assert!(run(&src, &events[..1])["proposal"].is_null());
+    let bad = src.replace("Q(a) implies (P(a) implies R(a))", "Q(a) implies R(a)");
+    assert!(run(&bad, &events)["proposal"].is_null());
+}
+
+#[test]
+fn a_local_implication_can_supply_the_negative_half_of_a_clash() {
+    let src = "predicate P() predicate Q()
+        postulate spec pq { P() implies not Q() }
+        spec t { P() and Q() implies false }
+        proof t { assume P() and Q()
+        P() implies not Q() by pq()
+        close }";
+    let r = run(src, &[]);
+    assert_eq!(
+        r["cases"][0]["lines"],
+        json!(["not Q() by P() implies not Q()", "false by lnc(Q())"])
+    );
+}
+
+#[test]
+fn openings_merge_when_the_checker_treats_both_heads_as_one() {
+    let src = "predicate P() predicate Q() predicate R() predicate F()
+        postulate spec finish { P() implies F() }
+        spec t { ((P() and Q()) and R() implies F()) and (P() and (Q() and R()) implies F()) }
+        proof t { allow finish\nclose }";
+    let r = run(src, &[]);
+    assert_eq!(
+        r["cases"][0]["lines"],
+        json!(["assume (P() and Q()) and R()", "F() by finish()"]),
+        "{r}"
+    );
+}
+
+#[test]
+fn a_branch_limit_is_distinct_from_a_missing_instance() {
+    let goals = ["(P() implies Q())"; 17].join(" and ");
+    let src = format!("predicate P() predicate Q() spec t {{ {goals} }} proof t {{ close }}");
+    let r = run(&src, &[]);
+    assert!(r["error"].as_str().unwrap().contains("limit"), "{r}");
+}

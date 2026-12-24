@@ -147,7 +147,14 @@ fn does_not_confuse_predicates_or_rewrite_an_implication_body() {
         spec trial(a:A,b:A) { P(a) implies (Q(b) implies P(b)) }
         proof trial { allow eq\nassume P(a)
         close }";
-    assert!(run(src, &["requested (r0 v0 v1)"])["proposal"].is_null());
+    // The planner now opens the inner implication. Substitution must
+    // still apply to the atom, never to the unopened implication body.
+    let r = run(src, &["requested (r0 v0 v1)"]);
+    assert_eq!(
+        r["cases"][0]["lines"],
+        json!(["assume Q(b)", "a = b by eq(a, b)", "P(b) by a = b"])
+    );
+    assert!(run(src, &[])["proposal"].is_null());
     let src = src.replace("(Q(b) implies P(b))", "Q(b)");
     assert!(run(&src, &["requested (r0 v0 v1)"])["proposal"].is_null());
 }

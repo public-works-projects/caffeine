@@ -4,6 +4,7 @@ mod conclusions;
 mod equality;
 mod forest;
 mod instances;
+mod openings;
 mod proof;
 mod structural;
 
@@ -160,13 +161,12 @@ impl Work {
     }
 }
 
-pub(super) fn plan<'a>(
-    task: &Task<'_, 'a>,
-    names: &Names<'a>,
-    events: &[String],
-    trace: &Trace,
-) -> Result<Vec<Line>> {
-    let (instances, skipped, limited) = instances::collect(task, names, events, trace);
+enum Outcome {
+    Solved(Vec<Line>),
+    Blocked(String),
+}
+
+fn flat<'a>(task: &Task<'_, 'a>, instances: &[Instance<'a>], trace: &Trace) -> Result<Outcome> {
     let mut pool = Pool::default();
     let mut known: BTreeSet<_> = task.facts.iter().map(structural::key).collect();
     for part in task.opening.into_iter().flat_map(Formula::parts) {
@@ -182,22 +182,37 @@ pub(super) fn plan<'a>(
     }
     pool.require(task.goal)?;
     let goal = structural::key(task.goal);
-    let mut available = candidates(&mut pool, task, &instances)?;
+    let mut available = candidates(&mut pool, task, instances)?;
     available.append(&mut pool.structural);
-    Proof::new(known, trace)
-        .derive(available, &pool, &goal, &task.scope.not_offered, |proof| {
-            conclusions::finish(task, &instances, proof)
-        })
-        .map_err(|mut e| {
-            if events.iter().any(|e| e.starts_with("truncated ")) {
-                e.push_str(" Z3 observations were cut short. Some instances may be missing.");
-            }
-            if limited {
-                e.push_str(" The writer reached its rule specialization limit.");
-            }
-            if skipped {
-                e.push_str(" Some Z3 requests could not be linked to typed rule instances.");
-            }
-            e
-        })
+    Proof::new(known, trace).derive(available, &pool, &goal, &task.scope.not_offered, |proof| {
+        conclusions::finish(task, instances, proof)
+    })
+}
+
+pub(super) fn plan<'a>(
+    task: &Task<'_, 'a>,
+    names: &Names<'a>,
+    events: &[String],
+    trace: &Trace,
+) -> Result<Vec<Line>> {
+    let (instances, skipped, limited) = instances::collect(task, names, events, trace);
+    let result = match flat(task, &instances, trace) {
+        Ok(Outcome::Solved(lines)) => Ok(lines),
+        Ok(Outcome::Blocked(reason)) => {
+            openings::plan(task, &instances, trace).and_then(|plan| plan.ok_or(reason))
+        }
+        Err(limit) => Err(limit),
+    };
+    result.map_err(|mut e| {
+        if events.iter().any(|e| e.starts_with("truncated ")) {
+            e.push_str(" Z3 observations were cut short. Some instances may be missing.");
+        }
+        if limited {
+            e.push_str(" The writer reached its rule specialization limit.");
+        }
+        if skipped {
+            e.push_str(" Some Z3 requests could not be linked to typed rule instances.");
+        }
+        e
+    })
 }

@@ -1,4 +1,4 @@
-use super::{Line, Result, Work, equality::Pool};
+use super::{Line, Outcome, Result, Work, equality::Pool};
 use crate::trace::Trace;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -84,7 +84,7 @@ impl<'a> Proof<'a> {
         goal: &str,
         not_offered: &[&str],
         finish: impl FnOnce(&Self) -> Option<Line>,
-    ) -> Result<Vec<Line>> {
+    ) -> Result<Outcome> {
         let mut visits = 65536usize;
         while !self.known.contains(goal) {
             let mut deferred = vec![];
@@ -118,7 +118,7 @@ impl<'a> Proof<'a> {
                     if let Some(line) = finish(&self) {
                         self.apply(line, &mut vec![]);
                         if self.known.contains(goal) {
-                            return Ok(self.select(goal));
+                            return Ok(Outcome::Solved(self.select(goal)));
                         }
                     }
                     let mut reason = self.blocked(goal, &todo);
@@ -130,11 +130,11 @@ impl<'a> Proof<'a> {
                         }
                         reason.push('.');
                     }
-                    return Err(reason);
+                    return Ok(Outcome::Blocked(reason));
                 }
             }
         }
-        Ok(self.select(goal))
+        Ok(Outcome::Solved(self.select(goal)))
     }
 
     fn blocked(&self, goal: &str, todo: &[Line]) -> String {

@@ -75,8 +75,11 @@ pub(super) fn finish<'a>(
                 .strip_suffix(' ')
         })
         .collect();
-    for rule in rules {
-        let mut f = &rule.formula;
+    let locals = task
+        .facts
+        .iter()
+        .filter(|f| matches!(f, Formula::Implies(..)));
+    for mut f in rules.iter().map(|r| &r.formula).chain(locals) {
         while let Formula::Implies(_, tail) = f {
             f = tail;
         }
