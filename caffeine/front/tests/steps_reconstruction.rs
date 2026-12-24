@@ -205,3 +205,74 @@ fn a_branch_limit_is_distinct_from_a_missing_instance() {
     let r = run(&src, &[]);
     assert!(r["error"].as_str().unwrap().contains("limit"), "{r}");
 }
+
+#[test]
+fn no_case_join_without_both_arms_and_the_disjunction() {
+    let src = from_scratch(
+        include_str!("../../examples/steps/cover.caf"),
+        "either, left, right",
+    );
+    let r = run(&src, &[]);
+    assert_eq!(r["lines"][5]["text"], "F() by A() or B()");
+    for keep in ["either, left", "either, right", "left, right"] {
+        assert!(run(&src.replace("either, left, right", keep), &[])["proposal"].is_null());
+    }
+}
+
+#[test]
+fn self_implication_only_licenses_the_arm_that_lacks_a_rule() {
+    let src = "predicate A() predicate B() predicate C()
+        postulate spec split { A() or B() }
+        postulate spec bc { B() implies C() }
+        spec t { A() or C() } proof t { allow split, bc\nclose }";
+    let r = run(src, &[]);
+    let ids: Vec<_> = r["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|l| l["constructed"]["kind"] == "identity")
+        .collect();
+    assert_eq!(ids.len(), 1, "{r}");
+    assert_eq!(ids[0]["text"], "A() implies A() by lem(A())");
+    assert!(ids[0]["observed"].is_null());
+    assert!(run(&src.replace("allow split, bc", "allow split"), &[])["proposal"].is_null());
+}
+
+#[test]
+fn refutation_needs_both_signs_before_eliminating_an_alternative() {
+    let src = from_scratch(
+        include_str!("../../examples/steps/dead.caf"),
+        "either, ax, anx, right",
+    );
+    let events = [
+        "requested (r3 v0)",
+        "requested (r0 v0)",
+        "requested (r2 v0)",
+        "requested (r1 v0)",
+    ];
+    let r = run(&src, &events);
+    assert_eq!(r["lines"][4]["text"], "false by lnc(X(a))");
+    assert_eq!(r["lines"][5]["text"], "B(a) by A(a) or B(a)");
+    assert_eq!(r["lines"][6]["observed"]["event"], 0);
+    for i in 0..events.len() {
+        let mut missing = events.to_vec();
+        missing.remove(i);
+        assert!(run(&src, &missing)["proposal"].is_null());
+    }
+}
+
+#[test]
+fn complementary_cases_use_the_ground_pivot_and_both_observations() {
+    let src = from_scratch(
+        include_str!("../../examples/steps/routing.caf"),
+        "expedite, archive",
+    );
+    let events = ["requested (r0 v0)", "requested (r1 v0)"];
+    let r = run(&src, &events);
+    assert_eq!(r["lines"][4]["text"], "Routed(x) by lem(Urgent(x))");
+    assert!(r["lines"][4]["observed"].is_null());
+    assert_eq!(r["lines"][1]["observed"]["event"], 1);
+    for event in events {
+        assert!(run(&src, &[event])["proposal"].is_null());
+    }
+}

@@ -31,6 +31,7 @@ fn main() {
 
 #[cfg(target_os = "emscripten")]
 fn additional(twice: &str) {
+    survey::survey(caffeine_worker::suggest_steps_source);
     let parts = suggest(include_str!("../../examples/steps/parts.open.caf"));
     assert_eq!(
         parts["proposal"],
@@ -87,3 +88,7 @@ fn equality() {
     }
     println!("Replayed Steps symmetry, oneToOne and transport.");
 }
+
+#[cfg(target_os = "emscripten")]
+#[path = "../tests/sorts/survey.rs"]
+mod survey;

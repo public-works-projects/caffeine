@@ -339,3 +339,16 @@ fn steps_exclusion_uses_one_fork_instance_and_no_synthetic_assumptions() {
     assert_eq!(r["lines"][0]["observed"]["arguments"], json!(["a"]));
     assert_eq!(r["lines"][0]["constructed"]["premises"], json!([]));
 }
+
+#[path = "sorts/survey.rs"]
+mod survey;
+
+#[test]
+#[ignore = "requires native discovery build ID"]
+fn steps_from_scratch_survey() {
+    survey::survey(|source| {
+        caffeine_front::service::suggest_steps_source(source, |script| {
+            Ok(observe(script.strip_prefix("; caffeine-close\n").unwrap()))
+        })
+    });
+}

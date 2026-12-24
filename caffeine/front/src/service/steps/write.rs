@@ -1,5 +1,6 @@
 //! R-STEPS-WRITER-02. Reconstruct typed source instances and combine
 //! them with explicit equality lines. No proof status before full replay.
+mod cases;
 mod conclusions;
 mod equality;
 mod forest;
@@ -198,9 +199,10 @@ pub(super) fn plan<'a>(
     let (instances, skipped, limited) = instances::collect(task, names, events, trace);
     let result = match flat(task, &instances, trace) {
         Ok(Outcome::Solved(lines)) => Ok(lines),
-        Ok(Outcome::Blocked(reason)) => {
-            openings::plan(task, &instances, trace).and_then(|plan| plan.ok_or(reason))
-        }
+        Ok(Outcome::Blocked(reason)) => match openings::plan(task, &instances, trace) {
+            Ok(None) => cases::plan(task, &instances, trace).and_then(|plan| plan.ok_or(reason)),
+            branch => branch.and_then(|plan| plan.ok_or(reason)),
+        },
         Err(limit) => Err(limit),
     };
     result.map_err(|mut e| {
