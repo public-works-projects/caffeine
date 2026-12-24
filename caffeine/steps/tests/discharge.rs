@@ -144,17 +144,22 @@ fn a_false_in_an_unrelated_scope_does_not_refute_another_opening() {
 }
 
 #[test]
-fn an_explicit_opening_can_use_the_refutation_as_a_lifting_witness() {
+fn refuting_a_condition_does_not_lift_the_opposite_branch() {
     let src = DEAD.replace(
         B,
         "not A(a) implies B(a) by A(a) or B(a)\n    assume not A(a)",
     );
     let doc = check(&src);
-    assert_eq!(doc["checked"], true, "{doc}");
+    assert_eq!(doc["status"], "open", "{doc}");
     let facts = doc["scope"]["tree"]["facts"].as_array().unwrap();
     let result = facts.last().unwrap();
-    assert_eq!(result["scope"], 0);
-    assert_eq!(result["support"], json!([]));
-    assert_eq!(check(&src.replace(CLASH, ""))["status"], "open");
-    assert_eq!(check(&src.replace("assume not A(a)", ""))["status"], "open");
+    assert_eq!(result["formula"], "C(a)");
+    assert_eq!(result["scope"], 2);
+    let applied = src.replace(C, &format!("B(a) by not A(a) implies B(a)\n    {C}"));
+    assert_eq!(check(&applied)["checked"], true);
+    assert_eq!(check(&applied.replace(CLASH, ""))["status"], "open");
+    assert_eq!(
+        check(&applied.replace("assume not A(a)", ""))["checked"],
+        true
+    );
 }

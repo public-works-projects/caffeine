@@ -1,0 +1,15 @@
+predicate P()
+predicate Q()
+predicate R()
+postulate spec pq { P() implies Q() }
+postulate spec seed { P() }
+postulate spec finish { Q() implies R() }
+
+spec lifting { R() }
+proof lifting {
+    P() implies Q() by pq()
+    assume P()
+    P() by seed()
+    R() by finish()
+    close
+}

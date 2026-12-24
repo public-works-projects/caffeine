@@ -63,12 +63,10 @@ pub(crate) enum Origin<'a> {
         premises: Vec<Premise<'a>>,
     },
     Substitution {
-        via: Vec<usize>,
         input: usize,
         equation: usize,
     },
     Equivalence {
-        via: Vec<usize>,
         input: usize,
         equivalence: usize,
     },
@@ -82,22 +80,8 @@ impl Fact<'_> {
             Clash { witnesses, .. } => witnesses.clone(),
             Part { source, .. } | IffDirection { source, .. } => vec![*source],
             Opened { source, assumption } => vec![*source, *assumption],
-            Substitution {
-                input,
-                equation,
-                via,
-            } => [*input, *equation]
-                .into_iter()
-                .chain(via.iter().copied())
-                .collect(),
-            Equivalence {
-                input,
-                equivalence,
-                via,
-            } => [*input, *equivalence]
-                .into_iter()
-                .chain(via.iter().copied())
-                .collect(),
+            Substitution { input, equation } => vec![*input, *equation],
+            Equivalence { input, equivalence } => vec![*input, *equivalence],
             Application { premises, .. } | Implication { premises, .. } => {
                 let mut ids: Vec<_> = premises
                     .iter()
