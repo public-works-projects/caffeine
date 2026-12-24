@@ -50,6 +50,10 @@ def evidence_errors(case, reply, start, end):
         errors.append("a builtin citation refers to an authored fact")
     if case.single_row and (len(rows) != 1 or rows != written):
         errors.append("the challenged line published extra fact occurrences")
+    if case.discharged is not None and any(
+        len(row.get("discharged", [])) != case.discharged for row in written
+    ):
+        errors.append(f"expected {case.discharged} actual assumptions discharged per placement")
     return errors
 
 

@@ -15,6 +15,7 @@ class Case:
     builtin: bool = False
     single_row: bool = False
     no_warning: bool = False
+    discharged: int | None = None
 
 
 def program(goal, rows, lines, *, symbols="A B C D F J P Q R S X"):
@@ -58,22 +59,22 @@ def compound_lem():
     arms = (f"{pivot} implies C()", f"not ({pivot}) implies C()")
     split = f"({pivot}) or not ({pivot})"
     direct = program("C()", arms, (f"C() by lem({pivot})",))
-    yield Case("compound-lem", "builtin", direct, "open", "checked", "wide", builtin=True)
+    yield Case("compound-lem", "builtin", direct, "open", "checked", "cover", builtin=True, discharged=0)
     written = program("C()", arms, (f"{split} by lem({pivot})", f"C() by {split}"))
-    yield Case("compound-lem", "written", written, "open", "checked")
+    yield Case("compound-lem", "written", written, "open", "checked", "cover", discharged=0)
 
 
 def opened_and_stated():
     rows = ("A() or B()", "A() implies J()", "B() implies R()")
     cite = "R() by A() or B()"
-    for spelling, opening, previous in [
-        ("mixed-ephemeral", ("assume A()", "R() by left()"), "open"),
-        ("mixed-written", ("assume A()", "A() implies R() by left()"), "checked"),
-        ("mixed-real-cover", ("assume A()", "R() by left()", "assume B()"), "checked"),
+    for spelling, opening, previous, reading, discharged in [
+        ("mixed-ephemeral", ("assume A()", "R() by left()"), "open", "cover", 1),
+        ("mixed-written", ("assume A()", "A() implies R() by left()"), "checked", "wide", 0),
+        ("mixed-real-cover", ("assume A()", "R() by left()", "assume B()"), "checked", "cover", 2),
     ]:
         src = program("R()", rows, (*opening, cite))
         src = src.replace("spec t {", "postulate spec left { A() implies R() }\nspec t {")
-        yield Case("opened-and-stated", spelling, src, previous, "checked")
+        yield Case("opened-and-stated", spelling, src, previous, "checked", reading, discharged=discharged)
     one_unused = program("R()", ("R()", "A() or B()", "A() implies J()", "B() implies J()"), (
         "assume A()", "R() by left()", "assume B()", cite,
     )).replace("spec t {", "postulate spec left { A() implies R() }\nspec t {")
@@ -84,7 +85,7 @@ def exhaustive():
     cases = ("A()", "(not A() and B())", "(not A() and not B())")
     rows = tuple(f"{arm} implies C()" for arm in cases)
     implicit = program("C()", rows, ("C() by " + " or ".join(cases),))
-    yield Case("exhaustiveness", "ren4line", implicit, "open", "checked", single_row=True)
+    yield Case("exhaustiveness", "ren4line", implicit, "open", "checked", "cover", single_row=True, discharged=0)
     missing = program("C()", rows, ("C() by " + " or ".join(cases[:-1]),))
     yield Case("exhaustiveness", "incomplete-citation", missing, "open", "open")
     grouped = ("A() or B()", "C() or D()", "((A() or B()) and (C() or D())) implies F()")
@@ -96,7 +97,7 @@ def exhaustive():
                "open", "open")
     product = "F() by " + " or ".join(terms)
     yield Case("product", "written-product", program("F()", pairs, (product,)),
-               "open", "checked", single_row=True)
+               "open", "checked", "cover", single_row=True, discharged=0)
     yield Case("product", "missing-support", program("F()", pairs[1:], (product,)), "open", "open")
     square = tuple(f"({a} and {b}) implies F()" for a in ("A()", "not A()") for b in ("B()", "not B()"))
     yield Case("product", "implicit-square", program("F()", square, (f"F() by {square[0]}",)),
