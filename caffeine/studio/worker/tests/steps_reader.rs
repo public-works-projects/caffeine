@@ -468,3 +468,28 @@ fn nested_suppositions_are_set_in_by_their_depth() {
     ];
     assert_eq!(chains, drawn);
 }
+
+/// What an `allow` offers is listed from its line on, each name with the
+/// span of the `allow`; and an `allow` of what is not there is said to
+/// be wrong apart from the proof's own state.
+#[test]
+fn an_allow_is_listed_where_it_is_in_force() {
+    let source = include_str!("../../../examples/steps/twice.open.caf");
+    let line = source.find("allow step").unwrap();
+    let before = read(source, line).scope.unwrap();
+    assert!(before.allows.is_empty());
+    let reply = read(source, source.find("close").unwrap());
+    assert!(reply.offer_error.is_none() && reply.can_suggest());
+    let allows = reply.scope.unwrap().allows;
+    assert_eq!(allows.len(), 1);
+    let span = Span {
+        start: line,
+        end: line + "allow step".len(),
+    };
+    assert_eq!((allows[0].name.as_str(), allows[0].span), ("step", span));
+    let wrong = source.replace("allow step", "allow stop");
+    let reply = read(&wrong, wrong.find("close").unwrap());
+    let offer = reply.offer_error.as_ref().unwrap();
+    assert!(!reply.can_suggest() && !offer.message.is_empty());
+    assert_eq!(offer.span.start, line);
+}

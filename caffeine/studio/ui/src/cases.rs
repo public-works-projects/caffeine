@@ -254,7 +254,7 @@ pub fn standing(document: &Document) -> Notes {
 /// The same while Steps is the checker and its writer the one that asks Z3.
 fn standing_steps(document: &Document, mut notes: Notes) -> Notes {
     let stepped = document.stepped().filter(|stepped| !stepped.stale);
-    let status = stepped.map(|stepped| stepped.reply.status());
+    let status = stepped.as_ref().map(|stepped| stepped.reply.status());
     match (document.discovery(), status) {
         (Discovery::Pending, _) => notes.push(("Asking Z3…".to_owned(), Tone::Muted)),
         (Discovery::Failed(message), _) => notes.push((format!("Z3: {message}"), Tone::Danger)),
@@ -265,6 +265,13 @@ fn standing_steps(document: &Document, mut notes: Notes) -> Notes {
             notes.push((checked.to_owned(), Tone::Muted));
         }
         (Discovery::Idle, Some(_)) => {
+            // An `allow` that cannot stand is why nothing is looked for.
+            let offer = stepped
+                .as_ref()
+                .and_then(|stepped| stepped.reply.offer_error.as_ref());
+            if let Some(offer) = offer {
+                notes.push((offer.message.clone(), Tone::Warning));
+            }
             notes.push(("Z3 has not been asked.".to_owned(), Tone::Muted));
         }
     }
@@ -274,9 +281,25 @@ fn standing_steps(document: &Document, mut notes: Notes) -> Notes {
     if observed.stale {
         notes.push(("stale: from an older text".to_owned(), Tone::Warning));
     }
+    // A search that stalls for want of rules it was not offered has not
+    // failed: the rules are named, and what it says is given after.
+    let withheld = observed.reply.cases.first();
+    let withheld = withheld
+        .map(|case| &case.not_offered[..])
+        .unwrap_or_default();
+    let stalled = observed.reply.edit.is_none() && !withheld.is_empty();
+    if stalled {
+        let names = format!("Not offered to the search: {}", withheld.join(", "));
+        notes.push((names, Tone::Plain));
+    }
     if let Some(error) = &observed.reply.error {
-        notes.push(("Steps writer".to_owned(), Tone::Danger));
-        notes.push((error.clone(), Tone::Plain));
+        match stalled {
+            true => notes.push((error.clone(), Tone::Muted)),
+            false => {
+                notes.push(("Steps writer".to_owned(), Tone::Danger));
+                notes.push((error.clone(), Tone::Plain));
+            }
+        }
     }
     if observed.reply.solver_failed {
         let failed = "The solver failed and was discarded.";

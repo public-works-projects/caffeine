@@ -118,6 +118,9 @@ pub struct Case {
     pub declaration_origins: Vec<String>,
     /// The `allow` lines the proposal did not need; none before a proposal.
     pub unused_allows: Option<Vec<Allow>>,
+    /// The rules the Steps search could have used and was not offered.
+    #[serde(default)]
+    pub not_offered: Vec<String>,
     /// Events that could not be put as Caffeine instances, by index into
     /// the observations, and events that were put aside.
     #[serde(default)]

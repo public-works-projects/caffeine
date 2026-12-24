@@ -217,7 +217,7 @@ fn case_block(
 
 /// What the proposal did not use and what could not be put as Caffeine:
 /// permissions it did not need, and events, each with its reason.
-fn leftovers(case: &Case, cx: &App) -> Div {
+pub(super) fn leftovers(case: &Case, cx: &App) -> Div {
     let theme = cx.theme();
     let unused = case.unused_allows.iter().flatten();
     let unused: Vec<String> = unused

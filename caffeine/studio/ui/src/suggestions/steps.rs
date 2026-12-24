@@ -149,6 +149,7 @@ impl SuggestionsEditor {
                 .child(div().flex().flex_col().pl_2().children(lines))
                 .children(none)
                 .child(self.step_outcome(&reply, stale, cx))
+                .children(reply.cases.first().map(|case| super::leftovers(case, cx)))
         });
         let waiting = (body.is_none() && notes.is_empty())
             .then(|| vec![("Nothing has been asked.".to_owned(), Tone::Muted)]);

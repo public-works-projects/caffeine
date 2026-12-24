@@ -212,12 +212,24 @@ impl FactsEditor {
                 .child(div().text_color(dim).child(parameter.sort.clone()))
         });
         let variables: Vec<_> = variables.collect();
+        // What an `allow` offers to the search at the cursor, each
+        // leading to its `allow`.
+        let allows = scope.allows.iter().enumerate().map(|(at, allow)| {
+            let row = div().id(("allow", at)).flex().flex_wrap().gap_x_2();
+            (self.leading(row, Some(allow.span).filter(|_| current), cx))
+                .child(icons::icon("kind", Kind::Allowed))
+                .child(div().font_family(mono.clone()).child(allow.name.clone()))
+        });
+        let allows: Vec<_> = allows.collect();
+        let heading = format!("Allowed specs in force ({})", allows.len());
+        let allows = self.section(heading, allows, cx);
         // The tree, where the checker sends one, takes the place of both lists.
         if let Some(tree) = &scope.tree {
             let heading = format!("Variables here ({})", variables.len());
             return vec![
                 self.section(heading, variables, cx),
                 self.tree(tree, current, cx),
+                allows,
             ];
         }
         let facts = scope
@@ -255,6 +267,7 @@ impl FactsEditor {
             ),
             self.section(format!("Facts in scope ({})", facts.len()), facts, cx),
             self.section(format!("Outstanding goals ({count})"), goals, cx),
+            allows,
         ]
     }
 

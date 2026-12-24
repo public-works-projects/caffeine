@@ -21,6 +21,9 @@ pub struct Reply {
     pub status: String,
     /// The first thing wrong with the whole text, wherever the cursor is.
     pub error: Option<Diagnostic>,
+    /// What is wrong with an `allow` where lines could otherwise be
+    /// looked for: nothing is looked for while it stands.
+    pub offer_error: Option<Diagnostic>,
     /// The postulates admitted in the part of the text that was read.
     #[serde(default)]
     pub postulates: Vec<String>,
@@ -89,9 +92,21 @@ pub struct Scope {
     /// it, with the reason and inputs of that line.
     #[serde(default)]
     pub conjunctions: Vec<Fact>,
+    /// The specs an `allow` offers to the search for missing lines at
+    /// the cursor, in the order written. Names of one `allow` have the
+    /// span of the whole line between them.
+    #[serde(default)]
+    pub allows: Vec<Offer>,
     /// The proof as a tree of suppositions, from a checker that holds it
     /// so. With it the lists above show one path of the tree only.
     pub tree: Option<Tree>,
+}
+
+/// A spec offered by an `allow`, and the `allow` that offers it.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Offer {
+    pub name: String,
+    pub span: Span,
 }
 
 /// A proof as a tree of suppositions. Facts and goals sit under the
