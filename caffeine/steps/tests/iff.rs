@@ -60,8 +60,11 @@ spec trial {{ P() and Q() }} proof trial {{
     assert_eq!(facts[1]["direction"], "forward");
     assert_eq!(facts[2]["direction"], "reverse");
     assert_eq!(facts[2]["sources"], json!([0]));
-    assert_eq!(facts[4]["sources"], json!([3, 1]));
-    assert_eq!(facts[5]["sources"], json!([4, 2]));
+    assert_eq!(facts[4]["reading"], "wide");
+    assert_eq!(facts[4]["cited"], json!([0]));
+    assert_eq!(facts[4]["partners"], json!([[3]]));
+    assert_eq!(facts[5]["cited"], json!([0]));
+    assert_eq!(facts[5]["partners"], json!([[4]]));
     assert_eq!(tree["placements"][0]["facts"], json!([0]));
     assert_eq!(reply["specs"][0]["postulates"], json!(["pair", "seed"]));
 }
@@ -116,11 +119,16 @@ spec trial {{ (R() implies Q()) and (S() implies Q()) }} proof trial {{
     );
     let broken = show(&source);
     assert_eq!(broken["status"], "open", "{broken}");
+    assert_eq!(
+        broken["error"]["span"]["start"],
+        source.find("Q() by P() iff Q()").unwrap()
+    );
     assert!(
-        broken["error"]["message"]
-            .as_str()
+        broken["scope"]["tree"]["facts"]
+            .as_array()
             .unwrap()
-            .contains("same scope")
+            .iter()
+            .all(|row| row["formula"] != "Q()")
     );
 }
 
@@ -207,7 +215,7 @@ spec trial {{ {nested} }} proof trial {{ {nested} by seed()\nclose }}"
 }
 
 #[test]
-fn grouped_conjunctions_expose_only_written_replacement_slots() {
+fn grouped_conjunctions_keep_exact_replacement_separate_from_wide() {
     let source = format!(
         "{ATOMS}
         postulate spec eq {{ (P() and Q()) iff S() }}
@@ -218,13 +226,25 @@ fn grouped_conjunctions_expose_only_written_replacement_slots() {
            S() and R() by (P() and Q()) iff S()
            close }}"
     );
-    assert_eq!(show(&source)["checked"], true);
     let changed = source.replace("(P() and Q()) and R()", "P() and (Q() and R())");
-    assert_eq!(show(&changed)["status"], "open");
+    for (file, reading) in [(&source, "equivalence"), (&changed, "wide")] {
+        let doc = show(file);
+        assert_eq!(doc["checked"], true, "{doc}");
+        let rows = doc["scope"]["tree"]["facts"].as_array().unwrap();
+        let line = rows
+            .iter()
+            .find(|row| row["formula"] == "S() and R()")
+            .unwrap();
+        assert_eq!(line["reading"], reading);
+        let insufficient = file
+            .replace("Q()) and R()", "Q()) and S()")
+            .replace("Q() and R())", "Q() and S())");
+        assert_eq!(show(&insufficient)["status"], "open");
+    }
 }
 
 #[test]
-fn equivalence_and_input_require_independent_parent_applications() {
+fn equivalence_and_input_require_independent_parent_evidence() {
     let source = format!(
         "{ATOMS}
     postulate spec eq {{ R() implies (P() iff Q()) }}
@@ -257,8 +277,17 @@ fn equivalence_and_input_require_independent_parent_applications() {
         "R() by r()",
         "S() by s()",
         "P() iff Q() by R() implies (P() iff Q())",
-        "P() by S() implies P()",
     ] {
         assert_eq!(show(&source.replace(seed, ""))["status"], "open");
     }
+    let combined = show(&source.replace("P() by S() implies P()", ""));
+    assert_eq!(combined["checked"], true, "{combined}");
+    let line = combined["scope"]["tree"]["facts"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap();
+    assert_eq!(line["reading"], "wide");
+    assert_eq!(line["scope"], 0);
+    assert_eq!(line["support"], json!([]));
 }

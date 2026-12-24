@@ -43,8 +43,8 @@ fn whole_partial_and_full_applications_show_only_the_inputs_used() {
     assert_eq!(facts[2]["needed"], json!(["P(a)"]));
     assert_eq!(inputs(BOTH, &facts[2]), ["assume P(a)"]);
     assert_eq!(facts[4]["formula"], "R(a)");
-    assert_eq!(facts[4]["needed"], json!(["P(a)", "Q(a)"]));
-    assert_eq!(inputs(BOTH, &facts[4]), ["assume P(a)", SUPPLY]);
+    assert_eq!(facts[4]["needed"], json!(["Q(a)", "P(a)"]));
+    assert_eq!(inputs(BOTH, &facts[4]), [SUPPLY, "assume P(a)"]);
     for i in [1, 2, 4] {
         let rule = facts[i]["inputs"].as_array().unwrap().last().unwrap();
         assert!(text(BOTH, rule).starts_with("postulate spec both"));
@@ -84,14 +84,18 @@ fn any_supported_residual_is_valid_but_the_conclusion_cannot_change() {
     let wrong = "P(a) implies (Q(a) implies P(a)) by both(a)";
     let src = BOTH.replace(FULL, wrong);
     let doc = check(&src);
-    assert_eq!(doc["status"], "invalid", "{doc}");
+    assert_eq!(doc["status"], "open", "{doc}");
+    assert_eq!(
+        doc["error"]["message"],
+        "both(a) plays no part in reaching P(a) implies (Q(a) implies P(a))."
+    );
     assert_eq!(text(&src, &doc["error"]["span"]), wrong);
     assert_eq!(doc["scope"]["facts"].as_array().unwrap().len(), 4);
     assert_eq!(doc["specs"], json!([]));
 }
 
 #[test]
-fn rule_order_can_reuse_facts_and_differs_from_proof_order() {
+fn repeated_conditions_reuse_the_first_available_witness_once() {
     let src = BOTH
         .replace(
             "P(x) implies (Q(x) implies R(x))",
@@ -103,10 +107,8 @@ fn rule_order_can_reuse_facts_and_differs_from_proof_order() {
     let doc = check(&src);
     assert_eq!(doc["checked"], true, "{doc}");
     let result = &doc["scope"]["facts"][3];
-    assert_eq!(inputs(&src, result), [SUPPLY, "assume P(a)", SUPPLY]);
-    for i in [0, 2] {
-        assert_eq!(result["inputs"][i]["start"], src.find(SUPPLY).unwrap());
-    }
+    assert_eq!(inputs(&src, result), [SUPPLY, "assume P(a)"]);
+    assert_eq!(result["inputs"][0]["start"], src.find(SUPPLY).unwrap());
 }
 
 #[test]

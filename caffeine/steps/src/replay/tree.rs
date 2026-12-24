@@ -211,6 +211,7 @@ impl<'a> Proof<'a> {
             cursor: 0,
             bindings: vec![],
             discharged: vec![],
+            notices: vec![],
         };
         let sources = fact.inputs();
         self.charge(1 + fact.formula.to_string().len() + sources.len(), span)?;

@@ -15,8 +15,8 @@ fn either_input_records_the_selected_witnesses() {
     let rows = &doc["scope"]["tree"]["facts"];
     for (id, reading, cited, partner) in [
         (4, "substitution", 3, 1),
-        (6, "premise", 4, 5),
-        (7, "clash", 6, 2),
+        (6, "wide", 4, 5),
+        (7, "wide", 6, 0),
     ] {
         assert_eq!(rows[id]["scope"], 1);
         assert_eq!(rows[id]["reading"], reading);
@@ -33,6 +33,7 @@ fn either_input_records_the_selected_witnesses() {
     let rows = &doc["scope"]["tree"]["facts"];
     assert_eq!(rows[4]["cited"], json!([1]));
     assert_eq!(rows[6]["partners"], json!([[4]]));
+    assert_eq!(rows[7]["cited"], json!([0]));
     assert_eq!(rows[7]["partners"], json!([[6]]));
 }
 
@@ -67,7 +68,7 @@ fn remaining_slots_must_be_available_without_another_application() {
     for reason in ["P()", "Q()", "P() and Q()"] {
         let doc = check(&src.replace("R() by Q()", &format!("R() by {reason}")));
         assert_eq!(doc["checked"], true, "{doc}");
-        assert_eq!(doc["scope"]["tree"]["facts"][5]["reading"], "premise");
+        assert_eq!(doc["scope"]["tree"]["facts"][5]["reading"], "wide");
     }
     let missing = src
         .replace("t { P() and Q()", "t { Q()")
@@ -112,10 +113,11 @@ fn equivalence_input_preserves_written_grouping() {
     let doc = check(&src);
     assert_eq!(doc["checked"], true, "{doc}");
     assert_eq!(doc["scope"]["tree"]["facts"][4]["reading"], "equivalence");
-    assert_eq!(
-        check(&src.replace("by (P() and Q())", "by (Q() and P())"))["checked"],
-        false
-    );
+    let reordered = check(&src.replace("by (P() and Q())", "by (Q() and P())"));
+    assert_eq!(reordered["checked"], true, "{reordered}");
+    assert_eq!(reordered["scope"]["tree"]["facts"][4]["reading"], "wide");
+    let missing = src.replace("by (P() and Q()) or P()", "by (Q() and P()) or Q()");
+    assert_eq!(check(&missing)["status"], "open");
 }
 
 #[test]
@@ -181,11 +183,24 @@ fn an_earlier_parent_result_does_not_hide_a_real_child_proof() {
     );
     let doc = check(&src);
     assert_eq!(doc["checked"], true, "{doc}");
-    assert_eq!(
-        doc["scope"]["tree"]["facts"][6]["partners"],
-        json!([[5, 3]])
-    );
-    assert_eq!(check(&src.replace("Q() by end()", ""))["checked"], false);
+    let facts = &doc["scope"]["tree"]["facts"];
+    assert_eq!(facts[5]["scope"], 0);
+    assert_eq!(facts[6]["partners"], json!([[5, 3]]));
+    assert_eq!(facts[6]["premise_rebinding"], json!([0, 3]));
+
+    let late = src
+        .replace("P() by p()", "")
+        .replace("Q() by end()", "Q() by end()\n            P() by p()");
+    let doc = check(&late);
+    assert_eq!(doc["checked"], true, "{doc}");
+    let facts = &doc["scope"]["tree"]["facts"];
+    assert_eq!(facts[4]["scope"], 1);
+    assert_eq!(facts[6]["partners"], json!([[4, 2]]));
+
+    for replacement in ["", "Q() by q()"] {
+        let doc = check(&src.replace("Q() by end()", replacement));
+        assert_eq!(doc["status"], "open", "{doc}");
+    }
 }
 
 #[test]
@@ -208,7 +223,7 @@ fn one_line_can_have_different_readings_at_sibling_placements() {
     let rows = &doc["scope"]["tree"]["facts"];
     for (id, scope, reading, partner) in [
         (7, 1, "substitution", json!([[3]])),
-        (8, 2, "premise", json!([[1], [4]])),
+        (8, 2, "wide", json!([[5]])),
     ] {
         assert_eq!(rows[id]["reading"], reading);
         assert_eq!(rows[id]["scope"], scope);

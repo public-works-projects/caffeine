@@ -4,16 +4,16 @@
 mod context;
 mod demand;
 mod iff;
-mod partner;
 mod placement;
 mod select;
+mod special;
 mod tree;
 use crate::check::{Signature, arity};
 use crate::syntax::{Atom, Formula, Line, Spec, Term};
 use crate::{Result, Span, fail};
 pub(crate) use context::{Witness, ids};
 use context::{discharge_at, rows};
-use placement::Citation;
+use select::Citation;
 use std::collections::{BTreeMap, BTreeSet};
 
 type Plans<'a> = Vec<(usize, Origin<'a>)>;
@@ -37,11 +37,15 @@ pub(crate) struct Fact<'a> {
     cursor: usize,
     pub bindings: Vec<[usize; 2]>,
     pub discharged: Vec<usize>,
+    pub notices: Vec<Notice>,
 }
 
-pub(crate) struct Premise<'a> {
-    pub needed: std::rc::Rc<Formula<'a>>,
-    pub witnesses: Vec<Witness>,
+pub(crate) enum Notice {
+    Already(Vec<usize>),
+    IdleCover {
+        assumptions: Vec<usize>,
+        witnesses: Vec<usize>,
+    },
 }
 
 pub(crate) enum Origin<'a> {
@@ -61,6 +65,7 @@ pub(crate) enum Origin<'a> {
     Refl,
     Selected {
         reading: &'static str,
+        premise_rebinding: Option<[usize; 2]>,
         citation: String,
         cited: Vec<Witness>,
         partners: Vec<Vec<Witness>>,
@@ -72,13 +77,7 @@ pub(crate) enum Origin<'a> {
     },
     Application {
         reason: Term<'a>,
-        premises: Vec<Premise<'a>>,
-    },
-    Implication {
-        citation: String,
-        residual: bool,
-        cited: Vec<Witness>,
-        premises: Vec<Premise<'a>>,
+        partners: Vec<Vec<Witness>>,
     },
     Substitution {
         input: usize,
@@ -110,16 +109,7 @@ impl Fact<'_> {
             Opened { source, assumption } => rows(&[*source, *assumption]),
             Substitution { input, equation } => rows(&[*input, *equation]),
             Equivalence { input, equivalence } => rows(&[*input, *equivalence]),
-            Application { premises, .. } | Implication { premises, .. } => {
-                let mut ids: Vec<_> = premises
-                    .iter()
-                    .flat_map(|p| p.witnesses.iter().cloned())
-                    .collect();
-                if let Implication { cited, .. } = &self.origin {
-                    ids.extend(cited.iter().cloned())
-                }
-                ids
-            }
+            Application { partners, .. } => partners.iter().flatten().cloned().collect(),
         }
     }
 }
@@ -264,7 +254,7 @@ impl<'a> Proof<'a> {
                 book.signature.formula(&pivot, &spec.params, span)?;
                 let label = format!("lem({pivot})");
                 let split = Formula::Or(vec![pivot.clone(), Formula::Not(Box::new(pivot))]);
-                self.select(formula, split, Some(label), span)
+                self.select(formula, split, Citation::Lem(label), span)
             }
             Line::Clash(pivot) => {
                 book.signature.formula(&pivot, &spec.params, span)?;
@@ -302,16 +292,12 @@ impl<'a> Proof<'a> {
                 if !book.signature.symbols.contains_key(rule.name) =>
             {
                 let instance = self.specialize(book, &rule, span, fuel)?;
-                let plans = self.applications(&formula, &instance, Citation::Rule(rule), span)?;
-                for (scope, origin) in plans {
-                    self.record(scope, formula.clone(), origin, span)?;
-                }
-                Ok(())
+                self.select(formula, instance, Citation::Rule(rule), span)
             }
             reason => {
                 book.signature
                     .formula(&reason, &book.specs[self.name].params, span)?;
-                self.select(formula, reason, None, span)
+                self.select(formula, reason, Citation::Local, span)
             }
         }
     }

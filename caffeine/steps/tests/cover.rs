@@ -33,6 +33,9 @@ fn excluded_middle_supplies_only_the_split() {
     assert_eq!(check(missing)["status"], "open");
     for src in [
         ROUTE.replace("assume Urgent(x)", ""),
+        ROUTE
+            .replace("assume Urgent(x)", "")
+            .replace("assume not Urgent(x)", ""),
         ROUTE.replace("Routed(x) by lem(Urgent(x))", ""),
         ROUTE.replace("by lem(Urgent(x))", "by lem(Urgent(y))"),
         ROUTE.replace("by lem(Urgent(x))", "by lem(Urgent(x), Urgent(x))"),
@@ -83,19 +86,26 @@ fn ordinary_cover_needs_a_checked_disjunction_and_a_written_line() {
     assert_eq!(check(open)["status"], "open");
     let swapped = check(&COVER.replace("by A() or B()", "by B() or A()"));
     assert_eq!(last(&swapped)["partners"], json!([[6, 5], [4, 3]]));
+    let flat = COVER.replace("assume A()", "").replace("assume B()", "");
+    let doc = check(&flat);
+    assert_eq!(doc["checked"], true, "{doc}");
+    assert_eq!(last(&doc)["reading"], "wide");
+    assert_eq!(last(&doc)["cited"], json!([0]));
+    assert_eq!(last(&doc)["partners"], json!([[1], [2]]));
     for src in [
         COVER.replace("A() or B() by either()", ""),
-        COVER.replace("assume B()", ""),
-        COVER.replace("B() implies F()", "B() implies A()"),
+        COVER.replace("B() implies F()", "B() implies B()"),
         COVER.replace("F() by A() or B()", "F() by lem(A())"),
-        COVER.replace("B() implies F()", "B() implies false"),
+        COVER
+            .replace("predicate A()", "predicate C() predicate A()")
+            .replace("B() implies F()", "B() implies C()"),
     ] {
         assert_eq!(check(&src)["checked"], false, "{src}");
     }
 }
 
 #[test]
-fn residual_wins_at_a_site_but_a_child_cannot_mask_parent_cover() {
+fn an_explicit_cover_takes_precedence_over_a_flat_reading() {
     let src = format!(
         "{DECL}
         postulate spec either {{ A() or B() }}
@@ -117,12 +127,18 @@ fn residual_wins_at_a_site_but_a_child_cannot_mask_parent_cover() {
     assert_eq!(last(&doc)["reading"], "cover");
     let both = check(&src.replace("assume A()", "not A() by no()\nassume A()"));
     assert_eq!(both["checked"], true, "{both}");
-    assert_eq!(last(&both)["reading"], "residual");
-    assert_eq!(last(&both)["partners"], json!([[3]]));
+    assert_eq!(last(&both)["reading"], "cover");
+    let flat = src
+        .replace("assume A()", "not A() by no()")
+        .replace("assume B()", "");
+    let doc = check(&flat);
+    assert_eq!(doc["checked"], true, "{doc}");
+    assert_eq!(last(&doc)["reading"], "wide");
+    assert_eq!(last(&doc)["partners"], json!([[3]]));
 }
 
 #[test]
-fn no_grandchild_substitution_or_flattening_the_cited_groups() {
+fn flat_reading_associates_disjunction_without_supplying_missing_premises() {
     let nested = COVER.replace("B() implies F()", "A() implies (B() implies F())");
     assert_eq!(check(&nested)["checked"], false);
     let grouped = COVER
@@ -132,5 +148,9 @@ fn no_grandchild_substitution_or_flattening_the_cited_groups() {
         .replace("assume B()", "assume B() or C()");
     assert_eq!(check(&grouped)["checked"], true, "{grouped}");
     let flat = grouped.replace("by A() or (B() or C())", "by A() or B() or C()");
-    assert_eq!(check(&flat)["checked"], false);
+    let doc = check(&flat);
+    assert_eq!(doc["checked"], true, "{doc}");
+    assert_eq!(last(&doc)["reading"], "wide");
+    let incomplete = grouped.replace("by A() or (B() or C())", "by A() or B()");
+    assert_eq!(check(&incomplete)["checked"], false);
 }

@@ -14,22 +14,18 @@ const APPLY: &str = "Q() by P() implies Q()";
 const SEED: &str = "P() by seed()";
 
 #[test]
-fn a_parent_fact_neither_folds_the_child_nor_supplies_its_consequent() {
+fn a_named_line_can_reuse_parent_rows_without_folding_the_child() {
     let implicit = LIFT.replace(&format!("    {APPLY}\n"), "");
-    assert_eq!(
-        implicit,
-        include_str!("../../examples/steps/lifting.open.caf")
-    );
     let doc = check(&implicit);
-    assert_eq!(doc["status"], "open", "{doc}");
-    assert_eq!(doc["error"]["message"], "Still need R() before close");
+    assert_eq!(doc["checked"], true, "{doc}");
     let tree = &doc["scope"]["tree"];
     assert_eq!(tree["scopes"][1]["folded"], false);
     assert_eq!(tree["facts"][2]["scope"], 1);
+    assert_eq!(tree["facts"][2]["support"], json!([1]));
     assert_eq!(tree["facts"][3]["scope"], 0);
-    assert_eq!(tree["facts"][4]["scope"], 1);
-    assert_eq!(tree["facts"][4]["support"], json!([1]));
-    assert_eq!(tree["goals"][0]["met"], false);
+    assert_eq!(tree["facts"][4]["scope"], 0);
+    assert_eq!(tree["facts"][4]["sources"], json!([0, 3]));
+    assert_eq!(tree["facts"][4]["support"], json!([]));
 
     let goal = implicit
         .replace("lifting { R()", "lifting { Q()")
@@ -44,7 +40,11 @@ fn a_parent_fact_neither_folds_the_child_nor_supplies_its_consequent() {
     let early = implicit
         .replace(SEED, "")
         .replace("assume P()", "P() by seed()\n    assume P()");
-    assert_eq!(check(&early)["status"], "open");
+    assert_eq!(check(&early)["checked"], true);
+
+    let missing = include_str!("../../examples/steps/lifting.open.caf");
+    assert_eq!(missing, implicit.replace("    P() by seed()\n", ""));
+    assert_eq!(check(missing)["status"], "open");
 }
 
 #[test]
@@ -56,7 +56,7 @@ fn explicit_application_creates_a_separate_parent_occurrence() {
     assert_eq!(facts[2]["scope"], 1);
     assert_eq!(facts[4]["formula"], "Q()");
     assert_eq!(facts[4]["scope"], 0);
-    assert_eq!(facts[4]["sources"], json!([3, 0]));
+    assert_eq!(facts[4]["sources"], json!([0, 3]));
     assert_eq!(facts[5]["support"], json!([]));
     assert_eq!(facts[5]["sources"], json!([4]));
     assert_eq!(check(&LIFT.replace(SEED, ""))["status"], "open");
@@ -78,7 +78,7 @@ fn cycles_without_a_seed_stay_open() {
 }
 
 #[test]
-fn chained_implications_need_separate_applications() {
+fn one_written_line_can_use_a_chain_of_earlier_implications() {
     let source = "predicate P() predicate Q() predicate R()
     postulate spec qr { Q() implies R() }
     postulate spec pq { P() implies Q() }
@@ -93,9 +93,21 @@ fn chained_implications_need_separate_applications() {
       R() by Q() implies R()
       close }";
     assert_eq!(check(source)["checked"], true);
-    for line in [SEED, APPLY, "R() by Q() implies R()"] {
-        assert_eq!(check(&source.replace(line, ""))["status"], "open", "{line}");
+    let flat = source.replace(APPLY, "");
+    let doc = check(&flat);
+    assert_eq!(doc["checked"], true, "{doc}");
+    let facts = doc["scope"]["tree"]["facts"].as_array().unwrap();
+    let row = facts.last().unwrap();
+    assert_eq!(row["reading"], "wide");
+    assert_eq!(row["cited"], json!([0]));
+    assert_eq!(row["sources"], json!([0, 1, 6]));
+    for line in [SEED, "R() by Q() implies R()"] {
+        assert_eq!(check(&flat.replace(line, ""))["status"], "open", "{line}");
     }
+    let missing = flat
+        .replace("P() implies Q() by pq()", "")
+        .replace("assume P()", "");
+    assert_eq!(check(&missing)["status"], "open");
 }
 
 #[test]
@@ -150,7 +162,7 @@ fn a_local_implication_needs_an_explicit_parent_occurrence() {
         .unwrap();
     assert_eq!(row["scope"], 0);
     assert_eq!(row["support"], json!([]));
-    assert_eq!(row["sources"], json!([4, 5]));
+    assert_eq!(row["sources"], json!([5, 4]));
     for line in [
         "P() by p()",
         "A() implies B() by P() implies (A() implies B())",

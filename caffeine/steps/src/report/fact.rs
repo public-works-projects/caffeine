@@ -2,7 +2,7 @@ use super::range;
 use crate::Span;
 use crate::program::Program;
 use crate::replay::ids;
-use crate::replay::{Fact, Origin, Premise, Proof};
+use crate::replay::{Fact, Notice, Origin, Proof};
 use serde_json::{Value, json};
 
 impl Program<'_> {
@@ -43,37 +43,19 @@ impl Program<'_> {
                     .collect(),
             ),
             Origin::Refl => ("reflexivity", "refl".to_owned(), vec![]),
-            Origin::Application { reason, premises } => {
+            Origin::Application { reason, partners } => {
                 let rule = &self.book.specs[reason.name];
-                return application(
-                    proof,
-                    fact,
-                    premises,
-                    "application",
-                    reason.to_string(),
-                    input("rule", &rule.span),
-                );
-            }
-            Origin::Implication {
-                cited,
-                premises,
-                citation,
-                ..
-            } => {
-                let cited = &proof.facts[cited[0].id];
-                let kind = if matches!(cited.formula, crate::syntax::Formula::Implies(..)) {
-                    "implication"
-                } else {
-                    "local"
-                };
-                return application(
-                    proof,
-                    fact,
-                    premises,
-                    kind,
-                    citation.clone(),
-                    input(kind, &cited.span),
-                );
+                let mut inputs = vec![];
+                let mut witnesses = vec![];
+                for w in partners.iter().flatten() {
+                    let f = &proof.facts[w.id];
+                    inputs.push(input("premise", &f.span));
+                    witnesses.push(f.formula.to_string());
+                }
+                inputs.push(input("rule", &rule.span));
+                return json!({"formula":fact.formula.to_string(), "span":range(&fact.span),
+                    "reason_kind":"application","reason":reason.to_string(),"inputs":inputs,
+                    "needed":witnesses,"witnesses":witnesses});
             }
             Origin::Substitution {
                 input: premise,
@@ -109,31 +91,15 @@ fn input(kind: &str, span: &Span) -> Value {
     json!({"kind":kind, "start":span.start, "end":span.end})
 }
 
-fn application(
-    proof: &Proof,
-    fact: &Fact,
-    premises: &[Premise],
-    kind: &str,
-    reason: String,
-    citation: Value,
-) -> Value {
-    let mut inputs = Vec::new();
-    let mut needed = Vec::new();
-    let mut witnesses = Vec::new();
-    for premise in premises {
-        // One alternative of a disjunction may take several facts together.
-        // Null continues the same condition without repeating its entire text.
-        let mut condition = Some(premise.needed.to_string());
-        for w in &premise.witnesses {
-            let witness = &proof.facts[w.id];
-            inputs.push(input("premise", &witness.span));
-            needed.push(condition.take());
-            witnesses.push(witness.formula.to_string());
-        }
-    }
-    inputs.push(citation);
-    json!({"formula":fact.formula.to_string(), "span":range(&fact.span),
-        "reason_kind":kind,"reason":reason,"inputs":inputs,"witnesses":witnesses,"needed":needed})
+fn notices(fact: &Fact) -> Vec<Value> {
+    fact.notices.iter().map(|notice|match notice{
+        Notice::Already(ids)=>json!({"code":"already_in_scope","severity":"info",
+          "message":format!("{} is already in scope",fact.formula),
+          "span":range(&fact.span),"witnesses":ids}),
+        Notice::IdleCover{assumptions,witnesses}=>json!({"code":"vacuous_cover","severity":"warning",
+          "message":format!("Both cases use the earlier proof of {}. Neither assumption is needed.",fact.formula),
+          "span":range(&fact.span),"assumptions":assumptions,"witnesses":witnesses}),
+    }).collect()
 }
 
 fn projection(proof: &Proof, fact: &Fact) -> Value {
@@ -160,29 +126,24 @@ pub(super) fn evidence(row: &mut Value, fact: &Fact) {
     use Origin::*;
     let mut cited = vec![];
     let mut partners = vec![];
-    let mut reading = row["reason_kind"].clone();
+    let reading = row["reason_kind"].clone();
     match &fact.origin {
         Selected {
             cited: uses,
+            premise_rebinding,
             partners: groups,
             ..
         } => {
+            if let Some(binding) = premise_rebinding {
+                row["premise_rebinding"] = json!(binding);
+            }
             cited = ids(uses);
             partners.extend(groups.iter().map(|g| ids(g)));
         }
-        Application { premises, .. } | Implication { premises, .. } => {
-            if let Implication {
-                cited: uses,
-                residual,
-                ..
-            } = &fact.origin
-            {
-                cited = ids(uses);
-                if *residual {
-                    reading = json!("residual")
-                }
-            }
-            partners.extend(premises.iter().map(|p| ids(&p.witnesses)));
+        Application {
+            partners: groups, ..
+        } => {
+            partners.extend(groups.iter().map(|g| ids(g)));
         }
         Clash {
             witnesses, split, ..
@@ -201,6 +162,7 @@ pub(super) fn evidence(row: &mut Value, fact: &Fact) {
         Refl | Assume => (),
         Part { .. } | IffDirection { .. } | Opened { .. } => return,
     }
+    row["notices"] = Value::Array(notices(fact));
     row["reading"] = reading;
     row["cited"] = json!(cited);
     row["partners"] = json!(partners);

@@ -36,8 +36,12 @@ fn splits_only_after_the_whole_line_and_preserves_origin() {
     assert_eq!(facts[2]["formula"], "R(a)");
     assert_eq!(facts[1]["span"], facts[2]["span"]);
     assert_eq!(facts[2]["part"], 1);
-    assert_eq!(facts[3]["needed"], json!(["P(a)", "Q(a) or R(a)"]));
-    assert_eq!(facts[3]["witnesses"], json!(["P(a)", "Q(a)"]));
+    assert_eq!(facts[3]["needed"], json!(["P(a)", "Q(a) and R(a)"]));
+    assert_eq!(facts[3]["witnesses"], json!(["P(a)", "Q(a) and R(a)"]));
+    assert_eq!(
+        facts[3]["inputs"][1]["start"],
+        PARTS.find("Q(a) and R(a) by pair(a)").unwrap()
+    );
     let before: Value =
         serde_json::from_str(&check_source(PARTS, PARTS.rfind("pair(a)").unwrap())).unwrap();
     assert_eq!(before["scope"]["facts"].as_array().unwrap().len(), 1);
@@ -148,7 +152,7 @@ fn grouped_conditions_can_consume_any_supported_subset() {
 }
 
 #[test]
-fn one_requirement_can_use_multiple_witnesses_without_merging_repeated_conditions() {
+fn repeated_conditions_report_shared_actual_witnesses_and_a_restatement_notice() {
     let src = format!(
         "{BASE}
         postulate spec rule {{ ((R() or (P() and Q())) and (R() or (P() and Q()))) implies S() }}
@@ -159,11 +163,17 @@ fn one_requirement_can_use_multiple_witnesses_without_merging_repeated_condition
     );
     let reply = check(&src);
     assert_eq!(reply["checked"], true, "{reply}");
-    let fact = &reply["scope"]["facts"][3];
-    let need = "R() or P() and Q()";
-    assert_eq!(fact["needed"], json!([need, null, need, null]));
-    assert_eq!(fact["witnesses"], json!(["P()", "Q()", "P()", "Q()"]));
-    assert_eq!(fact["inputs"][4]["kind"], "rule");
+    let fact = &reply["scope"]["tree"]["facts"][4];
+    assert_eq!(fact["witnesses"], json!(["Q() and P() and S()"]));
+    assert_eq!(fact["partners"], json!([[0]]));
+    assert_eq!(fact["inputs"][1]["kind"], "rule");
+    assert_eq!(fact["notices"][0]["code"], "already_in_scope");
+    let novel = src.replace("Q() and P() and S()", "Q() and P()");
+    assert_eq!(check(&novel)["status"], "checked");
+    assert_eq!(
+        check(&novel.replace("Q() and P()", "Q()"))["status"],
+        "open"
+    );
 }
 
 #[test]
@@ -178,10 +188,11 @@ fn local_condition_and_disjunctive_result_respect_scope() {
     );
     let reply = check(&src);
     assert_eq!(reply["checked"], true, "{reply}");
-    let fact = &reply["scope"]["facts"][3];
-    assert_eq!(fact["needed"], json!(["P()", "Q() or S()"]));
-    assert_eq!(fact["witnesses"], json!(["P()", "Q()"]));
-    assert_eq!(fact["inputs"][2]["kind"], "implication");
+    let fact = &reply["scope"]["tree"]["facts"][4];
+    assert_eq!(fact["reading"], "wide");
+    assert_eq!(fact["cited"], json!([1]));
+    assert_eq!(fact["partners"], json!([[0]]));
+    assert_eq!(fact["support"], json!([0]));
     assert_eq!(
         check(&src.replace("R() by (P() and (Q() or S())) implies R()", ""))["status"],
         "open"
@@ -199,14 +210,18 @@ fn local_condition_and_disjunctive_result_respect_scope() {
 }
 
 #[test]
-fn refuses_implicit_distribution_and_untyped_children() {
+fn distribution_accepts_each_consequent_and_still_checks_every_child() {
     let src = format!(
         "{BASE} postulate spec conditional {{ P() implies (Q() and R()) }}
         spec trial {{ S() implies (P() implies Q()) }} proof trial {{ assume S()
         P() implies Q() by conditional()
         close }}"
     );
-    assert_eq!(check(&src)["checked"], false);
+    assert_eq!(check(&src)["status"], "checked");
+    assert_eq!(
+        check(&src.replace("P() implies Q()", "Q() implies R()"))["status"],
+        "open"
+    );
     assert_eq!(
         check(&PARTS.replace("Q(x) or R(x)", "Q(x) or unknown(x)"))["status"],
         "invalid"
@@ -222,6 +237,45 @@ fn refuses_implicit_distribution_and_untyped_children() {
     assert_eq!(
         check(&EITHER.replace("and Q(a)) implies", "and ) implies"))["checked"],
         false
+    );
+}
+
+#[test]
+fn independently_dividing_two_alternatives_requires_an_explicit_cover() {
+    let disjunctions = format!(
+        "{BASE} predicate T()
+        postulate spec pq {{ P() or Q() }}
+        postulate spec rs {{ R() or S() }}"
+    );
+    let opening = "spec t { T() } proof t {
+        P() or Q() by pq()
+        R() or S() by rs()";
+    let goal = "T() by P() or Q()\nclose }";
+    let grouped = format!(
+        "{disjunctions}
+        postulate spec bundled {{ ((P() or Q()) and (R() or S())) implies T() }}
+        {opening}
+        ((P() or Q()) and (R() or S())) implies T() by bundled()
+        {goal}"
+    );
+    assert_eq!(check(&grouped)["status"], "checked");
+
+    let mut rules = String::new();
+    let mut lines = String::new();
+    for (i, (a, b)) in [("P", "R"), ("P", "S"), ("Q", "R"), ("Q", "S")]
+        .into_iter()
+        .enumerate()
+    {
+        let relation = format!("({a}() and {b}()) implies T()");
+        rules += &format!("postulate spec r{i} {{ {relation} }}\n");
+        lines += &format!("{relation} by r{i}()\n");
+    }
+    let flat = format!("{disjunctions}\n{rules}{opening}\n{lines}{goal}");
+    let result = check(&flat);
+    assert_eq!(result["status"], "open", "{result}");
+    assert_eq!(
+        result["error"]["span"]["start"],
+        flat.find("T() by P() or Q()").unwrap()
     );
 }
 

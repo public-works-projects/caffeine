@@ -9,7 +9,7 @@ use crate::key::Key;
 #[derive(Clone)]
 pub(crate) struct Witness {
     pub id: usize,
-    under: Vec<usize>,
+    pub(super) under: Vec<usize>,
 }
 
 pub(crate) fn rows(ids: &[usize]) -> Vec<Witness> {
@@ -144,7 +144,6 @@ impl<'a> Proof<'a> {
         if !matches!(
             fact.origin,
             Origin::Application { .. }
-                | Origin::Implication { .. }
                 | Origin::Clash { .. }
                 | Origin::Selected { .. }
                 | Origin::Substitution { .. }

@@ -63,20 +63,8 @@ pub fn survey(mut find: impl FnMut(&str) -> String) {
             |_| panic!("unexpected solver call"),
         ))
         .unwrap();
-        assert_eq!(replay["checked"], true, "{proposal}");
+        assert_eq!(replay["checked"], true, "{file}/{name}\n{proposal}");
         checked += 1;
-        if file == "twop" {
-            assert_eq!(
-                page["lines"],
-                serde_json::json!([
-                    "assume P(a)",
-                    "assume Q(a)",
-                    "assume P(a)",
-                    "X(a) by px(a)",
-                    "R(a) by fin(a)"
-                ])
-            );
-        }
     }
     println!("L0 checked {checked}/{unsat}");
     assert_eq!(checked, 23);

@@ -39,7 +39,7 @@ impl Proof<'_> {
         Ok(())
     }
 
-    pub(super) fn discharge(
+    pub(in crate::replay) fn discharge(
         &self,
         scope: usize,
         end: usize,

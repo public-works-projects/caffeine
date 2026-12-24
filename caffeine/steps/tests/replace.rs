@@ -63,7 +63,7 @@ fn missing_facts_and_unrelated_changes_leave_the_step_open() {
         ),
         (
             FILE.replace(BOTH, "R(x, x) by x = y"),
-            "No earlier fact gives R(x, x)",
+            "x = y plays no part in reaching R(x, x).",
         ),
         (
             include_str!("../../examples/steps/twice.caf").replace("by step(a)", "by a = f(a)"),

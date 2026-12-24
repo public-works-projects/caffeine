@@ -9,6 +9,28 @@ const B: &str = "B(a) by A(a) or B(a)";
 const C: &str = "C(a) by right(a)";
 const DECL: &str = "predicate P() predicate Q() predicate R() predicate S()";
 
+// The clash requires an authored equality substitution inside A. The root
+// rows alone cannot derive B by propositional propagation.
+const CHILD_CLASH: &str = "sort T predicate A(T) predicate B(T) predicate C(T) predicate X(T)
+postulate spec either(x: T) { A(x) or B(x) }
+postulate spec ax(x: T) { X(x) }
+postulate spec anx(x: T, y: T) { A(x) implies not X(y) }
+postulate spec eq(x: T, y: T) { A(x) implies x = y }
+postulate spec right(x: T) { B(x) implies C(x) }
+spec out(a: T, b: T) { C(a) }
+proof out {
+    A(a) or B(a) by either(a)
+    X(b) by ax(b)
+    A(a) implies not X(a) by anx(a, a)
+    A(a) implies a = b by eq(a, b)
+    assume A(a)
+    X(a) by X(b)
+    false by lnc(X(a))
+    B(a) by A(a) or B(a)
+    C(a) by right(a)
+    close
+}";
+
 fn at(source: &str, needle: &str) -> Value {
     serde_json::from_str(&check_source(source, source.rfind(needle).unwrap())).unwrap()
 }
@@ -18,8 +40,8 @@ fn check(source: &str) -> Value {
 }
 
 #[test]
-fn a_refutation_can_select_the_other_alternative_without_adding_a_parent_row() {
-    let doc = check(DEAD);
+fn an_actual_child_refutation_can_select_the_other_alternative() {
+    let doc = check(CHILD_CLASH);
     assert_eq!(doc["checked"], true, "{doc}");
     let tree = &doc["scope"]["tree"];
     let facts = tree["facts"].as_array().unwrap();
@@ -33,22 +55,48 @@ fn a_refutation_can_select_the_other_alternative_without_adding_a_parent_row() {
     let b = row("B(a)");
     assert_eq!(b["scope"], 0);
     assert_eq!(b["support"], json!([]));
-    assert_eq!(b["needed"][0], "not A(a)");
-    let ids = b["sources"].as_array().unwrap();
-    for text in ["A(a) or B(a)", "A(a)", "false"] {
-        assert!(ids.contains(&row(text)["id"]), "{b}");
-    }
+    assert_eq!(b["reading"], "wide");
+    assert_eq!(b["cited"], json!([row("A(a) or B(a)")["id"]]));
+    assert_eq!(
+        b["partners"],
+        json!([[row("false")["id"], row("A(a)")["id"]]])
+    );
     assert_eq!(row("C(a)")["scope"], 0);
-    let named = DEAD.replace(B, &format!("not A(a) by A(a) implies false\n    {B}"));
-    assert_eq!(check(&named)["checked"], true);
+    let named = CHILD_CLASH.replace(B, &format!("not A(a) by A(a) implies false\n    {B}"));
+    let reply = check(&named);
+    assert_eq!(reply["checked"], true, "{reply}");
+    let named = reply["scope"]["tree"]["facts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["formula"] == "not A(a)")
+        .unwrap();
+    assert_eq!(named["scope"], 0);
+    assert_eq!(
+        named["cited"],
+        json!([row("false")["id"], row("A(a)")["id"]])
+    );
 }
 
 #[test]
-fn the_root_still_needs_the_explicit_surviving_alternative() {
+fn a_named_application_can_prove_its_premise_from_earlier_root_rows() {
     for instead in ["", "not A(a) implies B(a) by A(a) or B(a)"] {
         let doc = check(&DEAD.replace(B, instead));
-        assert_eq!(doc["status"], "open", "{doc}");
-        assert_eq!(doc["error"]["message"], "right(a) needs B(a)");
+        assert_eq!(doc["checked"], true, "{doc}");
+        let facts = doc["scope"]["tree"]["facts"].as_array().unwrap();
+        assert!(
+            !facts
+                .iter()
+                .any(|f| f["formula"] == "B(a)" && f["scope"] == 0)
+        );
+        let result = facts.last().unwrap();
+        assert_eq!(result["scope"], 0);
+        assert_eq!(result["reading"], "application");
+        assert_eq!(
+            result["witnesses"],
+            json!(["A(a) or B(a)", "A(a) implies X(a)", "A(a) implies not X(a)"])
+        );
+        assert_eq!(result["sources"], json!([0, 1, 2]));
     }
     let src = DEAD.replace(B, "").replace(C, "C(a) by false");
     assert_eq!(check(&src)["checked"], false);
@@ -58,19 +106,26 @@ fn the_root_still_needs_the_explicit_surviving_alternative() {
 
 #[test]
 fn a_future_or_missing_clash_is_not_a_refutation_at_this_prefix() {
-    let early = DEAD
+    let early = CHILD_CLASH
         .replace(CLASH, "")
         .replace(B, &format!("{B}\n    {CLASH}"));
-    for src in [DEAD.replace(CLASH, ""), early] {
+    for src in [CHILD_CLASH.replace(CLASH, ""), early] {
         let doc = check(&src);
         assert_eq!(doc["status"], "open", "{doc}");
-        assert_eq!(
-            doc["error"]["message"],
-            "A(a) or B(a) needs not A(a). Cover still needs B(a) under A(a)"
+        let facts = doc["scope"]["tree"]["facts"].as_array().unwrap();
+        assert!(
+            facts
+                .iter()
+                .any(|f| f["formula"] == "B(a)" && f["scope"] == 1)
+        );
+        assert!(
+            !facts
+                .iter()
+                .any(|f| f["formula"] == "C(a)" && f["scope"] == 0)
         );
     }
-    let goal = DEAD
-        .replace("out(a: T) { C(a)", "out(a: T) { not A(a)")
+    let goal = CHILD_CLASH
+        .replace("out(a: T, b: T) { C(a)", "out(a: T, b: T) { not A(a)")
         .replace(B, "")
         .replace(C, "");
     assert_eq!(at(&goal, CLASH)["scope"]["tree"]["goals"][0]["met"], false);
@@ -148,7 +203,7 @@ fn a_false_in_an_unrelated_scope_does_not_refute_another_opening() {
 
 #[test]
 fn refuting_a_condition_does_not_lift_the_opposite_branch() {
-    let src = DEAD.replace(
+    let src = CHILD_CLASH.replace(
         B,
         "not A(a) implies B(a) by A(a) or B(a)\n    assume not A(a)",
     );
