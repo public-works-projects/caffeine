@@ -37,10 +37,13 @@ fn whole_partial_and_full_applications_show_only_the_inputs_used() {
     assert_eq!(doc["specs"][0]["postulates"], json!(["both", "supply"]));
     let facts = &doc["scope"]["facts"];
     assert_eq!(facts[1]["formula"], "P(a) implies (Q(a) implies R(a))");
+    assert_eq!(facts[1]["needed"], json!([]));
     assert!(inputs(BOTH, &facts[1]).is_empty());
     assert_eq!(facts[2]["formula"], "Q(a) implies R(a)");
+    assert_eq!(facts[2]["needed"], json!(["P(a)"]));
     assert_eq!(inputs(BOTH, &facts[2]), ["assume P(a)"]);
     assert_eq!(facts[4]["formula"], "R(a)");
+    assert_eq!(facts[4]["needed"], json!(["P(a)", "Q(a)"]));
     assert_eq!(inputs(BOTH, &facts[4]), ["assume P(a)", SUPPLY]);
     for i in [1, 2, 4] {
         let rule = facts[i]["inputs"].as_array().unwrap().last().unwrap();

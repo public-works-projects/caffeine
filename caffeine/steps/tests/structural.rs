@@ -30,11 +30,13 @@ fn splits_only_after_the_whole_line_and_preserves_origin() {
             .all(|g| g["met"] == true)
     );
     assert_eq!(s["conjunctions"][0]["reason"], "pair(a)");
+    assert_eq!(s["conjunctions"][0]["needed"], json!(["P(a)"]));
     let facts = &s["facts"];
     assert_eq!(facts[1]["formula"], "Q(a)");
     assert_eq!(facts[2]["formula"], "R(a)");
     assert_eq!(facts[1]["span"], facts[2]["span"]);
     assert_eq!(facts[2]["part"], 1);
+    assert_eq!(facts[3]["needed"], json!(["P(a)", "Q(a) or R(a)"]));
     assert_eq!(facts[3]["witnesses"], json!(["P(a)", "Q(a)"]));
     let before: Value =
         serde_json::from_str(&check_source(PARTS, PARTS.rfind("pair(a)").unwrap())).unwrap();
@@ -147,6 +149,25 @@ fn grouped_conditions_consume_only_a_supported_ordered_prefix() {
 }
 
 #[test]
+fn one_requirement_can_use_multiple_witnesses_without_merging_repeated_conditions() {
+    let src = format!(
+        "{BASE}
+        postulate spec rule {{ ((R() or (P() and Q())) and (R() or (P() and Q()))) implies S() }}
+        spec trial {{ (Q() and P()) implies S() }}
+        proof trial {{ assume Q() and P()
+        S() by rule()
+        close }}"
+    );
+    let reply = check(&src);
+    assert_eq!(reply["checked"], true, "{reply}");
+    let fact = &reply["scope"]["facts"][2];
+    let need = "R() or P() and Q()";
+    assert_eq!(fact["needed"], json!([need, null, need, null]));
+    assert_eq!(fact["witnesses"], json!(["P()", "Q()", "P()", "Q()"]));
+    assert_eq!(fact["inputs"][4]["kind"], "rule");
+}
+
+#[test]
 fn local_condition_and_disjunctive_result_respect_scope() {
     let src = format!(
         "{BASE} postulate spec rules {{ ((P() and (Q() or S())) implies R()) and P() }}
@@ -156,7 +177,12 @@ fn local_condition_and_disjunctive_result_respect_scope() {
         R() by (P() and (Q() or S())) implies R()
         close }}"
     );
-    assert_eq!(check(&src)["checked"], true, "{}", check(&src));
+    let reply = check(&src);
+    assert_eq!(reply["checked"], true, "{reply}");
+    let fact = &reply["scope"]["facts"][3];
+    assert_eq!(fact["needed"], json!(["P()", "Q() or S()"]));
+    assert_eq!(fact["witnesses"], json!(["P()", "Q()"]));
+    assert_eq!(fact["inputs"][2]["kind"], "implication");
     assert_eq!(
         check(&src.replace("R() by (P() and (Q() or S())) implies R()", ""))["status"],
         "open"

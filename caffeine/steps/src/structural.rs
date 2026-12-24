@@ -2,11 +2,11 @@
 //! Schließen I, II.2.21, p. 186 (UE, UB, OE, FE, FB). Project only
 //! checked conjunctions. Introduce a disjunction only at a demand site.
 //! No implicit case analysis, implication introduction or rule selection.
-use crate::replay::{Fact, Origin, Proof};
+use crate::replay::{Fact, Origin, Premise, Proof};
 use crate::syntax::Formula;
 use crate::{Result, Span, fail};
 
-impl Proof<'_> {
+impl<'a> Proof<'a> {
     pub(crate) fn project(&mut self) {
         let source = self.facts.len() - 1;
         let fact = &self.facts[source];
@@ -35,11 +35,11 @@ impl Proof<'_> {
     // partially only when its precise remaining suffix is written.
     pub(crate) fn inputs(
         &self,
-        instance: &Formula,
+        instance: &Formula<'a>,
         written: &Formula,
         reason: &impl std::fmt::Display,
         span: &Span,
-    ) -> Result<Vec<usize>> {
+    ) -> Result<Vec<Premise<'a>>> {
         let mut rest = instance;
         let mut required = Vec::new();
         while rest != written && !rest.parts().contains(written) {
@@ -65,7 +65,10 @@ impl Proof<'_> {
             let Some(witnesses) = self.support(h) else {
                 return fail("open", span.clone(), format!("{reason} needs {h}"));
             };
-            inputs.extend(witnesses);
+            inputs.push(Premise {
+                needed: h.clone(),
+                witnesses,
+            });
         }
         Ok(inputs)
     }
