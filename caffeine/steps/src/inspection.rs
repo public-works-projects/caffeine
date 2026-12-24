@@ -181,3 +181,11 @@ impl<'a> Prefix<'a> {
         rule.statement.instantiate(&subst, fuel, &rule.span).ok()
     }
 }
+
+impl Formula<'_> {
+    /// Test the shape of a possible replacement. The writer must still
+    /// establish both the equivalence and the earlier formula in scope.
+    pub fn rewrites(&self, before: &Formula, after: &Formula) -> bool {
+        matches!(self, Self::Iff(l, r) if crate::replace::equivalent(before, after, l, r))
+    }
+}

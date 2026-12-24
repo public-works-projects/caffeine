@@ -1,4 +1,4 @@
-use super::{Line, Result, Work, equality::Pool};
+use super::{Line, Outcome, Result, Work, equality::Pool};
 use crate::trace::Trace;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 pub(super) struct Proof<'a> {
     pub known: BTreeSet<String>,
     pub work: Work,
-    made: Vec<Line>,
+    pub(super) made: Vec<Line>,
     trace: &'a Trace,
 }
 
@@ -83,7 +83,8 @@ impl<'a> Proof<'a> {
         pool: &Pool,
         goal: &str,
         not_offered: &[&str],
-    ) -> Result<Vec<Line>> {
+        finish: impl FnOnce(&Self) -> Option<Line>,
+    ) -> Result<Outcome> {
         let mut visits = 65536usize;
         while !self.known.contains(goal) {
             let mut deferred = vec![];
@@ -113,6 +114,13 @@ impl<'a> Proof<'a> {
                 }
                 result?;
                 if before == self.made.len() {
+                    // Exhaust ordinary forward and equality search first.
+                    if let Some(line) = finish(&self) {
+                        self.apply(line, &mut vec![]);
+                        if self.known.contains(goal) {
+                            return Ok(Outcome::Solved(self.select(goal)));
+                        }
+                    }
                     let mut reason = self.blocked(goal, &todo);
                     if !not_offered.is_empty() {
                         reason.push_str(" No proof found with the offered rules. Not offered: ");
@@ -122,11 +130,11 @@ impl<'a> Proof<'a> {
                         }
                         reason.push('.');
                     }
-                    return Err(reason);
+                    return Ok(Outcome::Blocked(reason));
                 }
             }
         }
-        Ok(self.select(goal))
+        Ok(Outcome::Solved(self.select(goal)))
     }
 
     fn blocked(&self, goal: &str, todo: &[Line]) -> String {

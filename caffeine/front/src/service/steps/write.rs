@@ -1,14 +1,19 @@
 //! R-STEPS-WRITER-02. Reconstruct typed source instances and combine
 //! them with explicit equality lines. No proof status before full replay.
+mod cases;
+mod conclusions;
 mod equality;
 mod forest;
+mod instances;
+mod openings;
 mod proof;
 mod structural;
 
 use super::{Task, query::Names};
 use crate::trace::Trace;
-use caffeine_steps::inspection::{Formula, Term};
+use caffeine_steps::inspection::Formula;
 use equality::Pool;
+use instances::Instance;
 use proof::Proof;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -111,39 +116,11 @@ fn application(
     })
 }
 
-fn requested<'a>(
-    pool: &mut Pool,
-    task: &Task<'_, 'a>,
-    names: &Names<'a>,
-    event: &str,
-    index: usize,
-    fuel: &mut usize,
-) -> Result<Option<Line>> {
-    let prefix = task.scope;
-    let Some((id, args)) = names.binding(prefix, event) else {
-        return Ok(None);
-    };
-    let rule = &prefix.rules[id];
-    let Some(instance) = prefix.instance(rule, &args, fuel) else {
-        return Ok(None);
-    };
-    let seen = json!({"event":index,"rule":rule.name,
-        "arguments":args.iter().map(ToString::to_string).collect::<Vec<_>>()});
-    let reason = Term {
-        name: rule.name,
-        args: Some(args),
-    }
-    .to_string();
-    application(pool, &instance, task.goal, reason, seen, Some(id)).map(Some)
-}
-
 fn candidates<'a>(
     pool: &mut Pool,
     task: &Task<'_, 'a>,
-    names: &Names<'a>,
-    events: &[String],
-    trace: &Trace,
-) -> Result<(Vec<Line>, bool, bool)> {
+    instances: &[Instance<'a>],
+) -> Result<Vec<Line>> {
     let goal = task.goal;
     let mut lines = vec![];
     for fact in task.facts {
@@ -158,41 +135,17 @@ fn candidates<'a>(
             )?);
         }
     }
-    for (id, rule) in task.scope.rules.iter().enumerate() {
-        if rule.params.is_empty() {
-            lines.push(application(
-                pool,
-                &rule.statement,
-                goal,
-                format!("{}()", rule.name),
-                Value::Null,
-                Some(id),
-            )?);
-        }
+    for entry in instances {
+        lines.push(application(
+            pool,
+            &entry.formula,
+            goal,
+            entry.reason.clone(),
+            entry.observed.clone(),
+            Some(entry.offer),
+        )?);
     }
-    let mut fuel = 65536;
-    let mut skipped = false;
-    let mut limited = false;
-    for (i, event) in events.iter().enumerate() {
-        if !event.starts_with("requested ") {
-            continue;
-        }
-        let step = trace.start("steps_instance", json!({"event":i}));
-        if fuel == 0 {
-            step.finish("limit", json!({"remaining_nodes":0}));
-            limited = true;
-            break;
-        }
-        if let Some(line) = requested(pool, task, names, event, i, &mut fuel)? {
-            step.finish("linked", line.observed.clone());
-            lines.push(line);
-        } else {
-            skipped = true;
-            limited |= fuel == 0;
-            step.finish("skipped", json!({"remaining_nodes":fuel}));
-        }
-    }
-    Ok((lines, skipped, limited))
+    Ok(lines)
 }
 
 type Result<T> = std::result::Result<T, String>;
@@ -209,12 +162,12 @@ impl Work {
     }
 }
 
-pub(super) fn plan<'a>(
-    task: &Task<'_, 'a>,
-    names: &Names<'a>,
-    events: &[String],
-    trace: &Trace,
-) -> Result<Vec<Line>> {
+enum Outcome {
+    Solved(Vec<Line>),
+    Blocked(String),
+}
+
+fn flat<'a>(task: &Task<'_, 'a>, instances: &[Instance<'a>], trace: &Trace) -> Result<Outcome> {
     let mut pool = Pool::default();
     let mut known: BTreeSet<_> = task.facts.iter().map(structural::key).collect();
     for part in task.opening.into_iter().flat_map(Formula::parts) {
@@ -230,20 +183,38 @@ pub(super) fn plan<'a>(
     }
     pool.require(task.goal)?;
     let goal = structural::key(task.goal);
-    let (mut available, skipped, limited) = candidates(&mut pool, task, names, events, trace)?;
+    let mut available = candidates(&mut pool, task, instances)?;
     available.append(&mut pool.structural);
-    Proof::new(known, trace)
-        .derive(available, &pool, &goal, &task.scope.not_offered)
-        .map_err(|mut e| {
-            if events.iter().any(|e| e.starts_with("truncated ")) {
-                e.push_str(" Z3 observations were cut short. Some instances may be missing.");
-            }
-            if limited {
-                e.push_str(" The writer reached its rule specialization limit.");
-            }
-            if skipped {
-                e.push_str(" Some Z3 requests could not be linked to typed rule instances.");
-            }
-            e
-        })
+    Proof::new(known, trace).derive(available, &pool, &goal, &task.scope.not_offered, |proof| {
+        conclusions::finish(task, instances, proof)
+    })
+}
+
+pub(super) fn plan<'a>(
+    task: &Task<'_, 'a>,
+    names: &Names<'a>,
+    events: &[String],
+    trace: &Trace,
+) -> Result<Vec<Line>> {
+    let (instances, skipped, limited) = instances::collect(task, names, events, trace);
+    let result = match flat(task, &instances, trace) {
+        Ok(Outcome::Solved(lines)) => Ok(lines),
+        Ok(Outcome::Blocked(reason)) => match openings::plan(task, &instances, trace) {
+            Ok(None) => cases::plan(task, &instances, trace).and_then(|plan| plan.ok_or(reason)),
+            branch => branch.and_then(|plan| plan.ok_or(reason)),
+        },
+        Err(limit) => Err(limit),
+    };
+    result.map_err(|mut e| {
+        if events.iter().any(|e| e.starts_with("truncated ")) {
+            e.push_str(" Z3 observations were cut short. Some instances may be missing.");
+        }
+        if limited {
+            e.push_str(" The writer reached its rule specialization limit.");
+        }
+        if skipped {
+            e.push_str(" Some Z3 requests could not be linked to typed rule instances.");
+        }
+        e
+    })
 }
