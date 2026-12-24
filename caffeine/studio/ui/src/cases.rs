@@ -123,8 +123,33 @@ pub fn subject(document: &Document) -> Option<SharedString> {
     document.focus().map(|focus| focus.label().into())
 }
 
-/// Said in a view of what the default checker asks of Z3.
-pub const NO_Z3: &str = "Steps does not use Z3.";
+/// The preprocessing view while Steps is the checker and there are no
+/// stages to show. The checker asks nothing of Z3; the finder of missing
+/// lines asks it once, and its reply has no stages of that call.
+pub fn no_stages(focus: &FocusHandle, document: &Document, cx: &App) -> AnyElement {
+    let asked = document.observed().filter(|observed| !observed.stale);
+    let asked = asked.is_some_and(|observed| !observed.reply.cases.is_empty());
+    let finder = match (document.discovery(), asked) {
+        (Discovery::Pending, _) => "The finder of missing lines is asking Z3…",
+        (_, true) => {
+            "The finder of missing lines asked Z3 once for this proof. Its reply has no \
+             preprocessing stages of that call, so there is none to show here: the Query \
+             and Run views show what was asked and what Z3 did."
+        }
+        (_, false) => "The finder of missing lines has not asked Z3 for this proof.",
+    };
+    let notes = vec![
+        ("The Steps checker does not use Z3.".to_owned(), Tone::Plain),
+        (finder.to_owned(), Tone::Muted),
+    ];
+    div()
+        .id("no-stages")
+        .track_focus(focus)
+        .size_full()
+        .text_xs()
+        .child(block(notes, cx))
+        .into_any_element()
+}
 
 /// Said in the view of the default checker's search for measures.
 pub const NO_MEASURES: &str = "Steps does not search for measures.";

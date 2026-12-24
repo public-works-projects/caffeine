@@ -180,9 +180,15 @@ impl Focusable for PreprocessingEditor {
 
 impl Render for PreprocessingEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // Nothing of the other checker's is shown while Steps is chosen.
-        if self.document.read(cx).steps() {
-            return cases::beside_steps(&self.focus, cases::NO_Z3, cx);
+        // Under Steps the only call to Z3 is the finder's. Its stages are
+        // shown as any call's are, when its reply has them.
+        let document = self.document.read(cx);
+        let staged = document.observed().is_some_and(|observed| {
+            let cases = observed.reply.cases.iter();
+            cases.clone().any(|case| !case.snapshots.is_empty())
+        });
+        if document.steps() && !staged {
+            return cases::no_stages(&self.focus, document, cx);
         }
         self.usual(window, cx).into_any_element()
     }

@@ -129,7 +129,10 @@ impl AnswerEditor {
             .iter()
             .flat_map(|reply| reply.specs.iter().map(move |spec| (*reply, spec)));
         let specs = specs.enumerate().map(|(at, (reply, spec))| {
+            // A statement longer than the row is wide goes on over lines.
             let statement = div()
+                .min_w_0()
+                .max_w_full()
                 .font_family(mono.clone())
                 .child(spec.statement.clone());
             let rests = reply.by_form(&spec.postulates).into_iter().enumerate();
