@@ -82,8 +82,9 @@ fn sibling_outputs_preserve_separate_paths_witnesses_and_provenance() {
             .find(|row| row["scope"] == scope["id"])
             .unwrap();
         assert_eq!(result["formula"], "R(a)");
-        assert_eq!(result["needed"], json!(["P(a) or Q(a)"]));
+        assert_eq!(result["needed"], json!([premise]));
         assert_eq!(result["witnesses"], json!([premise]));
+        assert_eq!(result["partners"], json!([[assumption_id]]));
         assert_eq!(result["support"], json!([assumption_id]));
         assert_eq!(result["sources"], json!([assumption_id]));
         let [witness, rule] = rows(result, "inputs") else {

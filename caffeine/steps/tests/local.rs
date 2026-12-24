@@ -26,15 +26,14 @@ fn local_elimination_reports_the_first_whole_citation_and_premise() {
     let doc = check(&src);
     assert_eq!(doc["status"], "checked", "{doc}");
     assert_eq!(doc["specs"][0]["postulates"], json!(["both", "supply"]));
-    let fact = &doc["scope"]["facts"][5];
-    assert_eq!(fact["reason_kind"], "implication");
+    let fact = &doc["scope"]["tree"]["facts"][5];
+    assert_eq!(fact["reason_kind"], "wide");
     assert_eq!(fact["reason"], "Q(a) implies R(a)");
+    assert_eq!(fact["cited"], json!([1]));
+    assert_eq!(fact["partners"], json!([[3]]));
     assert_eq!(
         fact["inputs"],
-        json!([
-            input(&src, SUPPLY, "premise"),
-            input(&src, PART, "implication")
-        ])
+        json!([input(&src, PART, "premise"), input(&src, SUPPLY, "premise")])
     );
 }
 
@@ -50,16 +49,24 @@ fn cite_multiple_conditions_for_partial_or_complete_elimination() {
     let facts = &doc["scope"]["facts"];
     let p = input(&src, "assume P(a)", "premise");
     let q = input(&src, SUPPLY, "premise");
-    let i = input(&src, &whole, "implication");
-    assert_eq!(facts[2]["inputs"], json!([p, i]));
-    assert_eq!(facts[4]["inputs"], json!([p, q, i]));
+    let i = input(&src, &whole, "premise");
+    assert_eq!(facts[2]["inputs"], json!([i, p]));
+    let inputs = facts[4]["inputs"].as_array().unwrap();
+    assert_eq!(inputs.len(), 3);
+    assert_eq!(inputs[0], i);
+    assert!(inputs[1..].contains(&p) && inputs[1..].contains(&q));
     let skip = src.replace(&partial, &format!("P(a) implies R(a) by {WHOLE}"));
-    assert_eq!(check(&skip)["status"], "open");
+    let failed = check(&skip);
+    assert_eq!(failed["status"], "open");
+    assert_eq!(
+        failed["error"]["span"]["start"],
+        skip.find(&format!("P(a) implies R(a) by {WHOLE}")).unwrap()
+    );
+    let prior = failed["scope"]["tree"]["facts"].as_array().unwrap();
     assert!(
-        check(&skip)["error"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("needs Q(a)")
+        prior
+            .iter()
+            .all(|row| row["formula"] != "P(a) implies R(a)")
     );
 }
 
@@ -91,17 +98,46 @@ fn late_checked_facts_open_but_unwritten_and_future_facts_are_unavailable() {
 }
 
 #[test]
-fn malformed_citation_unchanged_copy_and_wrong_result_are_invalid() {
-    for line in [
-        "R(a) by Q(x) implies R(a)",
-        "R(a) by Q(a) implies R(a, a)",
-        "Q(a) implies R(a) by Q(a) implies R(a)",
-        "P(a) by Q(a) implies R(a)",
-    ] {
+fn malformed_citations_are_invalid_and_unrelated_results_stall() {
+    for line in ["R(a) by Q(x) implies R(a)", "R(a) by Q(a) implies R(a, a)"] {
         let doc = check(&LOCAL.replace(USE, line));
         assert_eq!(doc["status"], "invalid", "{doc}");
         assert_eq!(doc["specs"], json!([]));
     }
+    let wrong = "P(a) by Q(a) implies R(a)";
+    let result = check(&LOCAL.replace(USE, wrong));
+    assert_eq!(result["status"], "open", "{result}");
+    assert!(
+        result["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("plays no part")
+    );
+    assert_eq!(
+        result["scope"]["tree"]["facts"].as_array().unwrap().len(),
+        3
+    );
+}
+
+#[test]
+fn a_written_copy_uses_the_earlier_fact_and_reports_it_was_already_in_scope() {
+    let line = "Q(a) implies R(a) by Q(a) implies R(a)";
+    let src = LOCAL.replace(USE, &format!("{line}\n    {USE}"));
+    let result = check(&src);
+    assert_eq!(result["status"], "checked", "{result}");
+    let row = &result["scope"]["tree"]["facts"][3];
+    assert_eq!(row["reading"], "wide");
+    assert_eq!(row["sources"], json!([1]));
+    assert_eq!(row["notices"][0]["code"], "already_in_scope");
+    assert_eq!(row["notices"][0]["witnesses"], json!([1]));
+    let missing = check(&src.replace(PART, ""));
+    assert_eq!(missing["status"], "open");
+    assert!(
+        missing["error"]["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("Still need Q(a) implies R(a)")
+    );
 }
 
 #[test]

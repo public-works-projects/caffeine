@@ -18,12 +18,14 @@ fn clauses_validate_demands_without_publishing_a_rewrite_or_opening() {
     assert_eq!(json!(labels), json!(["not P(a) or Q(a)", "P(a)", "R(a)"]));
     assert_eq!(facts[2]["scope"], 1);
     assert_eq!(facts[2]["support"], json!([1]));
-    let wrong = check(&FILE.replace("and Q(a)) by excl", "or Q(a)) by excl"));
-    assert_eq!(wrong["status"], "invalid");
+    let wrong_source = FILE.replace("and Q(a)) by excl", "or Q(a)) by excl");
+    let wrong = check(&wrong_source);
+    assert_eq!(wrong["status"], "open");
     assert_eq!(
-        wrong["error"]["message"],
-        "Cannot derive `not (P(a) or Q(a))` from excl(a). Its statement is `P(a) implies not Q(a)`"
+        wrong["error"]["span"]["start"],
+        wrong_source.find("not (P(a) or Q(a)) by excl").unwrap()
     );
+    assert_eq!(wrong["specs"], json!([]));
     for src in [
         FILE.replace("not Q(a) implies not P(a)", "Q(a) implies not P(a)")
             .replace("assume not Q(a)", "assume Q(a)"),
@@ -57,7 +59,7 @@ fn a_local_negative_citation_can_project_without_drawing_both_parts() {
 }
 
 #[test]
-fn clause_keys_allow_contraction_but_no_distribution_or_absorption() {
+fn wide_cuts_handle_contraction_and_distribution_without_changing_the_target() {
     for (left, right, valid) in [
         ("P() implies Q()", "not Q() implies not P()", true),
         ("P() implies false", "not P()", true),
@@ -66,18 +68,36 @@ fn clause_keys_allow_contraction_but_no_distribution_or_absorption() {
         (
             "P() implies (Q() and R())",
             "(P() implies Q()) and (P() implies R())",
+            true,
+        ),
+        (
+            "P() implies (Q() and R())",
+            "(P() implies Q()) and (Q() implies R())",
             false,
         ),
         ("P() or P()", "P()", true),
         ("P()", "P() and P()", true),
-        ("P()", "P() or (P() and Q())", false),
+        ("P()", "P() or (P() and Q())", true),
         ("P() or not P()", "not false", false),
     ] {
         let src = format!(
             "{DECL} postulate spec rule {{ {left} }}
         spec t {{ {right} }} proof t {{ {right} by rule()\nclose }}"
         );
-        assert_eq!(check(&src)["checked"], valid, "{src}");
+        let result = check(&src);
+        assert_eq!(result["checked"], valid, "{src}");
+        if valid {
+            let facts = result["scope"]["tree"]["facts"].as_array().unwrap();
+            assert_eq!(facts[0]["reason"], "rule()");
+            assert_eq!(facts[0]["formula"], result["specs"][0]["statement"]);
+        } else {
+            assert!(
+                result["scope"]["tree"]["facts"]
+                    .as_array()
+                    .unwrap()
+                    .is_empty()
+            );
+        }
     }
 }
 
@@ -100,7 +120,11 @@ fn a_clash_needs_both_witnesses_and_an_explicit_line() {
         check(&src.replace("lnc(Q())", "lnc(R())"))["checked"],
         false
     );
-    assert_eq!(check(&src.replace("lnc(Q())", "no()"))["checked"], false);
+    let wide = check(&src.replace("lnc(Q())", "no()"));
+    assert_eq!(wide["checked"], true, "{wide}");
+    assert_eq!(wide["scope"]["tree"]["facts"][2]["partners"], json!([[0]]));
+    assert_eq!(wide["scope"]["tree"]["facts"][2]["reason"], "no()");
+    assert_eq!(check(&src.replace("lnc(Q())", "R()"))["status"], "open");
 }
 
 #[test]

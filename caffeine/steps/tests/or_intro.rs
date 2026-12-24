@@ -19,12 +19,13 @@ fn introduction_uses_the_cited_disjunct_even_when_the_goal_is_already_met() {
     assert_eq!(facts.len(), 4);
     assert_eq!(facts[1]["formula"], "P()");
     let row = &facts[3];
-    assert_eq!(row["reading"], "or_intro");
-    assert_eq!(row["reason_kind"], "or_intro");
+    assert_eq!(row["reading"], "wide");
+    assert_eq!(row["reason_kind"], "wide");
     assert_eq!(row["scope"], 1);
     assert_eq!(row["support"], json!([0]));
-    assert_eq!(row["cited"], json!([1]));
-    assert_eq!(row["sources"], json!([1]));
+    assert_eq!(row["reason"], "P()");
+    assert_eq!(row["cited"], json!([0]));
+    assert_eq!(row["sources"], json!([0]));
     assert_eq!(row["partners"], json!([]));
 
     let bad = check(BAD);
@@ -56,8 +57,10 @@ fn either_side_or_a_whole_nested_alternative_can_supply_the_line() {
 
 #[test]
 fn no_unrelated_child_or_future_fact_can_help_the_citation() {
+    let covers_both_cuts = check(&FILE.replace("P() or Q()", "(P() and Q()) or R()"));
+    assert_eq!(covers_both_cuts["status"], "checked", "{covers_both_cuts}");
     for target in [
-        "(P() and Q()) or R()",
+        "(P() and Q()) or Q()",
         "(P() implies Q()) or R()",
         "not P() or R()",
     ] {
@@ -72,11 +75,20 @@ fn no_unrelated_child_or_future_fact_can_help_the_citation() {
         )["checked"],
         false
     );
-    let no_explosion = "predicate Q() spec t { false implies Q() }
+    let explicit_false = "predicate Q() predicate R()
+        postulate spec r { R() }
+        spec t { false implies Q() }
         proof t { assume false
+        R() by r()
         false or Q() by false
         close }";
-    assert_eq!(check(no_explosion)["checked"], false);
+    assert_eq!(check(explicit_false)["checked"], true);
+    for edit in [
+        explicit_false.replace("false or Q() by false", ""),
+        explicit_false.replace("false or Q() by false", "false or Q() by R()"),
+    ] {
+        assert_eq!(check(&edit)["status"], "open", "{edit}");
+    }
 }
 
 #[test]
