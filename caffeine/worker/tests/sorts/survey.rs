@@ -5,6 +5,7 @@ use serde_json::Value;
 macro_rules! trial {
     ($file:literal, $name:literal, $rules:literal) => {
         (
+            $file,
             include_str!(concat!("../../../examples/steps/", $file, ".caf")),
             $name,
             $rules,
@@ -15,7 +16,6 @@ macro_rules! trial {
 pub fn survey(mut find: impl FnMut(&str) -> String) {
     let mut checked = 0;
     let mut unsat = 0;
-    let mut licences = vec![];
     let trials = [
         trial!("both", "trial", "both, supply"),
         trial!("branches", "branches", "finish"),
@@ -41,7 +41,7 @@ pub fn survey(mut find: impl FnMut(&str) -> String) {
         trial!("twice", "twice", "step"),
         trial!("twop", "both", "px, fin"),
     ];
-    for (original, name, offers) in trials {
+    for (file, original, name, offers) in trials {
         let header = format!("proof {name} {{\n");
         let (before, rest) = original.split_once(&header).unwrap();
         let (_, after) = rest.split_once('}').unwrap();
@@ -65,15 +65,19 @@ pub fn survey(mut find: impl FnMut(&str) -> String) {
         .unwrap();
         assert_eq!(replay["checked"], true, "{proposal}");
         checked += 1;
-        if r["lines"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|l| l["constructed"]["kind"] == "identity")
-        {
-            licences.push((name, offers));
+        if file == "twop" {
+            assert_eq!(
+                page["lines"],
+                serde_json::json!([
+                    "assume P(a)",
+                    "assume Q(a)",
+                    "assume P(a)",
+                    "X(a) by px(a)",
+                    "R(a) by fin(a)"
+                ])
+            );
         }
     }
-    println!("L0 checked {checked}/{unsat}. Self-implication licences {licences:?}");
+    println!("L0 checked {checked}/{unsat}");
     assert_eq!(checked, 23);
 }

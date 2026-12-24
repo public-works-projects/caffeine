@@ -111,12 +111,59 @@ fn arm<'a>(
 }
 
 impl<'a> Split<'_, 'a> {
+    // R-STEPS-21/22. For A ∨ B ⊢ A ∨ C, prove C from B under ¬A.
+    // The checked disjunction supplies ¬A → B. Close discharges ¬A.
+    fn shared(
+        &self,
+        task: &Task<'_, 'a>,
+        rules: &[Instance<'a>],
+        trace: &Trace,
+    ) -> Result<Option<Vec<Line>>> {
+        let (Some(source), Formula::Or(parts)) = (self.source, task.goal) else {
+            return Ok(None);
+        };
+        let [first, second] = parts.as_slice() else {
+            return Ok(None);
+        };
+        for (shared, other) in [(self.left, &self.right), (&self.right, self.left)] {
+            let goal = if shared == first {
+                second
+            } else if shared == second {
+                first
+            } else {
+                continue;
+            };
+            let head = Formula::Not(Box::new(shared.clone()));
+            if shared.atom().is_none() || head.same_key(other) {
+                continue;
+            }
+            let branch = Task {
+                goal,
+                opening: Some(other),
+                ..*task
+            };
+            if let Outcome::Solved(body) = flat(&branch, rules, trace)? {
+                let rule = Formula::Implies(Box::new(head.clone()), Box::new(other.clone()));
+                let mut lines = vec![
+                    source.cite(&rule, vec![]),
+                    Line::framing("assume", head.to_string()),
+                ];
+                lines.extend(body);
+                return Ok(Some(lines));
+            }
+        }
+        Ok(None)
+    }
+
     fn solve(
         &self,
         task: &Task<'_, 'a>,
         rules: &[Instance<'a>],
         trace: &Trace,
     ) -> Result<Option<Vec<Line>>> {
+        if let Some(lines) = self.shared(task, rules, trace)? {
+            return Ok(Some(lines));
+        }
         let Some(left) = arm(task, self.left, rules, trace)? else {
             return Ok(None);
         };
@@ -134,8 +181,11 @@ impl<'a> Split<'_, 'a> {
         let mut body = vec![];
         let (goal, mut support, kind, after) = match (left, right) {
             (Arm::Goal(l), Arm::Goal(r)) => {
-                open(self.left, l, rules, &mut lines, &mut heads, &mut body);
-                open(&self.right, r, rules, &mut lines, &mut heads, &mut body);
+                if !open(self.left, l, rules, &mut lines, &mut heads, &mut body)
+                    || !open(&self.right, r, rules, &mut lines, &mut heads, &mut body)
+                {
+                    return Ok(None);
+                }
                 (
                     task.goal,
                     vec![
@@ -155,7 +205,9 @@ impl<'a> Split<'_, 'a> {
                     (Arm::Goal(l), Arm::Refuted(d)) => (&self.right, d, self.left, l),
                     _ => unreachable!(),
                 };
-                open(reject, dead, rules, &mut lines, &mut heads, &mut body);
+                if !open(reject, dead, rules, &mut lines, &mut heads, &mut body) {
+                    return Ok(None);
+                }
                 (
                     keep,
                     vec![conditional(reject, &Formula::False)],
@@ -181,7 +233,7 @@ fn conditional<'a>(head: &Formula<'a>, body: &Formula<'a>) -> String {
 
 // An explicitly stated implication licenses its opening and already gives
 // the consequent there. Retain the original instance provenance on that
-// citation. A fresh pivot can also use H → H, the clause ¬H ∨ H.
+// citation. Discard a split that lacks a supporting rule.
 fn open(
     head: &Formula,
     lines: Vec<Line>,
@@ -189,7 +241,7 @@ fn open(
     before: &mut Vec<Line>,
     heads: &mut Vec<Line>,
     body: &mut Vec<Line>,
-) {
+) -> bool {
     let mut licensed = false;
     for line in lines {
         if let Some(id) = line.offer
@@ -198,6 +250,7 @@ fn open(
                 .find(|r| r.offer == id && r.observed == line.observed)
             && let Formula::Implies(h, tail) = &rule.formula
             && h.as_ref() == head
+            && !head.same_key(tail)
             && line.text == format!("{tail} by {}", rule.reason)
         {
             before.push(rule.cite(&rule.formula, vec![]));
@@ -206,14 +259,8 @@ fn open(
             body.push(line);
         }
     }
-    if !licensed {
-        let identity = Formula::Implies(Box::new(head.clone()), Box::new(head.clone()));
-        before.push(Line::inference(
-            &identity,
-            format!("lem({head})"),
-            vec![],
-            "identity",
-        ));
+    if licensed {
+        heads.push(Line::framing("assume", head.to_string()));
     }
-    heads.push(Line::framing("assume", head.to_string()));
+    licensed
 }
