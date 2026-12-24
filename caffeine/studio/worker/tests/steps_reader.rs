@@ -436,3 +436,35 @@ fn partner_and_cover_lines_are_plain_rows() {
     ];
     assert_eq!(routing, drawn);
 }
+
+/// Suppositions inside suppositions are set in a step further each, and
+/// each fact is a row once, under the path it was written on.
+#[test]
+fn nested_suppositions_are_set_in_by_their_depth() {
+    let twop = include_str!("../../../examples/steps/twop.caf");
+    let twop = tree(twop, twop.find("    close").unwrap() + 4);
+    let chains = include_str!("../../../examples/steps/chains.caf");
+    let chains = tree(chains, chains.find("    close").unwrap() + 4);
+    // The goal under Q(a) and P(a) is met by the R(a) written on the
+    // other path: no fact beside it is its row, so it is drawn, as met.
+    let drawn = [
+        "0 suppose P(a)",
+        "1 fact X(a)",
+        "1 suppose Q(a)",
+        "2 fact R(a)",
+        "0 suppose Q(a)",
+        "1 suppose P(a)",
+        "2 goal R(a) met true",
+    ];
+    assert_eq!(twop, drawn);
+    let drawn = [
+        "0 suppose P(a)",
+        "1 fact X(a)",
+        "1 suppose Q(a)",
+        "2 fact R(a)",
+        "2 fact P(a) implies R(a)",
+        "0 suppose Q(a)",
+        "1 fact P(a) implies R(a)",
+    ];
+    assert_eq!(chains, drawn);
+}
