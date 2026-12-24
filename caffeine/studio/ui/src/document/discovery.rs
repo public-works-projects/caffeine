@@ -69,6 +69,7 @@ impl Document {
     /// Put the language's sort-specialization example to the solver in place
     /// of the text, which is left as it is. Its reply is shown until the text
     /// is next put to the solver.
+    #[allow(dead_code)]
     pub fn inspect_specialization(&mut self, cx: &mut Context<Self>) {
         // The solver's views show nothing while Steps is the checker.
         if self.steps() {

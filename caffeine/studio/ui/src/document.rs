@@ -122,7 +122,7 @@ impl Document {
             source: SharedString::new(source),
             revision: 0,
             state,
-            which: Checker::of(name),
+            which: Checker::Steps,
             stepping: steps::Stepping::default(),
             module: checker,
             _check: None,
@@ -184,15 +184,7 @@ impl Document {
             cx.notify();
         }
         self.pristine = examples::text(name);
-        // A text of another name is read by the checker kept for that name,
-        // and by no other first.
-        let which = Checker::of(name);
-        let other = which != self.which;
-        self.which = which;
         self.set_source(source, cx);
-        if other {
-            self.restart(cx);
-        }
     }
 
     /// Replace the text. Setting the text it already has changes nothing and

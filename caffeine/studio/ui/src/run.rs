@@ -17,15 +17,15 @@ use serde_json::{Value, json};
 
 use crate::{
     cases::{self, Notes, Tone},
-    controls,
     document::{CheckState, Document, Watch},
-    editor::{Control, Editor, EditorCtx},
+    editor::{Editor, EditorCtx},
     icons,
     module::{Ask, Module},
     recursion::{Group, Location, Recursion},
     trace::{self, Fate, Row, Step, Trace},
 };
 
+#[allow(dead_code)]
 const RUNS: [&str; 2] = ["Discovery", "Termination"];
 
 /// A run of more steps than this starts folded.
@@ -66,12 +66,13 @@ impl Editor for RunEditor {
     const KIND: &'static str = "run";
     const LABEL: &'static str = "Run";
 
-    fn build(ctx: &EditorCtx, saved: &Value, _: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn build(ctx: &EditorCtx, _: &Value, _: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut this = Self {
             document: ctx.document.clone(),
             checker: ctx.checker.clone(),
             focus: cx.focus_handle(),
-            termination: saved["run"].as_str() == Some("termination"),
+            // The search for measures is not Steps': no run of it is offered.
+            termination: false,
             selected: None,
             toggled: HashSet::new(),
             revision: ctx.document.read(cx).revision(),
@@ -88,11 +89,6 @@ impl Editor for RunEditor {
 
     fn title(&self, cx: &App) -> SharedString {
         self.document.read(cx).title()
-    }
-
-    fn controls(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Vec<Control> {
-        let which = self.termination as usize;
-        vec![controls::switch("Run", &RUNS, which, Self::set_run, cx)]
     }
 
     fn save(&self, _: &App) -> Value {
@@ -112,6 +108,7 @@ impl Focusable for RunEditor {
 }
 
 impl RunEditor {
+    #[allow(dead_code)]
     fn set_run(&mut self, which: usize, _: &mut Window, cx: &mut Context<Self>) {
         self.termination = which == 1;
         (self.selected, self.toggled) = (None, HashSet::new());
@@ -413,12 +410,6 @@ fn totals(trace: &Trace) -> String {
 
 impl Render for RunEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // Nothing of the other checker's is shown while Steps is chosen.
-        // The search for measures is the default checker's alone; the
-        // run of the Steps writer is shown as any run is.
-        if self.document.read(cx).steps() && self.termination {
-            return cases::beside_steps(&self.focus, cases::NO_MEASURES, cx);
-        }
         self.usual(window, cx).into_any_element()
     }
 }

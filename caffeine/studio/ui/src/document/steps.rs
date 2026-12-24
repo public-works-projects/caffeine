@@ -1,56 +1,22 @@
-//! Which checker reads the document, and the document's dealings with the
-//! Steps checker. Steps is asked once for each text and cursor, about both
-//! at once, when they have been still for a moment. Neither checker is
-//! ever asked in the other's place: the choice is the reader's alone.
+//! The document's dealings with the Steps checker, which reads every
+//! document. Steps is asked once for each text and cursor, about both at
+//! once, when they have been still for a moment.
 
 use std::time::Duration;
 
 use gpui_kit::{Context, SharedString, Task};
 use web_sys::console;
 
-use super::{CheckState, DEBOUNCE, Discovery, Document, SETTLE};
-use crate::{examples, focus::Span, module::Ask, steps::Reply, storage};
+use super::{DEBOUNCE, Discovery, Document, SETTLE};
+use crate::{focus::Span, module::Ask, steps::Reply};
 
-/// The checkers a document can be read by.
+/// The checker a document is read by. Steps reads every document; what
+/// was written for the checker before it is not reached any more.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Checker {
-    /// The language's checker, with its search and Z3 behind it.
+    #[allow(dead_code)]
     Default,
-    /// The Steps checker: every line says what holds and why; no search
-    /// and no Z3.
     Steps,
-}
-
-impl Checker {
-    pub const ALL: [Self; 2] = [Self::Default, Self::Steps];
-
-    /// As the choice is shown.
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Default => "Default",
-            Self::Steps => "Steps",
-        }
-    }
-
-    /// As the choice is kept.
-    fn word(self) -> &'static str {
-        match self {
-            Self::Default => "default",
-            Self::Steps => "steps",
-        }
-    }
-
-    /// The checker a document of this name is read by: the one last chosen
-    /// for it, or else Steps for an example written for Steps and the
-    /// default checker for anything else.
-    pub(super) fn of(name: &str) -> Self {
-        let kept = storage::checker(name);
-        let kept = kept.and_then(|word| Self::ALL.into_iter().find(|which| which.word() == word));
-        kept.unwrap_or(match examples::for_steps(name) {
-            true => Self::Steps,
-            false => Self::Default,
-        })
-    }
 }
 
 /// Steps' latest reply and whether the text has changed since.
@@ -106,37 +72,6 @@ impl Document {
     pub(super) fn step_error(&self) -> Option<Span> {
         let stepped = self.stepped().filter(|stepped| !stepped.stale)?;
         stepped.reply.error.as_ref().map(|error| error.span)
-    }
-
-    /// Have the document read by `which` from now on, and keep that for
-    /// documents of its name. Nothing the other checker said stays: every
-    /// view starts from what the chosen one says of the text as it stands.
-    pub fn set_checker(&mut self, which: Checker, cx: &mut Context<Self>) {
-        if self.which == which {
-            return;
-        }
-        self.which = which;
-        storage::keep_checker(&self.name, which.word());
-        self.restart(cx);
-    }
-
-    /// Forget every answer of either checker and ask the chosen one.
-    pub(super) fn restart(&mut self, cx: &mut Context<Self>) {
-        let note = format!("studio-ui: checker of the text: {}", self.which.label());
-        console::log_1(&note.into());
-        self._check = None;
-        self.state = match self.module {
-            Some(_) => CheckState::Pending,
-            None => CheckState::Failed("the worker could not be started".to_owned()),
-        };
-        self.answered_before = None;
-        self.forget_discovery();
-        self.outdated = None;
-        self.forget_place();
-        self.stepping = Stepping::default();
-        self.check_after(Duration::ZERO, cx);
-        self.locate(cx);
-        cx.notify();
     }
 
     /// The cursor moved while Steps is the checker.

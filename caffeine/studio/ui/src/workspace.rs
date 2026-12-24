@@ -6,10 +6,7 @@ use std::{rc::Rc, sync::Arc, time::Duration};
 
 use gpui_kit::{
     base::dock::{DockArea, DockEvent, DockLayout, DockPlacement, PanelInfo, register_panel},
-    component::{
-        ActiveTheme, Selectable, Sizable,
-        button::{Button, ButtonVariants},
-    },
+    component::ActiveTheme,
     prelude::*,
     *,
 };
@@ -19,7 +16,7 @@ use web_sys::console;
 use crate::{
     answer::AnswerEditor,
     area::{Area, AreaEnv, HEADER_HEIGHT},
-    document::{Checker, Document},
+    document::Document,
     editor::{Editor as _, EditorCtx, EditorTypes},
     facts::FactsEditor,
     module::{CHECKER, Module},
@@ -30,7 +27,6 @@ use crate::{
     source::SourceEditor,
     storage,
     suggestions::SuggestionsEditor,
-    termination::TerminationEditor,
 };
 
 /// A change of layout or text is written to storage once it has been quiet this long.
@@ -76,7 +72,6 @@ fn editor_types() -> EditorTypes {
         .with::<SuggestionsEditor>()
         .with::<QueryEditor>()
         .with::<PreprocessingEditor>()
-        .with::<TerminationEditor>()
         .with::<RunEditor>()
 }
 
@@ -101,8 +96,6 @@ impl Workspace {
         });
         let _document = cx.observe(&document, |this, _, cx| {
             this.keep_soon(cx);
-            // The strip says which checker reads the text.
-            cx.notify();
         });
         let ctx = EditorCtx {
             document,
@@ -188,15 +181,15 @@ impl Workspace {
         let right = DockLayout::v_split()
             .child(
                 DockLayout::tabs().panel(area(AnswerEditor::KIND)),
-                Some(px(110.)),
+                Some(px(150.)),
             )
             .child(
                 DockLayout::tabs().panel(area(FactsEditor::KIND)),
-                Some(px(220.)),
+                Some(px(330.)),
             )
             .child(
                 DockLayout::tabs().panel(area(SuggestionsEditor::KIND)),
-                Some(px(368.)),
+                Some(px(218.)),
             );
         let layout = DockLayout::h_split()
             .child(source, Some(px(800.)))
@@ -255,37 +248,6 @@ impl Workspace {
         }
     }
 
-    /// The choice of checker. It is here, over every area, because it is
-    /// about the whole text and every area shows what the chosen one says:
-    /// whatever is open, the strip tells whose answers are on screen.
-    fn checker(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let current = self.env.ctx.document.read(cx).checker();
-        let choices = Checker::ALL.into_iter().enumerate().map(|(at, which)| {
-            let document = self.env.ctx.document.clone();
-            Button::new(("checker", at))
-                .xsmall()
-                .ghost()
-                .compact()
-                .label(which.label())
-                .selected(which == current)
-                .on_click(move |_, _, cx| {
-                    document.update(cx, |document, cx| document.set_checker(which, cx));
-                })
-        });
-        div()
-            .id("checker")
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap_x_1()
-            .child(
-                div()
-                    .text_color(cx.theme().muted_foreground)
-                    .child("Checker"),
-            )
-            .children(choices)
-    }
-
     fn strip(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         div()
             .flex()
@@ -299,7 +261,6 @@ impl Workspace {
             .border_color(cx.theme().border)
             .gap_3()
             .child("Caffeine studio")
-            .child(self.checker(cx))
             .children(
                 (self.notice).map(|notice| div().text_color(cx.theme().warning).child(notice)),
             )

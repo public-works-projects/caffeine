@@ -161,7 +161,7 @@ impl Workspace {
     }
 
     fn load_example(&mut self, cx: &mut Context<Self>) {
-        examples::load(&self.env.ctx.document.clone(), examples::FIRST, cx);
+        examples::load(&self.env.ctx.document.clone(), examples::first(), cx);
     }
 
     /// Attach every area command to the window's root element.

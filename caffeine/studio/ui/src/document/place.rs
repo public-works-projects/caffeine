@@ -155,17 +155,6 @@ impl Document {
         }
         cursor
     }
-
-    /// Forget what either checker said of the cursor and what the views
-    /// pointed at; where the cursor is, and in which view, stays.
-    pub(super) fn forget_place(&mut self) {
-        let place = &mut self.place;
-        (place.standing, place.scope, place.stopped) = (Standing::Unasked, None, None);
-        (place.hovered, place.pinned) = (None, None);
-        (place.hovered_with, place.pinned_with) = (Vec::new(), Vec::new());
-        (place.chosen.1, place.assertion, place._scope) = (None, None, None);
-    }
-
     /// The page chosen for every view of the solver's cases, and the
     /// number of that choice.
     pub fn chosen(&self) -> (u64, Option<&Choice>) {

@@ -62,24 +62,12 @@ pub fn save_text(name: &str, text: &str) -> bool {
     storage().is_some_and(|storage| storage.set_item(TEXT_KEY, &stored.to_string()).is_ok())
 }
 
-/// Where the checker chosen for each document is kept, by the document's name.
+/// Where a choice of checker was once kept for each document. There is
+/// one checker now, and nothing is kept of the choice.
 const CHECKERS_KEY: &str = "caffeine-studio.checkers";
 
-fn checkers() -> Option<Value> {
-    let text = storage()?.get_item(CHECKERS_KEY).ok()??;
-    serde_json::from_str(&text).ok()
-}
-
-/// The word kept for the checker of the document called `name`.
-pub fn checker(name: &str) -> Option<String> {
-    checkers()?.get(name)?.as_str().map(str::to_owned)
-}
-
-/// Keep `word` as the checker of the document called `name`.
-pub fn keep_checker(name: &str, word: &str) {
-    let mut kept = checkers().filter(Value::is_object).unwrap_or(json!({}));
-    kept[name] = word.into();
+pub fn forget_checkers() {
     if let Some(storage) = storage() {
-        let _ = storage.set_item(CHECKERS_KEY, &kept.to_string());
+        let _ = storage.remove_item(CHECKERS_KEY);
     }
 }

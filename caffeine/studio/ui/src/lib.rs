@@ -31,6 +31,9 @@ mod steps;
 mod storage;
 mod suggestion;
 mod suggestions;
+// The search for measures is not Steps' and its view is in no menu: the
+// file is kept until it is decided what of it Steps is to have.
+#[allow(dead_code)]
 mod termination;
 mod theme;
 mod tokens;
@@ -58,7 +61,7 @@ const SOURCE_FONT: &str = "Source Code Pro";
 /// The example source, for the `?selftest` mode of start.js.
 #[wasm_bindgen]
 pub fn example_source() -> String {
-    examples::ALL[examples::FIRST].3.to_owned()
+    examples::ALL[examples::first()].2.to_owned()
 }
 
 /// Open the studio on `source`; without one, on the text kept from the last
@@ -79,10 +82,11 @@ pub fn run(source: Option<String>) {
     let (source, old, name) = match source {
         Some(source) => (source, false, UNTITLED.to_owned()),
         None => kept().unwrap_or_else(|| {
-            let (_, _, file, text) = examples::ALL[examples::FIRST];
+            let (_, file, text) = examples::ALL[examples::first()];
             (text.to_owned(), false, file.to_owned())
         }),
     };
+    storage::forget_checkers();
     platform::web_init();
     let platform = Rc::new(WebPlatform::new_with_backend(
         false,

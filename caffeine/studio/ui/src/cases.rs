@@ -151,27 +151,6 @@ pub fn no_stages(focus: &FocusHandle, document: &Document, cx: &App) -> AnyEleme
         .into_any_element()
 }
 
-/// Said in the view of the default checker's search for measures.
-pub const NO_MEASURES: &str = "Steps does not search for measures.";
-
-/// A view that has nothing to show while Steps is the checker: it says so,
-/// and shows nothing the other checker left.
-pub fn beside_steps(focus: &FocusHandle, why: &str, cx: &App) -> AnyElement {
-    let rest = "Steps is the checker chosen for this text, and this view shows what the \
-                Default checker works out. Choose Default in the strip at the top to see it.";
-    let notes = vec![
-        (why.to_owned(), Tone::Plain),
-        (rest.to_owned(), Tone::Muted),
-    ];
-    div()
-        .id("beside-steps")
-        .track_focus(focus)
-        .size_full()
-        .text_xs()
-        .child(block(notes, cx))
-        .into_any_element()
-}
-
 /// A bar beside what belongs to the focus; what does not is dimmed. With no
 /// focus nothing is marked.
 pub fn marked(block: Div, focus: Option<bool>, cx: &App) -> Div {
