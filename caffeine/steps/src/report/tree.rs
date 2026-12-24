@@ -1,0 +1,224 @@
+//! R-POINT-01 and R-STEPS-10/16. Preview only committed nodes at the
+//! requested byte boundary. The flat projection follows a common path;
+//! the tree keeps each placement and its original input occurrences.
+use super::{parameters, range};
+use crate::Span;
+use crate::program::Program;
+use crate::replay::{Origin, Proof};
+use crate::syntax::{Formula, Spec};
+use serde_json::{Value, json};
+
+struct Prefix {
+    facts: usize,
+    scopes: usize,
+    goals: Vec<usize>,
+    common: usize,
+}
+
+impl Prefix {
+    fn new(proof: &Proof, offset: usize) -> Self {
+        let facts = proof.facts.partition_point(|f| f.span.end <= offset);
+        let scopes = 1 + proof.scopes[1..].partition_point(|s| s.span.end <= offset);
+        let goals: Vec<_> = proof
+            .goals
+            .iter()
+            .enumerate()
+            .filter(|(_, g)| g.scope < scopes && g.opened.is_none_or(|child| child >= scopes))
+            .map(|(id, _)| id)
+            .collect();
+        let common = goals
+            .iter()
+            .map(|&id| proof.goals[id].scope)
+            .reduce(|a, b| common_ancestor(proof, a, b))
+            .unwrap_or(0);
+        Self {
+            facts,
+            scopes,
+            goals,
+            common,
+        }
+    }
+
+    fn path(&self, proof: &Proof) -> Vec<bool> {
+        let mut path = vec![false; self.scopes];
+        let mut scope = Some(self.common);
+        while let Some(id) = scope {
+            path[id] = true;
+            scope = proof.scopes[id].parent;
+        }
+        path
+    }
+}
+
+fn common_ancestor(proof: &Proof, mut a: usize, mut b: usize) -> usize {
+    while a != b {
+        // Scope IDs increase along a path. The larger ID cannot be
+        // an ancestor of the smaller, so move it toward the root.
+        let later = if a > b { &mut a } else { &mut b };
+        *later = proof.scopes[*later].parent.expect("nonroot scope");
+    }
+    a
+}
+
+pub(super) fn scope(
+    program: &Program,
+    proof: &Proof,
+    spec: &Spec,
+    offset: usize,
+    closed: bool,
+) -> Value {
+    let prefix = Prefix::new(proof, offset);
+    let rows = Facts::render(program, proof, &prefix);
+    let (goals, tree_goals) = if closed {
+        (vec![], vec![])
+    } else {
+        goals(proof, &prefix, spec)
+    };
+    let (goal, goal_span) = match (closed, prefix.common) {
+        (true, _) => (None, None),
+        (false, 0) => (
+            Some(spec.statement.to_string()),
+            Some(range(&spec.statement_span)),
+        ),
+        (false, _) => (
+            Some(spec.goal().to_string()),
+            Some(range(&spec.conclusion_span)),
+        ),
+    };
+    let mut result = json!({
+        "spec": proof.name, "span": range(&proof.span), "parameters": parameters(spec),
+        "spec_span": range(&spec.span), "statement_span": range(&spec.statement_span),
+        "goal": goal, "goal_span": goal_span,
+    });
+    result["facts"] = Value::Array(rows.facts);
+    result["conjunctions"] = Value::Array(rows.conjunctions);
+    result["goals"] = Value::Array(goals);
+
+    let mut tree = json!({"root": 0});
+    tree["scopes"] = Value::Array(scopes(proof, &prefix));
+    tree["facts"] = Value::Array(rows.tree);
+    tree["placements"] = Value::Array(rows.placements.into_iter().map(Placement::row).collect());
+    tree["goals"] = Value::Array(tree_goals);
+    result["tree"] = tree;
+    result
+}
+
+fn scopes(proof: &Proof, prefix: &Prefix) -> Vec<Value> {
+    proof.scopes[..prefix.scopes]
+        .iter()
+        .enumerate()
+        .map(|(id, scope)| {
+            json!({
+                "id": id, "parent": scope.parent, "assumption": scope.assumption,
+                "span": range(&scope.span), "folded": false,
+            })
+        })
+        .collect()
+}
+
+#[derive(Default)]
+struct Facts {
+    facts: Vec<Value>,
+    conjunctions: Vec<Value>,
+    tree: Vec<Value>,
+    placements: Vec<Placement>,
+}
+
+struct Placement {
+    span: Span,
+    facts: Vec<usize>,
+}
+
+impl Placement {
+    fn row(self) -> Value {
+        json!({"span": range(&self.span), "facts": self.facts})
+    }
+}
+
+impl Facts {
+    fn render(program: &Program, proof: &Proof, prefix: &Prefix) -> Self {
+        let mut rows = Self::default();
+        let path = prefix.path(proof);
+        let mut automatic = Vec::with_capacity(prefix.facts);
+        for (id, fact) in proof.facts[..prefix.facts].iter().enumerate() {
+            let opened = match &fact.origin {
+                Origin::Opened { .. } => true,
+                Origin::Part { source, .. } => automatic[*source],
+                _ => false,
+            };
+            automatic.push(opened);
+            let mut row = program.fact(proof, fact);
+            if path[fact.scope] && !opened {
+                let table = if matches!(fact.formula, Formula::And(_)) {
+                    &mut rows.conjunctions
+                } else {
+                    &mut rows.facts
+                };
+                table.push(row.clone());
+            }
+            if !matches!(fact.origin, Origin::Opened { .. } | Origin::Part { .. }) {
+                rows.place(&fact.span, id);
+            }
+            if let Origin::Opened { source, assumption } = fact.origin {
+                // Keep earlier evidence addressable. Only a direct opening
+                // represents the parent fact without extra assumptions.
+                let base = proof.facts[source].scope;
+                if base == fact.scope || proof.scopes[fact.scope].parent == Some(base) {
+                    let folded = &mut rows.tree[source]["folded_into"];
+                    if folded.is_null() {
+                        *folded = json!([]);
+                    }
+                    folded.as_array_mut().unwrap().push(json!(id));
+                }
+                row["implication"] = Value::from(source);
+                row["assumption"] = Value::from(assumption);
+            }
+            row["id"] = Value::from(id);
+            row["scope"] = Value::from(fact.scope);
+            row["support"] = json!(fact.support);
+            row["sources"] = json!(fact.sources());
+            rows.tree.push(row);
+        }
+        rows
+    }
+
+    fn place(&mut self, span: &Span, id: usize) {
+        if let Some(last) = self.placements.last_mut()
+            && last.span == *span
+        {
+            last.facts.push(id);
+        } else {
+            self.placements.push(Placement {
+                span: span.clone(),
+                facts: vec![id],
+            });
+        }
+    }
+}
+
+fn goals(proof: &Proof, prefix: &Prefix, spec: &Spec) -> (Vec<Value>, Vec<Value>) {
+    let mut flat = Vec::new();
+    let mut tree = Vec::new();
+    for &id in &prefix.goals {
+        let goal = &proof.goals[id];
+        let used = proof.visible_support(goal.scope, &goal.formula, prefix.facts);
+        let met = used.is_some();
+        let witnesses = used.unwrap_or_default();
+        let formula = goal.formula.to_string();
+        if goal.scope == prefix.common {
+            let rows = witnesses
+                .iter()
+                .map(|&i| {
+                    let fact = &proof.facts[i];
+                    json!({"formula": fact.formula.to_string(), "span": range(&fact.span)})
+                })
+                .collect::<Vec<_>>();
+            flat.push(json!({"formula": formula, "met": met, "witnesses": rows}));
+        }
+        tree.push(json!({
+            "id": id, "scope": goal.scope, "formula": formula, "met": met, "witnesses": witnesses,
+            "span":range(if goal.scope==0 {&spec.statement_span} else {&spec.conclusion_span}),
+        }));
+    }
+    (flat, tree)
+}

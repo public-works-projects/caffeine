@@ -1,0 +1,236 @@
+//! R-STEPS-10/16. Implication introduction is replayed per original goal.
+//! The new hypothesis never licenses a fact at a sibling or ancestor.
+use super::*;
+
+impl<'a> Proof<'a> {
+    pub(super) fn add_goals(&mut self, scope: usize, formula: &Formula<'a>) {
+        for part in formula.parts() {
+            self.goals.push(Goal {
+                scope,
+                formula: part.clone(),
+                opened: None,
+            });
+        }
+    }
+
+    // A checked occurrence licenses an opening at its own location.
+    // Inheritance alone cannot recursively manufacture new children.
+    fn fact_licences(&self, head: &Formula, groups: &mut BTreeMap<usize, Vec<usize>>) {
+        for f in &self.facts {
+            if matches!(&f.formula,Formula::Implies(h,_) if **h==*head) {
+                groups.entry(f.scope).or_default();
+            }
+        }
+        for edge in &self.scopes {
+            if let (Some(parent), Some(a)) = (edge.parent, edge.assumption)
+                && self.facts[a].formula == *head
+            {
+                groups.remove(&parent);
+            }
+        }
+    }
+
+    pub(super) fn open(&mut self, head: Formula<'a>, span: &Span) -> Result<()> {
+        let mut groups = BTreeMap::<usize, Vec<usize>>::new();
+        let mut expected = None;
+        self.charge(
+            (self.goals.len() + self.facts.len() + self.scopes.len())
+                .saturating_mul(1 + head.to_string().len()),
+            span,
+        )?;
+        self.fact_licences(&head, &mut groups);
+        for (id, g) in self.goals.iter().enumerate() {
+            if g.opened.is_none()
+                && let Formula::Implies(h, _) = &g.formula
+            {
+                expected.get_or_insert(h);
+                if **h == head {
+                    groups.entry(g.scope).or_default().push(id)
+                }
+            }
+        }
+        if groups.is_empty() {
+            return match expected {
+                Some(h) => fail(
+                    "invalid",
+                    span.clone(),
+                    format!("Expected `assume {h}`, found `assume {head}`"),
+                ),
+                None => fail(
+                    "invalid",
+                    span.clone(),
+                    "There is no implication to open here",
+                ),
+            };
+        }
+        for (parent, goals) in groups {
+            let child = self.scopes.len();
+            self.scopes.push(Scope {
+                parent: Some(parent),
+                assumption: Some(self.facts.len()),
+                span: span.clone(),
+            });
+            self.record(child, head.clone(), Origin::Assume, span)?;
+            for id in goals {
+                self.goals[id].opened = Some(child);
+                let Formula::Implies(_, tail) = &self.goals[id].formula else {
+                    unreachable!()
+                };
+                self.add_goals(child, &tail.clone());
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn finish(&mut self, span: &Span) -> Result<()> {
+        let size = self
+            .goals
+            .iter()
+            .filter(|g| g.opened.is_none())
+            .map(|g| g.formula.to_string().len())
+            .sum::<usize>();
+        self.charge(size.saturating_mul(self.facts.len() + 1), span)?;
+        for goal in self.goals.iter().filter(|g| g.opened.is_none()) {
+            if self
+                .visible_support(goal.scope, &goal.formula, self.facts.len())
+                .is_none()
+            {
+                let mut msg = format!("Still need {} before close", goal.formula);
+                let mut scope = goal.scope;
+                while self.scopes.len() > 2
+                    && let Some(a) = self.scopes[scope].assumption
+                {
+                    msg += &format!(" under {}", self.facts[a].formula);
+                    scope = self.scopes[scope].parent.unwrap();
+                }
+                if let Formula::Implies(h, _) = &goal.formula {
+                    msg += &format!("; try `assume {h}`")
+                }
+                return fail("open", span.clone(), msg);
+            }
+        }
+        self.close = Some(span.clone());
+        Ok(())
+    }
+
+    pub(super) fn ancestor(&self, ancestor: usize, mut scope: usize) -> bool {
+        while scope > ancestor {
+            scope = self.scopes[scope].parent.unwrap()
+        }
+        ancestor == scope
+    }
+
+    pub(super) fn record(
+        &mut self,
+        scope: usize,
+        formula: Formula<'a>,
+        origin: Origin<'a>,
+        span: &Span,
+    ) -> Result<()> {
+        let mut fact = Fact {
+            scope,
+            formula,
+            origin,
+            span: span.clone(),
+            support: vec![],
+            cursor: 0,
+        };
+        let sources = fact.sources();
+        self.charge(1 + fact.formula.to_string().len() + sources.len(), span)?;
+        let mut support = BTreeSet::new();
+        for id in sources {
+            self.charge(
+                self.facts[id].support.len() + self.facts[id].formula.to_string().len(),
+                span,
+            )?;
+            support.extend(self.facts[id].support.iter().copied());
+        }
+        match fact.origin {
+            Origin::Assume => {
+                support.insert(self.facts.len());
+            }
+            Origin::Opened { assumption, .. } => fact.cursor = self.facts[assumption].scope,
+            Origin::Part { source, .. } => fact.cursor = self.facts[source].cursor,
+            _ => {}
+        }
+        fact.support = support.into_iter().collect();
+        self.facts.push(fact);
+        Ok(())
+    }
+
+    // Each new fact meets the existing path. Each new edge also sees old
+    // facts. Results retain the last consumed edge, even through projections.
+    pub(super) fn expand(&mut self, before: usize, prior_scopes: usize, span: &Span) -> Result<()> {
+        let mut id = if prior_scopes == self.scopes.len() {
+            before
+        } else {
+            0
+        };
+        while id < self.facts.len() {
+            self.charge(1, span)?;
+            if id >= before
+                && let Formula::And(parts) = &self.facts[id].formula
+            {
+                let scope = self.facts[id].scope;
+                for (ordinal, formula) in parts.clone().into_iter().enumerate() {
+                    self.record(
+                        scope,
+                        formula,
+                        Origin::Part {
+                            source: id,
+                            ordinal,
+                        },
+                        span,
+                    )?;
+                }
+            }
+            if matches!(self.facts[id].formula, Formula::Implies(..)) {
+                let start = if id < before { prior_scopes } else { 1 };
+                self.open_fact(id, start, span)?;
+            }
+            id += 1;
+        }
+        Ok(())
+    }
+
+    fn open_fact(&mut self, source: usize, start: usize, span: &Span) -> Result<()> {
+        let first = self.facts[source].cursor + 1;
+        let Formula::Implies(head, _) = &self.facts[source].formula else {
+            unreachable!()
+        };
+        self.charge(
+            self.scopes.len().saturating_mul(head.to_string().len() + 1),
+            span,
+        )?;
+        // An earlier match on this path leaves every later option open.
+        // Retain its cursor even for an implication supplied after the opening.
+        let mut consumed = vec![false; self.scopes.len()];
+        let base = self.facts[source].scope;
+        for edge in first..self.scopes.len() {
+            if consumed[self.scopes[edge].parent.unwrap()] {
+                consumed[edge] = true;
+                continue;
+            }
+            let Some(assumption) = self.scopes[edge].assumption else {
+                continue;
+            };
+            let Formula::Implies(h, tail) = &self.facts[source].formula else {
+                unreachable!()
+            };
+            if **h != self.facts[assumption].formula {
+                continue;
+            }
+            let scope = edge.max(base);
+            if !self.ancestor(edge.min(base), scope) {
+                continue;
+            }
+            consumed[edge] = true;
+            if edge < start {
+                continue;
+            }
+            let result = (**tail).clone();
+            self.record(scope, result, Origin::Opened { source, assumption }, span)?;
+        }
+        Ok(())
+    }
+}

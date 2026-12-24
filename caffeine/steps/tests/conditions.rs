@@ -127,10 +127,7 @@ fn outer_assumption_preserves_the_entire_remaining_goal_and_its_range() {
     assert_eq!(doc["specs"][0]["postulates"], json!(["both"]));
     let missing = src.replace(PART, &format!("{SUPPLY}\n    {FULL}"));
     assert_eq!(check(&missing)["status"], "open");
-    assert_eq!(
-        check(&src.replace(PART, "assume Q(a)"))["status"],
-        "unsupported"
-    );
+    assert_eq!(check(&src.replace(PART, "assume Q(a)"))["status"], "open");
 }
 
 #[test]
