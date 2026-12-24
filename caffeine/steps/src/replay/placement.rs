@@ -4,11 +4,11 @@
 use super::*;
 use crate::structural::requirements;
 
-pub(super) type Evidence = Vec<Option<Vec<usize>>>;
+pub(super) type Evidence = Vec<Option<Vec<Witness>>>;
 
 pub(super) enum Citation<'p, 'a> {
     Rule(Term<'a>),
-    Local(&'p [Option<Vec<usize>>]),
+    Local(&'p [Option<Vec<Witness>>]),
     Lem(&'p str),
 }
 
@@ -122,8 +122,7 @@ impl<'a> Proof<'a> {
                 Citation::Local(local) => Origin::Implication {
                     citation: label.clone(),
                     residual: matches!(instance, Formula::Or(_)) && !premises.is_empty(),
-                    source: local[scope].as_ref().unwrap()[0],
-                    via: local[scope].as_ref().unwrap()[1..].to_vec(),
+                    cited: local[scope].clone().unwrap(),
                     premises,
                 },
             };
@@ -155,7 +154,7 @@ impl<'a> Proof<'a> {
                 .iter()
                 .chain(&negative[scope])
                 .flatten()
-                .copied()
+                .cloned()
                 .collect();
             self.record(
                 scope,
@@ -219,8 +218,8 @@ impl<'a> Proof<'a> {
         let mut plans = vec![];
         for scope in self.highest(&eligible) {
             let origin = Origin::Substitution {
-                input: inputs[scope].as_ref().unwrap()[0],
-                equation: equations[scope].as_ref().unwrap()[0],
+                input: inputs[scope].as_ref().unwrap()[0].id,
+                equation: equations[scope].as_ref().unwrap()[0].id,
             };
             plans.push((scope, origin));
         }

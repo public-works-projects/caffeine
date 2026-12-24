@@ -46,7 +46,7 @@ impl Proof<'_> {
         target: &Key,
         depth: usize,
         work: &mut usize,
-    ) -> Option<Option<Vec<usize>>> {
+    ) -> Option<Option<Vec<Witness>>> {
         if self.scopes.len() == 1 || matches!(target, Key::Or(v) if v.is_empty()) {
             return Some(None);
         }
@@ -71,7 +71,7 @@ impl Proof<'_> {
                     let f = &self.facts[id];
                     f.scope == child && matches!(&f.key, Key::Or(xs) if xs.is_empty())
                 }) {
-                    return Some(Some(vec![id, a]));
+                    return Some(Some(discharge_at(rows(&[id]), a)));
                 }
             } else if let Some(body) = residual(target, &negative) {
                 // Each nested discharge consumes at least one alternative.
@@ -80,12 +80,48 @@ impl Proof<'_> {
                     return None;
                 }
                 let mut d = self.demand(child, end, depth + 1, work);
-                if let Some(mut ids) = d.formula(&body)? {
-                    if !ids.contains(&a) {
-                        ids.push(a);
-                    }
-                    return Some(Some(ids));
+                if let Some(ids) = d.formula(&body)? {
+                    return Some(Some(discharge_at(ids, a)));
                 }
+            }
+        }
+        self.exchange(scope, end, target, work)
+    }
+
+    // R-STEPS-25. Discharge a real remaining input of an earlier proof,
+    // even if it came before another still-needed hypothesis on that path.
+    // No new opening or conditional is stored.
+    fn exchange(
+        &self,
+        scope: usize,
+        end: usize,
+        target: &Key,
+        work: &mut usize,
+    ) -> Option<Option<Vec<Witness>>> {
+        let context = &self.scopes[scope].context;
+        let size = target.formula().to_string().len();
+        *work = work.checked_sub(end)?;
+        for (id, fact) in self.facts[..end].iter().enumerate() {
+            *work = work.checked_sub(fact.support.len())?;
+            let mut absent = fact
+                .support
+                .iter()
+                .copied()
+                .filter(|&a| !context.contains_key(&self.label(a)));
+            let Some(a) = absent.next() else { continue };
+            if absent.any(|b| self.label(a) != self.label(b)) {
+                continue;
+            }
+            let head = &self.facts[a];
+            *work = work.checked_sub(size + head.formula.to_string().len())?;
+            let negative = head.key.negated();
+            let fits = if target == &negative {
+                matches!(&fact.key, Key::Or(xs) if xs.is_empty())
+            } else {
+                residual(target, &negative).is_some_and(|body| Key::of(&body) == fact.key)
+            };
+            if fits {
+                return Some(Some(discharge_at(rows(&[id]), a)));
             }
         }
         Some(None)

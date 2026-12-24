@@ -28,10 +28,25 @@ impl<'a> Site<'_, 'a> {
             });
             return Ok(None);
         }
-        let mut visible = (0..self.proof.facts.len())
-            .filter(|&i| self.proof.ancestor(self.proof.facts[i].scope, self.scope))
-            .collect::<Vec<_>>();
-        visible.sort_by_key(|&i| self.proof.facts[i].scope);
+        let mut visible = vec![];
+        let mut work = self.proof.work;
+        for (id, f) in self.proof.facts.iter().enumerate() {
+            let Some(ok) = self.proof.visible(f, self.scope, &mut work) else {
+                return fail(
+                    "unsupported",
+                    self.span.clone(),
+                    "Steps partner work limit exceeded",
+                );
+            };
+            if ok {
+                visible.push(id)
+            }
+        }
+        self.proof.work = work;
+        visible.sort_by_key(|&i| {
+            let src = self.proof.facts[i].scope;
+            (!self.proof.ancestor(src, self.scope), src)
+        });
         for &id in &visible {
             if let Some(groups) = self.apply(id, &reason, &target)? {
                 return Ok(Some(self.selected(
@@ -52,7 +67,7 @@ impl<'a> Site<'_, 'a> {
         id: usize,
         reason: &Key,
         target: &Key<'a>,
-    ) -> Result<Option<Vec<Vec<usize>>>> {
+    ) -> Result<Option<Vec<Vec<Witness>>>> {
         let size = self.proof.facts[id].formula.to_string().len();
         self.proof.charge(size, self.span)?;
         let fact = &self.proof.facts[id];
@@ -73,7 +88,7 @@ impl<'a> Site<'_, 'a> {
             if let Key::Or(parts) = &negative {
                 // A conjunctive citation can fill a whole antecedent.
                 if removed.iter().copied().eq(parts) {
-                    return Ok(Some(vec![vec![id]]));
+                    return Ok(Some(vec![rows(&[id])]));
                 }
             } else if let Some(index) = removed.iter().position(|&x| *x == negative) {
                 removed.remove(index);
@@ -91,8 +106,12 @@ impl<'a> Site<'_, 'a> {
         Ok(None)
     }
 
-    fn remaining(&mut self, id: usize, slots: Vec<Formula<'a>>) -> Result<Option<Vec<Vec<usize>>>> {
-        let mut groups = vec![vec![id]];
+    fn remaining(
+        &mut self,
+        id: usize,
+        slots: Vec<Formula<'a>>,
+    ) -> Result<Option<Vec<Vec<Witness>>>> {
+        let mut groups = vec![rows(&[id])];
         for slot in slots {
             let Some(ids) = self.support(self.scope, &slot)? else {
                 self.issue.get_or_insert_with(|| {
@@ -135,8 +154,8 @@ impl<'a> Site<'_, 'a> {
             return Some(Origin::Selected {
                 reading,
                 citation: self.reason.to_string(),
-                cited: vec![input],
-                partners: vec![vec![id]],
+                cited: rows(&[input]),
+                partners: vec![rows(&[id])],
             });
         }
         None
@@ -155,18 +174,23 @@ impl<'a> Site<'_, 'a> {
             if self.proof.facts[a].key != *reason {
                 continue;
             }
-            if let Some(mut ids) = self.arm_support(child, a)?
-                && ids
-                    .iter()
-                    .any(|&id| self.proof.facts[id].support.contains(&a))
-            {
-                if !ids.contains(&a) {
-                    ids.push(a)
+            if let Some(ids) = self.arm_support(child, a)? {
+                let mut work = self.proof.work;
+                let Some(inputs) = self.proof.bindings(child, &ids, &mut work) else {
+                    return fail(
+                        "unsupported",
+                        self.span.clone(),
+                        "Steps partner binding limit exceeded",
+                    );
+                };
+                self.proof.work = work;
+                if !inputs.support.contains(&a) {
+                    continue;
                 }
                 return Ok(Some(self.selected(
                     "discharge",
                     self.reason.to_string(),
-                    vec![ids],
+                    vec![discharge_at(ids, a)],
                 )));
             }
         }
