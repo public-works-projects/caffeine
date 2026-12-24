@@ -1,0 +1,10 @@
+predicate P()
+predicate Q()
+predicate R()
+
+spec introduce { P() and R() implies (P() or Q()) }
+proof introduce {
+    assume P() and R()
+    P() or Q() by P()
+    close
+}
