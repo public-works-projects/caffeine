@@ -5,6 +5,7 @@
 
 mod scope;
 mod steps;
+mod tree;
 
 use gpui_kit::{component::ActiveTheme, prelude::*, *};
 use serde_json::Value;

@@ -21,7 +21,7 @@ pub struct Focus {
     pub span: Span,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
 pub struct Span {
     pub start: usize,
     pub end: usize,

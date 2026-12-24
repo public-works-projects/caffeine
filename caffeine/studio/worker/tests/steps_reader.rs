@@ -16,7 +16,7 @@ mod steps;
 
 use focus::Span;
 use reply::Form;
-use steps::{Reply, Status};
+use steps::{Reply, Row, Status};
 
 const TWICE: &str = include_str!("../../../examples/steps/twice.caf");
 const FIRST: &str = "    P(f(a)) by step(a)\n";
@@ -246,4 +246,69 @@ fn a_conjunction_is_its_parts_and_a_goal_has_parts_too() {
             .iter()
             .all(|goal| !goal.met && goal.found().is_none())
     );
+}
+
+/// The reply planned for a proof held as a tree of suppositions, written
+/// by hand: no checker sends it yet. The root has the implication alone;
+/// under the supposition P(a) are the Q(a) it opens and the goal R(a).
+#[test]
+fn a_tree_of_suppositions_is_read_into_its_rows() {
+    let reply = Reply::parse(include_str!("fixtures/steps_tree.json")).unwrap();
+    let scope = reply.scope.unwrap();
+    let tree = scope.tree.as_ref().unwrap();
+    let rows: Vec<String> = (tree.rows().iter())
+        .map(|row| match row {
+            Row::Supposition(depth, formula, _) => format!("{depth} suppose {formula}"),
+            Row::Fact(depth, fact, from) => {
+                let from = from.map_or(String::new(), |from| format!(" from {from}"));
+                format!("{depth} fact {}{from}", fact.fact.formula)
+            }
+            Row::Goal(depth, goal) => format!("{depth} goal {} met {}", goal.formula, goal.met),
+        })
+        .collect();
+    let drawn = [
+        "0 fact P(a) implies Q(a)",
+        "0 suppose P(a)",
+        "1 fact Q(a) from P(a) implies Q(a)",
+        "1 goal R(a) met false",
+    ];
+    assert_eq!(rows, drawn);
+}
+
+/// A folded supposition is left out with all under it; a met goal names
+/// the facts that meet it; a tree with nothing in it draws nothing; and
+/// a reply without a tree has none.
+#[test]
+fn a_tree_is_read_leniently() {
+    let folded = include_str!("fixtures/steps_tree.json").replace(
+        r#""assumption": 1, "span": { "start": 130, "end": 154 }, "folded": false"#,
+        r#""assumption": 1, "folded": true"#,
+    );
+    let scope = Reply::parse(&folded).unwrap().scope.unwrap();
+    assert_eq!(scope.tree.unwrap().rows().len(), 1);
+    let met = include_str!("fixtures/steps_tree.json").replace(
+        r#""formula": "R(a)", "met": false, "witnesses": [] }]
+    }"#,
+        r#""formula": "Q(a)", "met": true, "witnesses": [2] }]
+    }"#,
+    );
+    let scope = Reply::parse(&met).unwrap().scope.unwrap();
+    let rows = scope.tree.as_ref().unwrap().rows();
+    let Some(Row::Goal(1, goal)) = rows.last() else {
+        panic!("{rows:?}");
+    };
+    assert!(goal.met && goal.witnesses[0].formula == "Q(a)");
+    let bare = r#"{"checker":"steps","checked":false,"status":"open","scope":{"spec":"s","span":{"start":0,"end":1},"goal":null,"tree":{}}}"#;
+    assert!(
+        Reply::parse(bare)
+            .unwrap()
+            .scope
+            .unwrap()
+            .tree
+            .unwrap()
+            .rows()
+            .is_empty()
+    );
+    let scope = read(TWICE, TWICE.find("close").unwrap()).scope.unwrap();
+    assert!(scope.tree.is_none());
 }

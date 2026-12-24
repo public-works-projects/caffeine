@@ -1,0 +1,56 @@
+{
+  "checker": "steps",
+  "checked": false,
+  "status": "open",
+  "can_suggest": false,
+  "error": { "message": "Still need R(a) before close", "span": { "start": 160, "end": 165 } },
+  "postulates": [],
+  "postulate_forms": {},
+  "specs": [],
+  "scope": {
+    "spec": "under",
+    "parameters": [{ "name": "a", "sort": "A", "span": { "start": 58, "end": 59 } }],
+    "span": { "start": 112, "end": 167 },
+    "goal": "P(a) implies R(a)",
+    "goal_span": { "start": 90, "end": 107 },
+    "goals": [{ "formula": "R(a)", "met": false, "witnesses": [] }],
+    "facts": [
+      {
+        "formula": "P(a) implies Q(a)", "reason": "assume", "reason_kind": "assume",
+        "span": { "start": 130, "end": 154 }, "inputs": [], "witnesses": []
+      }
+    ],
+    "conjunctions": [],
+    "tree": {
+      "root": 0,
+      "scopes": [
+        { "id": 0, "parent": null, "assumption": null, "span": { "start": 112, "end": 167 }, "folded": false },
+        { "id": 1, "parent": 0, "assumption": 1, "span": { "start": 130, "end": 154 }, "folded": false }
+      ],
+      "facts": [
+        {
+          "id": 0, "scope": 0, "support": [], "sources": [],
+          "formula": "P(a) implies Q(a)", "reason": "assume", "reason_kind": "assume",
+          "span": { "start": 130, "end": 154 }, "inputs": [], "witnesses": []
+        },
+        {
+          "id": 1, "scope": 1, "support": [1], "sources": [],
+          "formula": "P(a)", "reason": "assume", "reason_kind": "assume",
+          "span": { "start": 130, "end": 154 }, "inputs": [], "witnesses": []
+        },
+        {
+          "id": 2, "scope": 1, "support": [1], "sources": [0, 1],
+          "formula": "Q(a)", "reason": "P(a) implies Q(a)", "reason_kind": "opened",
+          "span": { "start": 130, "end": 154 },
+          "inputs": [
+            { "start": 130, "end": 154, "kind": "premise" },
+            { "start": 130, "end": 154, "kind": "implication" }
+          ],
+          "needed": ["P(a)"], "witnesses": ["P(a)"]
+        }
+      ],
+      "placements": [{ "span": { "start": 130, "end": 154 }, "facts": [0, 1, 2] }],
+      "goals": [{ "id": 0, "scope": 1, "formula": "R(a)", "met": false, "witnesses": [] }]
+    }
+  }
+}

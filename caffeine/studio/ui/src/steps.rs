@@ -89,6 +89,138 @@ pub struct Scope {
     /// it, with the reason and inputs of that line.
     #[serde(default)]
     pub conjunctions: Vec<Fact>,
+    /// The proof as a tree of suppositions, from a checker that holds it
+    /// so. With it the lists above show one path of the tree only.
+    pub tree: Option<Tree>,
+}
+
+/// A proof as a tree of suppositions. Facts and goals sit under the
+/// supposition they rest on; what rests on nothing sits at the root.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Tree {
+    /// The supposition that is none: the root's id.
+    #[serde(default)]
+    root: usize,
+    /// In the order of the text.
+    #[serde(default)]
+    scopes: Vec<Supposition>,
+    /// Every fact, with the supposition it sits under.
+    #[serde(default)]
+    facts: Vec<Placed>,
+    #[serde(default)]
+    goals: Vec<Sought>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct Supposition {
+    id: usize,
+    parent: Option<usize>,
+    /// The fact that is what is supposed; none at the root.
+    assumption: Option<usize>,
+    span: Option<Span>,
+    /// Folded away: neither it nor anything under it is drawn.
+    #[serde(default)]
+    folded: bool,
+}
+
+/// A fact as the lists have it, and where in the tree it sits.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Placed {
+    pub id: usize,
+    #[serde(default)]
+    scope: usize,
+    /// The facts it was got from, by id.
+    #[serde(default)]
+    sources: Vec<usize>,
+    #[serde(flatten)]
+    pub fact: Fact,
+}
+
+/// A goal of the tree. Its witnesses are facts, by id.
+#[derive(Clone, Debug, Deserialize)]
+struct Sought {
+    #[serde(default)]
+    scope: usize,
+    formula: String,
+    #[serde(default)]
+    met: bool,
+    #[serde(default)]
+    witnesses: Vec<usize>,
+}
+
+/// A row of the tree as it is drawn, with how deep it is set in.
+#[derive(Clone, Debug)]
+pub enum Row<'a> {
+    /// What is supposed, and where the text supposes it.
+    Supposition(usize, &'a str, Option<Span>),
+    /// A fact; for one opened by its supposition, with no line of its
+    /// own, the formula it was opened from.
+    Fact(usize, &'a Placed, Option<&'a str>),
+    Goal(usize, Goal),
+}
+
+impl Tree {
+    fn fact(&self, id: usize) -> Option<&Placed> {
+        self.facts.iter().find(|fact| fact.id == id)
+    }
+
+    /// The rows in the order they are drawn: what rests on nothing
+    /// first, its facts before its goals; then each supposition in the
+    /// order of the text, with its own facts, goals and suppositions set
+    /// in beneath it. A folded supposition is left out with all under it.
+    pub fn rows(&self) -> Vec<Row<'_>> {
+        let mut rows = Vec::new();
+        self.under(self.root, 0, &mut rows);
+        rows
+    }
+
+    fn under<'a>(&'a self, scope: usize, depth: usize, rows: &mut Vec<Row<'a>>) {
+        let supposed = |scope: usize| {
+            let scopes = self.scopes.iter();
+            scopes
+                .filter(move |other| other.id == scope)
+                .find_map(|scope| scope.assumption)
+        };
+        // What is supposed is the supposition's own row, not a fact under it.
+        let own = supposed(scope);
+        let facts = self.facts.iter().filter(|fact| fact.scope == scope);
+        for fact in facts.filter(|fact| Some(fact.id) != own) {
+            // An opening was made by no line: it is from the implication
+            // it opens, which is the source that is not the supposition.
+            let opened = fact.fact.opened().then(|| {
+                let sources = fact.sources.iter().filter(|source| Some(**source) != own);
+                let from = sources.filter_map(|source| self.fact(*source)).next();
+                from.map_or(fact.fact.reason.as_str(), |from| from.fact.formula.as_str())
+            });
+            rows.push(Row::Fact(depth, fact, opened));
+        }
+        for goal in self.goals.iter().filter(|goal| goal.scope == scope) {
+            let witnesses = goal.witnesses.iter().filter_map(|id| self.fact(*id));
+            let witnesses = witnesses.map(|fact| Witness {
+                formula: fact.fact.formula.clone(),
+                span: fact.fact.span,
+            });
+            rows.push(Row::Goal(
+                depth,
+                Goal {
+                    formula: goal.formula.clone(),
+                    met: goal.met,
+                    witnesses: witnesses.collect(),
+                },
+            ));
+        }
+        let inner = self
+            .scopes
+            .iter()
+            .filter(|inner| inner.parent == Some(scope));
+        // A supposition that names itself its own parent is not followed.
+        for inner in inner.filter(|inner| !inner.folded && inner.id != scope) {
+            let formula = inner.assumption.and_then(|id| self.fact(id));
+            let formula = formula.map_or("", |fact| fact.fact.formula.as_str());
+            rows.push(Row::Supposition(depth, formula, inner.span));
+            self.under(inner.id, depth + 1, rows);
+        }
+    }
 }
 
 /// One part of what a proof has to show.
@@ -112,10 +244,13 @@ pub struct Witness {
 pub struct Fact {
     pub formula: String,
     /// `assume`, or the rule applied as the line has it.
+    #[serde(default)]
     pub reason: String,
     /// `assume`, `application`, `substitution`, or a kind added since.
+    #[serde(default)]
     reason_kind: String,
-    /// The line that gave the fact.
+    /// The line that gave the fact; empty for a fact no line gave.
+    #[serde(default)]
     pub span: Span,
     /// What an application was given, each said to be a premise or the
     /// rule. None for `assume`.
@@ -267,6 +402,12 @@ impl Fact {
     /// Whether the checker says the fact was assumed.
     pub fn assumed(&self) -> bool {
         self.reason_kind == "assume"
+    }
+
+    /// Whether the checker says the fact was opened by a supposition:
+    /// no line of the proof gave it.
+    pub fn opened(&self) -> bool {
+        self.reason_kind == "opened"
     }
 
     /// Whether the checker says the fact is one part of a conjunction.
