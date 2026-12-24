@@ -48,6 +48,7 @@ impl<'a> Proof<'a> {
             text: format!("{formula} {reason}"),
             reason: Some(reason),
             observed: Value::Null,
+            offer: None,
             kind,
             formula,
             premises,
@@ -76,7 +77,13 @@ impl<'a> Proof<'a> {
     // [PooleMackworth2023] Artificial Intelligence, 3e, §5.3 Fig. 5.3.
     // Saturate exact applications first. At a stall, ask for the goal and
     // the first missing input of each application modulo ground equality.
-    pub fn derive(mut self, mut todo: Vec<Line>, pool: &Pool, goal: &str) -> Result<Vec<Line>> {
+    pub fn derive(
+        mut self,
+        mut todo: Vec<Line>,
+        pool: &Pool,
+        goal: &str,
+        not_offered: &[&str],
+    ) -> Result<Vec<Line>> {
         let mut visits = 65536usize;
         while !self.known.contains(goal) {
             let mut deferred = vec![];
@@ -106,7 +113,16 @@ impl<'a> Proof<'a> {
                 }
                 result?;
                 if before == self.made.len() {
-                    return Err(self.blocked(goal, &todo));
+                    let mut reason = self.blocked(goal, &todo);
+                    if !not_offered.is_empty() {
+                        reason.push_str(" No proof found with the offered rules. Not offered: ");
+                        reason.push_str(&not_offered[..not_offered.len().min(8)].join(", "));
+                        if not_offered.len() > 8 {
+                            reason.push_str(&format!(" and {} more", not_offered.len() - 8));
+                        }
+                        reason.push('.');
+                    }
+                    return Err(reason);
                 }
             }
         }

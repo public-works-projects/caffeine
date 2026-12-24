@@ -141,6 +141,7 @@ pub(crate) struct Proof<'a> {
     pub name: &'a str,
     pub span: Span,
     pub facts: Vec<Fact<'a>>,
+    pub offers: crate::offers::Offers<'a>,
     pub close: Option<Span>,
     pub dependencies: BTreeSet<&'a str>,
     pub scopes: Vec<Scope>,
@@ -154,6 +155,7 @@ impl<'a> Proof<'a> {
             name,
             span: span.clone(),
             facts: vec![],
+            offers: Default::default(),
             close: None,
             dependencies: BTreeSet::new(),
             scopes: vec![Scope {

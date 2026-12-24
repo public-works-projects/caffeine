@@ -30,7 +30,7 @@ fn classify_every_occurrence_in_the_trial_including_both_binders() {
         let name = &line[n("start")..n("start") + n("length")];
         let kind = match name {
             "sort" | "function" | "predicate" | "postulate" | "spec" | "implies" | "proof"
-            | "assume" | "by" | "close" => "keyword",
+            | "allow" | "assume" | "by" | "close" => "keyword",
             "P" | "f" => "function",
             "step" | "twice" => "spec",
             "a" | "x" => "parameter",

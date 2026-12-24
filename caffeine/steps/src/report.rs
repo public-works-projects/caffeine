@@ -48,12 +48,14 @@ impl Program<'_> {
             }
         }
         let status = error.as_ref().map_or("checked", |e| e.status);
-        let can_suggest = self.repair(source, error.as_ref()).is_some();
-        let diagnostic = error.map(|e| json!({"message":e.message,"span":range(&e.span)}));
+        let repair = self.repair(source, error.as_ref());
+        let can_suggest = matches!(repair, Ok(Some(_)));
+        let diagnostic = |e: Diagnostic| json!({"message":e.message,"span":range(&e.span)});
         let mut reply = json!({
             "checker":"steps", "can_suggest":can_suggest, "status":status, "checked":status == "checked",
             "specs":proved, "postulates":self.postulates.keys().collect::<Vec<_>>(),
-            "postulate_forms":self.postulates, "error": diagnostic,
+            "postulate_forms":self.postulates, "error": error.map(diagnostic),
+            "offer_error": repair.err().map(diagnostic),
         });
         reply["scope"] = self.scope(source, offset).unwrap_or(Value::Null);
         reply

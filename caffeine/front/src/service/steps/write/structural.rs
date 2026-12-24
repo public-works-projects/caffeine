@@ -30,6 +30,7 @@ impl Pool {
             text: String::new(),
             observed: Value::Null,
             reason: None,
+            offer: None,
             kind: "structural",
             formula,
             premises,
@@ -78,7 +79,7 @@ impl Pool {
                 if matches!(part, Formula::Implies(..)) && part != goal {
                     // This citation is usable only after the projecting line.
                     let mut line =
-                        application(self, part, goal, part.to_string(), Value::Null, "local")?;
+                        application(self, part, goal, part.to_string(), Value::Null, None)?;
                     self.reserve(part.to_string().len())?;
                     line.premises.push(key(part));
                     self.structural.push(line);
@@ -108,7 +109,7 @@ pub(super) fn alternatives(
     goal: &Formula,
     reason: &str,
     observed: &Value,
-    kind: &'static str,
+    offer: Option<usize>,
 ) -> Result<()> {
     let (Formula::And(parts) | Formula::Or(parts)) = goal else {
         return Ok(());
@@ -116,18 +117,18 @@ pub(super) fn alternatives(
     for part in parts {
         pool.reserve(1)?;
         if matches!(part, Formula::Implies(..))
-            && !(kind == "local" && instance == part)
+            && !(offer.is_none() && instance == part)
             && yields(instance, part)
         {
             let mut line =
-                application(pool, instance, part, reason.into(), observed.clone(), kind)?;
-            if kind == "local" {
+                application(pool, instance, part, reason.into(), observed.clone(), offer)?;
+            if offer.is_none() {
                 pool.reserve(reason.len())?;
                 line.premises.push(key(instance));
             }
             pool.structural.push(line);
         } else {
-            alternatives(pool, instance, part, reason, observed, kind)?;
+            alternatives(pool, instance, part, reason, observed, offer)?;
         }
     }
     Ok(())

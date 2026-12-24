@@ -125,6 +125,10 @@ impl<'a> Program<'a> {
             if matches!(p.current(), "}" | "") {
                 return fail("open", p.here(), "Missing final `close`");
             }
+            if matches!(p.current(), "allow" | ".") {
+                proof.offers.read(p)?;
+                continue;
+            }
             let at = p.here().start;
             let line = p.line()?;
             proof.step(&self.book, line, p.through(at), fuel)?;

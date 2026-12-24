@@ -72,7 +72,7 @@ fn uses_the_opening_and_closes_without_constructing_connective_lines() {
 fn no_distribution_or_disjunction_elimination_even_with_unsat() {
     let src = "predicate P() predicate Q() predicate R()
         postulate spec given { P() or Q() }
-        spec trial { R() and P() } proof trial { close }";
+        spec trial { R() and P() } proof trial { allow given\nclose }";
     for goal in ["P()", "R() or P()", "P() and Q()", "R() and P()"] {
         assert!(run(&src.replace("R() and P()", goal), &[])["proposal"].is_null());
     }
@@ -86,7 +86,7 @@ fn no_distribution_or_disjunction_elimination_even_with_unsat() {
 fn facts_from_a_pair_can_be_used_for_equality_and_local_implication() {
     let src = "sort A function a() -> A function b() -> A predicate P(A) predicate R()
         postulate spec bundle { (a() = b() and P(a())) and (P(b()) implies R()) }
-        spec trial { R() and P(b()) } proof trial { close }";
+        spec trial { R() and P(b()) } proof trial { allow bundle\nclose }";
     let r = run(src, &[]);
     assert_eq!(r["lines"][1]["text"], "P(b()) by a() = b()", "{r}");
     assert_eq!(r["lines"][2]["text"], "R() by P(b()) implies R()");
@@ -97,7 +97,7 @@ fn a_residual_target_consumes_the_first_conjunct_only() {
     let src = "predicate P() predicate Q() predicate R() predicate S()
         postulate spec rule { P() and Q() and R() implies S() }
         spec trial { P() implies (Q() and R() implies S()) }
-        proof trial { assume P()
+        proof trial { allow rule\nassume P()
         close }";
     assert_eq!(
         run(src, &[])["lines"][0]["text"],
@@ -133,7 +133,9 @@ fn implication_parts_keep_whole_and_partially_applied_instances() {
         "(P() implies Q()) and (P() implies S())",
     ] {
         let r = run(
-            &format!("{base} spec trial {{ {goal} }} proof trial {{ close }}"),
+            &format!(
+                "{base} spec trial {{ {goal} }} proof trial {{ allow prior, ready, grouped\nclose }}"
+            ),
             &[],
         );
         assert!(r["proposal"].is_string(), "{goal} {r}");

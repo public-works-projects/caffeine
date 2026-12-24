@@ -13,6 +13,8 @@ pub struct FactOrigin {
 pub struct Prefix<'a> {
     signature: Signature<'a>,
     pub target: Spec<'a>,
+    pub allows: Vec<(&'a str, crate::Span)>,
+    pub not_offered: Vec<&'a str>,
     pub rules: Vec<Spec<'a>>,
     pub facts: Vec<Formula<'a>>,
     pub fact_origins: Vec<FactOrigin>,
@@ -27,7 +29,7 @@ pub fn inspect(source: &str) -> (Value, Option<Prefix<'_>>) {
     let mut program = Program::default();
     let error = program.run(source).err();
     let offset = error.as_ref().map_or(source.len(), |e| e.span.start);
-    let repair = program.repair(source, error.as_ref());
+    let repair = program.repair(source, error.as_ref()).ok().flatten();
     let report = program.report(source, offset, error);
     (
         report,
@@ -36,9 +38,33 @@ pub fn inspect(source: &str) -> (Value, Option<Prefix<'_>>) {
 }
 
 impl Program<'_> {
+    // A bad setting blocks only the finder. Both API entry points must agree
+    // on whether a solver call is possible, independent of the editor cursor.
+    pub(crate) fn repair(
+        &self,
+        source: &str,
+        error: Option<&crate::Diagnostic>,
+    ) -> crate::Result<Option<bool>> {
+        let slot = self.insertion(source, error);
+        if let (Some(_), Some(proof), Some(error)) = (slot, self.proofs.last(), error) {
+            for (name, span) in proof.offers.at(error.span.start) {
+                if !self.book.admitted.contains_key(name) {
+                    return crate::fail(
+                        "invalid",
+                        span,
+                        format!(
+                            "Cannot offer `{name}`. Choose an earlier postulate or proved spec."
+                        ),
+                    );
+                }
+            }
+        }
+        Ok(slot)
+    }
+
     /// The submitted document has one eligible insertion point regardless
     /// of cursor position. The bool tells the writer to supply close.
-    pub(crate) fn repair(&self, source: &str, error: Option<&crate::Diagnostic>) -> Option<bool> {
+    fn insertion(&self, source: &str, error: Option<&crate::Diagnostic>) -> Option<bool> {
         let error = error?;
         let proof = self.proofs.last()?;
         // The current discovery adapter accepts only a flat proof or a single
@@ -84,6 +110,13 @@ fn extract(mut program: Program<'_>, insert: usize, needs_close: bool) -> Option
         .filter(|s| book.admitted.contains_key(s.name))
         .collect();
     rules.sort_by_key(|s| s.span.start);
+    let allows: Vec<_> = proof.offers.at(insert).collect();
+    let offered: std::collections::BTreeSet<_> = allows.iter().map(|&(name, _)| name).collect();
+    // Both the query and the local writer consume this single list, in
+    // declaration order. The solver's rule indices belong to this query.
+    let (rules, omitted): (Vec<_>, Vec<_>) =
+        rules.into_iter().partition(|s| offered.contains(s.name));
+    let not_offered = omitted.into_iter().map(|s| s.name).collect();
     let assumption = proof
         .facts
         .first()
@@ -105,6 +138,8 @@ fn extract(mut program: Program<'_>, insert: usize, needs_close: bool) -> Option
     Some(Prefix {
         signature: book.signature,
         target,
+        allows,
+        not_offered,
         rules,
         postulates: program.postulates.into_keys().collect(),
         facts,

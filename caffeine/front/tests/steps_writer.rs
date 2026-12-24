@@ -157,6 +157,7 @@ fn supplies_missing_framing_without_attributing_it_to_solver() {
         "{ assume P(a)}",
         "{\n}",
     ] {
+        let body = body.replacen('{', "{ allow step\n", 1);
         let source = format!("{pre}proof twice {body}");
         let reply = run(&source, &[FIRST, NEXT]);
         assert!(reply["proposal"].is_string(), "{reply}");
@@ -171,7 +172,7 @@ fn supplies_missing_framing_without_attributing_it_to_solver() {
 #[test]
 fn multi_condition_schedules_supply_first_and_can_keep_a_suffix() {
     let (pre, _) = BOTH.split_once("proof trial").unwrap();
-    let source = format!("{pre}proof trial {{ assume P(a)\nclose }}");
+    let source = format!("{pre}proof trial {{ allow both, supply\nassume P(a)\nclose }}");
     let reply = run(&source, &[FIRST, "requested (r1 v0)"]);
     assert_eq!(
         reply["cases"][0]["lines"],
@@ -190,7 +191,7 @@ fn multi_condition_schedules_supply_first_and_can_keep_a_suffix() {
 fn local_implication_and_parameterless_rules_need_no_invented_request() {
     let source = "sort T predicate A() predicate B(T) postulate spec a { A() }
         postulate spec ab(x:T) { A() implies B(x) }
-        spec b(t:T) { B(t) } proof b { A() implies B(t) by ab(t)\nclose }";
+        spec b(t:T) { B(t) } proof b { allow a\nA() implies B(t) by ab(t)\nclose }";
     let reply = run(source, &[]);
     assert_eq!(
         reply["cases"][0]["lines"],
@@ -210,7 +211,7 @@ fn only_earlier_admissions_are_available_and_cyclic_requests_stall() {
         B(x) by first(x)
         close }
       spec trial(t:T) { A(t) implies B(t) }
-      proof trial { close }
+      proof trial { allow first, lemma\nclose }
       postulate spec late(x:T) { B(x) }";
     let reply = run(source, &["requested (r1 v0)"]);
     assert_eq!(reply["lines"][1]["text"], "B(t) by lemma(t)");
@@ -218,26 +219,29 @@ fn only_earlier_admissions_are_available_and_cyclic_requests_stall() {
     let cycle = "sort T predicate A(T) predicate B(T)
       postulate spec ab(x:T) { A(x) implies B(x) }
       postulate spec ba(x:T) { B(x) implies A(x) }
-      spec trial(t:T) { A(t) } proof trial { close }";
+      spec trial(t:T) { A(t) } proof trial { allow ab, ba\nclose }";
     assert!(run(cycle, &[FIRST, "requested (r1 v0)"])["proposal"].is_null());
 }
 
 #[test]
 fn grouped_conjunctions_keep_projections_and_whole_citations() {
     let decl = "predicate P() predicate Q() predicate R() predicate S() predicate T()";
-    for (rules, goal, expected) in [
+    for (rules, offers, goal, expected) in [
         (
             "postulate spec seed { (P() and Q()) and R() } postulate spec finish { P() implies T() }",
+            "seed, finish",
             "T()",
             "T() by finish()",
         ),
         (
             "postulate spec seed { ((P() and Q()) and R()) or S() }",
+            "seed",
             "(P() and (Q() and R())) or S()",
             "(P() and Q()) and R() or S() by seed()",
         ),
     ] {
-        let source = format!("{decl} {rules} spec t {{ {goal} }} proof t {{ close }}");
+        let source =
+            format!("{decl} {rules} spec t {{ {goal} }} proof t {{ allow {offers}\nclose }}");
         let reply = run(&source, &[]);
         assert!(
             reply["proposal"]

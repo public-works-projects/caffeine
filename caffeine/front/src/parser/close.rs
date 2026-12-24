@@ -130,7 +130,7 @@ impl Parser<'_> {
             let start = self.current();
             let line = match start.kind {
                 Kind::Word("allow") | Kind::Symbol(".") => {
-                    body.search.push(self.search_line()?);
+                    self.search_line(&mut body.search)?;
                     body.last_start = Some(start.start);
                     continue;
                 }
@@ -164,26 +164,31 @@ impl Parser<'_> {
             && (next.pos.line == close.pos.line || next.indent > close.indent)
     }
 
-    fn search_line(&mut self) -> Result<SearchEvent, Error> {
+    fn search_line(&mut self, history: &mut SearchHistory) -> Result<(), Error> {
         let start = self.bump();
-        let name = if start.kind == Kind::Word("allow") {
-            self.require_continuation(start.indent)?;
-            let name = self.name("a spec or definition name")?;
-            if self.at_sort_tuple(start.indent) {
-                return Err(self
-                    .pos()
-                    .error("`allow` takes a bare spec or definition name"));
-            }
-            Some(name)
+        let names = if start.kind == Kind::Word("allow") {
+            self.comma_list(start.indent, |p| {
+                p.require_continuation(start.indent)?;
+                let name = p.name("a spec or definition name")?;
+                if p.at_sort_tuple(start.indent) {
+                    return Err(p
+                        .pos()
+                        .error("`allow` takes a bare spec or definition name"));
+                }
+                Ok(Some(name))
+            })?
         } else {
-            None
+            vec![None]
         };
         self.statement_break(start.indent)?;
-        Ok(SearchEvent {
-            pos: start.pos,
-            name,
-            span: start.start..self.last_end(),
-        })
+        for name in names {
+            history.push(SearchEvent {
+                pos: start.pos,
+                name,
+                span: start.start..self.last_end(),
+            });
+        }
+        Ok(())
     }
 
     fn use_line(&mut self) -> Result<Use, Error> {

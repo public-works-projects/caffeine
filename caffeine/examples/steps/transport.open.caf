@@ -11,6 +11,7 @@ postulate spec reach(x: A) { Q(g(x)) implies R(x) }
 
 spec transport(a: A) { P(a) implies R(a) }
 proof transport {
+    allow link, lift, reach
     assume P(a)
     close
 }

@@ -250,3 +250,24 @@ proof demo {
     assert!(doc.use_site(arithmetic).is_none());
     assert!(doc.use_site(span(source, "with λ, μ").start).is_none());
 }
+
+#[test]
+fn a_comma_group_offers_every_name_at_the_same_point() {
+    let source = "spec main { true }\nproof main {\n    allow first, second\n    .\n    close\n}";
+    let doc = parse(source).unwrap();
+    let group = span(source, "allow first, second");
+    assert!(doc.point_at(group.end - 1).unwrap().allows.is_empty());
+    assert_eq!(
+        doc.point_at(group.end).unwrap().allows,
+        [("first".into(), group.clone()), ("second".into(), group)]
+    );
+    assert!(
+        doc.point_at(source.find("close").unwrap())
+            .unwrap()
+            .allows
+            .is_empty()
+    );
+    for bad in ["first,", "first, second[Bool]", "first second"] {
+        assert!(parse(&source.replace("first, second", bad)).is_err());
+    }
+}
