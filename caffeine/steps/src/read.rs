@@ -311,7 +311,12 @@ impl<'a> Reader<'a> {
             _ => {
                 let written = self.formula(0)?;
                 self.expect("by")?;
-                if matches!(written, Formula::False) && self.eat("lnc") {
+                if self.eat("lem") {
+                    self.expect("(")?;
+                    let pivot = self.formula(0)?;
+                    self.expect(")")?;
+                    Line::Lem(written, pivot)
+                } else if matches!(written, Formula::False) && self.eat("lnc") {
                     self.expect("(")?;
                     let pivot = self.formula(0)?;
                     self.expect(")")?;

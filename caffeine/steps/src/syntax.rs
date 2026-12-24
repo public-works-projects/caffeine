@@ -188,6 +188,7 @@ impl<'a> Spec<'a> {
 
 pub(crate) enum Line<'a> {
     Clash(Formula<'a>),
+    Lem(Formula<'a>, Formula<'a>),
     Assume(Formula<'a>),
     By(Formula<'a>, Formula<'a>),
     Close,

@@ -64,7 +64,10 @@ fn a_future_or_missing_clash_is_not_a_refutation_at_this_prefix() {
     for src in [DEAD.replace(CLASH, ""), early] {
         let doc = check(&src);
         assert_eq!(doc["status"], "open", "{doc}");
-        assert_eq!(doc["error"]["message"], "A(a) or B(a) needs not A(a)");
+        assert_eq!(
+            doc["error"]["message"],
+            "A(a) or B(a) needs not A(a). Cover still needs B(a) under A(a)"
+        );
     }
     let goal = DEAD
         .replace("out(a: T) { C(a)", "out(a: T) { not A(a)")
