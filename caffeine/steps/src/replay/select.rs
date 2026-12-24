@@ -54,6 +54,7 @@ impl<'a> Proof<'a> {
             Err(e) if e.status == "unsupported" => return Err(e),
             Err(e) => Some(e),
         };
+        let mut introduce = None;
         let mut issue = None;
         let mut covered = vec![false; self.scopes.len()];
         let mut plans = vec![];
@@ -65,6 +66,14 @@ impl<'a> Proof<'a> {
             let Some(cited) = evidence else { continue };
             let mut origin = primary.remove(&scope);
             if origin.is_none() && target != reason {
+                // Charge once, only if a direct reading left a site open.
+                if introduce.is_none() {
+                    introduce = Some(
+                        lem.is_none()
+                            && matches!(target, Formula::Or(_))
+                            && self.has_disjunct(&target, &Key::of(&reason), span)?,
+                    );
+                }
                 let mut site = Site {
                     proof: self,
                     scope,
@@ -74,7 +83,11 @@ impl<'a> Proof<'a> {
                     cited,
                     issue: &mut issue,
                 };
-                origin = site.alternative(lem.as_deref())?;
+                origin = if introduce == Some(true) {
+                    Some(site.selected("or_intro", reason.to_string(), vec![]))
+                } else {
+                    site.alternative(lem.as_deref())?
+                };
             }
             if let Some(origin) = origin {
                 covered[scope] = true;
@@ -96,6 +109,25 @@ impl<'a> Proof<'a> {
         }
         Ok(())
     }
+
+    // R-STEPS-27. [Gentzen1935I] §II.2.21, OE, p. 186. Each edge
+    // back to the written root introduces one disjunction. Compare the
+    // cited proof only against whole alternatives. Never weaken false.
+    fn has_disjunct(&mut self, target: &Formula, cited: &Key, span: &Span) -> Result<bool> {
+        let Formula::Or(parts) = target else {
+            return Ok(false);
+        };
+        if matches!(cited, Key::Or(xs) if xs.is_empty()) {
+            return Ok(false);
+        }
+        for part in parts {
+            self.charge(1 + part.to_string().len(), span)?;
+            if Key::of(part) == *cited || self.has_disjunct(part, cited, span)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
 }
 
 fn explain(
@@ -111,6 +143,13 @@ fn explain(
             detail
         };
         error.status = "open";
+    } else if matches!(target, Formula::Or(_))
+        && matches!(reason, Formula::Atomic(Atom::Predicate(_)))
+    {
+        error.status = "open";
+        error.message = format!(
+            "Cannot derive `{target}` from `{reason}` here. Cite an established alternative"
+        );
     } else if reason != target && matches!(reason, Formula::Atomic(Atom::Predicate(_))) {
         error.status = "open";
         error.message = format!(
