@@ -4,7 +4,13 @@
 //! neither supplies a fact nor licenses an opening on its own.
 use crate::{key::Key, syntax::Formula};
 
-impl Formula<'_> {
+impl<'a> Formula<'a> {
+    /// Return a pivot only for the exact comparison class F ∨ ¬F.
+    /// A direct lem citation can prove this class without an opening.
+    pub fn lem_pivot(&self) -> Option<Formula<'a>> {
+        Key::of(self).lem_pivot().map(Key::formula)
+    }
+
     /// Compare classical alternatives, independently of the authored tree.
     pub fn same_key(&self, other: &Self) -> bool {
         Key::of(self) == Key::of(other)
@@ -12,6 +18,32 @@ impl Formula<'_> {
 }
 
 impl Key<'_> {
+    // R-STEPS-26. One side of a compound excluded middle is a
+    // conjunction. Its complement is flattened among the alternatives.
+    pub(crate) fn lem_pivot(&self) -> Option<&Self> {
+        if matches!(self, Self::And(parts) if parts.is_empty()) {
+            return Some(self);
+        }
+        let Self::Or(parts) = self else { return None };
+        if let [left, right] = parts.as_slice()
+            && left.negated() == *right
+        {
+            return Some(right);
+        }
+        parts.iter().enumerate().find_map(|(i, candidate)| {
+            let Self::And(members) = candidate else {
+                return None;
+            };
+            if members.len() + 1 != parts.len() {
+                return None;
+            }
+            let Self::Or(rest) = candidate.negated() else {
+                return None;
+            };
+            (rest[..i] == parts[..i] && rest[i..] == parts[i + 1..]).then_some(candidate)
+        })
+    }
+
     // Keep directions available for checking even if the positive
     // biconditional is hidden under negations. No directions are
     // materialized in the authored tree from these keys.
@@ -40,7 +72,7 @@ impl Key<'_> {
         self == target || matches!(self, Self::And(xs) if xs.binary_search(target).is_ok())
     }
 
-    // Subtract sorted multisets without enumerating orientations. An
+    // Subtract sorted sets without enumerating orientations. An
     // empty residual would be an implicit conflict, never a citation.
     pub(crate) fn removed(&self, target: &Self) -> Option<Vec<&Self>> {
         let Self::Or(source) = self else { return None };

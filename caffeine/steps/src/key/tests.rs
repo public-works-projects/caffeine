@@ -50,9 +50,9 @@ fn neutral_and_singleton_groups_disappear_before_maximal_collection() {
 }
 
 #[test]
-fn key_preserves_multiplicity_and_does_not_simplify_boolean_combinations() {
+fn key_contracts_duplicates_without_absorption_or_distribution() {
     let [p, q, r] = [atom("P"), atom("Q"), atom("R")];
-    assert!(Key::of(&Formula::Or(vec![p.clone(), p.clone()])) != Key::of(&p));
+    assert!(Key::of(&Formula::Or(vec![p.clone(), p.clone()])) == Key::of(&p));
     assert!(Key::of(&Formula::And(vec![p.clone(), not(p.clone())])) != Key::of(&Formula::False));
     assert!(
         Key::of(&Formula::Or(vec![p.clone(), not(p.clone())])) != Key::of(&not(Formula::False))
@@ -102,4 +102,15 @@ fn requirement_formulas_round_trip_the_key_and_its_complement() {
         assert!(Key::of(&not(formula)) == complement);
         assert!(complement.negated() == key);
     }
+}
+
+#[test]
+fn contracting_an_opposite_group_exposes_its_surrounding_connective() {
+    let [p, q, r] = [atom("P"), atom("Q"), atom("R")];
+    let pair = Formula::Or(vec![q.clone(), p.clone()]);
+    let inner = Formula::And(vec![pair.clone(), pair]);
+    let nested = Formula::Or(vec![inner, p.clone(), r.clone()]);
+    let flat = Formula::Or(vec![p, q, r]);
+    assert!(Key::of(&nested) == Key::of(&flat));
+    assert!(Key::of(&not(nested)) == Key::of(&flat).negated());
 }

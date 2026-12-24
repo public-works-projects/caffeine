@@ -1,6 +1,7 @@
 //! R-STEPS-21. [SMTLIBCore27], Core 2.7, :definition.
 //! Compare signed truth functions while retaining the authored formula.
-//! The polarity walk does not distribute or duplicate operands.
+//! R-STEPS-26. Idempotence follows from the two Boolean truth tables.
+//! Contract comparison keys only. Keep authored operands for replay.
 
 use crate::syntax::{Atom, Formula};
 
@@ -95,13 +96,21 @@ impl<'a> Key<'a> {
                     part.collect(conjunction, out);
                 }
             }
-            (_, part) => out.push(part.canonicalize()),
+            // Deduplication inside the opposite connective can expose
+            // another group of our kind. Its members are already canonical.
+            (_, part) => match (conjunction, part.canonicalize()) {
+                (true, Self::And(parts)) | (false, Self::Or(parts)) => out.extend(parts),
+                (_, part) => out.push(part),
+            },
         }
     }
 
     fn ordered(conjunction: bool, mut group: Vec<Self>) -> Self {
         group.sort_unstable();
-        if conjunction {
+        group.dedup();
+        if group.len() == 1 {
+            group.pop().unwrap()
+        } else if conjunction {
             Self::And(group)
         } else {
             Self::Or(group)

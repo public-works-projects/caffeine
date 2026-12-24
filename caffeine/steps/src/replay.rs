@@ -26,6 +26,7 @@ pub(crate) struct Book<'a> {
 }
 
 pub(crate) struct Fact<'a> {
+    identity: bool,
     key: crate::key::Key<'a>,
     directions: Vec<crate::key::Key<'a>>,
     pub formula: Formula<'a>,
@@ -132,6 +133,7 @@ pub(crate) struct Scope {
 }
 
 pub(crate) struct Goal<'a> {
+    identity: bool,
     pub scope: usize,
     pub formula: Formula<'a>,
     pub opened: Option<usize>,
@@ -250,6 +252,7 @@ impl<'a> Proof<'a> {
                     if error.status == "open"
                         && self.facts.is_empty()
                         && let Formula::Implies(h, _) = &spec.statement
+                        && spec.statement.lem_pivot().is_none()
                     {
                         error.message += &format!("; try `assume {h}`");
                     }

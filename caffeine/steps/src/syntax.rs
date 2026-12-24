@@ -177,10 +177,10 @@ pub struct Spec<'a> {
 }
 
 impl<'a> Spec<'a> {
-    // Only the outermost condition is opened by assume in this trial.
+    // The finder leaves identity goals whole because they cannot be opened.
     pub fn goal(&self) -> &Formula<'a> {
         match &self.statement {
-            Formula::Implies(_, tail) => tail,
+            Formula::Implies(_, tail) if self.statement.lem_pivot().is_none() => tail,
             _ => &self.statement,
         }
     }

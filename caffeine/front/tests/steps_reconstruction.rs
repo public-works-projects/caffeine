@@ -280,3 +280,26 @@ fn complementary_cases_use_the_ground_pivot_and_both_observations() {
         assert!(run(&src, &[event])["proposal"].is_null());
     }
 }
+
+#[test]
+fn identity_goals_request_the_whole_statement_and_never_open_it() {
+    for goal in [
+        "P() implies P()",
+        "(P() and P()) or not P()",
+        "P() implies (P() or P())",
+        "P() iff (P() and P())",
+    ] {
+        let src = format!("predicate P() spec t {{ {goal} }} proof t {{ close }}");
+        let r = run(&src, &[]);
+        let page = &r["cases"][0];
+        assert_eq!(page["facts"], json!([]));
+        assert_eq!(page["lines"], json!(["P() or not P() by lem(P())"]), "{r}");
+        assert_eq!(r["lines"][0]["constructed"]["kind"], "lem");
+        assert!(r["lines"][0]["observed"].is_null());
+        assert!(!page["query"].as_str().unwrap().contains("assume"));
+        let span = &page["origin_spans"][0];
+        let text =
+            &src[span["start"].as_u64().unwrap() as usize..span["end"].as_u64().unwrap() as usize];
+        assert_eq!(text, goal);
+    }
+}

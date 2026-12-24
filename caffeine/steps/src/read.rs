@@ -250,7 +250,7 @@ impl<'a> Reader<'a> {
     // The first implication at minimum depth is the outermost one.
     // Strip only the parentheses enclosing the entire statement.
     fn sides(&self, first: usize, statement: &Formula, span: &Span) -> (Span, Span) {
-        if !matches!(statement, Formula::Implies(..)) {
+        if !matches!(statement, Formula::Implies(..)) || statement.lem_pivot().is_some() {
             return (span.clone(), span.clone());
         }
         let tokens = &self.tokens[first..self.index];

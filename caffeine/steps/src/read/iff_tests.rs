@@ -81,7 +81,7 @@ fn prefix_iff_obeys_formula_depth_limit_and_keyword_highlighting() {
 fn exact_iff_fact_typechecks_and_both_operands_are_checked() {
     let source = "sort A\npredicate P(A)\npredicate Q(A)\n\
         spec identity(x: A) { (P(x) iff Q(x)) implies iff(P(x), Q(x)) }\n\
-        proof identity { assume P(x) iff Q(x)\nclose }";
+        proof identity { (P(x) iff Q(x)) implies iff(P(x), Q(x)) by lem(P(x) iff Q(x))\nclose }";
     let report = |src: &str| serde_json::from_str::<Value>(&crate::check_source(src, 0)).unwrap();
     assert_eq!(report(source)["status"], "checked");
     for bad in [

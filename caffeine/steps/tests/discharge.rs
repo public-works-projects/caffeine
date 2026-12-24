@@ -81,7 +81,7 @@ fn a_future_or_missing_clash_is_not_a_refutation_at_this_prefix() {
 fn an_actual_child_can_witness_identity_but_a_goal_alone_cannot() {
     let src = format!(
         "{DECL}
-        spec t {{ (P() implies P()) and ((P() implies P()) or R()) }}
+        spec t {{ (P() implies (P() or R())) and ((P() implies P()) or R()) }}
         proof t {{ assume P()
         close }}"
     );

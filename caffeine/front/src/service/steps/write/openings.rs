@@ -3,10 +3,11 @@
 //! forward search. Only replay can confirm placements of the merged text.
 use super::{Formula, Instance, Line, Outcome, Result, Task, Trace, flat};
 use serde_json::json;
+use std::borrow::Cow;
 
 struct Leaf<'p, 'a> {
     path: Vec<&'p Formula<'a>>,
-    goal: &'p Formula<'a>,
+    goal: Cow<'p, Formula<'a>>,
 }
 
 fn split<'p, 'a>(
@@ -23,21 +24,32 @@ fn split<'p, 'a>(
                 split(part, path, leaves)?;
             }
         }
-        Formula::Implies(h, tail) => {
+        Formula::Implies(h, tail) if f.lem_pivot().is_none() => {
             path.push(h);
             split(tail, path, leaves)?;
             path.pop();
         }
         Formula::Iff(a, b) => {
             for (h, tail) in [(a, b), (b, a)] {
-                path.push(h);
-                split(tail, path, leaves)?;
-                path.pop();
+                let direction = Formula::Implies(h.clone(), tail.clone());
+                if direction.lem_pivot().is_some() {
+                    if leaves.len() >= 16 {
+                        return Err("The writer reached its branch limit".into());
+                    }
+                    leaves.push(Leaf {
+                        path: path.clone(),
+                        goal: Cow::Owned(direction),
+                    });
+                } else {
+                    path.push(h);
+                    split(tail, path, leaves)?;
+                    path.pop();
+                }
             }
         }
         _ => leaves.push(Leaf {
             path: path.clone(),
-            goal: f,
+            goal: Cow::Borrowed(f),
         }),
     }
     Ok(())
@@ -50,7 +62,10 @@ pub(super) fn plan<'a>(
 ) -> Result<Option<Vec<Line>>> {
     let mut leaves = vec![];
     split(task.goal, &mut vec![], &mut leaves)?;
-    if leaves.iter().all(|leaf| leaf.path.is_empty()) {
+    if leaves
+        .iter()
+        .all(|leaf| leaf.path.is_empty() && leaf.goal.lem_pivot().is_none())
+    {
         return Ok(None);
     }
     let mut openings = vec![];
@@ -63,7 +78,7 @@ pub(super) fn plan<'a>(
         }
         let branch = Task {
             facts: &facts,
-            goal: leaf.goal,
+            goal: &leaf.goal,
             ..*task
         };
         let step = trace.start(

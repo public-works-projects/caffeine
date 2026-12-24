@@ -134,7 +134,7 @@ impl<'a> Split<'_, 'a> {
                 continue;
             };
             let head = Formula::Not(Box::new(shared.clone()));
-            if shared.atom().is_none() || head.same_key(other) {
+            if shared.atom().is_none() || source.formula.lem_pivot().is_some() {
                 continue;
             }
             let branch = Task {
@@ -250,7 +250,7 @@ fn open(
                 .find(|r| r.offer == id && r.observed == line.observed)
             && let Formula::Implies(h, tail) = &rule.formula
             && h.as_ref() == head
-            && !head.same_key(tail)
+            && rule.formula.lem_pivot().is_none()
             && line.text == format!("{tail} by {}", rule.reason)
         {
             before.push(rule.cite(&rule.formula, vec![]));
