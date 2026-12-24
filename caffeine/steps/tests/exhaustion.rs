@@ -140,7 +140,7 @@ fn exhaustion_does_not_borrow_an_unrelated_conflict_or_guess_a_split() {
 }
 
 #[test]
-fn builtin_and_written_pivots_retain_distinct_provenance() {
+fn pivot_uses_an_earlier_split_only_when_present() {
     let rows = ["(A() and B()) implies C()", "not (A() and B()) implies C()"];
     let direct = check(&program(&rows, "C()", "C() by lem(A() and B())"));
     let written = check(&program(
@@ -164,6 +164,26 @@ fn builtin_and_written_pivots_retain_distinct_provenance() {
     let idle = check(&program(&["C()"], "C()", "C() by lem(A())"));
     assert_eq!(
         idle["error"]["message"],
-        "lem(A()) plays no part in reaching C()."
+        "A() or not A() plays no part in reaching C()."
     );
+}
+
+#[test]
+fn refuting_a_case_can_use_disjunction_introduction_in_the_same_scope() {
+    let rows = ["A()", "not (A() or B())"];
+    for reason in [
+        "lnc(A() or B())",
+        "lem(A() or B())",
+        "(A() or B()) or not (A() or B())",
+        "not ((A() or B()) and not (A() or B()))",
+    ] {
+        let line = format!("false by {reason}");
+        let doc = check(&program(&rows, "false", &line));
+        assert_eq!(doc["checked"], true, "{doc}");
+        assert_eq!(last(&doc)["reading"], "cover");
+        assert_eq!(last(&doc)["partners"], json!([[1], [0]]));
+        for missing in [&rows[..1], &rows[1..]] {
+            assert_eq!(check(&program(missing, "false", &line))["status"], "open");
+        }
+    }
 }

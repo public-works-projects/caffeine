@@ -144,7 +144,6 @@ impl<'a> Proof<'a> {
         if !matches!(
             fact.origin,
             Origin::Application { .. }
-                | Origin::Clash { .. }
                 | Origin::Selected { .. }
                 | Origin::Substitution { .. }
                 | Origin::Equivalence { .. }

@@ -32,16 +32,6 @@ impl Program<'_> {
                     ],
                 )
             }
-            Origin::Clash {
-                pivot, witnesses, ..
-            } => (
-                "clash",
-                format!("lnc({pivot})"),
-                witnesses
-                    .iter()
-                    .map(|w| input("premise", &proof.facts[w.id].span))
-                    .collect(),
-            ),
             Origin::Refl => ("reflexivity", "refl".to_owned(), vec![]),
             Origin::Application { reason, partners } => {
                 let rule = &self.book.specs[reason.name];
@@ -144,12 +134,6 @@ pub(super) fn evidence(row: &mut Value, fact: &Fact) {
             partners: groups, ..
         } => {
             partners.extend(groups.iter().map(|g| ids(g)));
-        }
-        Clash {
-            witnesses, split, ..
-        } => {
-            partners.push(ids(&witnesses[..*split]));
-            partners.push(ids(&witnesses[*split..]));
         }
         Substitution { input, equation }
         | Equivalence {

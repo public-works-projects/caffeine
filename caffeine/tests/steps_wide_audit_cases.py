@@ -1,6 +1,6 @@
 """Authored Steps spelling controls for the builtin and exhaustiveness decisions."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 
 @dataclass(frozen=True)
@@ -16,6 +16,7 @@ class Case:
     single_row: bool = False
     no_warning: bool = False
     discharged: int | None = None
+    cited: tuple[int, ...] | None = None
 
 
 def program(goal, rows, lines, *, symbols="A B C D F J P Q R S X"):
@@ -163,3 +164,12 @@ def cases():
     yield from exhaustive()
     yield from retained()
     yield from discharged()
+
+
+def alias_profile(case):
+    """Keep the old baseline while checking the audit after alias unification."""
+    if case.family == "lnc":
+        return replace(case, candidate="checked", reading="wide", cited=())
+    if (case.family, case.spelling) == ("lem", "cover-prior-split"):
+        return replace(case, builtin=False, cited=(2,))
+    return case

@@ -92,3 +92,73 @@ fn a_real_opening_leaves_early_and_late_identities_alone() {
     assert_eq!(r["checked"], true, "{r}");
     assert_eq!(r["scope"]["tree"]["goals"][0]["scope"], 0);
 }
+
+#[test]
+fn a_reason_true_by_form_can_state_itself_without_a_prior_row() {
+    for goal in [
+        "P() implies P()",
+        "P() iff P()",
+        "not (P() and not P())",
+        "(P() or not P()) and (Q() or not Q())",
+        "not ((P() and Q()) and not P())",
+    ] {
+        let doc = check(goal, &format!("{goal} by {goal}"));
+        assert_eq!(doc["checked"], true, "{doc}");
+        let row = &doc["scope"]["tree"]["facts"][0];
+        assert_eq!(row["reading"], "wide");
+        assert_eq!(row["sources"], json!([]));
+    }
+    for goal in ["P() iff Q()", "not (P() and not Q())", "P() or not Q()"] {
+        let doc = check(goal, &format!("{goal} by {goal}"));
+        assert_eq!(doc["status"], "open", "{doc}");
+    }
+}
+
+#[test]
+fn shorthand_and_expanded_reasons_share_the_same_checked_line() {
+    for pivot in ["P()", "(P() or Q())", "(P() iff Q())", "(P() and Q())"] {
+        let split = format!("{pivot} or not {pivot}");
+        let mut reference = None;
+        for reason in [
+            format!("lem({pivot})"),
+            format!("lnc({pivot})"),
+            split.clone(),
+            format!("not ({pivot} and not {pivot})"),
+        ] {
+            let doc = check(&split, &format!("{split} by {reason}"));
+            assert_eq!(doc["checked"], true, "{doc}");
+            let mut fact = doc["scope"]["tree"]["facts"][0].clone();
+            fact.as_object_mut().unwrap().remove("span");
+            assert_eq!(&fact, reference.get_or_insert_with(|| fact.clone()));
+        }
+    }
+    for reason in ["lnc(Missing())", "lem(Missing())", "lnc(P(), Q())"] {
+        assert_eq!(
+            check("P()", &format!("P() by {reason}"))["status"],
+            "invalid"
+        );
+    }
+}
+
+#[test]
+fn an_identity_never_cites_an_opening_as_its_own_proof() {
+    for reason in [
+        "lem(P())",
+        "lnc(P())",
+        "P() or not P()",
+        "not (P() and not P())",
+    ] {
+        let doc = check(
+            "P() or not P()",
+            &format!("P() implies Q() by pq()\nassume P()\nP() or not P() by {reason}"),
+        );
+        assert_eq!(doc["checked"], true, "{doc}");
+        let row = doc["scope"]["tree"]["facts"]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap();
+        assert_eq!(row["sources"], json!([]));
+        assert_eq!(row["discharged"], json!([]));
+    }
+}

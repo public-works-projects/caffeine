@@ -12,7 +12,6 @@ const LIMIT: &str =
 pub(super) enum Citation<'a> {
     Rule(Term<'a>),
     Local,
-    Lem(String),
 }
 
 struct LineCheck<'p, 'a> {
@@ -21,9 +20,23 @@ struct LineCheck<'p, 'a> {
     citation: Citation<'a>,
     span: &'p Span,
     budget: Budget,
+    exhaustive: bool,
     issue: Option<String>,
     failure: Option<String>,
     idle: Option<String>,
+}
+
+// R-STEPS-30. A split true by form needs no proof by discharge.
+// Never cite its own arm as the major premise via the identity A → A.
+// An actual earlier split row remains eligible for direct citation.
+fn split_by_form(reason: &Formula, budget: &mut Budget, span: &Span) -> Result<bool> {
+    if !matches!(reason, Formula::Or(_)) {
+        return Ok(false);
+    }
+    match wide::true_by_form(reason, budget) {
+        Some(valid) => Ok(valid),
+        None => fail("unsupported", span.clone(), LIMIT),
+    }
 }
 
 impl<'a> Proof<'a> {
@@ -41,7 +54,13 @@ impl<'a> Proof<'a> {
         } else {
             BTreeMap::new()
         };
-        let ids = if local && self.scopes.len() > 1 {
+        let mut budget = Budget::default();
+        let openings = local && self.scopes.len() > 1;
+        // Copying a known formula never needs case elimination.
+        // Keep exact witnesses ahead of potentially large distribution.
+        let exhaustive =
+            openings && !target.same_key(&reason) && split_by_form(&reason, &mut budget, span)?;
+        let ids = if openings && !exhaustive {
             self.cited(&reason, span)?
         } else {
             vec![None; self.scopes.len()]
@@ -51,7 +70,8 @@ impl<'a> Proof<'a> {
             reason: &reason,
             citation,
             span,
-            budget: Budget::default(),
+            budget,
+            exhaustive,
             issue: None,
             failure: None,
             idle: None,
@@ -197,8 +217,6 @@ impl<'a> LineCheck<'_, 'a> {
             return Ok(Some((origin, notices)));
         }
         let reason_key = Key::of(self.reason);
-        // A builtin supplies its own major premise, even if an earlier
-        // line happens to state the same formula.
         let direct = if matches!(self.citation, Citation::Local) {
             visible
                 .iter()
@@ -219,7 +237,7 @@ impl<'a> LineCheck<'_, 'a> {
             issue: &mut self.issue,
         };
         if !matches!(self.citation, Citation::Rule(_))
-            && let Some(origin) = site.constructor(&self.citation, &visible, &mut notices)?
+            && let Some(origin) = site.constructor(&visible, &mut notices, self.exhaustive)?
         {
             return Ok(Some((origin, notices)));
         }
@@ -286,7 +304,6 @@ impl<'a> LineCheck<'_, 'a> {
     fn diagnose(&self, formulas: &[&Formula]) -> String {
         let label = match &self.citation {
             Citation::Rule(rule) => rule.to_string(),
-            Citation::Lem(label) => label.clone(),
             Citation::Local => self.reason.to_string(),
         };
         let mut tail = self.reason;
@@ -325,7 +342,6 @@ impl<'a> LineCheck<'_, 'a> {
     ) -> Option<Origin<'a>> {
         let label = match &self.citation {
             Citation::Rule(rule) => rule.to_string(),
-            Citation::Lem(label) => label.clone(),
             Citation::Local => self.reason.to_string(),
         };
         let target = self.target;
@@ -356,15 +372,9 @@ impl<'a> LineCheck<'_, 'a> {
                         reason: reason.clone(),
                         partners,
                     },
-                    Citation::Lem(_) | Citation::Local => Origin::Selected {
+                    Citation::Local => Origin::Selected {
                         premise_rebinding: None,
-                        reading: if matches!(self.citation, Citation::Lem(_))
-                            && target.same_key(self.reason)
-                        {
-                            "lem"
-                        } else {
-                            "wide"
-                        },
+                        reading: "wide",
                         citation: label,
                         cited,
                         partners,

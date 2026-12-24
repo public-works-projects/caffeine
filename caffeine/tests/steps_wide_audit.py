@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from steps_wide_audit_cases import cases
+from steps_wide_audit_cases import alias_profile, cases
 
 
 def probe(binary, path, case):
@@ -48,6 +48,8 @@ def evidence_errors(case, reply, start, end):
         errors.append("an ordinary cover with a used arm must not warn")
     if case.builtin and any(row.get("cited") != [] for row in written):
         errors.append("a builtin citation refers to an authored fact")
+    if case.cited is not None and any(row.get("cited") != list(case.cited) for row in written):
+        errors.append(f"expected cited={list(case.cited)} on the challenged line")
     if case.single_row and (len(rows) != 1 or rows != written):
         errors.append("the challenged line published extra fact occurrences")
     if case.discharged is not None and any(
@@ -73,9 +75,11 @@ def check(binary, path, case, expected, new=False):
     return reply["status"], errors
 
 
-def run(previous, candidate, path):
+def run(previous, candidate, path, aliases=False):
     report = []
     for case in cases():
+        if aliases:
+            case = alias_profile(case)
         before, old_errors = check(previous, path, case, case.previous)
         after, new_errors = (None, []) if candidate is None else check(
             candidate, path, case, case.candidate, new=True
@@ -101,11 +105,12 @@ def main():
     parser.add_argument("previous", type=Path, help="Steps executable from 444d1dd8f")
     parser.add_argument("candidate", type=Path, nargs="?", help="omit to check the previous executable only")
     parser.add_argument("--details", type=Path, help="save per-case results and complete sources as JSON")
+    parser.add_argument("--aliases", action="store_true", help="check the candidate after lem/lnc unification")
     args = parser.parse_args()
     previous = args.previous.resolve(strict=True)
     candidate = args.candidate.resolve(strict=True) if args.candidate else None
     with tempfile.TemporaryDirectory(prefix="steps-wide-audit-") as scratch:
-        report, failures = run(previous, candidate, Path(scratch) / "audit.caf")
+        report, failures = run(previous, candidate, Path(scratch) / "audit.caf", aliases=args.aliases)
     if args.details:
         args.details.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     return int(bool(failures))

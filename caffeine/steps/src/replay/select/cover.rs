@@ -16,10 +16,9 @@ impl<'a> LineCheck<'_, 'a> {
         let label = match &self.citation {
             Citation::Rule(_) => return Ok(None),
             Citation::Local => self.reason.to_string(),
-            Citation::Lem(label) => label.clone(),
         };
         let formulas: Vec<_> = visible.iter().map(|&i| &proof.facts[i].formula).collect();
-        let supplied = evidence.is_some() || matches!(self.citation, Citation::Lem(_));
+        let supplied = evidence.is_some();
         let Some(result) = wide::coverage(
             &formulas,
             self.reason,
@@ -54,20 +53,48 @@ impl<'a> LineCheck<'_, 'a> {
         };
         let mut groups = vec![];
         for (part, arm) in parts.iter().zip(arms) {
-            if let Some(ids) = arm {
-                groups.push(rows(
-                    &ids.into_iter().map(|i| visible[i]).collect::<Vec<_>>(),
-                ));
-            } else if let Some(mut child) = site.cover(std::slice::from_ref(part))? {
-                groups.append(&mut child);
+            if let Some(group) = site.arm(part, arm, visible)? {
+                groups.push(group);
             } else {
-                self.failure = Some(format!(
+                let mut message = format!(
                     "The cases cover all possibilities. Still need {} under {part}.",
                     self.target
-                ));
+                );
+                if matches!(self.target, Formula::False) {
+                    message.push_str(
+                        " To derive false, the conflicting facts must be available in one scope.",
+                    );
+                }
+                self.failure = Some(message);
                 return Ok(None);
             }
         }
         Ok(Some(site.selected("cover", label, groups)))
+    }
+}
+
+impl<'a> Site<'_, 'a> {
+    fn arm(
+        &mut self,
+        part: &Formula<'a>,
+        cells: Option<Vec<usize>>,
+        visible: &[usize],
+    ) -> Result<Option<Vec<Witness>>> {
+        if let Some(ids) = cells {
+            return Ok(Some(rows(
+                &ids.into_iter().map(|i| visible[i]).collect::<Vec<_>>(),
+            )));
+        }
+        // R-STEPS-30. [Pfenning2023NaturalDeduction] Negation is
+        // implication to false. Demand the whole refutation here, e.g.
+        // A proves A ∨ B against the arm ¬(A ∨ B). Keep every binder.
+        if matches!(self.target, Formula::False)
+            && let Some(ids) = self.support(self.scope, &Formula::Not(Box::new(part.clone())))?
+        {
+            return Ok(Some(ids));
+        }
+        Ok(self
+            .cover(std::slice::from_ref(part))?
+            .and_then(|mut arms| arms.pop()))
     }
 }

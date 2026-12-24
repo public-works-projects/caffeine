@@ -6,7 +6,7 @@ use crate::{key::Key, syntax::Formula};
 
 impl<'a> Formula<'a> {
     /// Return a pivot only for the exact comparison class F ∨ ¬F.
-    /// A direct lem citation can prove this class without an opening.
+    /// Shape only. Truth and participation are checked independently.
     pub fn lem_pivot(&self) -> Option<Formula<'a>> {
         Key::of(self).lem_pivot().map(Key::formula)
     }

@@ -392,6 +392,18 @@ fn oversized_premise_does_not_block_a_complete_independent_proof() {
     let doc = check(&src);
     assert_eq!(doc["checked"], true, "{doc}");
     assert_eq!(last(&doc)["partners"], json!([[1]]));
+    // Copying a known large formula after opening P needs no distribution.
+    let copy = format!(
+        "{decl} predicate P() postulate spec heavy {{ {goal} }}
+        spec t {{ P() implies ({goal}) }} proof t {{
+            {goal} by heavy()
+            assume P()
+            {goal} by {goal}
+            close }}"
+    );
+    let copied = check(&copy);
+    assert_eq!(copied["checked"], true, "{copied}");
+    assert_eq!(last(&copied)["cited"], json!([0]));
     let incomplete = check(&src.replace("P() by p()", ""));
     assert_eq!(incomplete["status"], "unsupported", "{incomplete}");
     assert_eq!(facts(&incomplete).len(), 1);
