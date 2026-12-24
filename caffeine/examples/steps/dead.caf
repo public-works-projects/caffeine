@@ -1,0 +1,22 @@
+sort T
+predicate A(T)
+predicate B(T)
+predicate C(T)
+predicate X(T)
+
+postulate spec either(x: T) { A(x) or B(x) }
+postulate spec ax(x: T) { A(x) implies X(x) }
+postulate spec anx(x: T) { A(x) implies not X(x) }
+postulate spec right(x: T) { B(x) implies C(x) }
+
+spec out(a: T) { C(a) }
+proof out {
+    A(a) or B(a) by either(a)
+    A(a) implies X(a) by ax(a)
+    A(a) implies not X(a) by anx(a)
+    assume A(a)
+    false by lnc(X(a))
+    B(a) by A(a) or B(a)
+    C(a) by right(a)
+    close
+}

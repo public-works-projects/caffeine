@@ -353,7 +353,9 @@ proof trial {{
 }}"
     );
     let reply = closing(&source);
-    assert_eq!(reply["checked"], false, "{reply}");
+    assert_eq!(reply["checked"], true, "{reply}");
+    let missing = source.replace("R() by pr()", "");
+    assert_eq!(closing(&missing)["status"], "open");
     assert!(
         rows(&reply["scope"]["tree"], "facts")
             .iter()

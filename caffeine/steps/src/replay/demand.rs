@@ -2,6 +2,7 @@
 //! pp. 4–5, hypothetical substitution. A checked line may be reused
 //! wherever its actual open assumptions have independent proofs.
 //! Never treat a requested goal, or the line being checked, as evidence.
+mod discharge;
 use super::*;
 use crate::key::Key;
 
@@ -29,6 +30,8 @@ struct Demand<'p, 'a> {
     // Indexed by the fact ID of the discharged assumption. Each entry
     // references only already-grounded evidence at this destination.
     bindings: BTreeMap<usize, Vec<usize>>,
+    // No recursive introductions while computing transport bindings.
+    depth: Option<usize>,
     work: &'p mut usize,
 }
 
@@ -109,6 +112,22 @@ impl Demand<'_, '_> {
         {
             return Some(Some(ids));
         }
+        // A completed refutation can supply an independent binding.
+        // General conditional lookup starts only after grounding.
+        if (self.depth.is_some()
+            || facts[..self.end]
+                .iter()
+                .any(|fact| matches!(&fact.key, Key::Or(xs) if xs.is_empty())))
+            && let Some(ids) = self
+                .proof
+                .discharge(self.scope, self.end, &target, self.depth, self.work)?
+        {
+            return Some(Some(ids));
+        }
+        self.structural(f, &target)
+    }
+
+    fn structural(&mut self, f: &Formula, target: &Key) -> Option<Option<Vec<usize>>> {
         match f {
             Formula::And(parts) => {
                 let mut joined = vec![];
@@ -132,7 +151,7 @@ impl Demand<'_, '_> {
             // disjunction. Re-enter only at a structural root, never
             // recurse on a signed atom, constant or unexpanded iff.
             _ => match target.formula() {
-                normal @ (Formula::And(_) | Formula::Or(_)) => self.formula(&normal),
+                normal @ (Formula::And(_) | Formula::Or(_)) => self.structural(&normal, target),
                 _ => Some(None),
             },
         }
@@ -222,9 +241,11 @@ impl<'a> Proof<'a> {
             scope,
             end,
             bindings: BTreeMap::new(),
+            depth: None,
             work,
         };
         demand.ground()?;
+        demand.depth = Some(0);
         Some(demand)
     }
 
