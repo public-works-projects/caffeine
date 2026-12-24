@@ -150,8 +150,47 @@ struct Placed {
     /// is not drawn as well.
     #[serde(default)]
     folded_into: Vec<usize>,
+    /// The facts the line named after `by`, and every fact it used,
+    /// those first; by id.
+    #[serde(default)]
+    cited: Vec<usize>,
+    #[serde(default)]
+    sources: Vec<usize>,
+    /// What the checker remarks of the line. A remark is no premise.
+    #[serde(default)]
+    notices: Vec<Notice>,
     #[serde(flatten)]
     fact: Fact,
+}
+
+/// A remark of the checker's on a line it accepted.
+#[derive(Clone, Debug, Deserialize)]
+struct Notice {
+    /// `info`, `warning`, or a word added since.
+    #[serde(default)]
+    severity: String,
+    message: String,
+    /// The earlier facts the remark is about, by id.
+    #[serde(default)]
+    witnesses: Vec<usize>,
+}
+
+/// A remark as it is drawn on its row, and the places in the text of
+/// the facts it is about.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Remark<'a> {
+    pub warning: bool,
+    pub message: &'a str,
+    pub about: Vec<Span>,
+}
+
+/// What is said of a fact's row on request: how the fact was got, the
+/// places in the text of what it was got from, and the checker's remarks.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Detail<'a> {
+    pub how: String,
+    pub from: Vec<Span>,
+    pub remarks: Vec<Remark<'a>>,
 }
 
 /// A goal of the tree.
@@ -189,14 +228,58 @@ impl Tree {
     /// The rows in the order they are drawn, which is the order of the
     /// text: what rests on nothing is not set in, and each supposition
     /// has its own facts, goals and suppositions set in beneath it. A
-    /// folded supposition is left out with all under it.
-    pub fn rows(&self) -> Vec<Row<'_>> {
+    /// folded supposition is left out with all under it. Each fact has
+    /// with it what is said of it on request.
+    pub fn detailed(&self) -> Vec<(Row<'_>, Option<Detail<'_>>)> {
         let mut rows = Vec::new();
         self.under(self.root, 0, &mut rows);
         rows
     }
 
-    fn under<'a>(&'a self, scope: usize, depth: usize, rows: &mut Vec<Row<'a>>) {
+    /// How a fact was got, in plain words, with the formulas it used.
+    fn detail<'a>(&'a self, fact: &'a Placed) -> Detail<'a> {
+        let used = |ids: &[usize]| -> Vec<&Placed> {
+            ids.iter().filter_map(|id| self.fact(*id)).collect()
+        };
+        let reason = &fact.fact.reason;
+        let head = match fact.fact.reason_kind.as_str() {
+            "wide" => format!("follows from {reason}"),
+            "application" => format!("got by the rule {reason}"),
+            "substitution" => format!("got by putting equals for equals, by {reason}"),
+            "clash" => format!("got by a contradiction, {reason}"),
+            other => format!("got by {other}: {reason}"),
+        };
+        // What the line named is in the words above already.
+        let named = |id: &usize| fact.fact.reason_kind == "wide" && fact.cited.contains(id);
+        let rest: Vec<usize> = (fact.sources.iter().copied())
+            .filter(|id| !named(id))
+            .collect();
+        let with: Vec<&str> = (used(&rest).iter())
+            .map(|fact| fact.fact.formula.as_str())
+            .collect();
+        let how = match with.is_empty() {
+            true => head,
+            false => format!("{head} · with {}", with.join(", ")),
+        };
+        let spans = |ids: &[usize]| used(ids).iter().map(|fact| fact.fact.span).collect();
+        let remarks = fact.notices.iter().map(|notice| Remark {
+            warning: notice.severity == "warning",
+            message: &notice.message,
+            about: spans(&notice.witnesses),
+        });
+        Detail {
+            how,
+            from: spans(&fact.sources),
+            remarks: remarks.collect(),
+        }
+    }
+
+    fn under<'a>(
+        &'a self,
+        scope: usize,
+        depth: usize,
+        rows: &mut Vec<(Row<'a>, Option<Detail<'a>>)>,
+    ) {
         let supposed = |scope: usize| {
             let scopes = self.scopes.iter();
             scopes
@@ -246,15 +329,16 @@ impl Tree {
         for (_, child) in children {
             match child {
                 Child::Fact(fact) => {
-                    rows.push(Row::Fact(depth, &fact.fact.formula, fact.fact.span));
+                    let row = Row::Fact(depth, &fact.fact.formula, fact.fact.span);
+                    rows.push((row, Some(self.detail(fact))));
                 }
                 Child::Goal(goal) => {
-                    rows.push(Row::Goal(depth, &goal.formula, goal.met, goal.span));
+                    rows.push((Row::Goal(depth, &goal.formula, goal.met, goal.span), None));
                 }
                 Child::Supposition(inner) => {
                     let supposed = inner.assumption.and_then(|id| self.fact(id));
                     let formula = supposed.map_or("", |fact| fact.fact.formula.as_str());
-                    rows.push(Row::Supposition(depth, formula, line(inner)));
+                    rows.push((Row::Supposition(depth, formula, line(inner)), None));
                     self.under(inner.id, depth + 1, rows);
                 }
             }
@@ -455,10 +539,8 @@ impl Fact {
         let how = match self.reason_kind.as_str() {
             "application" => "got by a rule".to_owned(),
             "substitution" => "got by putting equals for equals".to_owned(),
-            "implication" => "got by an implication in the proof".to_owned(),
-            "local" => "got by a formula in the proof".to_owned(),
+            "wide" => "follows from a formula in the proof".to_owned(),
             "clash" => "got by a contradiction".to_owned(),
-            "or_intro" => "got by one side of the or".to_owned(),
             other => format!("got by {other}"),
         };
         let used = self.used();

@@ -35,6 +35,8 @@ pub enum Kind {
     Allowed,
     /// A proof that is finished.
     Proved,
+    /// A remark of the checker's on a line it accepted.
+    Remark,
     Postulate,
     Checked,
     Open,
@@ -88,6 +90,7 @@ impl Kind {
             Self::Goal => file!("fugue", "target"),
             Self::Allowed => file!("fugue", "book-open-text"),
             Self::Proved => file!("fugue", "certificate"),
+            Self::Remark => file!("fugue", "sticky-note"),
             Self::Postulate => file!("fugue", "church"),
             Self::Checked => file!("fugue", "tick-circle"),
             Self::Open => file!("fugue", "construction"),
@@ -107,6 +110,7 @@ impl Kind {
             Self::Goal => "goal",
             Self::Allowed => "allowed spec",
             Self::Proved => "proof finished",
+            Self::Remark => "remark",
             Self::Postulate => "postulate",
             Self::Checked => "checked",
             Self::Open => "open",

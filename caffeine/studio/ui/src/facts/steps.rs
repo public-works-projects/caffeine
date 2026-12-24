@@ -88,14 +88,25 @@ impl FactsEditor {
         span: Option<Span>,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
+        self.leading_with(row, span, Vec::new(), cx)
+    }
+
+    /// The same, pointing out more faintly the places in `with`.
+    pub(super) fn leading_with(
+        &self,
+        row: Stateful<Div>,
+        span: Option<Span>,
+        with: Vec<Span>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let Some(span) = span else {
             return row;
         };
         let over = cx.listener(move |this, over: &bool, _, cx| {
             this.over.0 = over.then_some(span);
-            let span = this.over.0;
+            let (span, with) = (this.over.0, if *over { &with[..] } else { &[] });
             this.document
-                .update(cx, |document, cx| document.hover(span, cx));
+                .update(cx, |document, cx| document.hover_with(span, with, cx));
         });
         let go = cx.listener(move |this, _, _, cx| {
             this.document

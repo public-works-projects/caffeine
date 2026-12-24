@@ -16,11 +16,17 @@ mod steps;
 
 use focus::Span;
 use reply::Form;
-use steps::{Reply, Row, Status};
+use steps::{Remark, Reply, Row, Status};
 
 const TWICE: &str = include_str!("../../../examples/steps/twice.caf");
 const FIRST: &str = "    P(f(a)) by step(a)\n";
 const SECOND: &str = "    P(f(f(a))) by step(f(a))\n";
+
+/// The rows of a tree without what is said of each on request.
+fn plain(tree: &steps::Tree) -> Vec<Row<'_>> {
+    let rows = tree.detailed().into_iter();
+    rows.map(|(row, _)| row).collect()
+}
 
 fn read(source: &str, offset: usize) -> Reply {
     Reply::parse(&caffeine_steps::check_source(source, offset)).unwrap()
@@ -124,7 +130,7 @@ fn a_broken_proof_says_what_is_wrong_and_where() {
 
     let wrong = TWICE.replace(FIRST, "    P(a) by step(a)\n");
     let error = read(&wrong, 0).error.unwrap();
-    assert_eq!(error.message, "step(a) concludes P(f(a)), not P(a)");
+    assert_eq!(error.message, "step(a) plays no part in reaching P(a).");
     assert!(
         "P(a) by step(a)".contains(text(&wrong, error.span)),
         "{error:?}"
@@ -213,7 +219,7 @@ fn a_conjunction_is_its_parts_and_a_goal_has_parts_too() {
         "part 2 of Q(a) and R(a), which was got by pair(a)"
     );
     let last = scope.facts.last().unwrap();
-    let how = "got by a rule · used P(a) · needed Q(a) or R(a); found Q(a)";
+    let how = "got by a rule · used P(a) · used Q(a) and R(a)";
     assert_eq!(last.how(), how);
     assert!(scope.whole(last).is_none());
     assert_eq!(scope.goals.len(), 3);
@@ -269,11 +275,11 @@ fn a_tree_of_suppositions_is_read_into_its_rows() {
         Row::Goal(1, "R(a)", false, goal),
         Row::Fact(1, "Q(a)", line),
     ];
-    assert_eq!(scope.tree.as_ref().unwrap().rows(), drawn);
+    assert_eq!(plain(scope.tree.as_ref().unwrap()), drawn);
     // An implication nothing opened is a row at the root.
     let kept = fixture.replace(r#""folded_into": [2],"#, "");
     let scope = Reply::parse(&kept).unwrap().scope.unwrap();
-    let rows = scope.tree.as_ref().unwrap().rows();
+    let rows = plain(scope.tree.as_ref().unwrap());
     assert_eq!(rows[0], Row::Fact(0, "P(a) implies Q(a)", line));
     assert_eq!(rows.len(), 4);
 }
@@ -290,19 +296,19 @@ fn a_tree_is_read_leniently() {
     );
     assert_ne!(folded, fixture);
     let scope = Reply::parse(&folded).unwrap().scope.unwrap();
-    assert!(scope.tree.unwrap().rows().is_empty());
+    assert!(plain(&scope.tree.unwrap()).is_empty());
     let nowhere = fixture.replace(
         r#""span": { "start": 90, "end": 107 }, "witnesses""#,
         r#""witnesses""#,
     );
     assert_ne!(nowhere, fixture);
     let scope = Reply::parse(&nowhere).unwrap().scope.unwrap();
-    let rows = scope.tree.as_ref().unwrap().rows();
+    let rows = plain(scope.tree.as_ref().unwrap());
     // With no place in the text it comes last under its supposition.
     assert_eq!(rows.last(), Some(&Row::Goal(1, "R(a)", false, None)));
     let bare = r#"{"checker":"steps","checked":false,"status":"open","scope":{"spec":"s","span":{"start":0,"end":1},"goal":null,"tree":{}}}"#;
     let scope = Reply::parse(bare).unwrap().scope.unwrap();
-    assert!(scope.tree.unwrap().rows().is_empty());
+    assert!(plain(&scope.tree.unwrap()).is_empty());
 }
 
 /// The checker's own tree for a proof of two branches: one line gives
@@ -318,7 +324,7 @@ fn one_line_is_a_row_under_each_supposition_it_serves() {
             end: start + text.len(),
         }
     };
-    let rows = scope.tree.as_ref().unwrap().rows();
+    let rows = plain(scope.tree.as_ref().unwrap());
     let line = at("R(a) by finish(a)");
     let shown: Vec<String> = rows
         .iter()
@@ -346,7 +352,7 @@ fn one_line_is_a_row_under_each_supposition_it_serves() {
 /// The rows of the tree at an offset, as the pane draws them.
 fn tree(source: &str, offset: usize) -> Vec<String> {
     let scope = read(source, offset).scope.unwrap();
-    let rows = scope.tree.as_ref().unwrap().rows();
+    let rows = plain(scope.tree.as_ref().unwrap());
     let shown = rows.iter().map(|row| match row {
         Row::Supposition(depth, formula, _) => format!("{depth} suppose {formula}"),
         Row::Fact(depth, formula, _) => format!("{depth} fact {formula}"),
@@ -392,7 +398,6 @@ fn the_tree_has_only_what_was_written() {
         "0 suppose P()",
         "1 fact Q()",
         "1 fact R()",
-        "0 fact P()",
     ];
     assert_eq!(open, drawn);
     let drawn = [
@@ -544,4 +549,71 @@ fn the_words_of_a_steps_proof_are_keywords_in_its_own_tokens() {
             "{word} in {found:?}"
         );
     }
+}
+
+const WIDE: &str = "predicate S()
+predicate W()
+predicate X()
+predicate Y()
+postulate spec r1() { (S() and W()) implies X() }
+postulate spec r2() { (S() and W()) implies Y() }
+postulate spec r3() { not (X() and Y()) }
+postulate spec r4() { W() }
+spec t { not S() }
+proof t {
+  (S() and W()) implies X() by r1()
+  (S() and W()) implies Y() by r2()
+  not (X() and Y()) by r3()
+  W() by r4()
+  not S() by not (X() and Y())
+  W() by W()
+  close
+}
+";
+
+/// A line the checker read widely says what it follows from and what
+/// else it used, and its row leads to each of those lines; a line got
+/// by a rule names the rule; and a remark of the checker's is on the
+/// row of its line, with the place of what it is about.
+#[test]
+fn a_fact_says_what_it_follows_from_and_carries_its_remarks() {
+    let scope = read(WIDE, WIDE.rfind("close").unwrap()).scope.unwrap();
+    let rows = scope.tree.as_ref().unwrap().detailed();
+    let of = |formula: &str, nth: usize| {
+        let found = rows
+            .iter()
+            .filter(|row| matches!(row.0, Row::Fact(_, f, _) if f == formula));
+        found.clone().nth(nth).unwrap().1.clone().unwrap()
+    };
+    let wide = of("not S()", 0);
+    assert_eq!(
+        wide.how,
+        "follows from not (X() and Y()) · with S() and W() implies X(), \
+         S() and W() implies Y(), W()"
+    );
+    let from: Vec<&str> = wide.from.iter().map(|span| text(WIDE, *span)).collect();
+    let lines = [
+        "not (X() and Y()) by r3()",
+        "(S() and W()) implies X() by r1()",
+        "(S() and W()) implies Y() by r2()",
+        "W() by r4()",
+    ];
+    assert_eq!(from, lines);
+    assert!(wide.remarks.is_empty());
+    assert_eq!(of("W()", 0).how, "got by the rule r4()");
+    let again = of("W()", 1);
+    assert_eq!(again.how, "follows from W()");
+    let [
+        Remark {
+            warning,
+            message,
+            about,
+        },
+    ] = &again.remarks[..]
+    else {
+        panic!("{again:?}");
+    };
+    assert!(!warning);
+    assert_eq!(*message, "W() is already in scope");
+    assert_eq!(text(WIDE, about[0]), "W() by r4()");
 }

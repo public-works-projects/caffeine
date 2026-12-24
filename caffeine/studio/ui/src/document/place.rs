@@ -61,12 +61,8 @@ impl Document {
         }
     }
 
-    /// Point `span` out while the pointer is over what it belongs to.
-    pub fn hover(&mut self, span: Option<Span>, cx: &mut Context<Self>) {
-        self.hover_with(span, &[], cx);
-    }
-
-    /// The same, with what the part was got from.
+    /// Point `span` out while the pointer is over what it belongs to,
+    /// with what the part was got from.
     pub fn hover_with(&mut self, span: Option<Span>, with: &[Span], cx: &mut Context<Self>) {
         if self.place.hovered != span || self.place.hovered_with != with {
             self.place.hovered = span;
