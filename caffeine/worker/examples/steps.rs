@@ -40,7 +40,7 @@ fn additional(twice: &str) {
     equality();
     let both = include_str!("../../examples/steps/both.caf");
     let empty = format!(
-        "{}proof trial {{}}",
+        "{}proof trial {{ allow both, supply\n}}",
         both.split_once("proof trial").unwrap().0
     );
     let reply = suggest(&empty);
@@ -61,7 +61,7 @@ fn additional(twice: &str) {
 
     let multi = "sort A sort B predicate P(A,B) predicate Q(B,A)
         postulate spec swap(x:A,y:B) { P(x,y) implies Q(y,x) }
-        spec trial(a:A,b:B) { P(a,b) implies Q(b,a) } proof trial { close }";
+        spec trial(a:A,b:B) { P(a,b) implies Q(b,a) } proof trial { allow swap\nclose }";
     let reply = suggest(multi);
     assert_eq!(
         reply["lines"][1]["text"], "Q(b, a) by swap(a, b)",

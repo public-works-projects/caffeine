@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 pub(super) struct Proof<'a> {
     pub known: BTreeSet<String>,
     pub work: Work,
-    made: Vec<Line>,
+    pub(super) made: Vec<Line>,
     trace: &'a Trace,
 }
 
@@ -83,6 +83,7 @@ impl<'a> Proof<'a> {
         pool: &Pool,
         goal: &str,
         not_offered: &[&str],
+        finish: impl FnOnce(&Self) -> Option<Line>,
     ) -> Result<Vec<Line>> {
         let mut visits = 65536usize;
         while !self.known.contains(goal) {
@@ -113,6 +114,13 @@ impl<'a> Proof<'a> {
                 }
                 result?;
                 if before == self.made.len() {
+                    // Exhaust ordinary forward and equality search first.
+                    if let Some(line) = finish(&self) {
+                        self.apply(line, &mut vec![]);
+                        if self.known.contains(goal) {
+                            return Ok(self.select(goal));
+                        }
+                    }
                     let mut reason = self.blocked(goal, &todo);
                     if !not_offered.is_empty() {
                         reason.push_str(" No proof found with the offered rules. Not offered: ");
