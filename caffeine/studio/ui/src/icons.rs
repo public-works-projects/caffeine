@@ -104,7 +104,7 @@ impl Kind {
     fn file(self) -> &'static [u8] {
         match self {
             Self::Premise => file!("sharpdevelop", "Icons.16x16.Parameter"),
-            Self::Supposition => file!("fugue", "flag-purple"),
+            Self::Supposition => file!("fugue", "flag-blue"),
             Self::Induction => file!("fugue", "arrow-repeat"),
             Self::Use => file!("sharpdevelop", "Icons.16x16.Reference"),
             Self::Arithmetic => file!("fugue", "edit-mathematics"),
