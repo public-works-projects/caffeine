@@ -1,0 +1,257 @@
+#![forbid(unsafe_code)]
+
+use caffeine_steps::check_source;
+use serde_json::{Value, json};
+
+const FILE: &str = include_str!("../../examples/steps/iff.caf");
+const ATOMS: &str = "predicate P() predicate Q() predicate R() predicate S()";
+
+fn at(source: &str, needle: &str) -> Value {
+    serde_json::from_str(&check_source(source, source.find(needle).unwrap())).unwrap()
+}
+
+fn show(source: &str) -> Value {
+    serde_json::from_str(&check_source(source, source.rfind("close").unwrap())).unwrap()
+}
+
+#[test]
+fn two_exact_direction_goals_close_together_but_have_separate_openings() {
+    let before = at(FILE, "assume P()");
+    let scope = &before["scope"];
+    assert_eq!(scope["goal"], "P() iff Q()");
+    let goals = scope["tree"]["goals"].as_array().unwrap();
+    assert_eq!(goals.len(), 2);
+    assert_eq!(goals[0]["formula"], "P() implies Q()");
+    assert_eq!(goals[1]["formula"], "Q() implies P()");
+    let before_close = at(FILE, "close");
+    let tree = &before_close["scope"]["tree"];
+    assert_eq!(tree["goals"][0]["scope"], 1);
+    assert_eq!(tree["goals"][1]["scope"], 2);
+    assert_eq!(tree["goals"][0]["met"], true);
+    assert_eq!(tree["goals"][1]["met"], true);
+    assert_eq!(before_close["status"], "checked");
+    let broken = FILE.replace("assume Q()\n    P() by backward()", "");
+    assert_eq!(show(&broken)["status"], "open");
+    assert!(
+        show(&broken)["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Q() implies P()")
+    );
+}
+
+#[test]
+fn one_whole_fact_exposes_both_citable_directions_with_original_provenance() {
+    let source = format!(
+        "{ATOMS}
+postulate spec pair {{ P() iff Q() }} postulate spec seed {{ P() }}
+spec trial {{ P() and Q() }} proof trial {{
+   P() iff Q() by pair()
+   P() by seed()
+   Q() by P() implies Q()
+   P() by Q() implies P()
+   close }}"
+    );
+    let reply = show(&source);
+    assert_eq!(reply["status"], "checked", "{reply}");
+    let tree = &reply["scope"]["tree"];
+    let facts = tree["facts"].as_array().unwrap();
+    assert_eq!(facts[1]["reason_kind"], "iff_direction");
+    assert_eq!(facts[1]["direction"], "forward");
+    assert_eq!(facts[2]["direction"], "reverse");
+    assert_eq!(facts[2]["sources"], json!([0]));
+    assert_eq!(facts[4]["sources"], json!([3, 1]));
+    assert_eq!(facts[5]["sources"], json!([4, 2]));
+    assert_eq!(tree["placements"][0]["facts"], json!([0]));
+    assert_eq!(reply["specs"][0]["postulates"], json!(["pair", "seed"]));
+}
+
+#[test]
+fn either_iff_direction_can_be_opened_after_a_whole_fact() {
+    for (head, tail) in [("P()", "Q()"), ("Q()", "P()")] {
+        let source = format!(
+            "{ATOMS}
+postulate spec pair {{ P() iff Q() }}
+spec trial {{ {head} implies {tail} }} proof trial {{
+   P() iff Q() by pair()
+   assume {head}
+   close }}"
+        );
+        let reply = show(&source);
+        assert_eq!(reply["status"], "checked", "{reply}");
+        let tree = &reply["scope"]["tree"];
+        let opened = &tree["facts"][4];
+        assert_eq!(opened["formula"], tail);
+        assert_eq!(opened["reason_kind"], "opened");
+        assert_eq!(opened["support"], json!([3]));
+        assert_eq!(opened["implication"], if head == "P()" { 1 } else { 2 });
+        assert_eq!(opened["assumption"], 3);
+    }
+}
+
+#[test]
+fn replacement_is_scoped_and_reports_its_two_actual_inputs() {
+    let good = show(FILE);
+    let tree = &good["scope"]["tree"];
+    let result = tree["facts"].as_array().unwrap().last().unwrap();
+    assert_eq!(result["formula"], "Q() or R()");
+    assert_eq!(result["reason_kind"], "equivalence");
+    assert_eq!(result["sources"], json!([3, 0]));
+    assert_eq!(result["inputs"][1]["kind"], "equivalence");
+    assert_eq!(
+        good["specs"][1]["postulates"],
+        json!(["backward", "either", "forward"])
+    );
+    let source = format!(
+        "{ATOMS}
+postulate spec relation {{ R() implies (P() iff Q()) }}
+postulate spec seed {{ S() implies P() }}
+spec trial {{ (R() implies Q()) and (S() implies Q()) }} proof trial {{
+   assume R()
+   assume S()
+   P() iff Q() by relation()
+   P() by seed()
+   Q() by P() iff Q()
+   close }}"
+    );
+    let broken = show(&source);
+    assert_eq!(broken["status"], "open", "{broken}");
+    assert!(
+        broken["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("same scope")
+    );
+}
+
+#[test]
+fn an_unopened_contained_equivalence_does_not_license_projection() {
+    for (fact, cite) in [
+        ("R() implies (P() iff Q())", "Q() by P() implies Q()"),
+        ("R() or (P() iff Q())", "Q() by P() iff Q()"),
+        ("P() iff (Q() iff S())", "S() by Q() implies S()"),
+    ] {
+        let source = format!(
+            "{ATOMS}
+postulate spec wrapped {{ {fact} }}
+spec trial {{ Q() }} proof trial {{
+   {fact} by wrapped()
+   {cite}
+   close }}"
+        );
+        let reply = show(&source);
+        assert_eq!(reply["status"], "open", "{reply}");
+        assert!(
+            reply["error"]["message"]
+                .as_str()
+                .unwrap()
+                .starts_with("Still need")
+        );
+    }
+}
+
+#[test]
+fn a_direction_goal_cannot_itself_be_cited_as_a_fact() {
+    let source = format!(
+        "{ATOMS}
+spec trial {{ P() iff Q() }} proof trial {{
+   assume P()
+   Q() by P() implies Q()
+   close }}"
+    );
+    let reply = show(&source);
+    assert_eq!(reply["status"], "open", "{reply}");
+    assert_eq!(
+        reply["error"]["message"],
+        "Still need P() implies Q() before using it"
+    );
+    assert_eq!(reply["scope"]["tree"]["facts"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn an_opening_is_consumed_before_the_derived_iff_can_use_another() {
+    let source = format!(
+        "{ATOMS}
+postulate spec late {{ R() implies (R() iff Q()) }}
+spec trial {{ R() implies Q() }} proof trial {{
+    R() implies (R() iff Q()) by late()
+    assume R()
+    close }}"
+    );
+    let before = show(&source);
+    assert_eq!(before["status"], "open", "{before}");
+    let facts = before["scope"]["tree"]["facts"].as_array().unwrap();
+    assert!(facts.iter().any(|fact| fact["formula"] == "R() iff Q()"));
+    assert!(!facts.iter().any(|fact| fact["formula"] == "Q()"));
+    assert_eq!(
+        show(&source.replace("close", "Q() by R() implies Q()\nclose"))["status"],
+        "checked"
+    );
+}
+
+#[test]
+fn nested_iff_projection_is_constant_per_whole_fact() {
+    let nested = (0..30).fold("Q()".to_owned(), |f, _| format!("P() iff ({f})"));
+    let source = format!(
+        "{ATOMS}
+postulate spec seed {{ {nested} }}
+spec trial {{ {nested} }} proof trial {{ {nested} by seed()\nclose }}"
+    );
+    let report = show(&source);
+    assert_eq!(report["status"], "checked", "{report}");
+    let tree = &report["scope"]["tree"];
+    assert_eq!(tree["goals"].as_array().unwrap().len(), 2);
+    assert_eq!(tree["facts"].as_array().unwrap().len(), 3);
+    assert_eq!(tree["goals"][0]["witnesses"], json!([1]));
+    assert_eq!(tree["goals"][1]["witnesses"], json!([2]));
+}
+
+#[test]
+fn grouped_conjunctions_expose_only_written_replacement_slots() {
+    let source = format!(
+        "{ATOMS}
+        postulate spec eq {{ (P() and Q()) iff S() }}
+        postulate spec seed {{ (P() and Q()) and R() }}
+        spec t {{ S() and R() }} proof t {{
+           (P() and Q()) iff S() by eq()
+           (P() and Q()) and R() by seed()
+           S() and R() by (P() and Q()) iff S()
+           close }}"
+    );
+    assert_eq!(show(&source)["checked"], true);
+    let changed = source.replace("(P() and Q()) and R()", "P() and (Q() and R())");
+    assert_eq!(show(&changed)["status"], "open");
+}
+
+#[test]
+fn a_lifted_equivalence_and_its_input_must_both_be_grounded() {
+    let source = format!(
+        "{ATOMS}
+    postulate spec eq {{ R() implies (P() iff Q()) }}
+    postulate spec seed {{ S() implies P() }}
+    postulate spec r {{ R() }}
+    postulate spec s {{ S() }}
+    spec t {{ Q() }} proof t {{
+        R() implies (P() iff Q()) by eq()
+        S() implies P() by seed()
+        assume R()
+        assume S()
+        R() by r()
+        S() by s()
+        Q() by P() iff Q()
+        close }}"
+    );
+    let doc = show(&source);
+    assert_eq!(doc["checked"], true, "{}", doc["error"]);
+    let row = doc["scope"]["tree"]["facts"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap();
+    assert_eq!(row["scope"], 0);
+    assert_eq!(row["support"], json!([]));
+    assert_eq!(row["sources"].as_array().unwrap().len(), 4);
+    for seed in ["R() by r()", "S() by s()"] {
+        assert_eq!(show(&source.replace(seed, ""))["status"], "open");
+    }
+}

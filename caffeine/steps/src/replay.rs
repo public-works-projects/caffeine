@@ -2,6 +2,7 @@
 //! Schließen, §II.2.21, pp. 185–186. Each goal records its own introduction
 //! edge. Every implication use cites evidence in one scope.
 mod demand;
+mod iff;
 mod placement;
 mod tree;
 use crate::check::{Signature, arity};
@@ -35,6 +36,10 @@ pub(crate) enum Origin<'a> {
         source: usize,
         ordinal: usize,
     },
+    IffDirection {
+        source: usize,
+        reverse: bool,
+    },
     Assume,
     Opened {
         source: usize,
@@ -55,6 +60,11 @@ pub(crate) enum Origin<'a> {
         input: usize,
         equation: usize,
     },
+    Equivalence {
+        via: Vec<usize>,
+        input: usize,
+        equivalence: usize,
+    },
 }
 
 impl Fact<'_> {
@@ -62,13 +72,21 @@ impl Fact<'_> {
         use Origin::*;
         match &self.origin {
             Refl | Assume => vec![],
-            Part { source, .. } => vec![*source],
+            Part { source, .. } | IffDirection { source, .. } => vec![*source],
             Opened { source, assumption } => vec![*source, *assumption],
             Substitution {
                 input,
                 equation,
                 via,
             } => [*input, *equation]
+                .into_iter()
+                .chain(via.iter().copied())
+                .collect(),
+            Equivalence {
+                input,
+                equivalence,
+                via,
+            } => [*input, *equivalence]
                 .into_iter()
                 .chain(via.iter().copied())
                 .collect(),
@@ -253,10 +271,11 @@ impl<'a> Proof<'a> {
                 match &reason {
                     Formula::Atomic(atom) => self.place_replacement(formula, atom, span),
                     Formula::Implies(..) => self.place_application(formula, &reason, None, span),
+                    Formula::Iff(..) => self.place_equivalence(formula, &reason, span),
                     _ => fail(
                         "invalid",
                         span.clone(),
-                        "Cite a rule, an implication, an equation or refl",
+                        "Cite a rule, an implication, an equation, an equivalence or refl",
                     ),
                 }
             }

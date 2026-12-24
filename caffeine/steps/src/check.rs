@@ -82,7 +82,7 @@ impl<'a> Signature<'a> {
                 Formula::And(parts) | Formula::Or(parts) => {
                     return parts.iter().try_for_each(|p| self.formula(p, locals, span));
                 }
-                Formula::Implies(h, tail) => {
+                Formula::Implies(h, tail) | Formula::Iff(h, tail) => {
                     self.formula(h, locals, span)?;
                     formula = tail;
                 }
@@ -204,6 +204,10 @@ impl<'a> Formula<'a> {
             Self::Implies(h, tail) => Self::Implies(
                 Box::new(h.instantiate(args, fuel, span)?),
                 Box::new(tail.instantiate(args, fuel, span)?),
+            ),
+            Self::Iff(left, right) => Self::Iff(
+                Box::new(left.instantiate(args, fuel, span)?),
+                Box::new(right.instantiate(args, fuel, span)?),
             ),
         })
     }

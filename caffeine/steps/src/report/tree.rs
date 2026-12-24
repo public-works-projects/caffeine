@@ -143,7 +143,9 @@ impl Facts {
         for (id, fact) in proof.facts[..prefix.facts].iter().enumerate() {
             let opened = match &fact.origin {
                 Origin::Opened { .. } => true,
-                Origin::Part { source, .. } => automatic[*source],
+                Origin::Part { source, .. } | Origin::IffDirection { source, .. } => {
+                    automatic[*source]
+                }
                 _ => false,
             };
             automatic.push(opened);
@@ -156,7 +158,10 @@ impl Facts {
                 };
                 table.push(row.clone());
             }
-            if !matches!(fact.origin, Origin::Opened { .. } | Origin::Part { .. }) {
+            if !matches!(
+                fact.origin,
+                Origin::Opened { .. } | Origin::Part { .. } | Origin::IffDirection { .. }
+            ) {
                 rows.place(&fact.span, id);
             }
             if let Origin::Opened { source, assumption } = fact.origin {

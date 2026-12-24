@@ -15,7 +15,7 @@ pub(crate) fn requirements<'a, 'b>(
 ) -> Result<Vec<&'b Formula<'a>>> {
     let mut rest = instance;
     let mut required = Vec::new();
-    while rest != written && !rest.parts().contains(written) {
+    while rest != written && !rest.parts().contains(&written) {
         let Formula::Implies(h, tail) = rest else {
             let message = if written.atom().is_some() {
                 format!("{reason} concludes {rest}, not {written}")
@@ -27,7 +27,7 @@ pub(crate) fn requirements<'a, 'b>(
             return fail("invalid", span.clone(), message);
         };
         if let Some(count) = residual(h, tail, written) {
-            required.extend(&h.parts()[..count]);
+            required.extend(h.parts().into_iter().take(count));
             break;
         }
         required.extend(h.parts());
@@ -42,6 +42,6 @@ pub(crate) fn residual(head: &Formula, tail: &Formula, written: &Formula) -> Opt
         return None;
     };
     let offset = head.parts().len().checked_sub(remain.parts().len())?;
-    (offset > 0 && tail == end.as_ref() && &head.parts()[offset..] == remain.parts())
+    (offset > 0 && tail == end.as_ref() && head.parts()[offset..] == remain.parts())
         .then_some(offset)
 }

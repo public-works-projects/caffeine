@@ -221,3 +221,30 @@ fn only_earlier_admissions_are_available_and_cyclic_requests_stall() {
       spec trial(t:T) { A(t) } proof trial { close }";
     assert!(run(cycle, &[FIRST, "requested (r1 v0)"])["proposal"].is_null());
 }
+
+#[test]
+fn grouped_conjunctions_keep_projections_and_whole_citations() {
+    let decl = "predicate P() predicate Q() predicate R() predicate S() predicate T()";
+    for (rules, goal, expected) in [
+        (
+            "postulate spec seed { (P() and Q()) and R() } postulate spec finish { P() implies T() }",
+            "T()",
+            "T() by finish()",
+        ),
+        (
+            "postulate spec seed { ((P() and Q()) and R()) or S() }",
+            "(P() and (Q() and R())) or S()",
+            "(P() and Q()) and R() or S() by seed()",
+        ),
+    ] {
+        let source = format!("{decl} {rules} spec t {{ {goal} }} proof t {{ close }}");
+        let reply = run(&source, &[]);
+        assert!(
+            reply["proposal"]
+                .as_str()
+                .unwrap_or_default()
+                .contains(expected),
+            "{reply}"
+        );
+    }
+}

@@ -119,6 +119,14 @@ impl<'a> Names<'a> {
                     self.formula(tail, vars)
                 )
             }
+            // R-STEPS-17. [SMTLIBCore27] equality on Bool.
+            Formula::Iff(left, right) => {
+                format!(
+                    "(= {} {})",
+                    self.formula(left, vars),
+                    self.formula(right, vars)
+                )
+            }
         }
     }
 

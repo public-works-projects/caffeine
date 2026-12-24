@@ -65,7 +65,7 @@ fn application(
         let count = structural::partial(h, tail, goal);
         for part in &h.parts()[..count.unwrap_or(h.parts().len())] {
             pool.require(part)?;
-            premises.push(part.to_string());
+            premises.push(structural::key(part));
         }
         if count.is_some() {
             instance = goal;
@@ -74,17 +74,19 @@ fn application(
         instance = tail;
     }
     pool.output(instance, goal)?;
-    let formula = instance.to_string();
+    let formula = structural::key(instance);
     let reason = format!("by {reason}");
     // Count both stored strings and the full line, even for an implication suffix.
     pool.reserve(
-        2 * (formula.len() + reason.len())
+        formula.len()
+            + instance.to_string().len()
+            + 2 * reason.len()
             + 1
             + observed.to_string().len()
             + premises.iter().map(String::len).sum::<usize>(),
     )?;
     Ok(Line {
-        text: format!("{formula} {reason}"),
+        text: format!("{instance} {reason}"),
         reason: Some(reason),
         observed,
         kind,
@@ -198,9 +200,9 @@ pub(super) fn plan<'a>(
     trace: &Trace,
 ) -> Result<Vec<Line>> {
     let mut pool = Pool::default();
-    let mut known: BTreeSet<_> = task.facts.iter().map(ToString::to_string).collect();
+    let mut known: BTreeSet<_> = task.facts.iter().map(structural::key).collect();
     for part in task.opening.into_iter().flat_map(Formula::parts) {
-        known.insert(part.to_string());
+        known.insert(structural::key(part));
     }
     for atom in task
         .facts
@@ -211,7 +213,7 @@ pub(super) fn plan<'a>(
         pool.record(atom)?;
     }
     pool.require(task.goal)?;
-    let goal = task.goal.to_string();
+    let goal = structural::key(task.goal);
     let (mut available, skipped, limited) = candidates(&mut pool, task, names, events, trace)?;
     available.append(&mut pool.structural);
     Proof::new(known, trace)

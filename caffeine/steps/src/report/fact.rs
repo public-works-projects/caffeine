@@ -13,6 +13,13 @@ impl Program<'_> {
                     "reason_kind":"conjunct","reason":format!("part {}",ordinal+1),
                     "part":ordinal,"inputs":[input("conjunction",&parent.span)]});
             }
+            Origin::IffDirection { source, reverse } => {
+                let parent = &proof.facts[*source];
+                let direction = if *reverse { "reverse" } else { "forward" };
+                return json!({"formula":fact.formula.to_string(), "span":range(&fact.span),
+                    "reason_kind":"iff_direction","reason":direction,"direction":direction,
+                    "inputs":[input("equivalence",&parent.span)]});
+            }
             Origin::Assume => ("assume", "assume".to_owned(), vec![]),
             Origin::Opened { source, assumption } => {
                 let cited = &proof.facts[*source];
@@ -61,6 +68,18 @@ impl Program<'_> {
                 vec![
                     input("premise", &proof.facts[*premise].span),
                     input("equality", &proof.facts[*equation].span),
+                ],
+            ),
+            Origin::Equivalence {
+                input: premise,
+                equivalence,
+                ..
+            } => (
+                "equivalence",
+                proof.facts[*equivalence].formula.to_string(),
+                vec![
+                    input("premise", &proof.facts[*premise].span),
+                    input("equivalence", &proof.facts[*equivalence].span),
                 ],
             ),
         };

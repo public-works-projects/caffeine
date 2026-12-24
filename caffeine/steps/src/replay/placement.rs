@@ -7,7 +7,7 @@ use crate::structural::requirements;
 type Evidence = Vec<Option<Vec<usize>>>;
 
 impl<'a> Proof<'a> {
-    fn highest(&self, eligible: &[bool]) -> Vec<usize> {
+    pub(super) fn highest(&self, eligible: &[bool]) -> Vec<usize> {
         self.scopes
             .iter()
             .enumerate()

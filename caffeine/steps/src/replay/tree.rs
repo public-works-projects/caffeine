@@ -1,16 +1,27 @@
 //! R-STEPS-10/16. Implication introduction is replayed per original goal.
 //! The new hypothesis never licenses a fact at a sibling or ancestor.
+use super::iff::direction;
 use super::*;
 
 impl<'a> Proof<'a> {
     pub(super) fn add_goals(&mut self, scope: usize, formula: &Formula<'a>) {
         for part in formula.parts() {
-            self.goals.push(Goal {
-                scope,
-                formula: part.clone(),
-                opened: None,
-            });
+            if let Formula::Iff(left, right) = part {
+                for reverse in [false, true] {
+                    self.goal(scope, direction(left, right, reverse));
+                }
+            } else {
+                self.goal(scope, part.clone());
+            }
         }
+    }
+
+    fn goal(&mut self, scope: usize, formula: Formula<'a>) {
+        self.goals.push(Goal {
+            scope,
+            formula,
+            opened: None,
+        });
     }
 
     // A checked occurrence licenses an opening at its own location.
@@ -72,13 +83,30 @@ impl<'a> Proof<'a> {
             });
             self.record(child, head.clone(), Origin::Assume, span)?;
             for id in goals {
-                self.goals[id].opened = Some(child);
-                let Formula::Implies(_, tail) = &self.goals[id].formula else {
-                    unreachable!()
-                };
-                self.add_goals(child, &tail.clone());
+                self.open_goal(id, child, span)?;
             }
         }
+        Ok(())
+    }
+
+    fn open_goal(&mut self, id: usize, child: usize, span: &Span) -> Result<()> {
+        let Formula::Implies(_, tail) = &self.goals[id].formula else {
+            unreachable!()
+        };
+        // At most two retained copies of any currently exposed part.
+        if tail
+            .parts()
+            .iter()
+            .any(|part| matches!(part, Formula::Iff(..)))
+        {
+            let cost = 2 * (1 + tail.to_string().len());
+            self.charge(cost, span)?;
+        }
+        self.goals[id].opened = Some(child);
+        let Formula::Implies(_, tail) = &self.goals[id].formula else {
+            unreachable!()
+        };
+        self.add_goals(child, &tail.clone());
         Ok(())
     }
 
@@ -159,7 +187,9 @@ impl<'a> Proof<'a> {
                 support.insert(self.facts.len());
             }
             Origin::Opened { assumption, .. } => fact.cursor = self.facts[assumption].scope,
-            Origin::Part { source, .. } => fact.cursor = self.facts[source].cursor,
+            Origin::Part { source, .. } | Origin::IffDirection { source, .. } => {
+                fact.cursor = self.facts[source].cursor
+            }
             _ => {}
         }
         fact.support = support.into_iter().collect();
@@ -177,11 +207,15 @@ impl<'a> Proof<'a> {
         };
         while id < self.facts.len() {
             self.charge(1, span)?;
-            if id >= before
-                && let Formula::And(parts) = &self.facts[id].formula
-            {
+            if id >= before && matches!(self.facts[id].formula, Formula::And(_)) {
                 let scope = self.facts[id].scope;
-                for (ordinal, formula) in parts.clone().into_iter().enumerate() {
+                let parts: Vec<_> = self.facts[id]
+                    .formula
+                    .parts()
+                    .into_iter()
+                    .cloned()
+                    .collect();
+                for (ordinal, formula) in parts.into_iter().enumerate() {
                     self.record(
                         scope,
                         formula,
@@ -192,6 +226,9 @@ impl<'a> Proof<'a> {
                         span,
                     )?;
                 }
+            }
+            if id >= before && matches!(self.facts[id].formula, Formula::Iff(..)) {
+                self.project_iff(id, span)?;
             }
             if matches!(self.facts[id].formula, Formula::Implies(..)) {
                 let start = if id < before { prior_scopes } else { 1 };

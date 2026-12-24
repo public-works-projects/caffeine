@@ -46,28 +46,55 @@ impl Display for Atom<'_> {
     }
 }
 
-#[derive(Clone, Eq, PartialEq)]
+#[derive(Clone, Eq)]
 pub enum Formula<'a> {
     Atomic(Atom<'a>),
     And(Vec<Self>),
     Or(Vec<Self>),
     Implies(Box<Self>, Box<Self>),
+    Iff(Box<Self>, Box<Self>),
+}
+
+// Conjunction support ignores parenthesization while replacement walks
+// actual grouped subtrees. No other connective is flattened.
+impl PartialEq for Formula<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Atomic(a), Self::Atomic(b)) => a == b,
+            (Self::And(_), Self::And(_)) => self.parts() == other.parts(),
+            (Self::Or(a), Self::Or(b)) => a == b,
+            (Self::Iff(a, b), Self::Iff(c, d)) | (Self::Implies(a, b), Self::Implies(c, d)) => {
+                a == c && b == d
+            }
+            _ => false,
+        }
+    }
 }
 
 impl<'a> Formula<'a> {
     // R-STEPS-06. [Gentzen1935I] Untersuchungen über das logische
     // Schließen I, §II.2.21. Flatten conjunction only at the current
     // boundary. In particular, never expose an implication's conclusion.
-    pub fn parts(&self) -> &[Self] {
-        match self {
-            Self::And(parts) => parts,
-            _ => std::slice::from_ref(self),
+    pub fn parts(&self) -> Vec<&Self> {
+        let mut parts = vec![];
+        self.collect_parts(&mut parts);
+        parts
+    }
+
+    fn collect_parts<'b>(&'b self, out: &mut Vec<&'b Self>) {
+        if let Self::And(parts) = self {
+            for part in parts {
+                part.collect_parts(out);
+            }
+        } else {
+            out.push(self);
         }
     }
 
     pub(crate) fn condition(&self) -> bool {
         match self {
             Self::And(v) | Self::Or(v) => v.iter().all(Self::condition),
+            Self::Iff(left, right) => left.condition() && right.condition(),
             Self::Atomic(_) => true,
             Self::Implies(..) => false,
         }
@@ -76,7 +103,14 @@ impl<'a> Formula<'a> {
     pub fn atom(&self) -> Option<&Atom<'a>> {
         match self {
             Self::Atomic(atom) => Some(atom),
-            Self::Or(_) | Self::And(_) | Self::Implies(..) => None,
+            Self::Or(_) | Self::And(_) | Self::Implies(..) | Self::Iff(..) => None,
+        }
+    }
+
+    fn relation_operand(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Implies(..) | Self::Iff(..) => write!(out, "({self})"),
+            _ => write!(out, "{self}"),
         }
     }
 }
@@ -95,16 +129,29 @@ impl Display for Formula<'_> {
                     if i > 0 {
                         out.write_str(sep)?;
                     }
-                    if matches!(part, Self::Implies(..) | Self::Or(_)) {
+                    if matches!(part, Self::Or(_))
+                        || matches!((self, part), (Self::And(_), Self::And(_)))
+                    {
                         write!(out, "({part})")?;
                     } else {
-                        write!(out, "{part}")?;
+                        part.relation_operand(out)?;
                     }
                 }
                 Ok(())
             }
-            Self::Implies(h, tail) if tail.atom().is_some() => write!(out, "{h} implies {tail}"),
-            Self::Implies(h, tail) => write!(out, "{h} implies ({tail})"),
+            Self::Implies(h, tail) => {
+                h.relation_operand(out)?;
+                if tail.atom().is_some() {
+                    write!(out, " implies {tail}")
+                } else {
+                    write!(out, " implies ({tail})")
+                }
+            }
+            Self::Iff(left, right) => {
+                left.relation_operand(out)?;
+                out.write_str(" iff ")?;
+                right.relation_operand(out)
+            }
         }
     }
 }
@@ -123,8 +170,8 @@ impl<'a> Spec<'a> {
     // Only the outermost condition is opened by assume in this trial.
     pub fn goal(&self) -> &Formula<'a> {
         match &self.statement {
-            Formula::Atomic(_) | Formula::And(_) | Formula::Or(_) => &self.statement,
             Formula::Implies(_, tail) => tail,
+            _ => &self.statement,
         }
     }
 }

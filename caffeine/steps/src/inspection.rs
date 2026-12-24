@@ -93,6 +93,7 @@ fn extract(mut program: Program<'_>, insert: usize, needs_close: bool) -> Option
         .facts
         .into_iter()
         .filter(|f| !matches!(f.formula, Formula::And(_)))
+        .filter(|f| !matches!(f.origin, Origin::IffDirection { .. }))
         .map(|fact| {
             let origin = FactOrigin {
                 span: fact.span.clone(),
