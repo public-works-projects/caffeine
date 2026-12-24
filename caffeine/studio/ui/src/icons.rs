@@ -29,6 +29,8 @@ const SIDE: u32 = 16;
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
     Premise,
+    /// What a Steps proof supposes with `assume`.
+    Supposition,
     Induction,
     Use,
     Arithmetic,
@@ -102,6 +104,7 @@ impl Kind {
     fn file(self) -> &'static [u8] {
         match self {
             Self::Premise => file!("sharpdevelop", "Icons.16x16.Parameter"),
+            Self::Supposition => file!("fugue", "flag-purple"),
             Self::Induction => file!("fugue", "arrow-repeat"),
             Self::Use => file!("sharpdevelop", "Icons.16x16.Reference"),
             Self::Arithmetic => file!("fugue", "edit-mathematics"),
@@ -128,6 +131,7 @@ impl Kind {
     fn name(self) -> &'static str {
         match self {
             Self::Premise => "premise",
+            Self::Supposition => "supposition",
             Self::Induction => "induction hypothesis",
             Self::Use => "use of a spec",
             Self::Arithmetic => "arithmetic fact",

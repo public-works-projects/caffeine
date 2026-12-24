@@ -31,7 +31,7 @@ impl FactsEditor {
         let drawn = rows.iter().enumerate().map(|(at, row)| {
             let (depth, formula, span, kind, named) = match *row {
                 Row::Supposition(depth, formula, span) => {
-                    (depth, formula, span, Kind::Premise, "supposed")
+                    (depth, formula, span, Kind::Supposition, "supposition")
                 }
                 Row::Fact(depth, formula, span) => {
                     (depth, formula, Some(span), Kind::Checked, "fact")

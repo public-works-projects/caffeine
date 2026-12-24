@@ -147,7 +147,7 @@ impl FactsEditor {
         // Whatever was not assumed was got from earlier lines by a
         // step the checker accepted, of a kind it names and may add to.
         let icon = match (fact.assumed(), whole) {
-            (true, _) => icons::named("kind", Kind::Premise, "assumed".to_owned()),
+            (true, _) => icons::named("kind", Kind::Supposition, "assumed".to_owned()),
             (false, Some(whole)) => icons::named("kind", Kind::Use, fact.part_of(whole)),
             (false, None) => icons::named("kind", Kind::Use, fact.how()),
         };
