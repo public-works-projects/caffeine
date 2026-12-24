@@ -1,7 +1,8 @@
-//! R-STEPS-01. [Gentzen1935I] Gentzen, Untersuchungen über das logische
-//! Schließen, §II.2.21, pp. 185–186. Implication introduction discharges
-//! the one local assumption. Elimination cites an admitted instance and
-//! an earlier occurrence. No branch search or implicit applications.
+//! R-STEPS-10/16. [Gentzen1935I] Gentzen, Untersuchungen über das logische
+//! Schließen, §II.2.21, pp. 185–186. Each goal records its own introduction
+//! edge. Every implication use cites evidence in one scope.
+mod placement;
+mod tree;
 use crate::check::{Signature, arity};
 use crate::syntax::{Atom, Formula, Line, Spec, Term};
 use crate::{Result, Span, fail};
@@ -18,10 +19,13 @@ pub(crate) struct Fact<'a> {
     pub formula: Formula<'a>,
     pub span: Span,
     pub origin: Origin<'a>,
+    pub scope: usize,
+    pub support: Vec<usize>,
+    cursor: usize,
 }
 
 pub(crate) struct Premise<'a> {
-    pub needed: Formula<'a>,
+    pub needed: std::rc::Rc<Formula<'a>>,
     pub witnesses: Vec<usize>,
 }
 
@@ -31,6 +35,10 @@ pub(crate) enum Origin<'a> {
         ordinal: usize,
     },
     Assume,
+    Opened {
+        source: usize,
+        assumption: usize,
+    },
     Refl,
     Application {
         reason: Term<'a>,
@@ -46,31 +54,84 @@ pub(crate) enum Origin<'a> {
     },
 }
 
+impl Fact<'_> {
+    pub(crate) fn sources(&self) -> Vec<usize> {
+        use Origin::*;
+        match &self.origin {
+            Refl | Assume => vec![],
+            Part { source, .. } => vec![*source],
+            Opened { source, assumption } => vec![*source, *assumption],
+            Substitution { input, equation } => vec![*input, *equation],
+            Application { premises, .. } | Implication { premises, .. } => {
+                let mut ids: Vec<_> = premises
+                    .iter()
+                    .flat_map(|p| p.witnesses.iter().copied())
+                    .collect();
+                if let Implication { source, .. } = self.origin {
+                    ids.push(source)
+                }
+                ids
+            }
+        }
+    }
+}
+
+pub(crate) struct Scope {
+    pub parent: Option<usize>,
+    pub assumption: Option<usize>,
+    pub span: Span,
+}
+
+pub(crate) struct Goal<'a> {
+    pub scope: usize,
+    pub formula: Formula<'a>,
+    pub opened: Option<usize>,
+}
+
 pub(crate) struct Proof<'a> {
     pub name: &'a str,
     pub span: Span,
     pub facts: Vec<Fact<'a>>,
     pub close: Option<Span>,
     pub dependencies: BTreeSet<&'a str>,
+    pub scopes: Vec<Scope>,
+    pub goals: Vec<Goal<'a>>,
+    pub(super) work: usize,
 }
 
 impl<'a> Proof<'a> {
-    pub fn new(name: &'a str, span: Span) -> Self {
-        Self {
+    pub fn new(name: &'a str, span: Span, statement: &Formula<'a>) -> Self {
+        let mut proof = Self {
             name,
-            span,
-            facts: Vec::new(),
+            span: span.clone(),
+            facts: vec![],
             close: None,
             dependencies: BTreeSet::new(),
+            scopes: vec![Scope {
+                parent: None,
+                assumption: None,
+                span: span.start..span.start,
+            }],
+            goals: vec![],
+            work: 1_048_576,
+        };
+        proof.add_goals(0, statement);
+        proof
+    }
+
+    fn charge(&mut self, units: usize, span: &Span) -> Result<()> {
+        if units > self.work {
+            return fail(
+                "unsupported",
+                span.clone(),
+                "Steps proof tree work limit exceeded",
+            );
         }
+        self.work -= units;
+        Ok(())
     }
 
-    fn find_atom(&self, atom: &Atom) -> Option<usize> {
-        self.facts
-            .iter()
-            .position(|fact| fact.formula.atom() == Some(atom))
-    }
-
+    // One atomic source transition, including all placements and projections.
     pub fn step(
         &mut self,
         book: &Book<'a>,
@@ -78,52 +139,71 @@ impl<'a> Proof<'a> {
         span: Span,
         fuel: &mut usize,
     ) -> Result<()> {
-        let spec = &book.specs[self.name];
-        if let Formula::Implies(h, _) = &spec.statement
-            && self.facts.is_empty()
-        {
-            if let Line::Assume(atom) = line {
-                book.signature.formula(&atom, &spec.params, &span)?;
-                if atom == **h {
-                    self.facts.push(Fact {
-                        formula: atom,
-                        span,
-                        origin: Origin::Assume,
-                    });
-                    return Ok(());
-                }
-                return fail(
-                    "invalid",
-                    span,
-                    format!("Expected `assume {h}`, found `assume {atom}`"),
-                );
-            }
-            return fail(
-                "open",
-                span,
-                format!("Open the implication with `assume {h}`"),
-            );
-        }
-        match line {
-            Line::Assume(_) if matches!(spec.goal(), Formula::Implies(..)) => fail(
-                "unsupported",
-                span,
-                "Steps supports only one assume per proof",
-            ),
-            Line::Assume(_) => fail("invalid", span, "There is no implication to open here"),
-            Line::By(formula, reason) => self.derive(book, formula, reason, span, fuel),
-            Line::Close => {
-                if let Some(missing) = spec
-                    .goal()
-                    .parts()
-                    .iter()
-                    .find(|p| self.support(p).is_none())
+        let before = self.facts.len();
+        let scopes = self.scopes.len();
+        let goals = self.goals.len();
+        let deps = self.dependencies.clone();
+        let result = self
+            .transition(book, line, &span, fuel)
+            .and_then(|_| self.expand(before, scopes, &span))
+            .and_then(|_| {
+                // Bound every possible cursor projection, including open proofs.
+                let cost = book.specs[self.name]
+                    .statement_span
+                    .len()
+                    .saturating_mul(self.facts.len());
+                if cost > 1_048_576
+                    || self.facts.len() + self.goals.len() + self.scopes.len() > 65_536
                 {
-                    return fail("open", span, format!("Still need {missing} before close"));
+                    return fail(
+                        "unsupported",
+                        span.clone(),
+                        "Steps proof tree display limit exceeded",
+                    );
                 }
-                self.close = Some(span);
                 Ok(())
+            });
+        if result.is_err() {
+            self.dependencies = deps;
+            self.facts.truncate(before);
+            self.scopes.truncate(scopes);
+            self.goals.truncate(goals);
+            for g in &mut self.goals {
+                if g.opened.is_some_and(|s| s >= scopes) {
+                    g.opened = None
+                }
             }
+        }
+        result
+    }
+
+    fn transition(
+        &mut self,
+        book: &Book<'a>,
+        line: Line<'a>,
+        span: &Span,
+        fuel: &mut usize,
+    ) -> Result<()> {
+        let spec = &book.specs[self.name];
+        match line {
+            Line::Assume(head) => {
+                book.signature.formula(&head, &spec.params, span)?;
+                self.open(head, span)
+            }
+            Line::By(formula, reason) => {
+                book.signature.formula(&formula, &spec.params, span)?;
+                let result = self.derive(book, formula, reason, span, fuel);
+                result.map_err(|mut error| {
+                    if error.status == "open"
+                        && self.facts.is_empty()
+                        && let Formula::Implies(h, _) = &spec.statement
+                    {
+                        error.message += &format!("; try `assume {h}`");
+                    }
+                    error
+                })
+            }
+            Line::Close => self.finish(span),
         }
     }
 
@@ -132,119 +212,58 @@ impl<'a> Proof<'a> {
         book: &Book<'a>,
         formula: Formula<'a>,
         reason: Formula<'a>,
-        span: Span,
+        span: &Span,
         fuel: &mut usize,
     ) -> Result<()> {
-        let locals = &book.specs[self.name].params;
-        book.signature.formula(&formula, locals, &span)?;
-        let Formula::Atomic(reason) = reason else {
-            book.signature.formula(&reason, locals, &span)?;
-            if !matches!(reason, Formula::Implies(..)) {
-                return fail(
-                    "invalid",
-                    span,
-                    "Cite a rule, an implication, an equation or refl",
-                );
-            }
-            return self.eliminate(formula, &reason, span);
-        };
         match reason {
-            // R-STEPS-03. [PopescuRosu2015] Term-Generic Logic, §2.4.
-            // Identity relates the value of each sorted term to itself.
-            Atom::Predicate(Term {
+            Formula::Atomic(Atom::Predicate(Term {
                 name: "refl",
                 args: None,
-            }) => {
-                if !matches!(formula.atom(), Some(Atom::Equal(s, t)) if s == t) {
+            })) => {
+                if !matches!(formula.atom(), Some(Atom::Equal(s,t)) if s == t) {
                     return fail(
                         "invalid",
-                        span,
+                        span.clone(),
                         format!(
                             "refl requires the same term on both sides of `=`, found {formula}"
                         ),
                     );
                 }
-                self.facts.push(Fact {
-                    formula,
-                    span,
-                    origin: Origin::Refl,
-                });
+                self.record(0, formula, Origin::Refl, span)
+            }
+            Formula::Atomic(Atom::Predicate(rule)) => {
+                let instance = self.specialize(book, &rule, span, fuel)?;
+                self.place_application(formula, &instance, Some(rule), span)?;
                 Ok(())
             }
-            Atom::Predicate(rule) => self.apply(book, formula, rule, span, fuel),
-            Atom::Equal(..) => {
-                book.signature.atom(&reason, locals, &span)?;
-                self.replace(formula, &reason, span)
+            reason => {
+                book.signature
+                    .formula(&reason, &book.specs[self.name].params, span)?;
+                match &reason {
+                    Formula::Atomic(atom) => self.place_replacement(formula, atom, span),
+                    Formula::Implies(..) => self.place_application(formula, &reason, None, span),
+                    _ => fail(
+                        "invalid",
+                        span.clone(),
+                        "Cite a rule, an implication, an equation or refl",
+                    ),
+                }
             }
         }
     }
 
-    // R-STEPS-05. [Gentzen1935I] §II.2.21, FB. The local implication
-    // supplies the instance directly. Require at least one elimination.
-    fn eliminate(&mut self, formula: Formula<'a>, reason: &Formula<'a>, span: Span) -> Result<()> {
-        let Some(source) = self.facts.iter().position(|fact| fact.formula == *reason) else {
-            return fail("open", span, format!("Still need {reason} before using it"));
-        };
-        if formula == *reason {
-            return fail(
-                "invalid",
-                span,
-                "Remove at least one condition from the cited implication",
-            );
-        }
-        let premises = self.inputs(reason, &formula, reason, &span)?;
-        self.facts.push(Fact {
-            formula,
-            span,
-            origin: Origin::Implication { source, premises },
-        });
-        Ok(())
-    }
-
-    fn replace(&mut self, formula: Formula<'a>, reason: &Atom, span: Span) -> Result<()> {
-        let Some(atom) = formula.atom() else {
-            return fail(
-                "unsupported",
-                span,
-                "Steps substitutes equals only in atoms",
-            );
-        };
-        let Some(equation) = self.find_atom(reason) else {
-            return fail("open", span, format!("Still need {reason} before using it"));
-        };
-        let input = self.facts.iter().position(|fact| {
-            fact.formula.atom().is_some_and(|prior| {
-                prior != reason && crate::replace::matches(prior, atom, reason)
-            })
-        });
-        let Some(input) = input else {
-            return fail(
-                "open",
-                span,
-                format!("No earlier fact gives {atom} by substitution with {reason}"),
-            );
-        };
-        self.facts.push(Fact {
-            formula,
-            span,
-            origin: Origin::Substitution { input, equation },
-        });
-        Ok(())
-    }
-
-    fn apply(
+    fn specialize(
         &mut self,
         book: &Book<'a>,
-        formula: Formula<'a>,
-        reason: Term<'a>,
-        span: Span,
+        reason: &Term<'a>,
+        span: &Span,
         fuel: &mut usize,
-    ) -> Result<()> {
+    ) -> Result<Formula<'a>> {
         let locals = &book.specs[self.name].params;
         let Some(deps) = book.admitted.get(reason.name) else {
             return fail(
                 "invalid",
-                span,
+                span.clone(),
                 format!(
                     "No earlier postulate or completed proof named `{}`",
                     reason.name
@@ -253,22 +272,20 @@ impl<'a> Proof<'a> {
         };
         let rule = &book.specs[reason.name];
         let Some(args) = &reason.args else {
-            return fail("invalid", span, "Write the rule arguments in parentheses");
+            return fail(
+                "invalid",
+                span.clone(),
+                "Write the rule arguments in parentheses",
+            );
         };
-        arity(&reason, args.len(), rule.params.len(), &span)?;
+        arity(reason, args.len(), rule.params.len(), span)?;
         let mut substitution = BTreeMap::new();
         for (param, arg) in rule.params.iter().zip(args) {
-            book.signature.check(arg, locals, Some(param.sort), &span)?;
+            book.signature.check(arg, locals, Some(param.sort), span)?;
             substitution.insert(param.name, arg);
         }
-        let instance = rule.statement.instantiate(&substitution, fuel, &span)?;
-        let premises = self.inputs(&instance, &formula, &reason, &span)?;
+        let instance = rule.statement.instantiate(&substitution, fuel, span)?;
         self.dependencies.extend(deps);
-        self.facts.push(Fact {
-            formula,
-            span,
-            origin: Origin::Application { reason, premises },
-        });
-        Ok(())
+        Ok(instance)
     }
 }

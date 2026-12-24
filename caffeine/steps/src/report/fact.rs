@@ -1,0 +1,98 @@
+use super::range;
+use crate::Span;
+use crate::program::Program;
+use crate::replay::{Fact, Origin, Premise, Proof};
+use serde_json::{Value, json};
+
+impl Program<'_> {
+    pub(super) fn fact(&self, proof: &Proof, fact: &Fact) -> Value {
+        let (kind, reason, inputs) = match &fact.origin {
+            Origin::Part { ordinal, source } => {
+                let parent = &proof.facts[*source];
+                return json!({"formula":fact.formula.to_string(), "span":range(&fact.span),
+                    "reason_kind":"conjunct","reason":format!("part {}",ordinal+1),
+                    "part":ordinal,"inputs":[input("conjunction",&parent.span)]});
+            }
+            Origin::Assume => ("assume", "assume".to_owned(), vec![]),
+            Origin::Opened { source, assumption } => {
+                let cited = &proof.facts[*source];
+                let premise = &proof.facts[*assumption];
+                (
+                    "opened",
+                    "opened".to_owned(),
+                    vec![
+                        input("implication", &cited.span),
+                        input("assumption", &premise.span),
+                    ],
+                )
+            }
+            Origin::Refl => ("reflexivity", "refl".to_owned(), vec![]),
+            Origin::Application { reason, premises } => {
+                let rule = &self.book.specs[reason.name];
+                return application(
+                    proof,
+                    fact,
+                    premises,
+                    "application",
+                    reason.to_string(),
+                    input("rule", &rule.span),
+                );
+            }
+            Origin::Implication { source, premises } => {
+                let cited = &proof.facts[*source];
+                return application(
+                    proof,
+                    fact,
+                    premises,
+                    "implication",
+                    cited.formula.to_string(),
+                    input("implication", &cited.span),
+                );
+            }
+            Origin::Substitution {
+                input: premise,
+                equation,
+            } => (
+                "substitution",
+                proof.facts[*equation].formula.to_string(),
+                vec![
+                    input("premise", &proof.facts[*premise].span),
+                    input("equality", &proof.facts[*equation].span),
+                ],
+            ),
+        };
+        json!({"formula":fact.formula.to_string(), "span":range(&fact.span),
+            "reason_kind":kind,"reason":reason, "inputs":inputs,"witnesses":[]})
+    }
+}
+
+fn input(kind: &str, span: &Span) -> Value {
+    json!({"kind":kind, "start":span.start, "end":span.end})
+}
+
+fn application(
+    proof: &Proof,
+    fact: &Fact,
+    premises: &[Premise],
+    kind: &str,
+    reason: String,
+    citation: Value,
+) -> Value {
+    let mut inputs = Vec::new();
+    let mut needed = Vec::new();
+    let mut witnesses = Vec::new();
+    for premise in premises {
+        // One alternative of a disjunction may take several facts together.
+        // Null continues the same condition without repeating its entire text.
+        let mut condition = Some(premise.needed.to_string());
+        for &index in &premise.witnesses {
+            let witness = &proof.facts[index];
+            inputs.push(input("premise", &witness.span));
+            needed.push(condition.take());
+            witnesses.push(witness.formula.to_string());
+        }
+    }
+    inputs.push(citation);
+    json!({"formula":fact.formula.to_string(), "span":range(&fact.span),
+        "reason_kind":kind,"reason":reason,"inputs":inputs,"witnesses":witnesses,"needed":needed})
+}

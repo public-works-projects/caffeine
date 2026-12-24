@@ -227,13 +227,13 @@ fn refuses_implicit_distribution_and_untyped_children() {
 }
 
 #[test]
-fn no_outer_assume_on_a_mixed_goal() {
+fn opening_one_goal_preserves_the_root_sibling() {
     let source = format!(
         "{BASE} spec trial {{ (P() implies Q()) and R() }} proof trial {{ assume P()
         close }}"
     );
     assert_eq!(
         check(&source)["error"]["message"],
-        "There is no implication to open here"
+        "Still need R() before close"
     );
 }

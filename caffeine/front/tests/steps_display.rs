@@ -159,6 +159,14 @@ fn reason_is_independent_of_observation_and_absent_on_framing() {
         "trial { assume P(x)\nP(x) implies Q(x) by rule(x)\nclose }",
     );
     let reply = suggest(&local, &[]);
+    assert_eq!(reply["checked"], true);
+    assert_eq!(reply["lines"], json!([]));
+    // An ordinary fact P is not an explicit opening.
+    let local = local.replace(
+        "spec trial(x:T) { P(x) implies Q(x) } proof trial { assume P(x)",
+        "postulate spec p(x:T) { P(x) } spec trial(x:T) { Q(x) } proof trial { P(x) by p(x)",
+    );
+    let reply = suggest(&local, &[]);
     assert_eq!(reply["lines"][0]["reason"], "by P(x) implies Q(x)");
     assert!(reply["lines"][0]["observed"].is_null());
 }

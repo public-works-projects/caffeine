@@ -1,0 +1,14 @@
+sort A
+predicate P(A)
+predicate Q(A)
+predicate R(A)
+
+postulate spec finish(x: A) { (P(x) or Q(x)) implies R(x) }
+
+spec branches(a: A) { (P(a) implies R(a)) and (Q(a) implies R(a)) }
+proof branches {
+    assume P(a)
+    assume Q(a)
+    R(a) by finish(a)
+    close
+}

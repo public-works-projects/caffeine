@@ -1,0 +1,45 @@
+#![forbid(unsafe_code)]
+use caffeine_steps::check_source;
+use serde_json::Value;
+
+#[test]
+fn a_late_chain_uses_each_opening_once_without_enumerating_subsequences() {
+    let goal = (0..20).fold("R()".to_owned(), |g, _| format!("P() implies ({g})"));
+    let source = format!(
+        "predicate P() predicate R()
+postulate spec chain {{ {goal} }}
+spec test {{ {goal} }}
+proof test {{
+{} {goal} by chain()
+close }}",
+        " assume P()\n".repeat(20)
+    );
+    let doc: Value =
+        serde_json::from_str(&check_source(&source, source.find("close").unwrap())).unwrap();
+    assert_eq!(doc["checked"], true, "{}", doc["error"]);
+    assert_eq!(doc["scope"]["tree"]["facts"].as_array().unwrap().len(), 41);
+}
+
+#[test]
+fn fold_direct_opening_only_at_the_opening_prefix() {
+    let source = "predicate P() predicate Q()
+    postulate spec pq { P() implies Q() }
+    spec trial { P() implies Q() }
+    proof trial {
+        P() implies Q() by pq()
+        assume P()
+        close
+    }";
+    let inspect = |word: &str| {
+        serde_json::from_str::<Value>(&check_source(source, source.find(word).unwrap())).unwrap()
+    };
+    let before = inspect("assume");
+    let after = inspect("close");
+    assert_eq!(after["checked"], true);
+    assert!(before["scope"]["tree"]["facts"][0]["folded_into"].is_null());
+    let facts = &after["scope"]["tree"]["facts"];
+    assert_eq!(facts[0]["folded_into"], serde_json::json!([2]));
+    assert_eq!(facts[2]["implication"], 0);
+    assert_eq!(facts[2]["assumption"], 1);
+    assert_eq!(facts[0]["reason"], "pq()");
+}

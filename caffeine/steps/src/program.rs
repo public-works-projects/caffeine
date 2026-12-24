@@ -115,7 +115,10 @@ impl<'a> Program<'a> {
         let name = p.name()?;
         self.pending(name, p.through(start))?;
         p.expect("{")?;
-        let proof = Proof::new(name, start..p.proof_end());
+        let mut proof = Proof::new(name, start..p.proof_end(), &self.book.specs[name].statement);
+        if let Some(previous) = self.proofs.last() {
+            proof.work = previous.work;
+        }
         self.proofs.push(proof);
         let proof = self.proofs.last_mut().unwrap();
         while proof.close.is_none() {
@@ -125,9 +128,6 @@ impl<'a> Program<'a> {
             let at = p.here().start;
             let line = p.line()?;
             proof.step(&self.book, line, p.through(at), fuel)?;
-            if proof.close.is_none() {
-                proof.project();
-            }
         }
         p.expect("}")?;
         // A later rule may use only a fully checked, closed statement.

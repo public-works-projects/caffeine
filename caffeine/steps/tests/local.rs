@@ -58,10 +58,13 @@ fn cite_multiple_conditions_for_partial_or_complete_elimination() {
 }
 
 #[test]
-fn global_nested_later_and_previous_proof_facts_are_unavailable() {
+fn late_checked_facts_open_but_unwritten_and_future_facts_are_unavailable() {
+    assert_eq!(
+        check(&LOCAL.replace(PART, &format!("{WHOLE} by both(a)")))["status"],
+        "checked"
+    );
     for src in [
         LOCAL.replace(PART, ""),
-        LOCAL.replace(PART, &format!("{WHOLE} by both(a)")),
         LOCAL
             .replace(PART, "")
             .replace(USE, &format!("{USE}\n    {PART}")),

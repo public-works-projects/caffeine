@@ -41,6 +41,20 @@ impl Program<'_> {
     pub(crate) fn repair(&self, source: &str, error: Option<&crate::Diagnostic>) -> Option<bool> {
         let error = error?;
         let proof = self.proofs.last()?;
+        // The current discovery adapter accepts only a flat proof or a single
+        // initial opening of the outer implication. Never export sibling facts.
+        let spec = &self.book.specs[proof.name];
+        let outer = matches!(spec.statement, Formula::Implies(..));
+        if proof.scopes.len() > 2
+            || (proof.scopes.len() == 2 && !outer)
+            || (outer
+                && proof
+                    .facts
+                    .first()
+                    .is_some_and(|f| !matches!(f.origin, Origin::Assume)))
+        {
+            return None;
+        }
         if error.status != "open"
             || proof.close.is_some()
             || !proof.span.contains(&error.span.start)
