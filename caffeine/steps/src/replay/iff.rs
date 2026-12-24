@@ -77,8 +77,8 @@ impl<'a> Proof<'a> {
         let mut plans = vec![];
         for scope in self.highest(&eligible) {
             let origin = Origin::Equivalence {
-                input: inputs[scope].as_ref().unwrap()[0],
-                equivalence: equivalences[scope].as_ref().unwrap()[0],
+                input: inputs[scope].as_ref().unwrap()[0].id,
+                equivalence: equivalences[scope].as_ref().unwrap()[0].id,
             };
             plans.push((scope, origin));
         }

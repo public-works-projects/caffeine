@@ -182,6 +182,8 @@ impl Facts {
             row["id"] = Value::from(id);
             row["scope"] = Value::from(fact.scope);
             row["support"] = json!(fact.support);
+            row["bindings"] = json!(fact.bindings);
+            row["discharged"] = json!(fact.discharged);
             row["sources"] = json!(fact.sources());
             rows.tree.push(row);
         }
@@ -209,10 +211,18 @@ fn goals(proof: &Proof, prefix: &Prefix, spec: &Spec) -> (Vec<Value>, Vec<Value>
     for &id in &prefix.goals {
         let goal = &proof.goals[id];
         let usage = proof.visible_support(goal.scope, &goal.formula, prefix.facts, &mut work);
-        let limited = usage.is_err();
-        let used = usage.unwrap_or_default();
+        let mut limited = usage.is_err();
+        let mut used = usage.unwrap_or_default();
+        let bindings = used
+            .as_ref()
+            .and_then(|ids| proof.bindings(goal.scope, ids, &mut work));
+        if used.is_some() && bindings.is_none() {
+            limited = true;
+            used = None;
+        }
+        let bindings = bindings.unwrap_or_default();
         let met = used.is_some();
-        let witnesses = used.unwrap_or_default();
+        let witnesses = crate::replay::ids(&used.unwrap_or_default());
         let formula = goal.formula.to_string();
         if goal.scope == prefix.common {
             let rows = witnesses
@@ -226,6 +236,7 @@ fn goals(proof: &Proof, prefix: &Prefix, spec: &Spec) -> (Vec<Value>, Vec<Value>
         }
         tree.push(json!({
             "id": id, "scope": goal.scope, "formula": formula, "met": met, "witnesses": witnesses,
+            "bindings":bindings.changed,"discharged":bindings.discharged,"support":bindings.support,
             "limited":limited,"span":range(if goal.scope==0 {&spec.statement_span} else {&spec.conclusion_span}),
         }));
     }

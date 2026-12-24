@@ -9,7 +9,7 @@ pub(super) struct Site<'p, 'a> {
     pub target: &'p Formula<'a>,
     pub reason: &'p Formula<'a>,
     pub span: &'p Span,
-    pub cited: &'p [usize],
+    pub cited: &'p [Witness],
     pub issue: &'p mut Option<String>,
 }
 
@@ -124,7 +124,7 @@ impl<'a> Site<'_, 'a> {
         &self,
         reading: &'static str,
         label: String,
-        partners: Vec<Vec<usize>>,
+        partners: Vec<Vec<Witness>>,
     ) -> Origin<'a> {
         Origin::Selected {
             reading,
@@ -150,7 +150,7 @@ impl<'a> Site<'_, 'a> {
 
     // [Pfenning2023NaturalDeduction] §5, elimination of disjunction.
     // [Lovas2009Classical] L7.2–3 supplies only the major premise of lem.
-    fn cover(&mut self, parts: &[Formula<'a>]) -> Result<Option<Vec<Vec<usize>>>> {
+    fn cover(&mut self, parts: &[Formula<'a>]) -> Result<Option<Vec<Vec<Witness>>>> {
         let mut groups = vec![];
         for part in parts {
             let key = Key::of(part);
@@ -173,11 +173,8 @@ impl<'a> Site<'_, 'a> {
                     continue;
                 }
                 found = true;
-                if let Some(mut ids) = self.arm_support(child, a)? {
-                    if !ids.contains(&a) {
-                        ids.push(a)
-                    }
-                    hit = Some(ids);
+                if let Some(ids) = self.arm_support(child, a)? {
+                    hit = Some(discharge_at(ids, a));
                     break;
                 }
             }
@@ -202,7 +199,7 @@ impl<'a> Site<'_, 'a> {
         &mut self,
         child: usize,
         assumption: usize,
-    ) -> Result<Option<Vec<usize>>> {
+    ) -> Result<Option<Vec<Witness>>> {
         let size = self.target.to_string().len() + 1;
         self.proof
             .charge(self.proof.facts.len().saturating_mul(size), self.span)?;
@@ -212,12 +209,40 @@ impl<'a> Site<'_, 'a> {
                 && f.support.binary_search(&assumption).is_ok()
                 && (f.key.projects(&key) || f.directions.binary_search(&key).is_ok())
         }) {
-            return Ok(Some(vec![id]));
+            return Ok(Some(rows(&[id])));
         }
+        // The dependent proof may have been drawn once on a different
+        // path. Prefer it over a vacuous inherited result as well.
+        let mut work = self.proof.work;
+        for (id, f) in self.proof.facts.iter().enumerate() {
+            if self.proof.ancestor(f.scope, child)
+                || !(f.key.projects(&key) || f.directions.binary_search(&key).is_ok())
+            {
+                continue;
+            }
+            let Some(visible) = self.proof.visible(f, child, &mut work) else {
+                return fail(
+                    "unsupported",
+                    self.span.clone(),
+                    "Steps arm work limit exceeded",
+                );
+            };
+            if visible
+                && f.support.iter().any(|&a| {
+                    a == assumption
+                        || (!self.proof.ancestor(self.proof.facts[a].scope, child)
+                            && self.proof.label(a) == self.proof.label(assumption))
+                })
+            {
+                self.proof.work = work;
+                return Ok(Some(rows(&[id])));
+            }
+        }
+        self.proof.work = work;
         self.support(child, self.target)
     }
 
-    pub(super) fn support(&mut self, scope: usize, f: &Formula) -> Result<Option<Vec<usize>>> {
+    pub(super) fn support(&mut self, scope: usize, f: &Formula) -> Result<Option<Vec<Witness>>> {
         let mut work = self.proof.work;
         let result = self
             .proof

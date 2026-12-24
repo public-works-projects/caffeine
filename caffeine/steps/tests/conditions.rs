@@ -165,3 +165,15 @@ fn every_condition_is_sorted_and_subject_to_the_nesting_limit() {
     assert_eq!(check(&trial(39))["status"], "checked");
     assert_eq!(check(&trial(40))["status"], "unsupported");
 }
+
+#[test]
+fn chains_in_statements_and_both_halves_of_a_line() {
+    let owner = include_str!("../../examples/steps/chains.caf");
+    assert_eq!(check(owner)["checked"], true);
+    let open = include_str!("../../examples/steps/chains.open.caf");
+    assert_eq!(check(open)["status"], "open");
+    let flat = BOTH
+        .replace("implies (Q(x) implies R(x))", "implies Q(x) implies R(x)")
+        .replace("implies (Q(a) implies R(a))", "implies Q(a) implies R(a)");
+    assert_eq!(check(&flat)["checked"], true);
+}

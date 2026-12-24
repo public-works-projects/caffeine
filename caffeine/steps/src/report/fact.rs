@@ -1,6 +1,7 @@
 use super::range;
 use crate::Span;
 use crate::program::Program;
+use crate::replay::ids;
 use crate::replay::{Fact, Origin, Premise, Proof};
 use serde_json::{Value, json};
 
@@ -38,7 +39,7 @@ impl Program<'_> {
                 format!("lnc({pivot})"),
                 witnesses
                     .iter()
-                    .map(|&id| input("premise", &proof.facts[id].span))
+                    .map(|w| input("premise", &proof.facts[w.id].span))
                     .collect(),
             ),
             Origin::Refl => ("reflexivity", "refl".to_owned(), vec![]),
@@ -54,12 +55,12 @@ impl Program<'_> {
                 );
             }
             Origin::Implication {
-                source,
+                cited,
                 premises,
                 citation,
                 ..
             } => {
-                let cited = &proof.facts[*source];
+                let cited = &proof.facts[cited[0].id];
                 let kind = if matches!(cited.formula, crate::syntax::Formula::Implies(..)) {
                     "implication"
                 } else {
@@ -123,8 +124,8 @@ fn application(
         // One alternative of a disjunction may take several facts together.
         // Null continues the same condition without repeating its entire text.
         let mut condition = Some(premise.needed.to_string());
-        for &index in &premise.witnesses {
-            let witness = &proof.facts[index];
+        for w in &premise.witnesses {
+            let witness = &proof.facts[w.id];
             inputs.push(input("premise", &witness.span));
             needed.push(condition.take());
             witnesses.push(witness.formula.to_string());
@@ -162,34 +163,32 @@ pub(super) fn evidence(row: &mut Value, fact: &Fact) {
     let mut reading = row["reason_kind"].clone();
     match &fact.origin {
         Selected {
-            cited: ids,
+            cited: uses,
             partners: groups,
             ..
         } => {
-            cited.clone_from(ids);
-            partners.clone_from(groups);
+            cited = ids(uses);
+            partners.extend(groups.iter().map(|g| ids(g)));
         }
         Application { premises, .. } | Implication { premises, .. } => {
             if let Implication {
-                source,
-                via,
+                cited: uses,
                 residual,
                 ..
             } = &fact.origin
             {
-                cited.push(*source);
-                cited.extend(via);
+                cited = ids(uses);
                 if *residual {
                     reading = json!("residual")
                 }
             }
-            partners.extend(premises.iter().map(|p| p.witnesses.clone()));
+            partners.extend(premises.iter().map(|p| ids(&p.witnesses)));
         }
         Clash {
             witnesses, split, ..
         } => {
-            partners.push(witnesses[..*split].to_vec());
-            partners.push(witnesses[*split..].to_vec());
+            partners.push(ids(&witnesses[..*split]));
+            partners.push(ids(&witnesses[*split..]));
         }
         Substitution { input, equation }
         | Equivalence {

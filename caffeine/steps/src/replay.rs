@@ -1,6 +1,7 @@
 //! R-STEPS-10/16. [Gentzen1935I] Gentzen, Untersuchungen über das logische
 //! Schließen, §II.2.21, pp. 185–186. Each goal records its own introduction
 //! edge. Every implication use cites evidence in one scope.
+mod context;
 mod demand;
 mod iff;
 mod partner;
@@ -10,6 +11,8 @@ mod tree;
 use crate::check::{Signature, arity};
 use crate::syntax::{Atom, Formula, Line, Spec, Term};
 use crate::{Result, Span, fail};
+pub(crate) use context::{Witness, ids};
+use context::{discharge_at, rows};
 use placement::Citation;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -31,11 +34,13 @@ pub(crate) struct Fact<'a> {
     pub scope: usize,
     pub support: Vec<usize>,
     cursor: usize,
+    pub bindings: Vec<[usize; 2]>,
+    pub discharged: Vec<usize>,
 }
 
 pub(crate) struct Premise<'a> {
     pub needed: std::rc::Rc<Formula<'a>>,
-    pub witnesses: Vec<usize>,
+    pub witnesses: Vec<Witness>,
 }
 
 pub(crate) enum Origin<'a> {
@@ -56,12 +61,12 @@ pub(crate) enum Origin<'a> {
     Selected {
         reading: &'static str,
         citation: String,
-        cited: Vec<usize>,
-        partners: Vec<Vec<usize>>,
+        cited: Vec<Witness>,
+        partners: Vec<Vec<Witness>>,
     },
     Clash {
         pivot: Formula<'a>,
-        witnesses: Vec<usize>,
+        witnesses: Vec<Witness>,
         split: usize,
     },
     Application {
@@ -71,8 +76,7 @@ pub(crate) enum Origin<'a> {
     Implication {
         citation: String,
         residual: bool,
-        via: Vec<usize>,
-        source: usize,
+        cited: Vec<Witness>,
         premises: Vec<Premise<'a>>,
     },
     Substitution {
@@ -87,6 +91,9 @@ pub(crate) enum Origin<'a> {
 
 impl Fact<'_> {
     pub(crate) fn sources(&self) -> Vec<usize> {
+        ids(&self.inputs())
+    }
+    fn inputs(&self) -> Vec<Witness> {
         use Origin::*;
         match &self.origin {
             Refl | Assume => vec![],
@@ -95,21 +102,20 @@ impl Fact<'_> {
             } => cited
                 .iter()
                 .chain(partners.iter().flatten())
-                .copied()
+                .cloned()
                 .collect(),
             Clash { witnesses, .. } => witnesses.clone(),
-            Part { source, .. } | IffDirection { source, .. } => vec![*source],
-            Opened { source, assumption } => vec![*source, *assumption],
-            Substitution { input, equation } => vec![*input, *equation],
-            Equivalence { input, equivalence } => vec![*input, *equivalence],
+            Part { source, .. } | IffDirection { source, .. } => rows(&[*source]),
+            Opened { source, assumption } => rows(&[*source, *assumption]),
+            Substitution { input, equation } => rows(&[*input, *equation]),
+            Equivalence { input, equivalence } => rows(&[*input, *equivalence]),
             Application { premises, .. } | Implication { premises, .. } => {
                 let mut ids: Vec<_> = premises
                     .iter()
-                    .flat_map(|p| p.witnesses.iter().copied())
+                    .flat_map(|p| p.witnesses.iter().cloned())
                     .collect();
-                if let Implication { source, via, .. } = &self.origin {
-                    ids.push(*source);
-                    ids.extend(via)
+                if let Implication { cited, .. } = &self.origin {
+                    ids.extend(cited.iter().cloned())
                 }
                 ids
             }
@@ -118,6 +124,8 @@ impl Fact<'_> {
 }
 
 pub(crate) struct Scope {
+    label: usize,
+    context: BTreeMap<usize, usize>,
     pub parent: Option<usize>,
     pub assumption: Option<usize>,
     pub span: Span,
@@ -149,6 +157,8 @@ impl<'a> Proof<'a> {
             close: None,
             dependencies: BTreeSet::new(),
             scopes: vec![Scope {
+                label: 0,
+                context: BTreeMap::new(),
                 parent: None,
                 assumption: None,
                 span: span.start..span.start,

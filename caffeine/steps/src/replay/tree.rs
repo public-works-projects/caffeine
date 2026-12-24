@@ -1,5 +1,5 @@
 //! R-STEPS-10/16. Implication introduction is replayed per original goal.
-//! The new hypothesis never licenses a fact at a sibling or ancestor.
+//! Only actual openings supply labels for reuse across paths.
 use super::iff::direction;
 use super::*;
 
@@ -74,9 +74,15 @@ impl<'a> Proof<'a> {
                 ),
             };
         }
+        let label = self.label_for(&head);
         for (parent, goals) in groups {
+            self.charge(1 + self.scopes[parent].context.len(), span)?;
+            let mut context = self.scopes[parent].context.clone();
+            context.insert(label, self.facts.len());
             let child = self.scopes.len();
             self.scopes.push(Scope {
+                label,
+                context,
                 parent: Some(parent),
                 assumption: Some(self.facts.len()),
                 span: span.clone(),
@@ -120,14 +126,21 @@ impl<'a> Proof<'a> {
         self.charge(size.saturating_mul(self.facts.len() + 1), span)?;
         let mut work = self.work;
         for goal in self.goals.iter().filter(|g| g.opened.is_none()) {
-            if self
+            let usage = self
                 .visible_support(goal.scope, &goal.formula, self.facts.len(), &mut work)
                 .map_err(|mut e| {
                     e.span = span.clone();
                     e
-                })?
-                .is_none()
-            {
+                })?;
+            if let Some(ids) = usage {
+                if self.bindings(goal.scope, &ids, &mut work).is_none() {
+                    return fail(
+                        "unsupported",
+                        span.clone(),
+                        "Could not bind goal inputs within the Steps work limit",
+                    );
+                }
+            } else {
                 let mut msg = format!("Still need {} before close", goal.formula);
                 let mut scope = goal.scope;
                 while self.scopes.len() > 2
@@ -172,23 +185,32 @@ impl<'a> Proof<'a> {
             span: span.clone(),
             support: vec![],
             cursor: 0,
+            bindings: vec![],
+            discharged: vec![],
         };
-        let sources = fact.sources();
+        let sources = fact.inputs();
         self.charge(1 + fact.formula.to_string().len() + sources.len(), span)?;
-        let mut support = BTreeSet::new();
-        for id in sources {
-            self.charge(
-                self.facts[id].support.len() + self.facts[id].formula.to_string().len(),
-                span,
-            )?;
-            support.extend(self.facts[id].support.iter().copied());
+        for w in &sources {
+            self.charge(self.facts[w.id].formula.to_string().len(), span)?;
         }
-        // Ordinary sources are on this path. An introduced conditional
-        // can also cite child evidence with the opening discharged.
-        support.retain(|&id| self.ancestor(self.facts[id].scope, scope));
+        let mut work = self.work;
+        let Some(bindings) = self.bindings(scope, &sources, &mut work) else {
+            return fail(
+                "unsupported",
+                span.clone(),
+                "Could not bind proof inputs within the Steps work limit",
+            );
+        };
+        self.work = work;
+        fact.support = bindings.support;
+        fact.bindings = bindings.changed;
+        fact.discharged = bindings.discharged;
+        if self.duplicate_site(&fact)? {
+            return Ok(());
+        }
         match fact.origin {
             Origin::Assume => {
-                support.insert(self.facts.len());
+                fact.support.push(self.facts.len());
             }
             Origin::Opened { assumption, .. } => fact.cursor = self.facts[assumption].scope,
             Origin::Part { source, .. } | Origin::IffDirection { source, .. } => {
@@ -196,7 +218,6 @@ impl<'a> Proof<'a> {
             }
             _ => {}
         }
-        fact.support = support.into_iter().collect();
         self.facts.push(fact);
         Ok(())
     }
