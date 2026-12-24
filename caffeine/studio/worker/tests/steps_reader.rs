@@ -24,7 +24,7 @@ const SECOND: &str = "    P(f(f(a))) by step(f(a))\n";
 
 /// The rows of a tree without what is said of each on request.
 fn plain(tree: &steps::Tree) -> Vec<Row<'_>> {
-    let rows = tree.detailed().into_iter();
+    let rows = tree.detailed("").into_iter();
     rows.map(|(row, _)| row).collect()
 }
 
@@ -578,7 +578,7 @@ proof t {
 #[test]
 fn a_fact_says_what_it_follows_from_and_carries_its_remarks() {
     let scope = read(WIDE, WIDE.rfind("close").unwrap()).scope.unwrap();
-    let rows = scope.tree.as_ref().unwrap().detailed();
+    let rows = scope.tree.as_ref().unwrap().detailed(WIDE);
     let of = |formula: &str, nth: usize| {
         let found = rows
             .iter()
@@ -619,12 +619,13 @@ fn a_fact_says_what_it_follows_from_and_carries_its_remarks() {
 }
 
 /// A line that goes by cases says the cases as the line has them, with
-/// every row it used, and `lem` read widely says the rows it used too.
+/// every row it used, and `lem` and `lnc` read widely say the rows they
+/// used too, under the names the line has.
 #[test]
 fn a_line_by_cases_says_its_cases_and_the_rows_it_used() {
     let how = |source: &str, formula: &str| {
         let scope = read(source, source.rfind("close").unwrap()).scope.unwrap();
-        let rows = scope.tree.as_ref().unwrap().detailed();
+        let rows = scope.tree.as_ref().unwrap().detailed(source);
         let found = rows.iter().rev();
         let mut found = found.filter(|row| matches!(row.0, Row::Fact(_, f, _) if f == formula));
         found.next().unwrap().1.clone().unwrap().how
@@ -641,7 +642,7 @@ fn a_line_by_cases_says_its_cases_and_the_rows_it_used() {
     );
     assert_eq!(
         how(&cases, "C()"),
-        "by cases on A() or not A() and B() or not A() and not B() · with A() implies C(), \
+        "by cases on A() or (not A() and B()) or (not A() and not B()) · with A() implies C(), \
          not A() and B() implies C(), not A() and not B() implies C()"
     );
     let lem = format!(
@@ -651,5 +652,13 @@ fn a_line_by_cases_says_its_cases_and_the_rows_it_used() {
     assert_eq!(
         how(&lem, "C()"),
         "follows from lem(A()) · with A() implies C(), not A() implies C()"
+    ); // The checker writes the name out; the words keep it as typed.
+    let lnc = "predicate B()\npredicate X()\npostulate spec r1() { B() implies X() }\n\
+               postulate spec r2() { B() implies not X() }\nspec t { not B() }\nproof t {\n  \
+               B() implies X() by r1()\n  B() implies not X() by r2()\n  \
+               not B() by lnc(  X() )\n  close\n}\n";
+    assert_eq!(
+        how(lnc, "not B()"),
+        "follows from lnc( X() ) · with B() implies X(), B() implies not X()"
     );
 }

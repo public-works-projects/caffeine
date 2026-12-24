@@ -229,27 +229,36 @@ impl Tree {
     /// text: what rests on nothing is not set in, and each supposition
     /// has its own facts, goals and suppositions set in beneath it. A
     /// folded supposition is left out with all under it. Each fact has
-    /// with it what is said of it on request.
-    pub fn detailed(&self) -> Vec<(Row<'_>, Option<Detail<'_>>)> {
+    /// with it what is said of it on request, which names what its line
+    /// cites as `source` has it.
+    pub fn detailed<'a>(&'a self, source: &str) -> Vec<(Row<'a>, Option<Detail<'a>>)> {
         let mut rows = Vec::new();
-        self.under(self.root, 0, &mut rows);
+        self.under(self.root, 0, source, &mut rows);
         rows
     }
 
     /// How a fact was got, in plain words, with the formulas it used.
-    fn detail<'a>(&'a self, fact: &'a Placed) -> Detail<'a> {
+    fn detail<'a>(&'a self, fact: &'a Placed, source: &str) -> Detail<'a> {
         let used = |ids: &[usize]| -> Vec<&Placed> {
             ids.iter().filter_map(|id| self.fact(*id)).collect()
         };
         let reason = &fact.fact.reason;
+        // The checker gives a cited formula written out, so `lnc(X())` comes
+        // back as `X() or not X()`. What the line has after its `by` is
+        // what was typed; a line without one keeps the checker's text.
+        let line = source.get(fact.fact.span.start..fact.fact.span.end);
+        let typed = line.and_then(|line| {
+            let mut words = line.split_whitespace().skip_while(|word| *word != "by");
+            words.next()?;
+            let typed = words.collect::<Vec<_>>().join(" ");
+            (!typed.is_empty()).then_some(typed)
+        });
+        let typed = typed.as_ref().unwrap_or(reason);
         let head = match fact.fact.reason_kind.as_str() {
-            "wide" => format!("follows from {reason}"),
-            // The line names the cases itself: an `or` that need be no row,
-            // or a built-in such as `lem`.
-            "cover" => format!("by cases on {reason}"),
+            "wide" => format!("follows from {typed}"),
+            "cover" => format!("by cases on {typed}"),
             "application" => format!("got by the rule {reason}"),
             "substitution" => format!("got by putting equals for equals, by {reason}"),
-            "clash" => format!("got by a contradiction, {reason}"),
             other => format!("got by {other}: {reason}"),
         };
         // What the line named is in the words above already.
@@ -281,6 +290,7 @@ impl Tree {
         &'a self,
         scope: usize,
         depth: usize,
+        source: &str,
         rows: &mut Vec<(Row<'a>, Option<Detail<'a>>)>,
     ) {
         let supposed = |scope: usize| {
@@ -333,7 +343,7 @@ impl Tree {
             match child {
                 Child::Fact(fact) => {
                     let row = Row::Fact(depth, &fact.fact.formula, fact.fact.span);
-                    rows.push((row, Some(self.detail(fact))));
+                    rows.push((row, Some(self.detail(fact, source))));
                 }
                 Child::Goal(goal) => {
                     rows.push((Row::Goal(depth, &goal.formula, goal.met, goal.span), None));
@@ -342,7 +352,7 @@ impl Tree {
                     let supposed = inner.assumption.and_then(|id| self.fact(id));
                     let formula = supposed.map_or("", |fact| fact.fact.formula.as_str());
                     rows.push((Row::Supposition(depth, formula, line(inner)), None));
-                    self.under(inner.id, depth + 1, rows);
+                    self.under(inner.id, depth + 1, source, rows);
                 }
             }
         }
@@ -543,7 +553,6 @@ impl Fact {
             "application" => "got by a rule".to_owned(),
             "substitution" => "got by putting equals for equals".to_owned(),
             "wide" => "follows from a formula in the proof".to_owned(),
-            "clash" => "got by a contradiction".to_owned(),
             other => format!("got by {other}"),
         };
         let used = self.used();

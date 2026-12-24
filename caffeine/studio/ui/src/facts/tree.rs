@@ -22,7 +22,8 @@ impl FactsEditor {
             let theme = cx.theme();
             (theme.mono_font_family.clone(), theme.muted_foreground)
         };
-        let rows = tree.detailed();
+        let source = self.document.read(cx).source().clone();
+        let rows = tree.detailed(&source);
         let count = |wanted: fn(&Row) -> bool| rows.iter().filter(|row| wanted(&row.0)).count();
         let facts = count(|row| matches!(row, Row::Fact(..)));
         let unmet = count(|row| matches!(row, Row::Goal(_, _, false, _)));
