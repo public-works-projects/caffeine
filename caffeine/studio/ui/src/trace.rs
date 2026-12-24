@@ -38,9 +38,8 @@ pub struct Step {
     /// The work done before this step in the same scope, failed or not.
     #[serde(default)]
     pub depends_on: Vec<usize>,
-    /// Indices into the reply's cases and groups.
+    /// The index of its page in the reply's cases.
     pub case: Option<usize>,
-    pub group: Option<usize>,
     #[serde(default)]
     pub input: Value,
     #[serde(default)]
@@ -156,20 +155,6 @@ impl Trace {
             at = self.steps[parent].parent.filter(|above| *above < parent);
         }
         depth
-    }
-
-    /// Whether `step` is `ancestor` or nested in it, however deep.
-    pub fn within(&self, step: usize, ancestor: usize) -> bool {
-        let mut at = Some(step);
-        while let Some(here) = at {
-            if here == ancestor {
-                return true;
-            }
-            at = (self.steps.get(here))
-                .and_then(|step| step.parent)
-                .filter(|parent| *parent < here);
-        }
-        false
     }
 
     pub fn rows(&self) -> Vec<Row> {

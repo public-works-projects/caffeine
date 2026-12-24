@@ -1,32 +1,26 @@
 //! The run editor: everything one run did, in the order it did it. A run
-//! is one asking of the solver's worker about the text, or one search for
-//! measures, and the language records each step of it: every query put to
-//! Z3 and every routine of its own. A read-only list onto that record.
+//! is one asking of the Steps writer about the text, and the language
+//! records each step of it: the query put to Z3 and every routine of its
+//! own. A read-only list onto that record.
 //!
 //! A row is a step. Rows nest as the steps did; a long run starts folded
-//! below its second level. Choosing a step that belongs to a case shows
-//! that case in the views of the solver's cases and points its part of the
-//! text out; the lines a step put into the proposal are shown under it.
+//! below its second level. Choosing a step that belongs to the writer's page points
+//! that page's part of the text out; the lines a step put into the proposal are shown under it.
 
 mod words;
 
-use std::{collections::HashSet, rc::Rc};
+use std::collections::HashSet;
 
 use gpui_kit::{component::ActiveTheme, prelude::*, *};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::{
     cases::{self, Notes, Tone},
-    document::{CheckState, Document, Watch},
+    document::Document,
     editor::{Editor, EditorCtx},
     icons,
-    module::{Ask, Module},
-    recursion::{Group, Location, Recursion},
-    trace::{self, Fate, Row, Step, Trace},
+    trace::{self, Fate, Row, Trace},
 };
-
-#[allow(dead_code)]
-const RUNS: [&str; 2] = ["Discovery", "Termination"];
 
 /// A run of more steps than this starts folded.
 const LONG: usize = 40;
@@ -34,31 +28,14 @@ const LONG: usize = 40;
 /// Rows this deep and deeper start folded away in a long run.
 const FOLDED_FROM: usize = 2;
 
-enum Search {
-    Idle,
-    Pending,
-    Failed(String),
-    /// The record, and where the first member of each group is.
-    Answered(Option<Trace>, Vec<Option<Location>>),
-}
-
 pub struct RunEditor {
     document: Entity<Document>,
-    checker: Option<Rc<Module>>,
     focus: FocusHandle,
-    /// Show the search for measures, not the solver's run.
-    termination: bool,
     /// The step whose payloads are shown, and the steps folded or
     /// unfolded against how they start. Both are for one text.
     selected: Option<usize>,
     toggled: HashSet<usize>,
     revision: u64,
-    /// The search for measures, asked only while it is shown.
-    search: Search,
-    asked: Option<u64>,
-    changed: Rc<dyn Fn(&mut App)>,
-    _task: Option<Task<()>>,
-    _watch: Watch,
     _changes: Subscription,
 }
 
@@ -69,18 +46,10 @@ impl Editor for RunEditor {
     fn build(ctx: &EditorCtx, _: &Value, _: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut this = Self {
             document: ctx.document.clone(),
-            checker: ctx.checker.clone(),
             focus: cx.focus_handle(),
-            // The search for measures is not Steps': no run of it is offered.
-            termination: false,
             selected: None,
             toggled: HashSet::new(),
             revision: ctx.document.read(cx).revision(),
-            search: Search::Idle,
-            asked: None,
-            changed: ctx.changed.clone(),
-            _task: None,
-            _watch: ctx.document.update(cx, |document, cx| document.watch(cx)),
             _changes: cx.observe(&ctx.document, |this, _, cx| this.follow(cx)),
         };
         this.follow(cx);
@@ -89,15 +58,6 @@ impl Editor for RunEditor {
 
     fn title(&self, cx: &App) -> SharedString {
         self.document.read(cx).title()
-    }
-
-    fn save(&self, _: &App) -> Value {
-        let run = if self.termination {
-            "termination"
-        } else {
-            "discovery"
-        };
-        json!({ "run": run })
     }
 }
 
@@ -108,83 +68,24 @@ impl Focusable for RunEditor {
 }
 
 impl RunEditor {
-    #[allow(dead_code)]
-    fn set_run(&mut self, which: usize, _: &mut Window, cx: &mut Context<Self>) {
-        self.termination = which == 1;
-        (self.selected, self.toggled) = (None, HashSet::new());
-        self.follow(cx);
-        (self.changed)(cx);
-    }
-
-    /// Forget what was chosen in a run about an older text, and search for
-    /// measures once for each text the checker has answered for, while
-    /// that search is what is shown.
+    /// Forget what was chosen in a run about an older text.
     fn follow(&mut self, cx: &mut Context<Self>) {
         cx.notify();
-        let document = self.document.read(cx);
-        let revision = document.revision();
+        let revision = self.document.read(cx).revision();
         if revision != self.revision {
             self.revision = revision;
             (self.selected, self.toggled) = (None, HashSet::new());
         }
-        let settled = matches!(document.state(), CheckState::Answered(_));
-        if !self.termination || !settled || self.asked == Some(revision) {
-            return;
-        }
-        let Some(checker) = self.checker.clone() else {
-            self.search = Search::Failed("the worker could not be started".to_owned());
-            return;
-        };
-        self.asked = Some(revision);
-        self.search = Search::Pending;
-        let reply = checker.request(Ask::Termination, document.source());
-        self._task = Some(cx.spawn(async move |this, cx| {
-            let outcome = reply
-                .await
-                .unwrap_or_else(|_| Err("the worker dropped the request".to_owned()));
-            let _ = this.update(cx, |this, cx| {
-                // A reply for a text that has since changed is dropped.
-                if this.asked != Some(this.document.read(cx).revision()) {
-                    return;
-                }
-                this.search = match outcome.and_then(|json| Recursion::parse(&json)) {
-                    Ok(reply) => {
-                        let first = |group: &Group| group.locations.first().cloned();
-                        let places = reply.groups.iter().map(first).collect();
-                        Search::Answered(reply.trace, places)
-                    }
-                    Err(message) => Search::Failed(message),
-                };
-                cx.notify();
-            });
-        }));
     }
 
     /// The record shown, whether it is for an older text, and where things
     /// stand when there is none.
     fn record(&self, cx: &App) -> (Option<Trace>, bool, Notes) {
         let document = self.document.read(cx);
-        if !self.termination {
-            let observed = document.observed();
-            let stale = observed.as_ref().is_some_and(|observed| observed.stale);
-            let trace = observed.and_then(|observed| observed.reply.trace.clone());
-            return (trace, stale, cases::standing(document));
-        }
-        let stale = self.asked != Some(document.revision());
-        let (trace, note) = match &self.search {
-            Search::Idle => (None, Some(("Waiting for the check.", Tone::Muted))),
-            Search::Pending => (None, Some(("Searching…", Tone::Muted))),
-            Search::Failed(message) => (None, Some((message.as_str(), Tone::Danger))),
-            Search::Answered(trace, _) => (trace.clone(), None),
-        };
-        let mut notes: Notes = note
-            .into_iter()
-            .map(|(text, tone)| (text.to_owned(), tone))
-            .collect();
-        if stale && trace.is_some() {
-            notes.push(("stale: from an older text".to_owned(), Tone::Warning));
-        }
-        (trace, stale, notes)
+        let observed = document.observed();
+        let stale = observed.as_ref().is_some_and(|observed| observed.stale);
+        let trace = observed.and_then(|observed| observed.reply.trace.clone());
+        (trace, stale, cases::standing(document))
     }
 
     /// Whether the steps nested in `row` are listed.
@@ -200,44 +101,19 @@ impl RunEditor {
         cx.notify();
     }
 
-    /// Show a step's payloads, and its case where the cases are shown.
-    fn select(&mut self, step: usize, of: (Option<usize>, Option<usize>), cx: &mut Context<Self>) {
+    /// Show a step's payloads, and point its page's part of the text out.
+    fn select(&mut self, step: usize, case: Option<usize>, cx: &mut Context<Self>) {
         self.selected = Some(step).filter(|_| self.selected != Some(step));
         cx.notify();
-        if self.selected.is_none() {
-            return;
+        if let (Some(_), Some(case)) = (self.selected, case) {
+            self.document
+                .update(cx, |document, cx| document.point_case(case, cx));
         }
-        match (self.termination, of, &self.search) {
-            (false, (Some(case), _), _) => self
-                .document
-                .update(cx, |document, cx| document.choose_case(case, cx)),
-            // A step of the search for measures leads to its group's first
-            // member: to its measure, or to where one would go, and to its
-            // spec when the reply places neither.
-            (true, (_, Some(group)), Search::Answered(_, places)) => {
-                let Some(Some(place)) = places.get(group).cloned() else {
-                    return;
-                };
-                self.document
-                    .update(cx, |document, cx| match place.measure_range {
-                        Some(range) => document.go_to_offset(range.start, cx),
-                        None => document.go_to(place.line, place.column, cx),
-                    });
-            }
-            _ => {}
-        }
-    }
-
-    /// What a step was about, from the parts of its input that say so.
-    fn about(step: &Step) -> Option<String> {
-        let said = words::ABOUT.iter().filter_map(|key| step.input.get(key));
-        let said: Vec<&str> = said.filter_map(Value::as_str).take(2).collect();
-        (!said.is_empty()).then(|| said.join(" · "))
     }
 
     fn row(&self, trace: &Trace, row: &Row, long: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let step = &trace.steps[row.step];
-        let (at, of) = (row.step, (step.case, step.group));
+        let (at, of) = (row.step, step.case);
         let theme = cx.theme();
         let (dim, mono) = (theme.muted_foreground, theme.mono_font_family.clone());
         let first = (trace.first_solver_call == Some(at))
@@ -279,18 +155,12 @@ impl RunEditor {
             format!("rlimit {} of {}", count(seen), count(limit))
         });
         let time = row.elapsed_us.map(trace::milliseconds);
-        let about = Self::about(step).map(|about| {
-            (div().min_w_0().font_family(mono.clone()))
-                .text_color(dim)
-                .child(about)
-        });
         let words = (div().flex().flex_wrap().gap_x_2().min_w_0().flex_1())
             .child(
                 div()
                     .when(fell, |said| said.text_color(dim))
                     .child(said.to_owned()),
             )
-            .children(about)
             .child(div().text_color(color).child(outcome))
             .children(first);
         let figures = (div().flex().flex_none().gap_x_2().font_family(mono))
@@ -409,14 +279,7 @@ fn totals(trace: &Trace) -> String {
 }
 
 impl Render for RunEditor {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.usual(window, cx).into_any_element()
-    }
-}
-
-impl RunEditor {
-    /// The view while the default checker is the one chosen.
-    fn usual(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (trace, stale, mut notes) = self.record(cx);
         match &trace {
             Some(trace) => notes.push((totals(trace), Tone::Plain)),

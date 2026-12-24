@@ -1,6 +1,6 @@
 // A Caffeine worker. Its name picks the Emscripten module it hosts:
-// "checker" answers check, tokens, termination and scope, "solver" answers
-// suggest. Either takes { id, kind, source } and posts { id, reply: "<json>" } or
+// "checker" answers steps and steps_tokens, "solver" answers
+// suggest_steps. Either takes { id, kind, source } and posts { id, reply: "<json>" } or
 // { id, failure: "<why>" }. A request about one place in the source also has
 // its byte offset.
 let loading = null;

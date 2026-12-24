@@ -863,8 +863,6 @@ dependencies = [
 name = "caffeine-studio-worker"
 version = "0.1.0"
 dependencies = [
- "caffeine-front",
- "caffeine-kernel",
  "caffeine-steps",
  "caffeine-worker",
  "serde",

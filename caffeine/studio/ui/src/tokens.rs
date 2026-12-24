@@ -5,7 +5,7 @@ use std::{ops::Range, rc::Rc};
 
 use anyhow::{Result, anyhow};
 use gpui_kit::{
-    App, Context, Entity, HighlightStyle, SharedString, Task, Window,
+    App, Context, HighlightStyle, SharedString, Task, Window,
     component::input::{
         DocumentRangeSemanticTokensProvider, EditorState, FoldRange, HighlightStyleResolver,
         InputEdit, InputHighlighter, InputHighlighterFactory, Rope,
@@ -14,10 +14,7 @@ use gpui_kit::{
 use lsp_types::{SemanticToken, SemanticTokenType, SemanticTokens, SemanticTokensLegend};
 use serde::Deserialize;
 
-use crate::{
-    document::Document,
-    module::{Ask, Module},
-};
+use crate::module::{Ask, Module};
 
 /// The worker's kinds and the highlight-theme name each is painted with.
 const LEGEND: &[(&str, &str)] = &[
@@ -53,9 +50,6 @@ struct Reply {
 
 struct WorkerTokens {
     checker: Rc<Module>,
-    /// Says which checker is to read the text, and so whose words count.
-    /// A text that is no document is the language's own.
-    document: Option<Entity<Document>>,
 }
 
 impl DocumentRangeSemanticTokensProvider for WorkerTokens {
@@ -78,12 +72,7 @@ impl DocumentRangeSemanticTokensProvider for WorkerTokens {
         _: &mut Window,
         cx: &mut App,
     ) -> Task<Result<SemanticTokens>> {
-        let steps = (self.document.as_ref()).is_some_and(|document| document.read(cx).steps());
-        let ask = match steps {
-            true => Ask::StepsTokens,
-            false => Ask::Tokens,
-        };
-        let reply = self.checker.request(ask, &text.to_string());
+        let reply = self.checker.request(Ask::StepsTokens, &text.to_string());
         cx.spawn(async move |_| {
             let json = reply.await?.map_err(|message| anyhow!(message))?;
             let reply: Reply = serde_json::from_str(&json)?;
@@ -154,13 +143,8 @@ impl InputHighlighter for Unstyled {
 }
 
 /// Paint `editor` with the worker's tokens.
-pub fn install(
-    editor: &mut EditorState,
-    checker: Rc<Module>,
-    document: Option<Entity<Document>>,
-    cx: &mut Context<EditorState>,
-) {
+pub fn install(editor: &mut EditorState, checker: Rc<Module>, cx: &mut Context<EditorState>) {
     let unstyled: InputHighlighterFactory = Rc::new(|_| Some(Box::new(Unstyled)));
     editor.set_highlighter_factory(unstyled, cx);
-    editor.lsp_mut().semantic_tokens_provider = Some(Rc::new(WorkerTokens { checker, document }));
+    editor.lsp_mut().semantic_tokens_provider = Some(Rc::new(WorkerTokens { checker }));
 }

@@ -22,36 +22,24 @@ pub const CHECKER: &str = "checker";
 /// The module with Z3 linked in.
 pub const SOLVER: &str = "solver";
 
-/// The entries of the modules: the solver has the two `Suggest`s and `Specialization`,
-/// the checker the rest.
+/// The entries of the modules: the solver has `SuggestSteps`, the checker
+/// the rest.
 #[derive(Clone, Copy)]
 pub enum Ask {
-    Check,
-    Tokens,
-    Termination,
-    Scope,
     /// The Steps checker, about the text and one place in it.
     Steps,
     /// The tokens of a text the Steps checker is to read.
     StepsTokens,
-    Suggest,
     /// The Steps writer, which asks Z3 for the lines of an open proof.
     SuggestSteps,
-    Specialization,
 }
 
 impl Ask {
     fn kind(self) -> &'static str {
         match self {
-            Self::Check => "check",
-            Self::Tokens => "tokens",
-            Self::Termination => "termination",
-            Self::Scope => "scope",
             Self::Steps => "steps",
             Self::StepsTokens => "steps_tokens",
-            Self::Suggest => "suggest",
             Self::SuggestSteps => "suggest_steps",
-            Self::Specialization => "specialization",
         }
     }
 }

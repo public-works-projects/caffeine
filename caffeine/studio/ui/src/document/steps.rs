@@ -1,6 +1,6 @@
-//! The document's dealings with the Steps checker, which reads every
-//! document. Steps is asked once for each text and cursor, about both at
-//! once, when they have been still for a moment.
+//! The document's dealings with the Steps checker. Steps is asked once for
+//! each text and cursor, about both at once, when they have been still for
+//! a moment.
 
 use std::time::Duration;
 
@@ -9,15 +9,6 @@ use web_sys::console;
 
 use super::{DEBOUNCE, Discovery, Document, SETTLE};
 use crate::{focus::Span, module::Ask, steps::Reply};
-
-/// The checker a document is read by. Steps reads every document; what
-/// was written for the checker before it is not reached any more.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Checker {
-    #[allow(dead_code)]
-    Default,
-    Steps,
-}
 
 /// Steps' latest reply and whether the text has changed since.
 pub struct Stepped<'a> {
@@ -40,16 +31,7 @@ pub(super) struct Stepping {
 }
 
 impl Document {
-    /// The checker whose answers the views are to show.
-    pub fn checker(&self) -> Checker {
-        self.which
-    }
-
-    pub fn steps(&self) -> bool {
-        self.which == Checker::Steps
-    }
-
-    /// What Steps last said, when Steps is the checker chosen.
+    /// What Steps last said.
     pub fn stepped(&self) -> Option<Stepped<'_>> {
         let (reply, revision) = self.stepping.answered.as_ref()?;
         Some(Stepped {
@@ -74,7 +56,7 @@ impl Document {
         stepped.reply.error.as_ref().map(|error| error.span)
     }
 
-    /// The cursor moved while Steps is the checker.
+    /// The cursor moved.
     pub(super) fn step_here(&mut self, cx: &mut Context<Self>) {
         // A text still waiting out its pause is not asked about sooner.
         let behind = self.stepped().is_none_or(|stepped| stepped.stale);
@@ -117,7 +99,7 @@ impl Document {
         let Discovery::Answered(reply) = &self.discovery else {
             return;
         };
-        let Some(edit) = reply.edit.clone().filter(|_| self.steps()) else {
+        let Some(edit) = reply.edit.clone() else {
             return;
         };
         let (Some(before), Some(after)) =
@@ -153,9 +135,8 @@ impl Document {
                 .await
                 .unwrap_or_else(|_| Err("the worker dropped the request".to_owned()));
             let _ = this.update(cx, |this, cx| {
-                // Asked of this checker, for this text and this cursor, or
-                // it is dropped.
-                let same = this.steps() && this.revision == revision && this.cursor() == cursor;
+                // Asked for this text and this cursor, or it is dropped.
+                let same = this.revision == revision && this.cursor() == cursor;
                 if !same {
                     return;
                 }

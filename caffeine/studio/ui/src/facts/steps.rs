@@ -1,4 +1,4 @@
-//! The facts while Steps is the checker: the state coming into the cursor
+//! The facts: the state coming into the cursor
 //! as Steps reports it. What holds comes first and where it came from
 //! after it; a fact points out its own line and, more faintly, what it
 //! was got from.

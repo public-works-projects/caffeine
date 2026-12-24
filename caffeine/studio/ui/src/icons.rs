@@ -28,26 +28,13 @@ const SIDE: u32 = 16;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
-    Premise,
     /// What a Steps proof supposes with `assume`.
     Supposition,
-    Induction,
     Use,
-    Arithmetic,
-    Statement,
-    /// What the test of the arm the cursor is in says there.
-    Guard,
     Goal,
-    /// A statement still to be checked on the way to the goal.
-    StatementGoal,
-    /// A call that has to come out smaller.
-    Decrease,
     Allowed,
-    /// The states of a proof: finished, begun and still open, and not
-    /// begun at all.
+    /// A proof that is finished.
     Proved,
-    Unfinished,
-    Todo,
     Postulate,
     Checked,
     Open,
@@ -70,22 +57,16 @@ macro_rules! file {
 /// A drawing laid over another, and how far right and down it is moved.
 type Over = (&'static [u8], (i64, i64));
 
-/// How a kind is drawn: a file, what is laid over it, and whether the
-/// colours of the file are inverted.
+/// How a kind is drawn: a file, and what is laid over it.
 struct Drawing {
     base: &'static [u8],
     over: Option<Over>,
-    inverted: bool,
 }
 
 impl Kind {
     /// The drawing for the kind, and for some a second drawing laid over
     /// it, moved by whole pixels right and down from where its author
     /// placed it in the square.
-    ///
-    /// A drawing made in black for a light ground is shown with its
-    /// colours inverted, and only its colours: what is see-through stays
-    /// as see-through as it was.
     fn drawing(self) -> Drawing {
         let over: Option<Over> = match self {
             // In the middle the tick hides the seal; here it sits on the
@@ -96,26 +77,17 @@ impl Kind {
         Drawing {
             base: self.file(),
             over,
-            inverted: matches!(self, Self::Arithmetic),
         }
     }
 
     /// The one place that says which drawing stands for what.
     fn file(self) -> &'static [u8] {
         match self {
-            Self::Premise => file!("sharpdevelop", "Icons.16x16.Parameter"),
             Self::Supposition => file!("fugue", "flag-blue"),
-            Self::Induction => file!("fugue", "arrow-repeat"),
             Self::Use => file!("sharpdevelop", "Icons.16x16.Reference"),
-            Self::Arithmetic => file!("fugue", "edit-mathematics"),
-            Self::Statement => file!("fugue", "tick-small"),
-            Self::Guard => file!("fugue", "arrow-split"),
-            Self::Goal | Self::StatementGoal => file!("fugue", "target"),
-            Self::Decrease => file!("fugue", "counter"),
+            Self::Goal => file!("fugue", "target"),
             Self::Allowed => file!("fugue", "book-open-text"),
             Self::Proved => file!("fugue", "certificate"),
-            Self::Unfinished => file!("fugue", "sticky-note--pencil"),
-            Self::Todo => file!("fugue", "sticky-note"),
             Self::Postulate => file!("fugue", "church"),
             Self::Checked => file!("fugue", "tick-circle"),
             Self::Open => file!("fugue", "construction"),
@@ -130,20 +102,11 @@ impl Kind {
     /// What the tooltip calls the kind.
     fn name(self) -> &'static str {
         match self {
-            Self::Premise => "premise",
             Self::Supposition => "supposition",
-            Self::Induction => "induction hypothesis",
             Self::Use => "use of a spec",
-            Self::Arithmetic => "arithmetic fact",
-            Self::Statement => "checked statement",
-            Self::Guard => "guard of this arm",
             Self::Goal => "goal",
-            Self::StatementGoal => "statement to check",
-            Self::Decrease => "decrease a recursive use needs",
             Self::Allowed => "allowed spec",
             Self::Proved => "proof finished",
-            Self::Unfinished => "proof unfinished",
-            Self::Todo => "proof not started (todo)",
             Self::Postulate => "postulate",
             Self::Checked => "checked",
             Self::Open => "open",
@@ -152,29 +115,6 @@ impl Kind {
             Self::Example => "example",
             Self::ByCaffeine => "found by Caffeine, no Z3 call",
             Self::BySolver => "Z3 was asked",
-        }
-    }
-
-    /// The kind of a fact in scope, by the word the language has for it.
-    pub fn of_fact(kind: &str) -> Self {
-        match kind {
-            "premise" => Self::Premise,
-            "induction" => Self::Induction,
-            "use" => Self::Use,
-            "arithmetic" => Self::Arithmetic,
-            "statement" => Self::Statement,
-            "guard" => Self::Guard,
-            _ => Self::Unknown,
-        }
-    }
-
-    /// The kind of an outstanding goal, likewise.
-    pub fn of_goal(kind: &str) -> Self {
-        match kind {
-            "goal" => Self::Goal,
-            "statement" => Self::StatementGoal,
-            "decrease" => Self::Decrease,
-            _ => Self::Unknown,
         }
     }
 }
@@ -281,13 +221,6 @@ fn drawn(kind: Kind, side: u32) -> Option<Arc<RenderImage>> {
     };
     let drawing = kind.drawing();
     let mut source = read(drawing.base)?;
-    if drawing.inverted {
-        for pixel in source.pixels_mut() {
-            for colour in &mut pixel.0[..3] {
-                *colour = 255 - *colour;
-            }
-        }
-    }
     if let Some((over, (right, down))) = drawing.over {
         imageops::overlay(&mut source, &read(over)?, right, down);
     }

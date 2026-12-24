@@ -32,9 +32,6 @@ use crate::{
 /// A change of layout or text is written to storage once it has been quiet this long.
 const SAVE_DELAY: Duration = Duration::from_millis(300);
 
-const OLD_FORMS: &str = "This text was saved before the language changed and may use old forms. \
-     Load example: twice (Alt+Shift+E) shows the new ones.";
-
 /// The least an area can be dragged to: narrow, and its header alone in height.
 const MIN_AREA: Size<Pixels> = size(px(48.), HEADER_HEIGHT);
 
@@ -46,8 +43,6 @@ pub struct Workspace {
     /// The text as storage has it, or as the studio opened on it.
     kept: SharedString,
     kept_name: SharedString,
-    /// Said in the strip until the text is next kept.
-    notice: Option<&'static str>,
     _document: Subscription,
     _keep: Option<Task<()>>,
 }
@@ -76,14 +71,7 @@ fn editor_types() -> EditorTypes {
 }
 
 impl Workspace {
-    /// `old_forms`: the text was kept before the language's forms changed.
-    pub fn new(
-        name: &str,
-        source: &str,
-        old_forms: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    pub fn new(name: &str, source: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let checker = Module::start(CHECKER).map(Rc::new).ok();
         let document = cx.new(|cx| Document::new(name, source, checker.clone(), cx));
         let this = cx.weak_entity();
@@ -127,7 +115,6 @@ impl Workspace {
             _save: None,
             kept: SharedString::new(source),
             kept_name: SharedString::new(name),
-            notice: old_forms.then_some(OLD_FORMS),
             _document,
             _keep: None,
         };
@@ -243,9 +230,6 @@ impl Workspace {
         };
         console::log_1(&message.into());
         (self.kept, self.kept_name) = (text, name);
-        if self.notice.take().is_some() {
-            cx.notify();
-        }
     }
 
     fn strip(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -261,9 +245,6 @@ impl Workspace {
             .border_color(cx.theme().border)
             .gap_3()
             .child("Caffeine studio")
-            .children(
-                (self.notice).map(|notice| div().text_color(cx.theme().warning).child(notice)),
-            )
     }
 }
 

@@ -25,7 +25,7 @@ use gpui_kit::{
 use serde_json::{Value, json};
 
 use crate::{
-    document::{Checker, Document},
+    document::Document,
     editor::{Editor, EditorCtx},
     focus::Span,
     tokens,
@@ -57,8 +57,6 @@ pub struct SourceEditor {
     marked: Marked,
     /// The last request to move the cursor that was seen.
     jumped: u64,
-    /// The checker the text was last coloured for.
-    coloured: Checker,
     _subscriptions: [Subscription; 3],
 }
 
@@ -83,7 +81,7 @@ impl Editor for SourceEditor {
                 .folding(false)
                 .default_value(text);
             if let Some(checker) = checker {
-                tokens::install(&mut input, checker, Some(document.clone()), cx);
+                tokens::install(&mut input, checker, cx);
             }
             input.set_selected_range(caret..caret, cx);
             marks = Some((
@@ -106,13 +104,11 @@ impl Editor for SourceEditor {
         });
         let changes = cx.observe_in(&document, window, |this, _, window, cx| {
             this.pull(window, cx);
-            this.recolour(window, cx);
             this.jump(window, cx);
             this.mark(cx);
         });
         let (marks, pointer) = marks.expect("the input was built");
         let jumped = document.read(cx).jump().0;
-        let coloured = document.read(cx).checker();
         let mut this = Self {
             document,
             input,
@@ -122,7 +118,6 @@ impl Editor for SourceEditor {
             pointer,
             marked: Marked::default(),
             jumped,
-            coloured,
             _subscriptions: [edits, changes, moves],
         };
         this.report(true, cx);
@@ -172,27 +167,16 @@ impl SourceEditor {
     /// where the kit has kept them on their lines.
     fn mark(&mut self, cx: &mut Context<Self>) {
         let document = self.document.read(cx);
-        // The proof in focus and the line in it, when they were read for
-        // the text as it stands; `None` when they were read for an older
-        // one, and nothing when the checker has said nothing.
-        let read = match document.checker() {
-            Checker::Default => match document.scope() {
-                Some(scope) if document.scope_current() => {
-                    let line = Some(scope.line).filter(|line| !line.range().is_empty());
-                    Some((Some(scope.focus.span), line))
-                }
-                Some(_) => None,
-                None => Some((None, None)),
-            },
-            // Steps says which proof the cursor is in, and no more of the line.
-            Checker::Steps => match document.stepped() {
-                Some(stepped) if stepped.stale => None,
-                Some(stepped) => {
-                    let scope = stepped.reply.scope.as_ref();
-                    Some((scope.map(|scope| scope.span), None))
-                }
-                None => Some((None, None)),
-            },
+        // The proof the cursor is in, when it was read for the text as it
+        // stands; `None` when it was read for an older one, and nothing
+        // when Steps has said nothing. Steps says no more of the line.
+        let read = match document.stepped() {
+            Some(stepped) if stepped.stale => None,
+            Some(stepped) => {
+                let scope = stepped.reply.scope.as_ref();
+                Some((scope.map(|scope| scope.span), None))
+            }
+            None => Some((None, None)),
         };
         let (around, line) = read.unwrap_or((self.marked.around, self.marked.line));
         let wanted = Marked {
@@ -229,28 +213,6 @@ impl SourceEditor {
         });
         self.pointer.set(fill.chain(frame).collect(), cx);
         self.marked = wanted;
-    }
-
-    /// Have the text coloured again when another checker was chosen for
-    /// it: the words of a proof are not the same to both. The editor asks
-    /// for its colours only when its text changes, so the first character
-    /// is put in place of itself.
-    fn recolour(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let checker = self.document.read(cx).checker();
-        if checker == self.coloured {
-            return;
-        }
-        self.coloured = checker;
-        self.input.update(cx, |input, cx| {
-            let text = input.value();
-            let Some(first) = text.chars().next() else {
-                return;
-            };
-            let caret = input.selected_range();
-            input.set_selected_range(0..first.len_utf8(), cx);
-            input.replace(first.to_string(), window, cx);
-            input.set_selected_range(caret.start..caret.end, cx);
-        });
     }
 
     /// Put the cursor where the document was asked to have it, in the view

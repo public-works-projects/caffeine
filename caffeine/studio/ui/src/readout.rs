@@ -10,7 +10,7 @@ use gpui_kit::{
     *,
 };
 
-use crate::{document::Document, module::Module, tokens};
+use crate::{module::Module, tokens};
 
 pub struct Readout {
     /// Asks the worker for tokens of whatever text it holds.
@@ -21,18 +21,11 @@ pub struct Readout {
 }
 
 impl Readout {
-    /// With a `document`, the text is coloured as that document's
-    /// checker reads it; without one, as the language does.
-    pub fn new(
-        checker: Option<Rc<Module>>,
-        document: Option<Entity<Document>>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    pub fn new(checker: Option<Rc<Module>>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let caffeine = cx.new(|cx| {
             let mut input = EditorState::new(window, cx).folding(false);
             if let Some(checker) = checker {
-                tokens::install(&mut input, checker, document, cx);
+                tokens::install(&mut input, checker, cx);
             }
             input
         });

@@ -1,6 +1,5 @@
-//! The answer while Steps is the checker: its verdict on the whole text,
-//! the proofs it completed and what they assume. Nothing here comes from
-//! the other checker.
+//! The answer: Steps' verdict on the whole text, the proofs it completed
+//! and what they assume.
 
 use gpui_kit::{
     component::{ActiveTheme, scroll::ScrollableElement},

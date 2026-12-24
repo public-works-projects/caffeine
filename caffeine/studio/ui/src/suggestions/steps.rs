@@ -1,4 +1,4 @@
-//! The suggestions while Steps is the checker: the lines its writer
+//! The suggestions: the lines the Steps writer
 //! proposes for a proof that is still open. On each line what Z3 reported
 //! and what Caffeine made of it are kept apart, each under the icon of
 //! who did it; that Steps checked the whole proposal is said once, by the
