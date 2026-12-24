@@ -171,10 +171,10 @@ impl Tree {
         self.facts.iter().find(|fact| fact.id == id)
     }
 
-    /// The rows in the order they are drawn: what rests on nothing
-    /// first, its facts before its goals; then each supposition in the
-    /// order of the text, with its own facts, goals and suppositions set
-    /// in beneath it. A folded supposition is left out with all under it.
+    /// The rows in the order they are drawn, which is the order of the
+    /// text: what rests on nothing is not set in, and each supposition
+    /// has its own facts, goals and suppositions set in beneath it. A
+    /// folded supposition is left out with all under it.
     pub fn rows(&self) -> Vec<Row<'_>> {
         let mut rows = Vec::new();
         self.under(self.root, 0, &mut rows);
@@ -190,30 +190,59 @@ impl Tree {
         };
         // What is supposed is the supposition's own row, not a fact under it.
         let own = supposed(scope);
+        // Facts, goals and suppositions come in the order they were
+        // written, each by where its span starts; among those of one
+        // start, in the order the checker lists them.
+        enum Child<'a> {
+            Fact(&'a Placed),
+            Goal(&'a Sought),
+            Supposition(&'a Supposition),
+        }
+        let mut children: Vec<(usize, Child)> = Vec::new();
         let facts = self.facts.iter().filter(|fact| fact.scope == scope);
         let facts = facts.filter(|fact| fact.folded_into.is_empty());
         for fact in facts.filter(|fact| Some(fact.id) != own) {
-            rows.push(Row::Fact(depth, &fact.fact.formula, fact.fact.span));
+            children.push((fact.fact.span.start, Child::Fact(fact)));
         }
         // A goal met by a fact under the same supposition is that fact's
-        // row already: it is not drawn a second time.
+        // row already: it is not drawn a second time. One the checker
+        // gives no place in the text comes last.
         let here = |id: &usize| self.fact(*id).is_some_and(|fact| fact.scope == scope);
         let goals = self.goals.iter().filter(|goal| goal.scope == scope);
         for goal in goals.filter(|goal| !(goal.met && goal.witnesses.iter().any(here))) {
-            rows.push(Row::Goal(depth, &goal.formula, goal.met, goal.span));
+            let start = goal.span.map_or(usize::MAX, |span| span.start);
+            children.push((start, Child::Goal(goal)));
         }
+        // The line that supposes a thing is the line of what is supposed.
+        let line = |inner: &Supposition| {
+            let supposed = inner.assumption.and_then(|id| self.fact(id));
+            supposed.map(|fact| fact.fact.span).or(inner.span)
+        };
         let inner = self
             .scopes
             .iter()
             .filter(|inner| inner.parent == Some(scope));
         // A supposition that names itself its own parent is not followed.
         for inner in inner.filter(|inner| !inner.folded && inner.id != scope) {
-            let supposed = inner.assumption.and_then(|id| self.fact(id));
-            let formula = supposed.map_or("", |fact| fact.fact.formula.as_str());
-            // The line that supposes it is the line of what is supposed.
-            let span = supposed.map(|fact| fact.fact.span).or(inner.span);
-            rows.push(Row::Supposition(depth, formula, span));
-            self.under(inner.id, depth + 1, rows);
+            let start = line(inner).map_or(usize::MAX, |span| span.start);
+            children.push((start, Child::Supposition(inner)));
+        }
+        children.sort_by_key(|(start, _)| *start);
+        for (_, child) in children {
+            match child {
+                Child::Fact(fact) => {
+                    rows.push(Row::Fact(depth, &fact.fact.formula, fact.fact.span));
+                }
+                Child::Goal(goal) => {
+                    rows.push(Row::Goal(depth, &goal.formula, goal.met, goal.span));
+                }
+                Child::Supposition(inner) => {
+                    let supposed = inner.assumption.and_then(|id| self.fact(id));
+                    let formula = supposed.map_or("", |fact| fact.fact.formula.as_str());
+                    rows.push(Row::Supposition(depth, formula, line(inner)));
+                    self.under(inner.id, depth + 1, rows);
+                }
+            }
         }
     }
 }

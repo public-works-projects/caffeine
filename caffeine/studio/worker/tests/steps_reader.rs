@@ -266,8 +266,8 @@ fn a_tree_of_suppositions_is_read_into_its_rows() {
     });
     let drawn = [
         Row::Supposition(0, "P(a)", Some(line)),
-        Row::Fact(1, "Q(a)", line),
         Row::Goal(1, "R(a)", false, goal),
+        Row::Fact(1, "Q(a)", line),
     ];
     assert_eq!(scope.tree.as_ref().unwrap().rows(), drawn);
     // An implication nothing opened is a row at the root.
@@ -298,6 +298,7 @@ fn a_tree_is_read_leniently() {
     assert_ne!(nowhere, fixture);
     let scope = Reply::parse(&nowhere).unwrap().scope.unwrap();
     let rows = scope.tree.as_ref().unwrap().rows();
+    // With no place in the text it comes last under its supposition.
     assert_eq!(rows.last(), Some(&Row::Goal(1, "R(a)", false, None)));
     let bare = r#"{"checker":"steps","checked":false,"status":"open","scope":{"spec":"s","span":{"start":0,"end":1},"goal":null,"tree":{}}}"#;
     let scope = Reply::parse(bare).unwrap().scope.unwrap();
@@ -373,20 +374,65 @@ fn the_tree_has_only_what_was_written() {
     // What the supposition holds stays under it: the author writes the
     // step that has Q() at the root, and without it R() is still needed.
     let drawn = [
+        "0 suppose P()",
+        "1 fact Q()",
         "0 fact P()",
         "0 fact Q()",
         "0 fact R()",
-        "0 suppose P()",
-        "1 fact Q()",
     ];
     assert_eq!(lifting, drawn);
     let open = include_str!("../../../examples/steps/lifting.open.caf");
+    let open = tree(open, open.find("close").unwrap());
+    // The rows are in the order of the text, a supposition where its
+    // `assume` is and the facts written after it at the root below it.
+    let dead = include_str!("../../../examples/steps/dead.caf");
+    let dead = tree(dead, dead.find("    close").unwrap() + 4);
     let drawn = [
-        "0 fact P()",
         "0 goal R() met false",
         "0 suppose P()",
         "1 fact Q()",
         "1 fact R()",
+        "0 fact P()",
     ];
-    assert_eq!(tree(open, open.find("close").unwrap()), drawn);
+    assert_eq!(open, drawn);
+    let drawn = [
+        "0 fact A(a) or B(a)",
+        "0 suppose A(a)",
+        "1 fact X(a)",
+        "1 fact not X(a)",
+        "1 fact false",
+        "0 fact B(a)",
+        "0 fact C(a)",
+    ];
+    assert_eq!(dead, drawn);
+}
+
+/// Lines that cite a partner, or a result standing under both sides,
+/// are rows like any other: what the reply says of how they were read
+/// is not drawn.
+#[test]
+fn partner_and_cover_lines_are_plain_rows() {
+    let partners = include_str!("../../../examples/steps/partners.caf");
+    let partners = tree(partners, partners.find("    close").unwrap() + 4);
+    let routing = include_str!("../../../examples/steps/routing.caf");
+    let routing = tree(routing, routing.find("    close").unwrap() + 4);
+    let drawn = [
+        "0 suppose a = b and not Q(b)",
+        "1 fact a = b",
+        "1 fact not Q(b)",
+        "1 fact P(b)",
+        "1 fact Q(b)",
+        "1 fact false",
+        "0 fact P(a)",
+        "0 fact P(b) implies Q(b)",
+    ];
+    assert_eq!(partners, drawn);
+    let drawn = [
+        "0 suppose Urgent(x)",
+        "1 fact Routed(x)",
+        "0 suppose not Urgent(x)",
+        "1 fact Routed(x)",
+        "0 fact Routed(x)",
+    ];
+    assert_eq!(routing, drawn);
 }
