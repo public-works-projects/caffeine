@@ -330,10 +330,8 @@ fn one_line_is_a_row_under_each_supposition_it_serves() {
     let drawn = [
         "0 suppose P(a)",
         "1 fact R(a)",
-        "1 goal R(a) met true",
         "0 suppose Q(a)",
         "1 fact R(a)",
-        "1 goal R(a) met true",
     ];
     assert_eq!(shown, drawn);
     assert_eq!(
@@ -341,5 +339,38 @@ fn one_line_is_a_row_under_each_supposition_it_serves() {
         Row::Supposition(0, "P(a)", Some(at("assume P(a)")))
     );
     assert_eq!(rows[1], Row::Fact(1, "R(a)", line));
-    assert_eq!(rows[4], Row::Fact(1, "R(a)", line));
+    assert_eq!(rows[3], Row::Fact(1, "R(a)", line));
+}
+
+/// The rows of the tree at an offset, as the pane draws them.
+fn tree(source: &str, offset: usize) -> Vec<String> {
+    let scope = read(source, offset).scope.unwrap();
+    let rows = scope.tree.as_ref().unwrap().rows();
+    let shown = rows.iter().map(|row| match row {
+        Row::Supposition(depth, formula, _) => format!("{depth} suppose {formula}"),
+        Row::Fact(depth, formula, _) => format!("{depth} fact {formula}"),
+        Row::Goal(depth, formula, met, _) => format!("{depth} goal {formula} met {met}"),
+    });
+    shown.collect()
+}
+
+/// Formulas with `not` are rows as the checker gives them, and a use
+/// the author did not write is no row.
+#[test]
+fn the_tree_has_only_what_was_written() {
+    let clauses = include_str!("../../../examples/steps/clauses.caf");
+    let never = clauses.find("close").unwrap();
+    assert_eq!(tree(clauses, never), ["0 fact not (P(a) and Q(a))"]);
+    let hidden = clauses.rfind("close").unwrap();
+    let hidden = tree(clauses, hidden);
+    let lifting = include_str!("../../../examples/steps/lifting.caf");
+    let lifting = tree(lifting, lifting.find("close").unwrap());
+    // The checked use of Q(a) is no row, and the goal is met under P(a).
+    assert_eq!(
+        hidden,
+        ["0 fact not P(a) or Q(a)", "0 suppose P(a)", "1 fact R(a)"]
+    );
+    // What needs no supposition is lifted out to the root.
+    let drawn = ["0 fact P()", "0 fact R()", "0 suppose P()", "1 fact Q()"];
+    assert_eq!(lifting, drawn);
 }

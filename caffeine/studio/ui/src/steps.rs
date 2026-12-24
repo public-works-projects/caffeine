@@ -149,6 +149,9 @@ struct Sought {
     met: bool,
     /// The statement it is of, to lead to; a reply may give none.
     span: Option<Span>,
+    /// The facts that meet it, by id.
+    #[serde(default)]
+    witnesses: Vec<usize>,
 }
 
 /// A row of the tree as it is drawn: how deep it is set in, its formula
@@ -192,7 +195,11 @@ impl Tree {
         for fact in facts.filter(|fact| Some(fact.id) != own) {
             rows.push(Row::Fact(depth, &fact.fact.formula, fact.fact.span));
         }
-        for goal in self.goals.iter().filter(|goal| goal.scope == scope) {
+        // A goal met by a fact under the same supposition is that fact's
+        // row already: it is not drawn a second time.
+        let here = |id: &usize| self.fact(*id).is_some_and(|fact| fact.scope == scope);
+        let goals = self.goals.iter().filter(|goal| goal.scope == scope);
+        for goal in goals.filter(|goal| !(goal.met && goal.witnesses.iter().any(here))) {
             rows.push(Row::Goal(depth, &goal.formula, goal.met, goal.span));
         }
         let inner = self
@@ -405,6 +412,8 @@ impl Fact {
             "application" => "got by a rule".to_owned(),
             "substitution" => "got by putting equals for equals".to_owned(),
             "implication" => "got by an implication in the proof".to_owned(),
+            "local" => "got by a formula in the proof".to_owned(),
+            "clash" => "got by a contradiction".to_owned(),
             other => format!("got by {other}"),
         };
         let used = self.used();
