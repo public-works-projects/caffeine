@@ -24,7 +24,7 @@ fn excluded_middle_uses_a_complete_opening_or_the_written_implications() {
     let row = last(&doc);
     assert_eq!(row["reading"], "cover");
     assert_eq!(row["scope"], 0);
-    assert_eq!(row["reason"], "lem(Urgent(x))");
+    assert_eq!(row["reason"], "Urgent(x) or not Urgent(x)");
     assert_eq!(row["cited"], json!([]));
     assert_eq!(row["partners"], json!([[3, 2], [5, 4]]));
     assert_eq!(row["support"], json!([]));
@@ -68,7 +68,7 @@ fn direct_lem_requires_no_opening_and_licenses_none() {
     );
     let doc = check(&src);
     assert_eq!(doc["checked"], true, "{doc}");
-    assert_eq!(last(&doc)["reading"], "lem");
+    assert_eq!(last(&doc)["reading"], "wide");
     assert_eq!(last(&doc)["sources"], json!([]));
     assert_eq!(
         check(&src.replace("close", "assume A()\nclose"))["checked"],

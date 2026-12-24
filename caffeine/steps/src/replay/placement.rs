@@ -35,47 +35,13 @@ impl<'a> Proof<'a> {
                 }
             }
         }
-        self.fill_discharges(&key, &mut ids, span)?;
+        // Do not manufacture a citation for an identity by discharging
+        // an opening against itself. With no actual row it must still
+        // pass the ordinary truth-by-form and participation checks.
+        if key.lem_pivot().is_none() {
+            self.fill_discharges(&key, &mut ids, span)?;
+        }
         Ok(ids)
-    }
-
-    // R-STEPS-21. A two-valued interpretation cannot satisfy a
-    // formula and its negation. Both proofs must meet at this use.
-    pub(super) fn place_clash(&mut self, pivot: Formula<'a>, span: &Span) -> Result<()> {
-        let positive = self.available(&pivot, span)?;
-        let negative = self.available(&Formula::Not(Box::new(pivot.clone())), span)?;
-        let eligible: Vec<_> = positive
-            .iter()
-            .zip(&negative)
-            .map(|(x, y)| x.is_some() && y.is_some())
-            .collect();
-        if !eligible.contains(&true) {
-            return fail(
-                "open",
-                span.clone(),
-                format!("lnc needs both {pivot} and its negation in one scope"),
-            );
-        }
-        for scope in self.highest(&eligible) {
-            self.charge(pivot.to_string().len(), span)?;
-            let witnesses = positive[scope]
-                .iter()
-                .chain(&negative[scope])
-                .flatten()
-                .cloned()
-                .collect();
-            self.record(
-                scope,
-                Formula::False,
-                Origin::Clash {
-                    pivot: pivot.clone(),
-                    split: positive[scope].as_ref().unwrap().len(),
-                    witnesses,
-                },
-                span,
-            )?;
-        }
-        Ok(())
     }
 
     pub(super) fn place_replacement(

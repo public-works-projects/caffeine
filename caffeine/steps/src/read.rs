@@ -327,6 +327,29 @@ impl<'a> Reader<'a> {
         self.source[self.tokens[self.index - 1].end..self.here().start].contains(['\n', '\r'])
     }
 
+    // R-STEPS-30. Both abbreviations disappear here. Normalize the
+    // written De Morgan form too, retaining the authored pivot grouping.
+    fn reason(&mut self) -> Result<Formula<'a>> {
+        if self.eat("lem") || self.eat("lnc") {
+            self.expect("(")?;
+            let pivot = self.formula(0)?;
+            self.expect(")")?;
+            return Ok(Formula::Or(vec![
+                pivot.clone(),
+                Formula::Not(Box::new(pivot)),
+            ]));
+        }
+        let reason = self.formula(0)?;
+        if let Formula::Not(inner) = &reason
+            && let Formula::And(parts) = inner.as_ref()
+            && let [left, Formula::Not(right)] = parts.as_slice()
+            && left == right.as_ref()
+        {
+            return Ok(Formula::Or(parts.clone()));
+        }
+        Ok(reason)
+    }
+
     pub fn line(&mut self) -> Result<Line<'a>> {
         let line = match self.current() {
             "close" => {
@@ -347,20 +370,7 @@ impl<'a> Reader<'a> {
             _ => {
                 let written = self.formula(0)?;
                 self.expect("by")?;
-                if self.eat("lem") {
-                    self.expect("(")?;
-                    let pivot = self.formula(0)?;
-                    self.expect(")")?;
-                    Line::Lem(written, pivot)
-                } else if matches!(written, Formula::False) && self.eat("lnc") {
-                    self.expect("(")?;
-                    let pivot = self.formula(0)?;
-                    self.expect(")")?;
-                    Line::Clash(pivot)
-                } else {
-                    let reason = self.formula(0)?;
-                    Line::By(written, reason)
-                }
+                Line::By(written, self.reason()?)
             }
         };
         if !matches!(self.current(), "" | "}") && !self.newline() {

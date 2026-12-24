@@ -1,5 +1,4 @@
 //! Only proof constructors that need actual binders or replacement sites.
-use super::select::Citation;
 use super::*;
 use crate::key::Key;
 use crate::replace::{equivalent, grouped, matches};
@@ -32,7 +31,7 @@ impl<'a> Site<'_, 'a> {
     }
 
     // [Pfenning2023NaturalDeduction] §5, elimination of disjunction.
-    // [Lovas2009Classical] L7.2–3 supplies only the major premise of lem.
+    // The caller must establish the major premise before discharge.
     pub(super) fn cover(&mut self, parts: &[Formula<'a>]) -> Result<Option<Vec<Vec<Witness>>>> {
         let mut groups = vec![];
         for part in parts {
@@ -226,23 +225,19 @@ impl<'a> Site<'_, 'a> {
 impl<'a> Site<'_, 'a> {
     pub(super) fn constructor(
         &mut self,
-        citation: &Citation,
         visible: &[usize],
         notices: &mut Vec<Notice>,
+        exhaustive: bool,
     ) -> Result<Option<Origin<'a>>> {
-        let lem = matches!(citation, Citation::Lem(_));
-        if (!lem && self.cited.is_empty()) || self.reason.same_key(self.target) {
+        if self.reason.same_key(self.target) {
             return Ok(None);
         }
         if let Formula::Or(parts) = self.reason
+            && self.proof.scopes.len() > 1
+            && (exhaustive || !self.cited.is_empty())
             && let Some(groups) = self.cover(parts)?
         {
-            let label = if let Citation::Lem(label) = citation {
-                label.clone()
-            } else {
-                self.reason.to_string()
-            };
-            if lem && self.unused.len() == parts.len() {
+            if exhaustive && parts.len() == 2 && self.unused.len() == parts.len() {
                 let witnesses = groups
                     .iter()
                     .flatten()
@@ -254,9 +249,13 @@ impl<'a> Site<'_, 'a> {
                     witnesses: witnesses.into_iter().collect(),
                 });
             }
-            return Ok(Some(self.selected("cover", label, groups)));
+            return Ok(Some(self.selected(
+                "cover",
+                self.reason.to_string(),
+                groups,
+            )));
         }
-        if lem {
+        if self.cited.is_empty() {
             return Ok(None);
         }
         self.proof.charge(

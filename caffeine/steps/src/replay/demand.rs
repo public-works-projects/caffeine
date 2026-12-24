@@ -234,20 +234,4 @@ impl<'a> Proof<'a> {
         self.work = work;
         Ok(results)
     }
-
-    pub(super) fn available(&mut self, needed: &Formula, span: &Span) -> Result<Evidence> {
-        let mut work = self.work;
-        let mut result = vec![];
-        for scope in 0..self.scopes.len() {
-            result.push(
-                self.visible_support(scope, needed, self.facts.len(), &mut work)
-                    .map_err(|mut e| {
-                        e.span = span.clone();
-                        e
-                    })?,
-            );
-        }
-        self.work = work;
-        Ok(result)
-    }
 }

@@ -156,6 +156,16 @@ impl Database {
     }
 }
 
+// R-STEPS-30. [SMTLIBCore27] Distribution removes tautological
+// clauses. The empty conjunction proves availability, never relevance.
+pub(crate) fn true_by_form(formula: &Formula, budget: &mut Budget) -> Option<bool> {
+    Some(
+        Compiler::default()
+            .compile(formula, true, budget)?
+            .is_empty(),
+    )
+}
+
 // The caller has already checked scope, types, binders and arguments.
 // A supplied reason is independently justified. An ordinary local
 // citation must be available in its entirety before marking any input.
@@ -198,11 +208,8 @@ pub(crate) fn check<'a>(
         } else {
             rows.iter().position(|f| f.same_key(reason))
         };
-        // A written excluded middle is exhaustive by form. Other
-        // disjunctions still need a complete case certificate.
-        let intrinsic = matches!(reason, Formula::Or(_)) && reason.lem_pivot().is_some();
-        if !supplied && prior.is_none() && !intrinsic {
-            Verdict::Absent
+        if goal.same_key(reason) {
+            Verdict::direct(prior.into_iter().collect())
         } else {
             data.pivot(&formulas, prior, reason, &cuts, &mut compiler, budget)?
         }
@@ -308,15 +315,17 @@ impl Database {
         compiler: &mut Compiler<'a>,
         budget: &mut Budget,
     ) -> Option<Verdict> {
+        // With no single pivot the database has no marked inputs.
+        // Distinguish a stalled case proof from an unrelated clash.
         let Some(pivot) = reason.lem_pivot() else {
-            return Some(Verdict::Idle);
+            return self.prove(cuts, budget);
         };
         let p = compiler.compile(&pivot, true, budget)?;
         let [one] = p.as_slice() else {
-            return Some(Verdict::Idle);
+            return self.prove(cuts, budget);
         };
         let [lit] = one.as_slice() else {
-            return Some(Verdict::Idle);
+            return self.prove(cuts, budget);
         };
         let id = self.db.len();
         self.db.push(Entry {

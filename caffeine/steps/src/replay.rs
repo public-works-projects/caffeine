@@ -70,11 +70,6 @@ pub(crate) enum Origin<'a> {
         cited: Vec<Witness>,
         partners: Vec<Vec<Witness>>,
     },
-    Clash {
-        pivot: Formula<'a>,
-        witnesses: Vec<Witness>,
-        split: usize,
-    },
     Application {
         reason: Term<'a>,
         partners: Vec<Vec<Witness>>,
@@ -104,7 +99,6 @@ impl Fact<'_> {
                 .chain(partners.iter().flatten())
                 .cloned()
                 .collect(),
-            Clash { witnesses, .. } => witnesses.clone(),
             Part { source, .. } | IffDirection { source, .. } => rows(&[*source]),
             Opened { source, assumption } => rows(&[*source, *assumption]),
             Substitution { input, equation } => rows(&[*input, *equation]),
@@ -248,17 +242,6 @@ impl<'a> Proof<'a> {
                     }
                     error
                 })
-            }
-            Line::Lem(formula, pivot) => {
-                book.signature.formula(&formula, &spec.params, span)?;
-                book.signature.formula(&pivot, &spec.params, span)?;
-                let label = format!("lem({pivot})");
-                let split = Formula::Or(vec![pivot.clone(), Formula::Not(Box::new(pivot))]);
-                self.select(formula, split, Citation::Lem(label), span)
-            }
-            Line::Clash(pivot) => {
-                book.signature.formula(&pivot, &spec.params, span)?;
-                self.place_clash(pivot, span)
             }
             Line::Close => self.finish(span),
         }
