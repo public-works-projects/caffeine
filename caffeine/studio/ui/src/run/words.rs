@@ -55,6 +55,8 @@ fn words(kind: &str) -> &str {
         "steps_instance" => "Read an instance Z3 reported",
         "steps_apply" => "Worked out a line",
         "steps_replay" => "Checked the whole proposal with Steps",
+        "steps_branch" => "Worked on a goal under what it supposes",
+        "steps_cases" => "Tried a split into two sides",
         "goals" => "Listed the goals",
         "refresh" => "Looked at the arm again",
         "query" => "Built the query",

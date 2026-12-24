@@ -34,7 +34,20 @@ fn constructed(line: &Written) -> String {
     let Some(made) = &line.constructed else {
         return format!("Caffeine wrote {}", line.text);
     };
+    // The kinds of line Caffeine makes without a report from Z3 for the
+    // line itself are named by the word the language has for them.
+    let named = ["clash", "equivalence", "cover", "residual", "identity"];
+    if let Some(kind) = named.iter().find(|kind| **kind == made.kind) {
+        return match made.premises.is_empty() {
+            true => format!("{kind}: Caffeine worked out {}", made.formula),
+            false => {
+                let from = made.premises.join(", ");
+                format!("{kind}: Caffeine worked out {} from {from}", made.formula)
+            }
+        };
+    }
     match (made.kind.as_str(), &made.premises[..]) {
+        ("assume", _) => format!("Caffeine supposed {}", made.formula),
         ("refl", _) => format!("Caffeine started from {}", made.formula),
         // The fact rewritten comes first, then the equation used on it.
         ("substitution", [input, equation]) => {
@@ -53,7 +66,13 @@ fn constructed(line: &Written) -> String {
 /// reported nothing for has the cup alone.
 fn line(at: usize, line: &Written, cx: &App) -> Div {
     let mono = cx.theme().mono_font_family.clone();
-    let cup = icons::named(("made", at), Kind::ByCaffeine, constructed(line));
+    // A line that supposes something has the flag of a supposition.
+    let supposed = (line.constructed.as_ref()).is_some_and(|made| made.kind == "assume");
+    let by = match supposed {
+        true => Kind::Supposition,
+        false => Kind::ByCaffeine,
+    };
+    let cup = icons::named(("made", at), by, constructed(line));
     let row = div().flex().gap_x_2().child(cup);
     let text = |text: &str| div().font_family(mono.clone()).child(text.to_owned());
     // The formula and the reason are each as the reply gives them; a line
