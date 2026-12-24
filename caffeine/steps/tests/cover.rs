@@ -18,7 +18,7 @@ fn last(doc: &Value) -> &Value {
 }
 
 #[test]
-fn excluded_middle_supplies_only_the_split() {
+fn excluded_middle_uses_a_complete_opening_or_the_written_implications() {
     let doc = check(ROUTE);
     assert_eq!(doc["checked"], true, "{doc}");
     let row = last(&doc);
@@ -29,13 +29,27 @@ fn excluded_middle_supplies_only_the_split() {
     assert_eq!(row["partners"], json!([[3, 2], [5, 4]]));
     assert_eq!(row["support"], json!([]));
     let missing = include_str!("../../examples/steps/routing.open.caf");
-    assert_eq!(missing, ROUTE.replace("    assume not Urgent(x)\n", ""));
+    let one = ROUTE.replace("    assume not Urgent(x)\n", "");
+    assert_eq!(
+        missing,
+        one.replace("    not Urgent(x) implies Routed(x) by archive(x)\n", "")
+    );
     assert_eq!(check(missing)["status"], "open");
     for src in [
+        one,
         ROUTE.replace("assume Urgent(x)", ""),
         ROUTE
             .replace("assume Urgent(x)", "")
             .replace("assume not Urgent(x)", ""),
+    ] {
+        let doc = check(&src);
+        assert_eq!(doc["checked"], true, "{doc}");
+        assert_eq!(last(&doc)["reading"], "wide");
+        assert_eq!(last(&doc)["cited"], json!([]));
+        assert_eq!(last(&doc)["partners"], json!([[0], [1]]));
+        assert_eq!(last(&doc)["discharged"], json!([]));
+    }
+    for src in [
         ROUTE.replace("Routed(x) by lem(Urgent(x))", ""),
         ROUTE.replace("by lem(Urgent(x))", "by lem(Urgent(y))"),
         ROUTE.replace("by lem(Urgent(x))", "by lem(Urgent(x), Urgent(x))"),
@@ -92,10 +106,14 @@ fn ordinary_cover_needs_a_checked_disjunction_and_a_written_line() {
     assert_eq!(last(&doc)["reading"], "wide");
     assert_eq!(last(&doc)["cited"], json!([0]));
     assert_eq!(last(&doc)["partners"], json!([[1], [2]]));
+    // Denying F forces not B, hence A from the split, and also not A.
+    let detour = check(&COVER.replace("F() by A() or B()", "F() by lem(A())"));
+    assert_eq!(detour["checked"], true, "{detour}");
+    assert_eq!(last(&detour)["reading"], "wide");
+    assert_eq!(last(&detour)["partners"], json!([[0], [1], [2]]));
     for src in [
         COVER.replace("A() or B() by either()", ""),
         COVER.replace("B() implies F()", "B() implies B()"),
-        COVER.replace("F() by A() or B()", "F() by lem(A())"),
         COVER
             .replace("predicate A()", "predicate C() predicate A()")
             .replace("B() implies F()", "B() implies C()"),

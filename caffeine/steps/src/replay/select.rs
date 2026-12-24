@@ -1,9 +1,13 @@
 //! R-STEPS-28. Check every destination against one frozen prefix.
 //! Only the placement layer interprets evidence IDs as actual binders.
+mod cover;
 use super::special::Site;
 use super::*;
 use crate::key::Key;
 use crate::wide::{self, Budget, Verdict};
+
+const LIMIT: &str =
+    "Too much work for one step. State an intermediate result or divide the formula.";
 
 pub(super) enum Citation<'a> {
     Rule(Term<'a>),
@@ -193,17 +197,24 @@ impl<'a> LineCheck<'_, 'a> {
             return Ok(Some((origin, notices)));
         }
         let reason_key = Key::of(self.reason);
-        let direct = visible
-            .iter()
-            .find(|&&i| proof.facts[i].key == reason_key)
-            .map(|&i| rows(&[i]));
+        // A builtin supplies its own major premise, even if an earlier
+        // line happens to state the same formula.
+        let direct = if matches!(self.citation, Citation::Local) {
+            visible
+                .iter()
+                .find(|&&i| proof.facts[i].key == reason_key)
+                .map(|&i| rows(&[i]))
+        } else {
+            None
+        };
+        let evidence = evidence.or(direct.as_deref());
         let mut site = Site {
             proof,
             scope,
             target: self.target,
             reason: self.reason,
             span: self.span,
-            cited: evidence.or(direct.as_deref()).unwrap_or_default(),
+            cited: evidence.unwrap_or_default(),
             unused: vec![],
             issue: &mut self.issue,
         };
@@ -212,10 +223,21 @@ impl<'a> LineCheck<'_, 'a> {
         {
             return Ok(Some((origin, notices)));
         }
-        if matches!(self.citation, Citation::Lem(_)) && key != reason_key {
-            return Ok(None);
-        }
-        self.force(proof, scope, &visible, evidence, key == reason_key, notices)
+        // R-STEPS-28. Without a complete cover use exactly the same
+        // terminal pivot as a written excluded middle. No arm is added.
+        let origin = self.force(
+            proof,
+            scope,
+            &visible,
+            evidence,
+            key == reason_key,
+            &mut notices,
+        )?;
+        let origin = match origin {
+            Some(origin) => Some(origin),
+            None => self.cases(proof, scope, &visible, evidence)?,
+        };
+        Ok(origin.map(|origin| (origin, notices)))
     }
 
     fn force(
@@ -225,8 +247,8 @@ impl<'a> LineCheck<'_, 'a> {
         visible: &[usize],
         evidence: Option<&[Witness]>,
         identity: bool,
-        mut notices: Vec<Notice>,
-    ) -> Result<Placement<'a>> {
+        notices: &mut Vec<Notice>,
+    ) -> Result<Option<Origin<'a>>> {
         let discharge = evidence.filter(|ws| ws.iter().any(|w| !w.under.is_empty()));
         let supplied = discharge.is_some() || !matches!(self.citation, Citation::Local);
         let extra = if identity {
@@ -244,11 +266,7 @@ impl<'a> LineCheck<'_, 'a> {
             supplied,
             &mut self.budget,
         ) else {
-            return fail(
-                "unsupported",
-                self.span.clone(),
-                "Too much work for one step. State an intermediate result or divide the formula.",
-            );
+            return fail("unsupported", self.span.clone(), LIMIT);
         };
 
         if notices.is_empty() && !report.prior.is_empty() {
@@ -260,7 +278,7 @@ impl<'a> LineCheck<'_, 'a> {
             self.failure = Some(self.diagnose(&formulas));
         }
         let origin = self.read(report.verdict, visible, discharge, &extra);
-        Ok(origin.map(|origin| (origin, notices)))
+        Ok(origin)
     }
 
     // Explain a failed direct application only after forcing has stalled.
@@ -268,7 +286,8 @@ impl<'a> LineCheck<'_, 'a> {
     fn diagnose(&self, formulas: &[&Formula]) -> String {
         let label = match &self.citation {
             Citation::Rule(rule) => rule.to_string(),
-            _ => self.reason.to_string(),
+            Citation::Lem(label) => label.clone(),
+            Citation::Local => self.reason.to_string(),
         };
         let mut tail = self.reason;
         let mut missing = None;
@@ -313,9 +332,7 @@ impl<'a> LineCheck<'_, 'a> {
         match result {
             Verdict::Absent => None,
             Verdict::Idle => {
-                if !matches!(self.citation, Citation::Lem(_)) {
-                    self.idle = Some(format!("{label} plays no part in reaching {target}."));
-                }
+                self.idle = Some(format!("{label} plays no part in reaching {target}."));
                 None
             }
             Verdict::Stalled => None,
@@ -341,10 +358,12 @@ impl<'a> LineCheck<'_, 'a> {
                     },
                     Citation::Lem(_) | Citation::Local => Origin::Selected {
                         premise_rebinding: None,
-                        reading: if matches!(self.citation, Citation::Local) {
-                            "wide"
-                        } else {
+                        reading: if matches!(self.citation, Citation::Lem(_))
+                            && target.same_key(self.reason)
+                        {
                             "lem"
+                        } else {
+                            "wide"
                         },
                         citation: label,
                         cited,
