@@ -127,6 +127,11 @@ pub struct Fact {
     /// actually used, in the order of its premises.
     #[serde(default)]
     pub witnesses: Vec<String>,
+    /// What each of those was needed for: the condition it met, or none
+    /// where it goes on meeting the condition of the one before it. A
+    /// reply may have no such list.
+    #[serde(default)]
+    pub needed: Vec<Option<String>>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -279,10 +284,39 @@ impl Fact {
             "implication" => "got by an implication in the proof".to_owned(),
             other => format!("got by {other}"),
         };
-        match self.witnesses.is_empty() {
+        let used = self.used();
+        match used.is_empty() {
             true => how,
-            false => format!("{how}; used {}", self.witnesses.join(", ")),
+            false => format!("{how} · {}", used.join(" · ")),
         }
+    }
+
+    /// What the step used, condition by condition, in plain words. A
+    /// condition met by something other than itself, as an `or` is by
+    /// one of its sides, says both. Without the checker's word on what
+    /// was needed, what was used is all there is to say.
+    fn used(&self) -> Vec<String> {
+        if self.needed.len() != self.witnesses.len() {
+            return match self.witnesses.is_empty() {
+                true => Vec::new(),
+                false => vec![format!("used {}", self.witnesses.join(", "))],
+            };
+        }
+        let mut conditions: Vec<(Option<&str>, Vec<&str>)> = Vec::new();
+        for (needed, found) in self.needed.iter().zip(&self.witnesses) {
+            match (needed, conditions.last_mut()) {
+                // No word on what was needed: the condition before goes on.
+                (None, Some(condition)) => condition.1.push(found),
+                (needed, _) => conditions.push((needed.as_deref(), vec![found])),
+            }
+        }
+        let said = conditions.into_iter().map(|(needed, found)| match needed {
+            Some(needed) if found != [needed] => {
+                format!("needed {needed}; found {}", found.join(", "))
+            }
+            _ => format!("used {}", found.join(", ")),
+        });
+        said.collect()
     }
 
     /// Everything the fact was got from.

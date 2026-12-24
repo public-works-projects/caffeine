@@ -71,7 +71,7 @@ fn the_facts_grow_line_by_line() {
     // An application leads first to its premise, then to the rule.
     let last = &scope.facts[2];
     assert_eq!(text(TWICE, last.span), "P(f(f(a))) by step(f(a))");
-    assert!(!last.assumed() && last.how() == "got by a rule; used P(f(a))");
+    assert!(!last.assumed() && last.how() == "got by a rule · used P(f(a))");
     assert_eq!(text(TWICE, last.inputs()[0]), "P(f(a)) by step(a)");
     assert!(text(TWICE, last.rule().unwrap()).starts_with("postulate spec step"));
     assert_eq!(text(TWICE, scope.goal_span.unwrap()), "P(f(f(a)))");
@@ -188,7 +188,7 @@ fn a_reason_of_a_kind_not_met_before_is_read() {
     let later = later.replace(r#""kind":"rule""#, r#""kind":"lemma""#);
     let scope = Reply::parse(&later).unwrap().scope.unwrap();
     let last = scope.facts.last().unwrap();
-    assert_eq!(last.how(), "got by rewriting; used P(f(a))");
+    assert_eq!(last.how(), "got by rewriting · used P(f(a))");
     assert!(!last.assumed() && last.rule().is_none() && last.inputs().len() == 2);
 }
 
@@ -213,7 +213,8 @@ fn a_conjunction_is_its_parts_and_a_goal_has_parts_too() {
         "part 2 of Q(a) and R(a), which was got by pair(a)"
     );
     let last = scope.facts.last().unwrap();
-    assert_eq!(last.how(), "got by a rule; used P(a), Q(a)");
+    let how = "got by a rule · used P(a) · needed Q(a) or R(a); found Q(a)";
+    assert_eq!(last.how(), how);
     assert!(scope.whole(last).is_none());
     assert_eq!(scope.goals.len(), 3);
     assert!(scope.goals.iter().all(|goal| goal.met));
