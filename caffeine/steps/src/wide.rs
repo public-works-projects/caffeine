@@ -3,6 +3,8 @@
 //! per denied clause. Steps additionally requires a finite proof using
 //! the cited occurrence. No solver or mutable proof tree enters here.
 mod cnf;
+mod cover;
+pub(crate) use cover::{Coverage, coverage};
 mod fold;
 mod force;
 
@@ -196,7 +198,10 @@ pub(crate) fn check<'a>(
         } else {
             rows.iter().position(|f| f.same_key(reason))
         };
-        if !supplied && prior.is_none() {
+        // A written excluded middle is exhaustive by form. Other
+        // disjunctions still need a complete case certificate.
+        let intrinsic = matches!(reason, Formula::Or(_)) && reason.lem_pivot().is_some();
+        if !supplied && prior.is_none() && !intrinsic {
             Verdict::Absent
         } else {
             data.pivot(&formulas, prior, reason, &cuts, &mut compiler, budget)?

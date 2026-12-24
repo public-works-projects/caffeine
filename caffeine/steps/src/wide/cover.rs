@@ -1,0 +1,94 @@
+//! R-STEPS-29. The author supplies the alternatives. Check their union
+//! by reverse unit propagation [CruzFilipeEtAl2016] §2, then require
+//! every conditional in full. Never guess an additional case split.
+use super::*;
+
+pub(crate) enum Coverage {
+    Unproved,
+    Exhaustive {
+        cited: Vec<usize>,
+        // A missing written arm still needs a real subproof.
+        arms: Vec<Option<Vec<usize>>>,
+    },
+}
+
+pub(crate) fn coverage<'a>(
+    rows: &[&Formula<'a>],
+    split: &Formula<'a>,
+    goal: &Formula<'a>,
+    supplied: bool,
+    budget: &mut Budget,
+) -> Option<Coverage> {
+    let Formula::Or(parts) = split else {
+        return Some(Coverage::Unproved);
+    };
+    let mut compiler = Compiler::default();
+    let mut data = Database::default();
+    let formulas = data.load(rows, &mut compiler, budget)?;
+    // Unlike ordinary forcing, a missing arm is a negative answer.
+    // Do not diagnose against a database that omitted a premise.
+    if formulas.len() != rows.len() {
+        return None;
+    }
+    let cited = if supplied {
+        vec![]
+    } else {
+        let cuts = compiler.compile(split, true, budget)?;
+        if let Some(ids) = data.witnesses(&cuts) {
+            ids
+        } else {
+            fold::extend(&formulas, &data.base, &mut compiler, &mut data.db, budget)?;
+            let Some(ids) = data.exhaustion(&cuts, budget)? else {
+                return Some(Coverage::Unproved);
+            };
+            ids
+        }
+    };
+
+    // Match only original cells, never temporary definitions, denials,
+    // other arms, nor the result of the exhaustiveness check itself.
+    let claim = compiler.compile(goal, true, budget)?;
+    let mut arms = Vec::new();
+    for part in parts {
+        let negative = compiler.compile(part, false, budget)?;
+        let needed = cnf::disjunction([&negative, &claim], budget)?;
+        arms.push(if needed.is_empty() {
+            None
+        } else {
+            data.witnesses(&needed)
+        });
+    }
+    Some(Coverage::Exhaustive { cited, arms })
+}
+
+impl Database {
+    // A prior unrelated clash cannot certify a missing disjunction.
+    // Require a proof using a temporary denial on every cut. Each
+    // temporary row is private, marked, and has no source witnesses.
+    fn exhaustion(&mut self, cuts: &Cnf, budget: &mut Budget) -> Option<Option<Vec<usize>>> {
+        let mut cited = BTreeSet::new();
+        for cut in cuts {
+            let start = self.db.len();
+            for &lit in cut {
+                budget.generated(1)?;
+                self.db.push(Entry {
+                    clause: vec![lit ^ 1],
+                    sources: vec![],
+                    marked: true,
+                });
+            }
+            let outcome = force::force(&self.db, &vec![], budget)?;
+            self.db.truncate(start);
+            if !outcome.marked {
+                return Some(None);
+            }
+            for id in outcome.used.into_iter().filter(|&i| i < start) {
+                budget.charge(self.db[id].sources.len())?;
+                for &source in &self.db[id].sources {
+                    cited.insert(self.origin[source]?);
+                }
+            }
+        }
+        Some(Some(cited.into_iter().collect()))
+    }
+}

@@ -8,7 +8,6 @@ postulate spec archive(x: T) { not Urgent(x) implies Routed(x) }
 spec route(x: T) { Routed(x) }
 proof route {
     Urgent(x) implies Routed(x) by expedite(x)
-    not Urgent(x) implies Routed(x) by archive(x)
     assume Urgent(x)
     Routed(x) by lem(Urgent(x))
     close
