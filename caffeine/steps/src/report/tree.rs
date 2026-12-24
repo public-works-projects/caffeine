@@ -197,11 +197,14 @@ impl Facts {
 }
 
 fn goals(proof: &Proof, prefix: &Prefix, spec: &Spec) -> (Vec<Value>, Vec<Value>) {
+    let mut work = 1_048_576;
     let mut flat = Vec::new();
     let mut tree = Vec::new();
     for &id in &prefix.goals {
         let goal = &proof.goals[id];
-        let used = proof.visible_support(goal.scope, &goal.formula, prefix.facts);
+        let usage = proof.visible_support(goal.scope, &goal.formula, prefix.facts, &mut work);
+        let limited = usage.is_err();
+        let used = usage.unwrap_or_default();
         let met = used.is_some();
         let witnesses = used.unwrap_or_default();
         let formula = goal.formula.to_string();
@@ -217,7 +220,7 @@ fn goals(proof: &Proof, prefix: &Prefix, spec: &Spec) -> (Vec<Value>, Vec<Value>
         }
         tree.push(json!({
             "id": id, "scope": goal.scope, "formula": formula, "met": met, "witnesses": witnesses,
-            "span":range(if goal.scope==0 {&spec.statement_span} else {&spec.conclusion_span}),
+            "limited":limited,"span":range(if goal.scope==0 {&spec.statement_span} else {&spec.conclusion_span}),
         }));
     }
     (flat, tree)

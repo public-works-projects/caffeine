@@ -1,6 +1,7 @@
 //! R-STEPS-10/16. [Gentzen1935I] Gentzen, Untersuchungen über das logische
 //! Schließen, §II.2.21, pp. 185–186. Each goal records its own introduction
 //! edge. Every implication use cites evidence in one scope.
+mod demand;
 mod placement;
 mod tree;
 use crate::check::{Signature, arity};
@@ -45,10 +46,12 @@ pub(crate) enum Origin<'a> {
         premises: Vec<Premise<'a>>,
     },
     Implication {
+        via: Vec<usize>,
         source: usize,
         premises: Vec<Premise<'a>>,
     },
     Substitution {
+        via: Vec<usize>,
         input: usize,
         equation: usize,
     },
@@ -61,14 +64,22 @@ impl Fact<'_> {
             Refl | Assume => vec![],
             Part { source, .. } => vec![*source],
             Opened { source, assumption } => vec![*source, *assumption],
-            Substitution { input, equation } => vec![*input, *equation],
+            Substitution {
+                input,
+                equation,
+                via,
+            } => [*input, *equation]
+                .into_iter()
+                .chain(via.iter().copied())
+                .collect(),
             Application { premises, .. } | Implication { premises, .. } => {
                 let mut ids: Vec<_> = premises
                     .iter()
                     .flat_map(|p| p.witnesses.iter().copied())
                     .collect();
-                if let Implication { source, .. } = self.origin {
-                    ids.push(source)
+                if let Implication { source, via, .. } = &self.origin {
+                    ids.push(*source);
+                    ids.extend(via)
                 }
                 ids
             }

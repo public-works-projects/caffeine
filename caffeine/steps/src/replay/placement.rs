@@ -7,96 +7,6 @@ use crate::structural::requirements;
 type Evidence = Vec<Option<Vec<usize>>>;
 
 impl<'a> Proof<'a> {
-    fn first(&self, scope: usize, end: usize, accept: impl Fn(&Formula) -> bool) -> Option<usize> {
-        self.facts[..end]
-            .iter()
-            .enumerate()
-            .filter(|(_, f)| accept(&f.formula) && self.ancestor(f.scope, scope))
-            .min_by_key(|(_, f)| f.scope)
-            .map(|(id, _)| id)
-    }
-
-    pub(crate) fn visible_support(
-        &self,
-        scope: usize,
-        formula: &Formula,
-        end: usize,
-    ) -> Option<Vec<usize>> {
-        if let Some(id) = self.first(scope, end, |f| f == formula) {
-            return Some(vec![id]);
-        }
-        match formula {
-            Formula::And(parts) => {
-                let mut ids = vec![];
-                for p in parts {
-                    ids.extend(self.visible_support(scope, p, end)?)
-                }
-                Some(ids)
-            }
-            Formula::Or(parts) => parts
-                .iter()
-                .find_map(|p| self.visible_support(scope, p, end)),
-            _ => None,
-        }
-    }
-
-    fn exact(&self, accept: impl Fn(&Formula) -> bool) -> Vec<Option<usize>> {
-        let mut hits = vec![None; self.scopes.len()];
-        for (id, fact) in self.facts.iter().enumerate() {
-            if hits[fact.scope].is_none() && accept(&fact.formula) {
-                hits[fact.scope] = Some(id)
-            }
-        }
-        for (i, s) in self.scopes.iter().enumerate() {
-            if let Some(parent) = s.parent {
-                hits[i] = hits[parent].or(hits[i]);
-            }
-        }
-        hits
-    }
-
-    fn available(&mut self, needed: &Formula, span: &Span) -> Result<Evidence> {
-        self.charge(
-            self.scopes.len() + self.facts.len().saturating_mul(needed.to_string().len()),
-            span,
-        )?;
-        let mut result: Evidence = self
-            .exact(|f| f == needed)
-            .into_iter()
-            .map(|x| x.map(|id| vec![id]))
-            .collect();
-        match needed {
-            Formula::And(parts) => {
-                let mut joined = vec![Some(Vec::new()); result.len()];
-                for part in parts {
-                    for (entry, hit) in joined.iter_mut().zip(self.available(part, span)?) {
-                        if let (Some(ids), Some(witnesses)) = (entry.as_mut(), hit) {
-                            ids.extend(witnesses);
-                        } else {
-                            *entry = None;
-                        }
-                    }
-                }
-                for (entry, hit) in result.iter_mut().zip(joined) {
-                    if entry.is_none() {
-                        *entry = hit
-                    }
-                }
-            }
-            Formula::Or(parts) => {
-                for part in parts {
-                    for (entry, hit) in result.iter_mut().zip(self.available(part, span)?) {
-                        if entry.is_none() {
-                            *entry = hit
-                        }
-                    }
-                }
-            }
-            _ => {}
-        }
-        Ok(result)
-    }
-
     fn highest(&self, eligible: &[bool]) -> Vec<usize> {
         self.scopes
             .iter()
@@ -121,7 +31,7 @@ impl<'a> Proof<'a> {
                 self.facts.len().saturating_mul(instance.to_string().len()),
                 span,
             )?;
-            let ids = self.exact(|f| f == instance);
+            let ids = self.query(span, |f| f == instance)?;
             if ids.iter().all(Option::is_none) {
                 return fail(
                     "open",
@@ -153,7 +63,7 @@ impl<'a> Proof<'a> {
         rule: Option<Term<'a>>,
         span: &Span,
         mut eligible: Vec<bool>,
-        local: Vec<Option<usize>>,
+        local: Evidence,
     ) -> Result<()> {
         let label = rule
             .as_ref()
@@ -197,7 +107,8 @@ impl<'a> Proof<'a> {
                     premises,
                 },
                 None => Origin::Implication {
-                    source: local[scope].unwrap(),
+                    source: local[scope].as_ref().unwrap()[0],
+                    via: local[scope].as_ref().unwrap()[1..].to_vec(),
                     premises,
                 },
             };
@@ -226,7 +137,7 @@ impl<'a> Proof<'a> {
                 .saturating_mul(formula.to_string().len() + reason.to_string().len()),
             span,
         )?;
-        let equations = self.exact(|f| f.atom() == Some(reason));
+        let equations = self.query(span, |f| f.atom() == Some(reason))?;
         if equations.iter().all(Option::is_none) {
             return fail(
                 "open",
@@ -234,11 +145,11 @@ impl<'a> Proof<'a> {
                 format!("Still need {reason} before using it"),
             );
         }
-        let inputs = self.exact(|f| {
+        let inputs = self.query(span, |f| {
             f.atom().is_some_and(|prior| {
                 prior != reason && crate::replace::matches(prior, atom, reason)
             })
-        });
+        })?;
         let eligible: Vec<_> = equations
             .iter()
             .zip(&inputs)
@@ -253,8 +164,13 @@ impl<'a> Proof<'a> {
         }
         for scope in self.highest(&eligible) {
             let origin = Origin::Substitution {
-                input: inputs[scope].unwrap(),
-                equation: equations[scope].unwrap(),
+                input: inputs[scope].as_ref().unwrap()[0],
+                equation: equations[scope].as_ref().unwrap()[0],
+                via: inputs[scope].as_ref().unwrap()[1..]
+                    .iter()
+                    .chain(&equations[scope].as_ref().unwrap()[1..])
+                    .copied()
+                    .collect(),
             };
             self.record(scope, formula.clone(), origin, span)?;
         }

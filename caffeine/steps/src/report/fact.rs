@@ -38,7 +38,9 @@ impl Program<'_> {
                     input("rule", &rule.span),
                 );
             }
-            Origin::Implication { source, premises } => {
+            Origin::Implication {
+                source, premises, ..
+            } => {
                 let cited = &proof.facts[*source];
                 return application(
                     proof,
@@ -52,6 +54,7 @@ impl Program<'_> {
             Origin::Substitution {
                 input: premise,
                 equation,
+                ..
             } => (
                 "substitution",
                 proof.facts[*equation].formula.to_string(),

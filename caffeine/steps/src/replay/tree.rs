@@ -90,9 +90,14 @@ impl<'a> Proof<'a> {
             .map(|g| g.formula.to_string().len())
             .sum::<usize>();
         self.charge(size.saturating_mul(self.facts.len() + 1), span)?;
+        let mut work = self.work;
         for goal in self.goals.iter().filter(|g| g.opened.is_none()) {
             if self
-                .visible_support(goal.scope, &goal.formula, self.facts.len())
+                .visible_support(goal.scope, &goal.formula, self.facts.len(), &mut work)
+                .map_err(|mut e| {
+                    e.span = span.clone();
+                    e
+                })?
                 .is_none()
             {
                 let mut msg = format!("Still need {} before close", goal.formula);
@@ -109,6 +114,7 @@ impl<'a> Proof<'a> {
                 return fail("open", span.clone(), msg);
             }
         }
+        self.work = work;
         self.close = Some(span.clone());
         Ok(())
     }
@@ -145,6 +151,9 @@ impl<'a> Proof<'a> {
             )?;
             support.extend(self.facts[id].support.iter().copied());
         }
+        // Each transported source comes with evidence for every free
+        // hypothesis outside this path. Only path assumptions remain.
+        support.retain(|&id| self.ancestor(self.facts[id].scope, scope));
         match fact.origin {
             Origin::Assume => {
                 support.insert(self.facts.len());
