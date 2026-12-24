@@ -458,6 +458,7 @@ impl Fact {
             "implication" => "got by an implication in the proof".to_owned(),
             "local" => "got by a formula in the proof".to_owned(),
             "clash" => "got by a contradiction".to_owned(),
+            "or_intro" => "got by one side of the or".to_owned(),
             other => format!("got by {other}"),
         };
         let used = self.used();

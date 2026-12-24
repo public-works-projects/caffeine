@@ -493,3 +493,55 @@ fn an_allow_is_listed_where_it_is_in_force() {
     assert!(!reply.can_suggest() && !offer.message.is_empty());
     assert_eq!(offer.span.start, line);
 }
+
+/// The words of a Steps proof are keywords in Steps' own tokens, which
+/// are the ones the source is coloured by.
+#[test]
+fn the_words_of_a_steps_proof_are_keywords_in_its_own_tokens() {
+    let keywords = |source: &str| -> Vec<String> {
+        let reply: serde_json::Value =
+            serde_json::from_str(&caffeine_steps::tokens_json(source)).unwrap();
+        let tokens = reply["tokens"].as_array().unwrap().iter();
+        tokens
+            .filter(|token| token["kind"] == "keyword")
+            .map(|token| {
+                let line = source.lines().nth(token["line"].as_u64().unwrap() as usize);
+                let line: Vec<char> = line.unwrap().chars().collect();
+                let from = token["start"].as_u64().unwrap() as usize;
+                let to = from + token["length"].as_u64().unwrap() as usize;
+                line[from..to].iter().collect()
+            })
+            .collect()
+    };
+    let open = include_str!("../../../examples/steps/twice.open.caf");
+    let found = keywords(open);
+    for word in [
+        "postulate",
+        "spec",
+        "proof",
+        "allow",
+        "assume",
+        "close",
+        "implies",
+    ] {
+        assert!(
+            found.iter().any(|found| found == word),
+            "{word} in {found:?}"
+        );
+    }
+    let found = keywords(TWICE);
+    assert_eq!(
+        found.iter().filter(|word| *word == "by").count(),
+        2,
+        "{found:?}"
+    );
+    // The words Steps keeps for itself though no example has them yet.
+    let kept = open.replace("    close\n", "    if else\n    close\n");
+    let found = keywords(&kept);
+    for word in ["if", "else", "close"] {
+        assert!(
+            found.iter().any(|found| found == word),
+            "{word} in {found:?}"
+        );
+    }
+}

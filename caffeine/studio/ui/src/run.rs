@@ -144,6 +144,12 @@ impl RunEditor {
                     this.fold(at, cx);
                 }))
             });
+        // What the step was after, when its input says.
+        let about = step.input.get("goal").and_then(Value::as_str).map(|goal| {
+            (div().min_w_0().font_family(mono.clone()))
+                .text_color(dim)
+                .child(goal.to_owned())
+        });
         let reason = step.output.get("reason").and_then(Value::as_str);
         let outcome = match reason {
             Some(reason) => format!("{} ({reason})", step.outcome),
@@ -161,6 +167,7 @@ impl RunEditor {
                     .when(fell, |said| said.text_color(dim))
                     .child(said.to_owned()),
             )
+            .children(about)
             .child(div().text_color(color).child(outcome))
             .children(first);
         let figures = (div().flex().flex_none().gap_x_2().font_family(mono))

@@ -2,8 +2,10 @@
 //! interface itself builds only for the browser. The reader is the
 //! interface's own file.
 
+#[allow(dead_code)]
 #[path = "../../ui/src/focus.rs"]
 mod focus;
+#[allow(dead_code)]
 #[path = "../../ui/src/trace.rs"]
 mod trace;
 

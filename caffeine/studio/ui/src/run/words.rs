@@ -22,6 +22,7 @@ fn words(kind: &str) -> &str {
         "steps_writer" => "Wrote lines from what Z3 reported",
         "steps_instance" => "Read an instance Z3 reported",
         "steps_apply" => "Worked out a line",
+        "steps_equality" => "Worked out an equation",
         "steps_replay" => "Checked the whole proposal with Steps",
         "steps_branch" => "Worked on a goal under what it supposes",
         "steps_cases" => "Tried a split into two sides",
