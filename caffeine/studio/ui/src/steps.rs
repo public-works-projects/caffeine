@@ -244,6 +244,9 @@ impl Tree {
         let reason = &fact.fact.reason;
         let head = match fact.fact.reason_kind.as_str() {
             "wide" => format!("follows from {reason}"),
+            // The line names the cases itself: an `or` that need be no row,
+            // or a built-in such as `lem`.
+            "cover" => format!("by cases on {reason}"),
             "application" => format!("got by the rule {reason}"),
             "substitution" => format!("got by putting equals for equals, by {reason}"),
             "clash" => format!("got by a contradiction, {reason}"),

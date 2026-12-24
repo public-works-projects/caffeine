@@ -617,3 +617,39 @@ fn a_fact_says_what_it_follows_from_and_carries_its_remarks() {
     assert_eq!(*message, "W() is already in scope");
     assert_eq!(text(WIDE, about[0]), "W() by r4()");
 }
+
+/// A line that goes by cases says the cases as the line has them, with
+/// every row it used, and `lem` read widely says the rows it used too.
+#[test]
+fn a_line_by_cases_says_its_cases_and_the_rows_it_used() {
+    let how = |source: &str, formula: &str| {
+        let scope = read(source, source.rfind("close").unwrap()).scope.unwrap();
+        let rows = scope.tree.as_ref().unwrap().detailed();
+        let found = rows.iter().rev();
+        let mut found = found.filter(|row| matches!(row.0, Row::Fact(_, f, _) if f == formula));
+        found.next().unwrap().1.clone().unwrap().how
+    };
+    let head = "predicate A()\npredicate B()\npredicate C()\n\
+                postulate spec r0() { A() implies C() }\n\
+                postulate spec r1() { (not A() and B()) implies C() }\n\
+                postulate spec r2() { (not A() and not B()) implies C() }\n\
+                postulate spec q() { not A() implies C() }\nspec t { C() }\nproof t {\n";
+    let cases = format!(
+        "{head}  A() implies C() by r0()\n  (not A() and B()) implies C() by r1()\n  \
+         (not A() and not B()) implies C() by r2()\n  \
+         C() by A() or (not A() and B()) or (not A() and not B())\n  close\n}}\n"
+    );
+    assert_eq!(
+        how(&cases, "C()"),
+        "by cases on A() or not A() and B() or not A() and not B() · with A() implies C(), \
+         not A() and B() implies C(), not A() and not B() implies C()"
+    );
+    let lem = format!(
+        "{head}  A() implies C() by r0()\n  not A() implies C() by q()\n  \
+         C() by lem(A())\n  close\n}}\n"
+    );
+    assert_eq!(
+        how(&lem, "C()"),
+        "follows from lem(A()) · with A() implies C(), not A() implies C()"
+    );
+}
