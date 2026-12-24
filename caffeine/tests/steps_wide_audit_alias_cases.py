@@ -26,6 +26,7 @@ class Family:
     seeded: bool
     previous: tuple[str, ...]
     expected: str = "checked"
+    reading: str | None = None
 
     def variants(self):
         for name, reason, old in zip(SPELLINGS, reasons(self.pivot), self.previous, strict=True):
@@ -66,7 +67,12 @@ def families():
             location = "earlier-row" if seeded else "no-row"
             old = previous[label, seeded]
             for (name, goal, rows), statuses in zip(claims(pivot), old, strict=True):
-                yield Family(f"{label}/{location}/{name}", goal, rows, pivot, seeded, statuses)
+                reading = "wide"
+                if name == "common-result":
+                    reading = None
+                elif label == "compound" and name in {"not-B", "false"}:
+                    reading = "cover"
+                yield Family(f"{label}/{location}/{name}", goal, rows, pivot, seeded, statuses, reading=reading)
         yield Family(f"{label}/unrelated", "R()", ("R()",), pivot, False,
                      (OPEN, OPEN, INVALID, OPEN), OPEN)
 

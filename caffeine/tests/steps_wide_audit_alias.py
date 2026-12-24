@@ -47,8 +47,8 @@ def evidence(family, report, span):
     if len(found) != 1 or len(found[0]["facts"]) != 1:
         return ["expected exactly one authored placement for this line"]
     row = tree["facts"][found[0]["facts"][0]]
-    if family.name.rsplit("/", 1)[-1] != "common-result" and row.get("reading") != "wide":
-        return ["identity and pivot uses must have the Wide reading"]
+    if family.reading and row.get("reading") != family.reading:
+        return [f"expected {family.reading}, got {row.get('reading')}"]
     expected = tree["placements"][-2]["facts"] if family.seeded else []
     if row.get("cited") != expected:
         return [f"expected cited={expected}, got {row.get('cited')}"]
