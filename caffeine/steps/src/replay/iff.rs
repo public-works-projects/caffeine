@@ -37,10 +37,10 @@ impl<'a> Proof<'a> {
 
     pub(super) fn place_equivalence(
         &mut self,
-        formula: Formula<'a>,
+        formula: &Formula<'a>,
         reason: &Formula<'a>,
         span: &Span,
-    ) -> Result<()> {
+    ) -> Result<Plans<'a>> {
         let Formula::Iff(left, right) = reason else {
             unreachable!()
         };
@@ -58,7 +58,7 @@ impl<'a> Proof<'a> {
             );
         }
         let inputs = self.query(span, |f| {
-            f != reason && crate::replace::equivalent(f, &formula, left, right)
+            f != reason && crate::replace::equivalent(f, formula, left, right)
         })?;
         let eligible: Vec<_> = equivalences
             .iter()
@@ -74,13 +74,14 @@ impl<'a> Proof<'a> {
                 ),
             );
         }
+        let mut plans = vec![];
         for scope in self.highest(&eligible) {
             let origin = Origin::Equivalence {
                 input: inputs[scope].as_ref().unwrap()[0],
                 equivalence: equivalences[scope].as_ref().unwrap()[0],
             };
-            self.record(scope, formula.clone(), origin, span)?;
+            plans.push((scope, origin));
         }
-        Ok(())
+        Ok(plans)
     }
 }

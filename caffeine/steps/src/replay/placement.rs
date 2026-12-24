@@ -4,7 +4,13 @@
 use super::*;
 use crate::structural::requirements;
 
-type Evidence = Vec<Option<Vec<usize>>>;
+pub(super) type Evidence = Vec<Option<Vec<usize>>>;
+
+pub(super) enum Citation<'p, 'a> {
+    Rule(Term<'a>),
+    Local(&'p [Option<Vec<usize>>]),
+    Lem(&'p str),
+}
 
 impl<'a> Proof<'a> {
     pub(super) fn highest(&self, eligible: &[bool]) -> Vec<usize> {
@@ -17,71 +23,55 @@ impl<'a> Proof<'a> {
             .collect()
     }
 
-    pub(super) fn place_application(
-        &mut self,
-        formula: Formula<'a>,
-        instance: &Formula<'a>,
-        rule: Option<Term<'a>>,
-        span: &Span,
-    ) -> Result<()> {
+    pub(super) fn cited(&mut self, instance: &Formula<'a>, span: &Span) -> Result<Evidence> {
         self.charge(self.scopes.len() + self.facts.len(), span)?;
-        let mut eligible = vec![true; self.scopes.len()];
-        let local = if rule.is_none() {
-            self.charge(
-                self.facts.len().saturating_mul(instance.to_string().len()),
-                span,
-            )?;
-            let key = crate::key::Key::of(instance);
-            let mut ids = self.query_fact(span, |f| f.key == key)?;
-            if ids.iter().any(Option::is_none) {
-                let projected = self.query_fact(span, |f| {
-                    f.key.projects(&key) || f.directions.binary_search(&key).is_ok()
-                })?;
-                for (hit, extra) in ids.iter_mut().zip(projected) {
-                    if hit.is_none() {
-                        *hit = extra;
-                    }
+        self.charge(
+            self.facts.len().saturating_mul(instance.to_string().len()),
+            span,
+        )?;
+        let key = crate::key::Key::of(instance);
+        let mut ids = self.query_fact(span, |f| f.key == key)?;
+        if ids.iter().any(Option::is_none) {
+            let projected = self.query_fact(span, |f| {
+                f.key.projects(&key) || f.directions.binary_search(&key).is_ok()
+            })?;
+            for (hit, extra) in ids.iter_mut().zip(projected) {
+                if hit.is_none() {
+                    *hit = extra;
                 }
             }
-            self.fill_discharges(&key, &mut ids, span)?;
-            if ids.iter().all(Option::is_none) {
-                return fail(
-                    "open",
-                    span.clone(),
-                    format!("Still need {instance} before using it"),
-                );
-            }
-            if formula == *instance {
-                return fail(
-                    "invalid",
-                    span.clone(),
-                    "Use a different written form or remove a justified alternative",
-                );
-            }
-            for (present, id) in eligible.iter_mut().zip(&ids) {
-                *present = id.is_some()
-            }
-            ids
-        } else {
-            vec![]
-        };
-        self.commit_application(formula, instance, rule, span, eligible, local)
+        }
+        self.fill_discharges(&key, &mut ids, span)?;
+        Ok(ids)
     }
 
-    fn commit_application(
+    pub(super) fn applications(
         &mut self,
-        formula: Formula<'a>,
+        formula: &Formula<'a>,
         instance: &Formula<'a>,
-        rule: Option<Term<'a>>,
+        citation: Citation<'_, 'a>,
         span: &Span,
-        mut eligible: Vec<bool>,
-        local: Evidence,
-    ) -> Result<()> {
-        let label = rule
-            .as_ref()
-            .map_or_else(|| instance.to_string(), ToString::to_string);
+    ) -> Result<Plans<'a>> {
+        let mut eligible = vec![true; self.scopes.len()];
+        let label = match &citation {
+            Citation::Rule(reason) => reason.to_string(),
+            Citation::Lem(label) => label.to_string(),
+            Citation::Local(ids) => {
+                if formula == instance {
+                    return fail(
+                        "invalid",
+                        span.clone(),
+                        "Use a different written form or remove a justified alternative",
+                    );
+                }
+                for (present, id) in eligible.iter_mut().zip(*ids) {
+                    *present = id.is_some()
+                }
+                instance.to_string()
+            }
+        };
         let mut inputs = vec![];
-        for needed in requirements(instance, &formula, &label, span)? {
+        for needed in requirements(instance, formula, &label, span)? {
             let hits = self.available(&needed, span)?;
             if hits.iter().all(Option::is_none) {
                 return fail("open", span.clone(), format!("{label} needs {needed}"));
@@ -105,29 +95,41 @@ impl<'a> Proof<'a> {
                 .map(|(f, _)| f.to_string().len())
                 .sum::<usize>();
         self.charge(bytes.saturating_mul(sites.len()), span)?;
+        let mut plans = vec![];
         for scope in sites {
-            let premises = inputs
+            let premises: Vec<_> = inputs
                 .iter_mut()
                 .map(|(needed, hits)| Premise {
                     needed: needed.clone(),
                     witnesses: hits[scope].take().unwrap(),
                 })
                 .collect();
-            let origin = match &rule {
-                Some(reason) => Origin::Application {
+            let origin = match &citation {
+                Citation::Rule(reason) => Origin::Application {
                     reason: reason.clone(),
                     premises,
                 },
-                None => Origin::Implication {
+                Citation::Lem(_) => Origin::Selected {
+                    reading: if premises.is_empty() {
+                        "lem"
+                    } else {
+                        "residual"
+                    },
                     citation: label.clone(),
+                    cited: vec![],
+                    partners: premises.into_iter().map(|p| p.witnesses).collect(),
+                },
+                Citation::Local(local) => Origin::Implication {
+                    citation: label.clone(),
+                    residual: matches!(instance, Formula::Or(_)) && !premises.is_empty(),
                     source: local[scope].as_ref().unwrap()[0],
                     via: local[scope].as_ref().unwrap()[1..].to_vec(),
                     premises,
                 },
             };
-            self.record(scope, formula.clone(), origin, span)?;
+            plans.push((scope, origin));
         }
-        Ok(())
+        Ok(plans)
     }
 
     // R-STEPS-21. A two-valued interpretation cannot satisfy a
@@ -160,6 +162,7 @@ impl<'a> Proof<'a> {
                 Formula::False,
                 Origin::Clash {
                     pivot: pivot.clone(),
+                    split: positive[scope].as_ref().unwrap().len(),
                     witnesses,
                 },
                 span,
@@ -170,10 +173,10 @@ impl<'a> Proof<'a> {
 
     pub(super) fn place_replacement(
         &mut self,
-        formula: Formula<'a>,
+        formula: &Formula<'a>,
         reason: &Atom<'a>,
         span: &Span,
-    ) -> Result<()> {
+    ) -> Result<Plans<'a>> {
         let Some(atom) = formula.atom() else {
             return fail(
                 "unsupported",
@@ -213,13 +216,14 @@ impl<'a> Proof<'a> {
                 format!("No earlier fact gives {atom} by substitution with {reason}"),
             );
         }
+        let mut plans = vec![];
         for scope in self.highest(&eligible) {
             let origin = Origin::Substitution {
                 input: inputs[scope].as_ref().unwrap()[0],
                 equation: equations[scope].as_ref().unwrap()[0],
             };
-            self.record(scope, formula.clone(), origin, span)?;
+            plans.push((scope, origin));
         }
-        Ok(())
+        Ok(plans)
     }
 }

@@ -3,12 +3,17 @@
 //! edge. Every implication use cites evidence in one scope.
 mod demand;
 mod iff;
+mod partner;
 mod placement;
+mod select;
 mod tree;
 use crate::check::{Signature, arity};
 use crate::syntax::{Atom, Formula, Line, Spec, Term};
 use crate::{Result, Span, fail};
+use placement::Citation;
 use std::collections::{BTreeMap, BTreeSet};
+
+type Plans<'a> = Vec<(usize, Origin<'a>)>;
 
 #[derive(Default)]
 pub(crate) struct Book<'a> {
@@ -48,9 +53,16 @@ pub(crate) enum Origin<'a> {
         assumption: usize,
     },
     Refl,
+    Selected {
+        reading: &'static str,
+        citation: String,
+        cited: Vec<usize>,
+        partners: Vec<Vec<usize>>,
+    },
     Clash {
         pivot: Formula<'a>,
         witnesses: Vec<usize>,
+        split: usize,
     },
     Application {
         reason: Term<'a>,
@@ -58,6 +70,7 @@ pub(crate) enum Origin<'a> {
     },
     Implication {
         citation: String,
+        residual: bool,
         via: Vec<usize>,
         source: usize,
         premises: Vec<Premise<'a>>,
@@ -77,6 +90,13 @@ impl Fact<'_> {
         use Origin::*;
         match &self.origin {
             Refl | Assume => vec![],
+            Selected {
+                cited, partners, ..
+            } => cited
+                .iter()
+                .chain(partners.iter().flatten())
+                .copied()
+                .collect(),
             Clash { witnesses, .. } => witnesses.clone(),
             Part { source, .. } | IffDirection { source, .. } => vec![*source],
             Opened { source, assumption } => vec![*source, *assumption],
@@ -224,6 +244,13 @@ impl<'a> Proof<'a> {
                     error
                 })
             }
+            Line::Lem(formula, pivot) => {
+                book.signature.formula(&formula, &spec.params, span)?;
+                book.signature.formula(&pivot, &spec.params, span)?;
+                let label = format!("lem({pivot})");
+                let split = Formula::Or(vec![pivot.clone(), Formula::Not(Box::new(pivot))]);
+                self.select(formula, split, Some(label), span)
+            }
             Line::Clash(pivot) => {
                 book.signature.formula(&pivot, &spec.params, span)?;
                 self.place_clash(pivot, span)
@@ -260,21 +287,16 @@ impl<'a> Proof<'a> {
                 if !book.signature.symbols.contains_key(rule.name) =>
             {
                 let instance = self.specialize(book, &rule, span, fuel)?;
-                self.place_application(formula, &instance, Some(rule), span)?;
+                let plans = self.applications(&formula, &instance, Citation::Rule(rule), span)?;
+                for (scope, origin) in plans {
+                    self.record(scope, formula.clone(), origin, span)?;
+                }
                 Ok(())
             }
             reason => {
                 book.signature
                     .formula(&reason, &book.specs[self.name].params, span)?;
-                match &reason {
-                    Formula::Atomic(atom @ Atom::Equal(..)) if !formula.same_key(&reason) => {
-                        self.place_replacement(formula, atom, span)
-                    }
-                    Formula::Iff(..) if !formula.same_key(&reason) => {
-                        self.place_equivalence(formula, &reason, span)
-                    }
-                    _ => self.place_application(formula, &reason, None, span),
-                }
+                self.select(formula, reason, None, span)
             }
         }
     }

@@ -1,0 +1,16 @@
+sort T
+predicate Urgent(T)
+predicate Routed(T)
+
+postulate spec expedite(x: T) { Urgent(x) implies Routed(x) }
+postulate spec archive(x: T) { not Urgent(x) implies Routed(x) }
+
+spec route(x: T) { Routed(x) }
+proof route {
+    Urgent(x) implies Routed(x) by expedite(x)
+    not Urgent(x) implies Routed(x) by archive(x)
+    assume Urgent(x)
+    assume not Urgent(x)
+    Routed(x) by lem(Urgent(x))
+    close
+}

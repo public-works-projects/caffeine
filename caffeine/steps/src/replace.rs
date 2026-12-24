@@ -44,7 +44,7 @@ pub(crate) fn equivalent(
 
 // R-STEPS-21 keeps comparison keys out of replacement. A slot must have
 // the precise grouping of the cited side, even below another node.
-fn grouped(a: &Formula, b: &Formula) -> bool {
+pub(crate) fn grouped(a: &Formula, b: &Formula) -> bool {
     match (a, b) {
         (Formula::Atomic(x), Formula::Atomic(y)) => x == y,
         (Formula::False, Formula::False) => true,

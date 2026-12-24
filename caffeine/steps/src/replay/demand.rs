@@ -11,7 +11,7 @@ type Evidence = Vec<Option<Vec<usize>>>;
 impl<'a> Fact<'a> {
     // Only whole alternatives, positive projections and iff directions.
     // Never descend through an unproved conditional or negated iff.
-    fn clauses(&self) -> impl Iterator<Item = &Key<'a>> {
+    pub(super) fn clauses(&self) -> impl Iterator<Item = &Key<'a>> {
         let parts = match &self.key {
             Key::And(parts) => parts.as_slice(),
             key => std::slice::from_ref(key),

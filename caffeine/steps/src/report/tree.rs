@@ -178,6 +178,7 @@ impl Facts {
                 row["implication"] = Value::from(source);
                 row["assumption"] = Value::from(assumption);
             }
+            super::fact::evidence(&mut row, fact);
             row["id"] = Value::from(id);
             row["scope"] = Value::from(fact.scope);
             row["support"] = json!(fact.support);

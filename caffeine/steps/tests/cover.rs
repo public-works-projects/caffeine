@@ -1,0 +1,136 @@
+#![forbid(unsafe_code)]
+use caffeine_steps::check_source;
+use serde_json::{Value, json};
+
+const ROUTE: &str = include_str!("../../examples/steps/routing.caf");
+const COVER: &str = include_str!("../../examples/steps/cover.caf");
+const DECL: &str = "predicate A() predicate B() predicate F()";
+fn check(src: &str) -> Value {
+    serde_json::from_str(&check_source(src, src.rfind("close").unwrap())).unwrap()
+}
+
+fn last(doc: &Value) -> &Value {
+    doc["scope"]["tree"]["facts"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()
+}
+
+#[test]
+fn excluded_middle_supplies_only_the_split() {
+    let doc = check(ROUTE);
+    assert_eq!(doc["checked"], true, "{doc}");
+    let row = last(&doc);
+    assert_eq!(row["reading"], "cover");
+    assert_eq!(row["scope"], 0);
+    assert_eq!(row["reason"], "lem(Urgent(x))");
+    assert_eq!(row["cited"], json!([]));
+    assert_eq!(row["partners"], json!([[3, 2], [5, 4]]));
+    assert_eq!(row["support"], json!([]));
+    let missing = include_str!("../../examples/steps/routing.open.caf");
+    assert_eq!(missing, ROUTE.replace("    assume not Urgent(x)\n", ""));
+    assert_eq!(check(missing)["status"], "open");
+    for src in [
+        ROUTE.replace("assume Urgent(x)", ""),
+        ROUTE.replace("Routed(x) by lem(Urgent(x))", ""),
+        ROUTE.replace("by lem(Urgent(x))", "by lem(Urgent(y))"),
+        ROUTE.replace("by lem(Urgent(x))", "by lem(Urgent(x), Urgent(x))"),
+        ROUTE.replace("not Urgent(x) implies Routed(x) by archive(x)", ""),
+    ] {
+        assert_eq!(check(&src)["checked"], false, "{src}");
+    }
+}
+
+#[test]
+fn direct_lem_requires_no_opening_and_licenses_none() {
+    let src = format!(
+        "{DECL} spec t {{ A() or not A() }} proof t {{
+        A() or not A() by lem(A())
+        close }}"
+    );
+    let doc = check(&src);
+    assert_eq!(doc["checked"], true, "{doc}");
+    assert_eq!(last(&doc)["reading"], "lem");
+    assert_eq!(last(&doc)["sources"], json!([]));
+    assert_eq!(
+        check(&src.replace("close", "assume A()\nclose"))["checked"],
+        false
+    );
+    assert_eq!(
+        check(&src.replace("lem(A())", "lem(B())"))["checked"],
+        false
+    );
+    assert_eq!(
+        check(&src.replace("A() or not A()", "A()"))["checked"],
+        false
+    );
+    let compound = src
+        .replace("A() or not A()", "(A() and B()) or not (A() and B())")
+        .replace("lem(A())", "lem(A() and B())");
+    assert_eq!(check(&compound)["checked"], true);
+}
+
+#[test]
+fn ordinary_cover_needs_a_checked_disjunction_and_a_written_line() {
+    let doc = check(COVER);
+    assert_eq!(doc["checked"], true, "{doc}");
+    let row = last(&doc);
+    assert_eq!(row["reading"], "cover");
+    assert_eq!(row["cited"], json!([0]));
+    assert_eq!(row["partners"], json!([[4, 3], [6, 5]]));
+    let open = include_str!("../../examples/steps/cover.open.caf");
+    assert_eq!(check(open)["status"], "open");
+    let swapped = check(&COVER.replace("by A() or B()", "by B() or A()"));
+    assert_eq!(last(&swapped)["partners"], json!([[6, 5], [4, 3]]));
+    for src in [
+        COVER.replace("A() or B() by either()", ""),
+        COVER.replace("assume B()", ""),
+        COVER.replace("B() implies F()", "B() implies A()"),
+        COVER.replace("F() by A() or B()", "F() by lem(A())"),
+        COVER.replace("B() implies F()", "B() implies false"),
+    ] {
+        assert_eq!(check(&src)["checked"], false, "{src}");
+    }
+}
+
+#[test]
+fn residual_wins_at_a_site_but_a_child_cannot_mask_parent_cover() {
+    let src = format!(
+        "{DECL}
+        postulate spec either {{ A() or B() }}
+        postulate spec left {{ A() implies B() }}
+        postulate spec right {{ B() implies not A() }}
+        postulate spec no {{ not A() }}
+        spec t {{ B() }} proof t {{
+            A() or B() by either()
+            A() implies B() by left()
+            B() implies not A() by right()
+            assume A()
+            assume B()
+            B() by A() or B()
+            close }}"
+    );
+    let doc = check(&src);
+    assert_eq!(doc["checked"], true, "{doc}");
+    assert_eq!(last(&doc)["scope"], 0);
+    assert_eq!(last(&doc)["reading"], "cover");
+    let both = check(&src.replace("assume A()", "not A() by no()\nassume A()"));
+    assert_eq!(both["checked"], true, "{both}");
+    assert_eq!(last(&both)["reading"], "residual");
+    assert_eq!(last(&both)["partners"], json!([[3]]));
+}
+
+#[test]
+fn no_grandchild_substitution_or_flattening_the_cited_groups() {
+    let nested = COVER.replace("B() implies F()", "A() implies (B() implies F())");
+    assert_eq!(check(&nested)["checked"], false);
+    let grouped = COVER
+        .replace("predicate A()", "predicate C() predicate A()")
+        .replace("A() or B()", "A() or (B() or C())")
+        .replace("B() implies F()", "(B() or C()) implies F()")
+        .replace("assume B()", "assume B() or C()");
+    assert_eq!(check(&grouped)["checked"], true, "{grouped}");
+    let flat = grouped.replace("by A() or (B() or C())", "by A() or B() or C()");
+    assert_eq!(check(&flat)["checked"], false);
+}

@@ -1,0 +1,17 @@
+sort T
+predicate P(T)
+predicate Q(T)
+
+postulate spec seed(x: T) { P(x) }
+postulate spec pq(x: T) { P(x) implies Q(x) }
+
+spec example(a: T, b: T) { a = b and not Q(b) implies false }
+proof example {
+    assume a = b and not Q(b)
+    P(a) by seed(a)
+    P(b) by P(a)
+    P(b) implies Q(b) by pq(b)
+    Q(b) by P(b)
+    false by Q(b)
+    close
+}

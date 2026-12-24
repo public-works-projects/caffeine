@@ -1,0 +1,18 @@
+predicate A()
+predicate B()
+predicate F()
+
+postulate spec either { A() or B() }
+postulate spec left { A() implies F() }
+postulate spec right { B() implies F() }
+
+spec result { F() }
+proof result {
+    A() or B() by either()
+    A() implies F() by left()
+    B() implies F() by right()
+    assume A()
+    assume B()
+    F() by A() or B()
+    close
+}

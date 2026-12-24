@@ -1,0 +1,231 @@
+//! R-STEPS-24. Choose a reading independently at each destination.
+//! Every candidate sees exactly the prefix before this line.
+use super::*;
+use crate::key::Key;
+
+pub(super) struct Site<'p, 'a> {
+    pub proof: &'p mut Proof<'a>,
+    pub scope: usize,
+    pub target: &'p Formula<'a>,
+    pub reason: &'p Formula<'a>,
+    pub span: &'p Span,
+    pub cited: &'p [usize],
+    pub issue: &'p mut Option<String>,
+}
+
+impl<'a> Proof<'a> {
+    pub(super) fn select(
+        &mut self,
+        target: Formula<'a>,
+        reason: Formula<'a>,
+        lem: Option<String>,
+        span: &Span,
+    ) -> Result<()> {
+        let ids = if lem.is_some() {
+            vec![Some(vec![]); self.scopes.len()]
+        } else {
+            self.cited(&reason, span)?
+        };
+        if ids.iter().all(Option::is_none) {
+            return fail(
+                "open",
+                span.clone(),
+                format!("Still need {reason} before using it"),
+            );
+        }
+        let direct = match (&lem, &reason) {
+            (Some(label), _) => self.applications(&target, &reason, Citation::Lem(label), span),
+            (_, Formula::Atomic(atom @ Atom::Equal(..)))
+                if target.atom().is_some() && !target.same_key(&reason) =>
+            {
+                self.place_replacement(&target, atom, span)
+            }
+            (_, Formula::Iff(..)) if !target.same_key(&reason) => {
+                self.place_equivalence(&target, &reason, span)
+            }
+            _ => self.applications(&target, &reason, Citation::Local(&ids), span),
+        };
+        let mut primary = BTreeMap::new();
+        let mut error = match direct {
+            Ok(plans) => {
+                primary.extend(plans);
+                None
+            }
+            Err(e) if e.status == "unsupported" => return Err(e),
+            Err(e) => Some(e),
+        };
+        let mut issue = None;
+        let mut covered = vec![false; self.scopes.len()];
+        let mut plans = vec![];
+        for (scope, evidence) in ids.iter().enumerate() {
+            if self.scopes[scope].parent.is_some_and(|p| covered[p]) {
+                covered[scope] = true;
+                continue;
+            }
+            let Some(cited) = evidence else { continue };
+            let mut origin = primary.remove(&scope);
+            if origin.is_none() && target != reason {
+                let mut site = Site {
+                    proof: self,
+                    scope,
+                    target: &target,
+                    reason: &reason,
+                    span,
+                    cited,
+                    issue: &mut issue,
+                };
+                origin = site.alternative(lem.as_deref())?;
+            }
+            if let Some(origin) = origin {
+                covered[scope] = true;
+                plans.push((scope, origin));
+                if scope == 0 {
+                    break;
+                }
+            }
+        }
+        if plans.is_empty() {
+            let mut failure = error
+                .take()
+                .expect("an eligible direct reading yields a placement");
+            explain(&mut failure, issue, &reason, &target);
+            return Err(failure);
+        }
+        for (scope, origin) in plans {
+            self.record(scope, target.clone(), origin, span)?;
+        }
+        Ok(())
+    }
+}
+
+fn explain(
+    error: &mut crate::Diagnostic,
+    issue: Option<String>,
+    reason: &Formula,
+    target: &Formula,
+) {
+    if let Some(detail) = issue {
+        error.message = if error.status == "open" {
+            format!("{}. {detail}", error.message)
+        } else {
+            detail
+        };
+        error.status = "open";
+    } else if reason != target && matches!(reason, Formula::Atomic(Atom::Predicate(_))) {
+        error.status = "open";
+        error.message = format!(
+            "Found {reason}, but no checked implication or replacement gives {target} here"
+        );
+    }
+}
+
+impl<'a> Site<'_, 'a> {
+    pub(super) fn selected(
+        &self,
+        reading: &'static str,
+        label: String,
+        partners: Vec<Vec<usize>>,
+    ) -> Origin<'a> {
+        Origin::Selected {
+            reading,
+            citation: label,
+            cited: self.cited.to_vec(),
+            partners,
+        }
+    }
+
+    fn alternative(&mut self, lem: Option<&str>) -> Result<Option<Origin<'a>>> {
+        if let Formula::Or(parts) = self.reason {
+            let label = lem.map_or_else(|| self.reason.to_string(), str::to_owned);
+            if let Some(arms) = self.cover(parts)? {
+                return Ok(Some(self.selected("cover", label, arms)));
+            }
+        }
+        if lem.is_none() {
+            self.partner()
+        } else {
+            Ok(None)
+        }
+    }
+
+    // [Pfenning2023NaturalDeduction] §5, elimination of disjunction.
+    // [Lovas2009Classical] L7.2–3 supplies only the major premise of lem.
+    fn cover(&mut self, parts: &[Formula<'a>]) -> Result<Option<Vec<Vec<usize>>>> {
+        let mut groups = vec![];
+        for part in parts {
+            let key = Key::of(part);
+            let mut found = false;
+            let mut hit = None;
+            self.proof.charge(
+                self.proof
+                    .scopes
+                    .len()
+                    .saturating_mul(1 + part.to_string().len()),
+                self.span,
+            )?;
+            for child in 1..self.proof.scopes.len() {
+                let edge = &self.proof.scopes[child];
+                if edge.parent != Some(self.scope) {
+                    continue;
+                }
+                let a = edge.assumption.unwrap();
+                if self.proof.facts[a].key != key {
+                    continue;
+                }
+                found = true;
+                if let Some(mut ids) = self.arm_support(child, a)? {
+                    if !ids.contains(&a) {
+                        ids.push(a)
+                    }
+                    hit = Some(ids);
+                    break;
+                }
+            }
+            let Some(ids) = hit else {
+                self.issue.get_or_insert_with(|| {
+                    if found {
+                        format!("Cover still needs {} under {part}", self.target)
+                    } else {
+                        format!("Cover needs a direct supposition of {part} here")
+                    }
+                });
+                return Ok(None);
+            };
+            groups.push(ids);
+        }
+        Ok(Some(groups))
+    }
+
+    // An inherited result must not hide an actual proof using the arm.
+    // Prefer that proof before ordinary structural demand at this child.
+    pub(super) fn arm_support(
+        &mut self,
+        child: usize,
+        assumption: usize,
+    ) -> Result<Option<Vec<usize>>> {
+        let size = self.target.to_string().len() + 1;
+        self.proof
+            .charge(self.proof.facts.len().saturating_mul(size), self.span)?;
+        let key = Key::of(self.target);
+        if let Some(id) = self.proof.facts.iter().position(|f| {
+            f.scope == child
+                && f.support.binary_search(&assumption).is_ok()
+                && (f.key.projects(&key) || f.directions.binary_search(&key).is_ok())
+        }) {
+            return Ok(Some(vec![id]));
+        }
+        self.support(child, self.target)
+    }
+
+    pub(super) fn support(&mut self, scope: usize, f: &Formula) -> Result<Option<Vec<usize>>> {
+        let mut work = self.proof.work;
+        let result = self
+            .proof
+            .visible_support(scope, f, self.proof.facts.len(), &mut work);
+        self.proof.work = work;
+        result.map_err(|mut e| {
+            e.span = self.span.clone();
+            e
+        })
+    }
+}

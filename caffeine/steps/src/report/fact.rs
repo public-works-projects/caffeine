@@ -7,19 +7,17 @@ use serde_json::{Value, json};
 impl Program<'_> {
     pub(super) fn fact(&self, proof: &Proof, fact: &Fact) -> Value {
         let (kind, reason, inputs) = match &fact.origin {
-            Origin::Part { ordinal, source } => {
-                let parent = &proof.facts[*source];
-                return json!({"formula":fact.formula.to_string(), "span":range(&fact.span),
-                    "reason_kind":"conjunct","reason":format!("part {}",ordinal+1),
-                    "part":ordinal,"inputs":[input("conjunction",&parent.span)]});
-            }
-            Origin::IffDirection { source, reverse } => {
-                let parent = &proof.facts[*source];
-                let direction = if *reverse { "reverse" } else { "forward" };
-                return json!({"formula":fact.formula.to_string(), "span":range(&fact.span),
-                    "reason_kind":"iff_direction","reason":direction,"direction":direction,
-                    "inputs":[input("equivalence",&parent.span)]});
-            }
+            Origin::Part { .. } | Origin::IffDirection { .. } => return projection(proof, fact),
+            Origin::Selected {
+                reading, citation, ..
+            } => (
+                *reading,
+                citation.clone(),
+                fact.sources()
+                    .into_iter()
+                    .map(|id| input("premise", &proof.facts[id].span))
+                    .collect(),
+            ),
             Origin::Assume => ("assume", "assume".to_owned(), vec![]),
             Origin::Opened { source, assumption } => {
                 let cited = &proof.facts[*source];
@@ -33,7 +31,9 @@ impl Program<'_> {
                     ],
                 )
             }
-            Origin::Clash { pivot, witnesses } => (
+            Origin::Clash {
+                pivot, witnesses, ..
+            } => (
                 "clash",
                 format!("lnc({pivot})"),
                 witnesses
@@ -133,4 +133,76 @@ fn application(
     inputs.push(citation);
     json!({"formula":fact.formula.to_string(), "span":range(&fact.span),
         "reason_kind":kind,"reason":reason,"inputs":inputs,"witnesses":witnesses,"needed":needed})
+}
+
+fn projection(proof: &Proof, fact: &Fact) -> Value {
+    match &fact.origin {
+        Origin::Part { ordinal, source } => {
+            let parent = &proof.facts[*source];
+            json!({"formula":fact.formula.to_string(), "span":range(&fact.span),
+                    "reason_kind":"conjunct","reason":format!("part {}",ordinal+1),
+                    "part":ordinal,"inputs":[input("conjunction",&parent.span)]})
+        }
+        Origin::IffDirection { source, reverse } => {
+            let parent = &proof.facts[*source];
+            let direction = if *reverse { "reverse" } else { "forward" };
+            json!({"formula":fact.formula.to_string(), "span":range(&fact.span),
+                    "reason_kind":"iff_direction","reason":direction,"direction":direction,
+                    "inputs":[input("equivalence",&parent.span)]})
+        }
+
+        _ => unreachable!(),
+    }
+}
+
+pub(super) fn evidence(row: &mut Value, fact: &Fact) {
+    use Origin::*;
+    let mut cited = vec![];
+    let mut partners = vec![];
+    let mut reading = row["reason_kind"].clone();
+    match &fact.origin {
+        Selected {
+            cited: ids,
+            partners: groups,
+            ..
+        } => {
+            cited.clone_from(ids);
+            partners.clone_from(groups);
+        }
+        Application { premises, .. } | Implication { premises, .. } => {
+            if let Implication {
+                source,
+                via,
+                residual,
+                ..
+            } = &fact.origin
+            {
+                cited.push(*source);
+                cited.extend(via);
+                if *residual {
+                    reading = json!("residual")
+                }
+            }
+            partners.extend(premises.iter().map(|p| p.witnesses.clone()));
+        }
+        Clash {
+            witnesses, split, ..
+        } => {
+            partners.push(witnesses[..*split].to_vec());
+            partners.push(witnesses[*split..].to_vec());
+        }
+        Substitution { input, equation }
+        | Equivalence {
+            input,
+            equivalence: equation,
+        } => {
+            cited.push(*equation);
+            partners.push(vec![*input]);
+        }
+        Refl | Assume => (),
+        Part { .. } | IffDirection { .. } | Opened { .. } => return,
+    }
+    row["reading"] = reading;
+    row["cited"] = json!(cited);
+    row["partners"] = json!(partners);
 }
