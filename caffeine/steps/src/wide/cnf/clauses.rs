@@ -47,6 +47,16 @@ pub(in crate::wide) fn disjunction<'p>(
 
 fn raw_product(factors: &[&Cnf], budget: &mut Budget) -> Option<Cnf> {
     budget.charge(factors.len())?;
+    // Avoid allocating even the first member of a product which
+    // cannot fit. Factors here are nonempty. Division cannot overflow.
+    let mut room = budget.clauses;
+    for factor in factors {
+        room /= factor.len();
+        if room == 0 {
+            budget.product_too_large = true;
+            return None;
+        }
+    }
     let mut indices = vec![0; factors.len()];
     let mut clauses = Vec::new();
     loop {

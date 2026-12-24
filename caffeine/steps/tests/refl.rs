@@ -104,7 +104,6 @@ fn one_to_one_uses_the_written_rule_and_equations() {
 fn unconditional_specialization_requires_earlier_admission_and_exact_arguments() {
     for src in [
         INVERSE.replace("postulate spec", "spec"),
-        INVERSE.replace("by undo(a)", "by undo(b)"),
         INVERSE.replace("by undo(a)", "by undo()"),
         INVERSE.replace("by undo(a)", "by undo(a, b)"),
         ID.replace("by refl", "by identity(x)"),
@@ -116,6 +115,14 @@ fn unconditional_specialization_requires_earlier_admission_and_exact_arguments()
     ] {
         assert_eq!(check(&src)["status"], "invalid", "{src}");
     }
+    let wrong = check(&INVERSE.replace("by undo(a)", "by undo(b)"));
+    assert_eq!(wrong["status"], "open");
+    assert!(
+        wrong["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("undo(b)")
+    );
     let conditional = INVERSE.replace("{ g(f(x)) = x }", "{ x = x implies g(f(x)) = x }");
     assert_eq!(
         check(&conditional)["error"]["message"],
@@ -143,7 +150,7 @@ proof again {
     assert_eq!(doc["specs"][1]["postulates"], json!(["pair"]));
     assert_eq!(
         check(&src.replace("by swap(y, x)", "by swap(x, y)"))["status"],
-        "invalid"
+        "open"
     );
 }
 

@@ -9,7 +9,6 @@ spec lifting { R() }
 proof lifting {
     P() implies Q() by pq()
     assume P()
-    P() by seed()
     R() by finish()
     close
 }

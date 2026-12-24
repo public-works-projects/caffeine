@@ -325,3 +325,74 @@ fn exhausting_the_line_budget_never_publishes_a_partial_result() {
     assert_eq!(facts(&report).len(), 1);
     assert_eq!(last(&report)["formula"], "R()");
 }
+
+// With B alone true all postulates hold and R is false. A slice
+// using A or B cannot license discharge of A or (B and C).
+#[test]
+fn a_partial_citation_cannot_supply_a_whole_cover_outside_its_scope() {
+    let src = "
+predicate A()
+predicate B()
+predicate C()
+predicate K()
+predicate J()
+predicate R()
+postulate spec base() { A() or B() }
+postulate spec doors() { K() implies ((A() implies J()) and ((B() and C()) implies J())) }
+postulate spec left() { A() implies R() }
+postulate spec right() { B() and C() implies R() }
+postulate spec more() { K() implies (not A() and (A() or C()) and (B() implies R())) }
+spec t() { R() }
+proof t {
+    A() or B() by base()
+    K() implies ((A() implies J()) and ((B() and C()) implies J())) by doors()
+    assume K()
+    assume A()
+    assume B() and C()
+    R() by left()
+    R() by right()
+    K() implies (not A() and (A() or C()) and (B() implies R())) by more()
+    R() by A() or (B() and C())
+    close
+}
+";
+    let doc = check(src);
+    assert_eq!(doc["status"], "open", "{doc}");
+    assert!(
+        facts(&doc)
+            .iter()
+            .filter(|r| r["formula"] == "R()")
+            .all(|r| r["support"] != json!([]))
+    );
+}
+
+#[test]
+fn oversized_premise_does_not_block_a_complete_independent_proof() {
+    let generated = budget_program(13);
+    let (decl, rest) = generated.split_once("predicate R()").unwrap();
+    let goal = rest
+        .split_once("spec t { ")
+        .unwrap()
+        .1
+        .split_once(" }")
+        .unwrap()
+        .0;
+    let src = format!(
+        "{decl}
+        predicate P() predicate R()
+        postulate spec heavy {{ {goal} }}
+        postulate spec p {{ P() }}
+        postulate spec r {{ P() implies R() }}
+        spec t {{ R() }} proof t {{
+            {goal} by heavy()
+            P() by p()
+            R() by r()
+            close }}"
+    );
+    let doc = check(&src);
+    assert_eq!(doc["checked"], true, "{doc}");
+    assert_eq!(last(&doc)["partners"], json!([[1]]));
+    let incomplete = check(&src.replace("P() by p()", ""));
+    assert_eq!(incomplete["status"], "unsupported", "{incomplete}");
+    assert_eq!(facts(&incomplete).len(), 1);
+}

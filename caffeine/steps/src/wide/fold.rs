@@ -1,3 +1,6 @@
+//! R-STEPS-28. [GwynneKullmann2013] §7, auxiliary variables and
+//! propagation. Steps restricts names to complete two-sided matches
+//! of original cells. The guard and citation policies are local.
 use super::*;
 use crate::syntax::Formula;
 use std::collections::{BTreeMap, BTreeSet};

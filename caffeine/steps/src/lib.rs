@@ -12,8 +12,8 @@ mod read;
 mod replace;
 mod replay;
 mod report;
-mod structural;
 mod syntax;
+mod wide;
 
 pub use highlight::tokens_json;
 

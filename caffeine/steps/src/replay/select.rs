@@ -1,16 +1,25 @@
-//! R-STEPS-24. Choose a reading independently at each destination.
-//! Every candidate sees exactly the prefix before this line.
+//! R-STEPS-28. Check every destination against one frozen prefix.
+//! Only the placement layer interprets evidence IDs as actual binders.
+use super::special::Site;
 use super::*;
 use crate::key::Key;
+use crate::wide::{self, Budget, Verdict};
 
-pub(super) struct Site<'p, 'a> {
-    pub proof: &'p mut Proof<'a>,
-    pub scope: usize,
-    pub target: &'p Formula<'a>,
-    pub reason: &'p Formula<'a>,
-    pub span: &'p Span,
-    pub cited: &'p [Witness],
-    pub issue: &'p mut Option<String>,
+pub(super) enum Citation<'a> {
+    Rule(Term<'a>),
+    Local,
+    Lem(String),
+}
+
+struct LineCheck<'p, 'a> {
+    target: &'p Formula<'a>,
+    reason: &'p Formula<'a>,
+    citation: Citation<'a>,
+    span: &'p Span,
+    budget: Budget,
+    issue: Option<String>,
+    failure: Option<String>,
+    idle: Option<String>,
 }
 
 impl<'a> Proof<'a> {
@@ -18,44 +27,31 @@ impl<'a> Proof<'a> {
         &mut self,
         target: Formula<'a>,
         reason: Formula<'a>,
-        lem: Option<String>,
+        citation: Citation<'a>,
         span: &Span,
     ) -> Result<()> {
-        let ids = if lem.is_some() {
-            vec![Some(vec![]); self.scopes.len()]
+        let local = matches!(citation, Citation::Local);
+        let mut diagnostic = None;
+        let mut replacements = if local {
+            self.rewrites(&target, &reason, span, &mut diagnostic)?
         } else {
+            BTreeMap::new()
+        };
+        let ids = if local && self.scopes.len() > 1 {
             self.cited(&reason, span)?
+        } else {
+            vec![None; self.scopes.len()]
         };
-        if ids.iter().all(Option::is_none) {
-            return fail(
-                "open",
-                span.clone(),
-                format!("Still need {reason} before using it"),
-            );
-        }
-        let direct = match (&lem, &reason) {
-            (Some(label), _) => self.applications(&target, &reason, Citation::Lem(label), span),
-            (_, Formula::Atomic(atom @ Atom::Equal(..)))
-                if target.atom().is_some() && !target.same_key(&reason) =>
-            {
-                self.place_replacement(&target, atom, span)
-            }
-            (_, Formula::Iff(..)) if !target.same_key(&reason) => {
-                self.place_equivalence(&target, &reason, span)
-            }
-            _ => self.applications(&target, &reason, Citation::Local(&ids), span),
+        let mut line = LineCheck {
+            target: &target,
+            reason: &reason,
+            citation,
+            span,
+            budget: Budget::default(),
+            issue: None,
+            failure: None,
+            idle: None,
         };
-        let mut primary = BTreeMap::new();
-        let mut error = match direct {
-            Ok(plans) => {
-                primary.extend(plans);
-                None
-            }
-            Err(e) if e.status == "unsupported" => return Err(e),
-            Err(e) => Some(e),
-        };
-        let mut introduce = None;
-        let mut issue = None;
         let mut covered = vec![false; self.scopes.len()];
         let mut plans = vec![];
         for (scope, evidence) in ids.iter().enumerate() {
@@ -63,233 +59,299 @@ impl<'a> Proof<'a> {
                 covered[scope] = true;
                 continue;
             }
-            let Some(cited) = evidence else { continue };
-            let mut origin = primary.remove(&scope);
-            if origin.is_none() && target != reason {
-                // Charge once, only if a direct reading left a site open.
-                if introduce.is_none() {
-                    introduce = Some(
-                        lem.is_none()
-                            && matches!(target, Formula::Or(_))
-                            && self.has_disjunct(&target, &Key::of(&reason), span)?,
-                    );
-                }
-                let mut site = Site {
-                    proof: self,
-                    scope,
-                    target: &target,
-                    reason: &reason,
-                    span,
-                    cited,
-                    issue: &mut issue,
-                };
-                origin = if introduce == Some(true) {
-                    Some(site.selected("or_intro", reason.to_string(), vec![]))
-                } else {
-                    site.alternative(lem.as_deref())?
-                };
-            }
-            if let Some(origin) = origin {
+            if let Some((origin, notices)) = line.at(
+                self,
+                scope,
+                evidence.as_deref(),
+                replacements.remove(&scope),
+            )? {
                 covered[scope] = true;
-                plans.push((scope, origin));
-                if scope == 0 {
-                    break;
-                }
+                plans.push((scope, origin, notices));
             }
         }
+        self.charge(line.budget.spent(), span)?;
         if plans.is_empty() {
-            let mut failure = error
-                .take()
-                .expect("an eligible direct reading yields a placement");
-            explain(&mut failure, issue, &reason, &target);
-            return Err(failure);
+            let message = line
+                .idle
+                .or(diagnostic)
+                .or(line.failure)
+                .or(line.issue)
+                .unwrap_or_else(|| format!("Still need {reason} before using it"));
+            return fail("open", span.clone(), message);
         }
-        for (scope, origin) in plans {
+        self.publish(&target, span, plans)
+    }
+
+    // Commit only after every incomparable placement has been checked.
+    fn publish(
+        &mut self,
+        target: &Formula<'a>,
+        span: &Span,
+        plans: Vec<(usize, Origin<'a>, Vec<Notice>)>,
+    ) -> Result<()> {
+        for (scope, origin, notices) in plans {
+            let before = self.facts.len();
             self.record(scope, target.clone(), origin, span)?;
+            if let Some(row) = self.facts.get_mut(before) {
+                row.notices = notices;
+            }
         }
         Ok(())
     }
 
-    // R-STEPS-27. [Gentzen1935I] §II.2.21, OE, p. 186. Each edge
-    // back to the written root introduces one disjunction. Compare the
-    // cited proof only against whole alternatives. Never weaken false.
-    fn has_disjunct(&mut self, target: &Formula, cited: &Key, span: &Span) -> Result<bool> {
-        let Formula::Or(parts) = target else {
-            return Ok(false);
-        };
-        if matches!(cited, Key::Or(xs) if xs.is_empty()) {
-            return Ok(false);
-        }
-        for part in parts {
-            self.charge(1 + part.to_string().len(), span)?;
-            if Key::of(part) == *cited || self.has_disjunct(part, cited, span)? {
-                return Ok(true);
-            }
-        }
-        Ok(false)
-    }
-}
-
-fn explain(
-    error: &mut crate::Diagnostic,
-    issue: Option<String>,
-    reason: &Formula,
-    target: &Formula,
-) {
-    if let Some(detail) = issue {
-        error.message = if error.status == "open" {
-            format!("{}. {detail}", error.message)
-        } else {
-            detail
-        };
-        error.status = "open";
-    } else if matches!(target, Formula::Or(_))
-        && matches!(reason, Formula::Atomic(Atom::Predicate(_)))
-    {
-        error.status = "open";
-        error.message = format!(
-            "Cannot derive `{target}` from `{reason}` here. Cite an established alternative"
-        );
-    } else if reason != target && matches!(reason, Formula::Atomic(Atom::Predicate(_))) {
-        error.status = "open";
-        error.message = format!(
-            "Found {reason}, but no checked implication or replacement gives {target} here"
-        );
-    }
-}
-
-impl<'a> Site<'_, 'a> {
-    pub(super) fn selected(
-        &self,
-        reading: &'static str,
-        label: String,
-        partners: Vec<Vec<Witness>>,
-    ) -> Origin<'a> {
-        Origin::Selected {
-            reading,
-            citation: label,
-            cited: self.cited.to_vec(),
-            partners,
-        }
-    }
-
-    fn alternative(&mut self, lem: Option<&str>) -> Result<Option<Origin<'a>>> {
-        if let Formula::Or(parts) = self.reason {
-            let label = lem.map_or_else(|| self.reason.to_string(), str::to_owned);
-            if let Some(arms) = self.cover(parts)? {
-                return Ok(Some(self.selected("cover", label, arms)));
-            }
-        }
-        if lem.is_none() {
-            self.partner()
-        } else {
-            Ok(None)
-        }
-    }
-
-    // [Pfenning2023NaturalDeduction] §5, elimination of disjunction.
-    // [Lovas2009Classical] L7.2–3 supplies only the major premise of lem.
-    fn cover(&mut self, parts: &[Formula<'a>]) -> Result<Option<Vec<Vec<Witness>>>> {
-        let mut groups = vec![];
-        for part in parts {
-            let key = Key::of(part);
-            let mut found = false;
-            let mut hit = None;
-            self.proof.charge(
-                self.proof
-                    .scopes
-                    .len()
-                    .saturating_mul(1 + part.to_string().len()),
-                self.span,
-            )?;
-            for child in 1..self.proof.scopes.len() {
-                let edge = &self.proof.scopes[child];
-                if edge.parent != Some(self.scope) {
-                    continue;
-                }
-                let a = edge.assumption.unwrap();
-                if self.proof.facts[a].key != key {
-                    continue;
-                }
-                found = true;
-                if let Some(ids) = self.arm_support(child, a)? {
-                    hit = Some(discharge_at(ids, a));
-                    break;
-                }
-            }
-            let Some(ids) = hit else {
-                self.issue.get_or_insert_with(|| {
-                    if found {
-                        format!("Cover still needs {} under {part}", self.target)
-                    } else {
-                        format!("Cover needs a direct supposition of {part} here")
-                    }
-                });
-                return Ok(None);
-            };
-            groups.push(ids);
-        }
-        Ok(Some(groups))
-    }
-
-    // An inherited result must not hide an actual proof using the arm.
-    // Prefer that proof before ordinary structural demand at this child.
-    pub(super) fn arm_support(
+    fn rewrites(
         &mut self,
-        child: usize,
-        assumption: usize,
-    ) -> Result<Option<Vec<Witness>>> {
-        let size = self.target.to_string().len() + 1;
-        self.proof
-            .charge(self.proof.facts.len().saturating_mul(size), self.span)?;
-        let key = Key::of(self.target);
-        if let Some(id) = self.proof.facts.iter().position(|f| {
-            f.scope == child
-                && f.support.binary_search(&assumption).is_ok()
-                && (f.key.projects(&key) || f.directions.binary_search(&key).is_ok())
-        }) {
-            return Ok(Some(rows(&[id])));
-        }
-        // The dependent proof may have been drawn once on a different
-        // path. Prefer it over a vacuous inherited result as well.
-        let mut work = self.proof.work;
-        for (id, f) in self.proof.facts.iter().enumerate() {
-            if self.proof.ancestor(f.scope, child)
-                || !(f.key.projects(&key) || f.directions.binary_search(&key).is_ok())
+        target: &Formula<'a>,
+        reason: &Formula<'a>,
+        span: &Span,
+        diagnostic: &mut Option<String>,
+    ) -> Result<BTreeMap<usize, Origin<'a>>> {
+        let result = match reason {
+            Formula::Atomic(atom @ Atom::Equal(..))
+                if target.atom().is_some() && !target.same_key(reason) =>
             {
-                continue;
+                self.place_replacement(target, atom, span)
             }
-            let Some(visible) = self.proof.visible(f, child, &mut work) else {
+            Formula::Iff(..) if !target.same_key(reason) => {
+                self.place_equivalence(target, reason, span)
+            }
+            _ => return Ok(BTreeMap::new()),
+        };
+        match result {
+            Ok(plans) => Ok(plans.into_iter().collect()),
+            Err(e) if e.status == "open" => {
+                *diagnostic = Some(e.message);
+                Ok(BTreeMap::new())
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    fn prior_notice(&mut self, visible: &[usize], key: &Key, span: &Span) -> Result<Vec<Notice>> {
+        let size = key.formula().to_string().len() + 1;
+        self.charge(visible.len().saturating_mul(size), span)?;
+        if let Some(&id) = visible.iter().find(|&&i| self.facts[i].key == *key) {
+            return Ok(vec![Notice::Already(vec![id])]);
+        }
+        let Key::And(parts) = key else {
+            return Ok(vec![]);
+        };
+        let mut ids = BTreeSet::new();
+        for part in parts {
+            let Some(&id) = visible.iter().find(|&&i| self.facts[i].key == *part) else {
+                return Ok(vec![]);
+            };
+            ids.insert(id);
+        }
+        if ids.is_empty() {
+            return Ok(vec![]);
+        }
+        Ok(vec![Notice::Already(ids.into_iter().collect())])
+    }
+
+    fn visible_ids(&mut self, scope: usize, span: &Span) -> Result<Vec<usize>> {
+        self.charge(self.facts.len(), span)?;
+        let mut visible = vec![];
+        for (id, f) in self.facts.iter().enumerate() {
+            let mut work = self.work;
+            let Some(ok) = self.visible(f, scope, &mut work) else {
                 return fail(
                     "unsupported",
-                    self.span.clone(),
-                    "Steps arm work limit exceeded",
+                    span.clone(),
+                    "Steps visibility work limit exceeded",
                 );
             };
-            if visible
-                && f.support.iter().any(|&a| {
-                    a == assumption
-                        || (!self.proof.ancestor(self.proof.facts[a].scope, child)
-                            && self.proof.label(a) == self.proof.label(assumption))
-                })
-            {
-                self.proof.work = work;
-                return Ok(Some(rows(&[id])));
+            self.work = work;
+            if ok {
+                visible.push(id)
             }
         }
-        self.proof.work = work;
-        self.support(child, self.target)
+        visible.sort_by_key(|&id| {
+            let src = self.facts[id].scope;
+            (!self.ancestor(src, scope), src)
+        });
+        Ok(visible)
+    }
+}
+
+type Placement<'a> = Option<(Origin<'a>, Vec<Notice>)>;
+
+impl<'a> LineCheck<'_, 'a> {
+    fn at(
+        &mut self,
+        proof: &mut Proof<'a>,
+        scope: usize,
+        evidence: Option<&[Witness]>,
+        replacement: Option<Origin<'a>>,
+    ) -> Result<Placement<'a>> {
+        let visible = proof.visible_ids(scope, self.span)?;
+        // Retained proof constructors need a whole source. A Wide clash
+        // may have used just one clause and cannot license a discharge.
+        let key = Key::of(self.target);
+        let mut notices = proof.prior_notice(&visible, &key, self.span)?;
+        if let Some(origin) = replacement {
+            return Ok(Some((origin, notices)));
+        }
+        let reason_key = Key::of(self.reason);
+        let direct = visible
+            .iter()
+            .find(|&&i| proof.facts[i].key == reason_key)
+            .map(|&i| rows(&[i]));
+        let mut site = Site {
+            proof,
+            scope,
+            target: self.target,
+            reason: self.reason,
+            span: self.span,
+            cited: evidence.or(direct.as_deref()).unwrap_or_default(),
+            unused: vec![],
+            issue: &mut self.issue,
+        };
+        if !matches!(self.citation, Citation::Rule(_))
+            && let Some(origin) = site.constructor(&self.citation, &visible, &mut notices)?
+        {
+            return Ok(Some((origin, notices)));
+        }
+        if matches!(self.citation, Citation::Lem(_)) && key != reason_key {
+            return Ok(None);
+        }
+        self.force(proof, scope, &visible, evidence, key == reason_key, notices)
     }
 
-    pub(super) fn support(&mut self, scope: usize, f: &Formula) -> Result<Option<Vec<Witness>>> {
-        let mut work = self.proof.work;
-        let result = self
-            .proof
-            .visible_support(scope, f, self.proof.facts.len(), &mut work);
-        self.proof.work = work;
-        result.map_err(|mut e| {
-            e.span = self.span.clone();
-            e
-        })
+    fn force(
+        &mut self,
+        proof: &mut Proof<'a>,
+        scope: usize,
+        visible: &[usize],
+        evidence: Option<&[Witness]>,
+        identity: bool,
+        mut notices: Vec<Notice>,
+    ) -> Result<Placement<'a>> {
+        let discharge = evidence.filter(|ws| ws.iter().any(|w| !w.under.is_empty()));
+        let supplied = discharge.is_some() || !matches!(self.citation, Citation::Local);
+        let extra = if identity {
+            vec![]
+        } else {
+            proof.explicit_discharges(scope, self.reason, self.span)?
+        };
+        let additional: Vec<_> = extra.iter().map(|(f, _)| f).collect();
+        let formulas: Vec<_> = visible.iter().map(|&i| &proof.facts[i].formula).collect();
+        let Some(report) = wide::check(
+            &formulas,
+            &additional,
+            self.target,
+            self.reason,
+            supplied,
+            &mut self.budget,
+        ) else {
+            return fail(
+                "unsupported",
+                self.span.clone(),
+                "Too much work for one step. State an intermediate result or divide the formula.",
+            );
+        };
+
+        if notices.is_empty() && !report.prior.is_empty() {
+            notices.push(Notice::Already(
+                report.prior.into_iter().map(|i| visible[i]).collect(),
+            ));
+        }
+        if matches!(report.verdict, Verdict::Stalled) {
+            self.failure = Some(self.diagnose(&formulas));
+        }
+        let origin = self.read(report.verdict, visible, discharge, &extra);
+        Ok(origin.map(|origin| (origin, notices)))
+    }
+
+    // Explain a failed direct application only after forcing has stalled.
+    // This diagnostic never supplies evidence or chooses a placement.
+    fn diagnose(&self, formulas: &[&Formula]) -> String {
+        let label = match &self.citation {
+            Citation::Rule(rule) => rule.to_string(),
+            _ => self.reason.to_string(),
+        };
+        let mut tail = self.reason;
+        let mut missing = None;
+        while let Formula::Implies(head, body) = tail {
+            for part in head.parts() {
+                if missing.is_none() && !formulas.iter().any(|f| f.same_key(part)) {
+                    missing = Some(part);
+                }
+            }
+            tail = body;
+            if self.target.same_key(tail)
+                && let Some(f) = missing
+            {
+                return format!("{label} needs {f}");
+            }
+        }
+        if matches!(self.citation, Citation::Rule(_)) && !tail.same_key(self.target) {
+            return format!(
+                "{label} concludes {tail}. The available facts do not establish {} here.",
+                self.target
+            );
+        }
+        format!(
+            "The available facts do not establish {} by {label} here.",
+            self.target
+        )
+    }
+
+    fn read(
+        &mut self,
+        result: Verdict,
+        visible: &[usize],
+        discharge: Option<&[Witness]>,
+        extra: &[(Formula, Vec<Witness>)],
+    ) -> Option<Origin<'a>> {
+        let label = match &self.citation {
+            Citation::Rule(rule) => rule.to_string(),
+            Citation::Lem(label) => label.clone(),
+            Citation::Local => self.reason.to_string(),
+        };
+        let target = self.target;
+        match result {
+            Verdict::Absent => None,
+            Verdict::Idle => {
+                if !matches!(self.citation, Citation::Lem(_)) {
+                    self.idle = Some(format!("{label} plays no part in reaching {target}."));
+                }
+                None
+            }
+            Verdict::Stalled => None,
+            Verdict::Proven { cited, partners } => {
+                let partners = partners
+                    .into_iter()
+                    .map(|i| {
+                        if i < visible.len() {
+                            rows(&[visible[i]])
+                        } else {
+                            extra[i - visible.len()].1.clone()
+                        }
+                    })
+                    .collect();
+                let cited = discharge.map_or_else(
+                    || rows(&cited.iter().map(|&i| visible[i]).collect::<Vec<_>>()),
+                    <[Witness]>::to_vec,
+                );
+                Some(match &self.citation {
+                    Citation::Rule(reason) => Origin::Application {
+                        reason: reason.clone(),
+                        partners,
+                    },
+                    Citation::Lem(_) | Citation::Local => Origin::Selected {
+                        premise_rebinding: None,
+                        reading: if matches!(self.citation, Citation::Local) {
+                            "wide"
+                        } else {
+                            "lem"
+                        },
+                        citation: label,
+                        cited,
+                        partners,
+                    },
+                })
+            }
+        }
     }
 }

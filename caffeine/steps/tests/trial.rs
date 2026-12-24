@@ -72,9 +72,9 @@ fn three_edits_stop_at_the_failing_line_without_publishing_it() {
         (
             TWICE.replace(FIRST, wrong),
             wrong,
-            "step(a) concludes P(f(a)), not P(a)",
+            "step(a) plays no part in reaching P(a).",
             1,
-            "invalid",
+            "open",
         ),
         (
             TWICE.replace(LAST, ""),
