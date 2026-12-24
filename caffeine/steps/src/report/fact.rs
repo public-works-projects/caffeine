@@ -13,6 +13,13 @@ impl Program<'_> {
                     "reason_kind":"conjunct","reason":format!("part {}",ordinal+1),
                     "part":ordinal,"inputs":[input("conjunction",&parent.span)]});
             }
+            Origin::IffDirection { source, reverse } => {
+                let parent = &proof.facts[*source];
+                let direction = if *reverse { "reverse" } else { "forward" };
+                return json!({"formula":fact.formula.to_string(), "span":range(&fact.span),
+                    "reason_kind":"iff_direction","reason":direction,"direction":direction,
+                    "inputs":[input("equivalence",&parent.span)]});
+            }
             Origin::Assume => ("assume", "assume".to_owned(), vec![]),
             Origin::Opened { source, assumption } => {
                 let cited = &proof.facts[*source];
@@ -26,6 +33,14 @@ impl Program<'_> {
                     ],
                 )
             }
+            Origin::Clash { pivot, witnesses } => (
+                "clash",
+                format!("lnc({pivot})"),
+                witnesses
+                    .iter()
+                    .map(|&id| input("premise", &proof.facts[id].span))
+                    .collect(),
+            ),
             Origin::Refl => ("reflexivity", "refl".to_owned(), vec![]),
             Origin::Application { reason, premises } => {
                 let rule = &self.book.specs[reason.name];
@@ -38,26 +53,49 @@ impl Program<'_> {
                     input("rule", &rule.span),
                 );
             }
-            Origin::Implication { source, premises } => {
+            Origin::Implication {
+                source,
+                premises,
+                citation,
+                ..
+            } => {
                 let cited = &proof.facts[*source];
+                let kind = if matches!(cited.formula, crate::syntax::Formula::Implies(..)) {
+                    "implication"
+                } else {
+                    "local"
+                };
                 return application(
                     proof,
                     fact,
                     premises,
-                    "implication",
-                    cited.formula.to_string(),
-                    input("implication", &cited.span),
+                    kind,
+                    citation.clone(),
+                    input(kind, &cited.span),
                 );
             }
             Origin::Substitution {
                 input: premise,
                 equation,
+                ..
             } => (
                 "substitution",
                 proof.facts[*equation].formula.to_string(),
                 vec![
                     input("premise", &proof.facts[*premise].span),
                     input("equality", &proof.facts[*equation].span),
+                ],
+            ),
+            Origin::Equivalence {
+                input: premise,
+                equivalence,
+                ..
+            } => (
+                "equivalence",
+                proof.facts[*equivalence].formula.to_string(),
+                vec![
+                    input("premise", &proof.facts[*premise].span),
+                    input("equivalence", &proof.facts[*equivalence].span),
                 ],
             ),
         };

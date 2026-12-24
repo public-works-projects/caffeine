@@ -1,6 +1,8 @@
 //! R-STEPS-10/16. [Gentzen1935I] Gentzen, Untersuchungen über das logische
 //! Schließen, §II.2.21, pp. 185–186. Each goal records its own introduction
 //! edge. Every implication use cites evidence in one scope.
+mod demand;
+mod iff;
 mod placement;
 mod tree;
 use crate::check::{Signature, arity};
@@ -16,6 +18,8 @@ pub(crate) struct Book<'a> {
 }
 
 pub(crate) struct Fact<'a> {
+    key: crate::key::Key<'a>,
+    directions: Vec<crate::key::Key<'a>>,
     pub formula: Formula<'a>,
     pub span: Span,
     pub origin: Origin<'a>,
@@ -34,23 +38,39 @@ pub(crate) enum Origin<'a> {
         source: usize,
         ordinal: usize,
     },
+    IffDirection {
+        source: usize,
+        reverse: bool,
+    },
     Assume,
     Opened {
         source: usize,
         assumption: usize,
     },
     Refl,
+    Clash {
+        pivot: Formula<'a>,
+        witnesses: Vec<usize>,
+    },
     Application {
         reason: Term<'a>,
         premises: Vec<Premise<'a>>,
     },
     Implication {
+        citation: String,
+        via: Vec<usize>,
         source: usize,
         premises: Vec<Premise<'a>>,
     },
     Substitution {
+        via: Vec<usize>,
         input: usize,
         equation: usize,
+    },
+    Equivalence {
+        via: Vec<usize>,
+        input: usize,
+        equivalence: usize,
     },
 }
 
@@ -59,16 +79,33 @@ impl Fact<'_> {
         use Origin::*;
         match &self.origin {
             Refl | Assume => vec![],
-            Part { source, .. } => vec![*source],
+            Clash { witnesses, .. } => witnesses.clone(),
+            Part { source, .. } | IffDirection { source, .. } => vec![*source],
             Opened { source, assumption } => vec![*source, *assumption],
-            Substitution { input, equation } => vec![*input, *equation],
+            Substitution {
+                input,
+                equation,
+                via,
+            } => [*input, *equation]
+                .into_iter()
+                .chain(via.iter().copied())
+                .collect(),
+            Equivalence {
+                input,
+                equivalence,
+                via,
+            } => [*input, *equivalence]
+                .into_iter()
+                .chain(via.iter().copied())
+                .collect(),
             Application { premises, .. } | Implication { premises, .. } => {
                 let mut ids: Vec<_> = premises
                     .iter()
                     .flat_map(|p| p.witnesses.iter().copied())
                     .collect();
-                if let Implication { source, .. } = self.origin {
-                    ids.push(source)
+                if let Implication { source, via, .. } = &self.origin {
+                    ids.push(*source);
+                    ids.extend(via)
                 }
                 ids
             }
@@ -203,6 +240,10 @@ impl<'a> Proof<'a> {
                     error
                 })
             }
+            Line::Clash(pivot) => {
+                book.signature.formula(&pivot, &spec.params, span)?;
+                self.place_clash(pivot, span)
+            }
             Line::Close => self.finish(span),
         }
     }
@@ -231,7 +272,9 @@ impl<'a> Proof<'a> {
                 }
                 self.record(0, formula, Origin::Refl, span)
             }
-            Formula::Atomic(Atom::Predicate(rule)) => {
+            Formula::Atomic(Atom::Predicate(rule))
+                if !book.signature.symbols.contains_key(rule.name) =>
+            {
                 let instance = self.specialize(book, &rule, span, fuel)?;
                 self.place_application(formula, &instance, Some(rule), span)?;
                 Ok(())
@@ -240,13 +283,13 @@ impl<'a> Proof<'a> {
                 book.signature
                     .formula(&reason, &book.specs[self.name].params, span)?;
                 match &reason {
-                    Formula::Atomic(atom) => self.place_replacement(formula, atom, span),
-                    Formula::Implies(..) => self.place_application(formula, &reason, None, span),
-                    _ => fail(
-                        "invalid",
-                        span.clone(),
-                        "Cite a rule, an implication, an equation or refl",
-                    ),
+                    Formula::Atomic(atom @ Atom::Equal(..)) if !formula.same_key(&reason) => {
+                        self.place_replacement(formula, atom, span)
+                    }
+                    Formula::Iff(..) if !formula.same_key(&reason) => {
+                        self.place_equivalence(formula, &reason, span)
+                    }
+                    _ => self.place_application(formula, &reason, None, span),
                 }
             }
         }

@@ -1,0 +1,24 @@
+predicate P()
+predicate Q()
+predicate R()
+
+postulate spec forward { P() implies Q() }
+postulate spec backward { Q() implies P() }
+postulate spec either { P() or R() }
+
+spec equivalent { iff(P(), Q()) }
+proof equivalent {
+    assume P()
+    Q() by forward()
+    assume Q()
+    P() by backward()
+    close
+}
+
+spec rewritten { Q() or R() }
+proof rewritten {
+    P() iff Q() by equivalent()
+    P() or R() by either()
+    Q() or R() by P() iff Q()
+    close
+}

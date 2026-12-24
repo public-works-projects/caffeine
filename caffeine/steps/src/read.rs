@@ -114,16 +114,9 @@ impl<'a> Reader<'a> {
     fn conjunction(&mut self, depth: usize) -> Result<Formula<'a>> {
         let mut parts = vec![];
         loop {
-            if self.eat("(") {
-                let part = self.formula(depth + 1)?;
-                self.expect(")")?;
-                match part {
-                    Formula::And(v) => parts.extend(v),
-                    other => parts.push(other),
-                }
-            } else {
-                parts.push(Formula::Atomic(self.atom()?));
-            }
+            // Keep authored groups for equivalence replacement. Conjunction
+            // elimination alone asks for a flat view through Formula::parts.
+            parts.push(self.primary(depth)?);
             if !self.eat("and") {
                 break;
             }
@@ -133,6 +126,37 @@ impl<'a> Reader<'a> {
         } else {
             Formula::And(parts)
         })
+    }
+
+    fn primary(&mut self, depth: usize) -> Result<Formula<'a>> {
+        if depth >= 40 {
+            return fail(
+                "unsupported",
+                self.here(),
+                "Steps formula nesting limit exceeded",
+            );
+        }
+        if self.eat("not") {
+            return Ok(Formula::Not(Box::new(self.primary(depth + 1)?)));
+        }
+        if self.eat("false") {
+            return Ok(Formula::False);
+        }
+        if self.eat("(") {
+            let part = self.formula(depth + 1)?;
+            self.expect(")")?;
+            return Ok(part);
+        }
+        let start = self.here().start;
+        if self.eat("iff") {
+            self.expect("(")?;
+            let left = self.formula(depth + 1)?;
+            self.expect(",")?;
+            let right = self.formula(depth + 1)?;
+            self.expect(")")?;
+            return equivalent_operands(left, right, self.through(start));
+        }
+        Ok(Formula::Atomic(self.atom()?))
     }
 
     fn disjunction(&mut self, depth: usize) -> Result<Formula<'a>> {
@@ -150,38 +174,41 @@ impl<'a> Reader<'a> {
         Ok(Formula::Or(parts))
     }
 
-    // Conjunction and disjunction bind more tightly than implication. Retain grouped
-    // source ranges for both the condition and the denied goal.
     fn formula(&mut self, depth: usize) -> Result<Formula<'a>> {
-        if depth >= 40 {
-            return fail(
-                "unsupported",
-                self.here(),
-                "Steps formula nesting limit exceeded",
-            );
-        }
+        self.relation(depth, true)
+    }
+
+    // R-STEPS-17/21. Prefix negation binds before conjunction and
+    // disjunction. Parenthesize nested infix relations.
+    fn relation(&mut self, depth: usize, allow_implies: bool) -> Result<Formula<'a>> {
         let start = self.here().start;
         let head = self.disjunction(depth)?;
-        let head_end = self.through(start).end;
-        if !self.eat("implies") {
+        let op = self.current();
+        if !(op == "iff" || (op == "implies" && allow_implies)) {
             return Ok(head);
         }
-        if !head.condition() {
+        let head_span = self.through(start);
+        self.index += 1;
+        if op == "implies" && !head.condition() {
             return fail(
                 "unsupported",
-                start..head_end,
+                head_span,
                 "Steps does not accept an implication inside a condition",
             );
         }
         let tail = self.disjunction(depth)?;
-        if self.current() == "implies" {
+        if matches!(self.current(), "implies" | "iff") {
             return fail(
                 "unsupported",
                 self.here(),
-                "Put parentheses around the remaining implication",
+                "Use parentheses to nest `implies` and `iff`",
             );
         }
-        Ok(Formula::Implies(Box::new(head), Box::new(tail)))
+        if op == "iff" {
+            equivalent_operands(head, tail, self.through(start))
+        } else {
+            Ok(Formula::Implies(Box::new(head), Box::new(tail)))
+        }
     }
 
     // The shallowest implication of a root implication is unique. Strip
@@ -272,20 +299,27 @@ impl<'a> Reader<'a> {
             }
             "assume" => {
                 self.expect("assume")?;
-                Line::Assume(self.disjunction(0)?)
+                Line::Assume(self.relation(0, false)?)
             }
             "use" | "allow" | "show" | "arith" | "match" | "cases" | "if" | "induction" => {
                 return fail(
                     "unsupported",
                     self.here(),
-                    "Steps expects `assume F`, `F by rule(args)`, `t = t by refl`, `F by s = t`, `F by G implies H` or `close`",
+                    "Steps expects `assume F`, `F by rule(args)`, `F by G`, `t = t by refl` or `close`",
                 );
             }
             _ => {
                 let written = self.formula(0)?;
                 self.expect("by")?;
-                let reason = self.formula(0)?;
-                Line::By(written, reason)
+                if matches!(written, Formula::False) && self.eat("lnc") {
+                    self.expect("(")?;
+                    let pivot = self.formula(0)?;
+                    self.expect(")")?;
+                    Line::Clash(pivot)
+                } else {
+                    let reason = self.formula(0)?;
+                    Line::By(written, reason)
+                }
             }
         };
         if !matches!(self.current(), "" | "}") && !self.newline() {
@@ -294,3 +328,23 @@ impl<'a> Reader<'a> {
         Ok(line)
     }
 }
+
+fn equivalent_operands<'a>(
+    left: Formula<'a>,
+    right: Formula<'a>,
+    span: Span,
+) -> Result<Formula<'a>> {
+    if !left.condition() || !right.condition() {
+        return fail(
+            "unsupported",
+            span,
+            "Steps does not accept an implication inside an `iff` operand",
+        );
+    }
+    Ok(Formula::Iff(Box::new(left), Box::new(right)))
+}
+
+#[cfg(test)]
+mod iff_tests;
+#[cfg(test)]
+mod negation_tests;

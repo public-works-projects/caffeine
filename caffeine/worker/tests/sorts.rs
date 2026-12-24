@@ -304,3 +304,21 @@ fn steps_splits_conjunctive_outputs_without_new_reasons() {
         "{r}"
     );
 }
+
+#[test]
+#[ignore = "requires native discovery build ID"]
+fn steps_exclusion_uses_one_fork_instance_and_no_synthetic_assumptions() {
+    let source = include_str!("../../examples/steps/clauses.caf");
+    let proof = source.split_once("spec backwards").unwrap().0;
+    let line = "not (P(a) and Q(a)) by excl(a)";
+    let open = proof.replace(&format!("    {line}\n"), "");
+    let raw = caffeine_front::service::suggest_steps_source(&open, |script| {
+        Ok(observe(script.strip_prefix("; caffeine-close\n").unwrap()))
+    });
+    let r: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(r["proposal"], proof, "{r}");
+    assert_eq!(r["cases"][0]["lines"], json!([line]));
+    assert_eq!(r["lines"][0]["observed"]["rule"], "excl");
+    assert_eq!(r["lines"][0]["observed"]["arguments"], json!(["a"]));
+    assert_eq!(r["lines"][0]["constructed"]["premises"], json!([]));
+}

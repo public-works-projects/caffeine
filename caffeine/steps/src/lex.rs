@@ -15,6 +15,8 @@ pub(crate) fn reserved(text: &str) -> bool {
             | "proof"
             | "assume"
             | "implies"
+            | "iff"
+            | "lnc"
             | "close"
             | "by"
             | "todo"

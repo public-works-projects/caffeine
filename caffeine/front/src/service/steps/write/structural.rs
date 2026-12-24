@@ -4,6 +4,25 @@ use super::{Line, Result, application, equality::Pool};
 use caffeine_steps::inspection::Formula;
 use serde_json::Value;
 
+// Keep the writer's existing conjunction grouping for search dependencies.
+// Whole citations compare against the checker separately in application.
+pub(super) fn key(f: &Formula) -> String {
+    fn normalized<'a>(f: &Formula<'a>) -> Formula<'a> {
+        match f {
+            Formula::Atomic(_) | Formula::False | Formula::Not(_) => f.clone(),
+            Formula::And(_) => Formula::And(f.parts().into_iter().map(normalized).collect()),
+            Formula::Or(v) => Formula::Or(v.iter().map(normalized).collect()),
+            Formula::Implies(a, b) => Formula::Implies(normalized(a).into(), normalized(b).into()),
+            Formula::Iff(a, b) => Formula::Iff(normalized(a).into(), normalized(b).into()),
+        }
+    }
+    if f.atom().is_some() {
+        f.to_string()
+    } else {
+        normalized(f).to_string()
+    }
+}
+
 impl Pool {
     fn edge(&mut self, formula: String, premises: Vec<String>) -> Result<()> {
         self.reserve(formula.len() + premises.iter().map(String::len).sum::<usize>())?;
@@ -22,9 +41,9 @@ impl Pool {
     pub(super) fn require(&mut self, f: &Formula) -> Result<()> {
         match f {
             Formula::Atomic(a) => self.record(a),
-            Formula::Implies(..) => Ok(()),
+            Formula::Implies(..) | Formula::Iff(..) | Formula::Not(_) | Formula::False => Ok(()),
             Formula::And(parts) | Formula::Or(parts) => {
-                let key = f.to_string();
+                let key = self::key(f);
                 if self.demands.contains(&key) {
                     return Ok(());
                 }
@@ -34,10 +53,10 @@ impl Pool {
                     self.require(part)?;
                 }
                 if matches!(f, Formula::And(_)) {
-                    self.edge(key, parts.iter().map(ToString::to_string).collect())
+                    self.edge(key, f.parts().into_iter().map(self::key).collect())
                 } else {
                     for part in parts {
-                        self.edge(key.clone(), vec![part.to_string()])?;
+                        self.edge(key.clone(), vec![self::key(part)])?;
                     }
                     Ok(())
                 }
@@ -49,10 +68,10 @@ impl Pool {
         if let Some(a) = f.atom() {
             return self.record(a);
         }
-        if let Formula::And(parts) = f {
-            let parent = f.to_string();
-            for part in parts {
-                self.edge(part.to_string(), vec![parent.clone()])?;
+        if matches!(f, Formula::And(_)) {
+            let parent = key(f);
+            for part in f.parts() {
+                self.edge(key(part), vec![parent.clone()])?;
                 if let Some(a) = part.atom() {
                     self.record(a)?;
                 }
@@ -61,7 +80,7 @@ impl Pool {
                     let mut line =
                         application(self, part, goal, part.to_string(), Value::Null, "local")?;
                     self.reserve(part.to_string().len())?;
-                    line.premises.push(part.to_string());
+                    line.premises.push(key(part));
                     self.structural.push(line);
                 }
             }
@@ -77,7 +96,7 @@ pub(super) fn partial(from: &Formula, tail: &Formula, goal: &Formula) -> Option<
     };
     (tail == end.as_ref()
         && from.parts().len() > to.parts().len()
-        && from.parts().ends_with(to.parts()))
+        && from.parts().ends_with(&to.parts()))
     .then(|| from.parts().len() - to.parts().len())
 }
 
@@ -104,7 +123,7 @@ pub(super) fn alternatives(
                 application(pool, instance, part, reason.into(), observed.clone(), kind)?;
             if kind == "local" {
                 pool.reserve(reason.len())?;
-                line.premises.push(reason.into());
+                line.premises.push(key(instance));
             }
             pool.structural.push(line);
         } else {

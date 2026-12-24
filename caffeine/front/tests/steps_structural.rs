@@ -73,9 +73,11 @@ fn no_distribution_or_disjunction_elimination_even_with_unsat() {
     let src = "predicate P() predicate Q() predicate R()
         postulate spec given { P() or Q() }
         spec trial { R() and P() } proof trial { close }";
-    for goal in ["P()", "Q() or P()", "P() and Q()", "R() and P()"] {
+    for goal in ["P()", "R() or P()", "P() and Q()", "R() and P()"] {
         assert!(run(&src.replace("R() and P()", goal), &[])["proposal"].is_null());
     }
+    let r = run(&src.replace("R() and P()", "Q() or P()"), &[]);
+    assert_eq!(r["lines"][0]["text"], "Q() or P() by given()");
     let r = run(&src.replace("R() and P()", "(P() or Q()) or R()"), &[]);
     assert_eq!(r["lines"][0]["text"], "P() or Q() by given()");
 }
