@@ -370,7 +370,23 @@ fn the_tree_has_only_what_was_written() {
         hidden,
         ["0 fact not P(a) or Q(a)", "0 suppose P(a)", "1 fact R(a)"]
     );
-    // What needs no supposition is lifted out to the root.
-    let drawn = ["0 fact P()", "0 fact R()", "0 suppose P()", "1 fact Q()"];
+    // What the supposition holds stays under it: the author writes the
+    // step that has Q() at the root, and without it R() is still needed.
+    let drawn = [
+        "0 fact P()",
+        "0 fact Q()",
+        "0 fact R()",
+        "0 suppose P()",
+        "1 fact Q()",
+    ];
     assert_eq!(lifting, drawn);
+    let open = include_str!("../../../examples/steps/lifting.open.caf");
+    let drawn = [
+        "0 fact P()",
+        "0 goal R() met false",
+        "0 suppose P()",
+        "1 fact Q()",
+        "1 fact R()",
+    ];
+    assert_eq!(tree(open, open.find("close").unwrap()), drawn);
 }
