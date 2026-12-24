@@ -217,11 +217,6 @@ impl<'a> Proof<'a> {
             let origin = Origin::Substitution {
                 input: inputs[scope].as_ref().unwrap()[0],
                 equation: equations[scope].as_ref().unwrap()[0],
-                via: inputs[scope].as_ref().unwrap()[1..]
-                    .iter()
-                    .chain(&equations[scope].as_ref().unwrap()[1..])
-                    .copied()
-                    .collect(),
             };
             self.record(scope, formula.clone(), origin, span)?;
         }

@@ -183,8 +183,8 @@ impl<'a> Proof<'a> {
             )?;
             support.extend(self.facts[id].support.iter().copied());
         }
-        // Each transported source comes with evidence for every free
-        // hypothesis outside this path. Only path assumptions remain.
+        // Ordinary sources are on this path. An introduced conditional
+        // can also cite child evidence with the opening discharged.
         support.retain(|&id| self.ancestor(self.facts[id].scope, scope));
         match fact.origin {
             Origin::Assume => {

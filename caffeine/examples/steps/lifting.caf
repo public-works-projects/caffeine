@@ -10,6 +10,7 @@ proof lifting {
     P() implies Q() by pq()
     assume P()
     P() by seed()
+    Q() by P() implies Q()
     R() by finish()
     close
 }

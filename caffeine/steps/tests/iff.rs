@@ -224,7 +224,7 @@ fn grouped_conjunctions_expose_only_written_replacement_slots() {
 }
 
 #[test]
-fn a_lifted_equivalence_and_its_input_must_both_be_grounded() {
+fn equivalence_and_input_require_independent_parent_applications() {
     let source = format!(
         "{ATOMS}
     postulate spec eq {{ R() implies (P() iff Q()) }}
@@ -238,6 +238,8 @@ fn a_lifted_equivalence_and_its_input_must_both_be_grounded() {
         assume S()
         R() by r()
         S() by s()
+        P() iff Q() by R() implies (P() iff Q())
+        P() by S() implies P()
         Q() by P() iff Q()
         close }}"
     );
@@ -250,8 +252,13 @@ fn a_lifted_equivalence_and_its_input_must_both_be_grounded() {
         .unwrap();
     assert_eq!(row["scope"], 0);
     assert_eq!(row["support"], json!([]));
-    assert_eq!(row["sources"].as_array().unwrap().len(), 4);
-    for seed in ["R() by r()", "S() by s()"] {
+    assert_eq!(row["sources"].as_array().unwrap().len(), 2);
+    for seed in [
+        "R() by r()",
+        "S() by s()",
+        "P() iff Q() by R() implies (P() iff Q())",
+        "P() by S() implies P()",
+    ] {
         assert_eq!(show(&source.replace(seed, ""))["status"], "open");
     }
 }

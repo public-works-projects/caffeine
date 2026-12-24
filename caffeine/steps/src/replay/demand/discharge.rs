@@ -27,7 +27,7 @@ impl Proof<'_> {
         for (scope, hit) in hits.iter_mut().enumerate() {
             if hit.is_none() {
                 *hit = self
-                    .discharge(scope, self.facts.len(), target, Some(0), &mut work)
+                    .discharge(scope, self.facts.len(), target, 0, &mut work)
                     .ok_or_else(|| {
                         let mut error = self.exhausted();
                         error.span = span.clone();
@@ -44,7 +44,7 @@ impl Proof<'_> {
         scope: usize,
         end: usize,
         target: &Key,
-        depth: Option<usize>,
+        depth: usize,
         work: &mut usize,
     ) -> Option<Option<Vec<usize>>> {
         if self.scopes.len() == 1 || matches!(target, Key::Or(v) if v.is_empty()) {
@@ -73,16 +73,13 @@ impl Proof<'_> {
                 }) {
                     return Some(Some(vec![id, a]));
                 }
-            } else if let Some(depth) = depth
-                && let Some(body) = residual(target, &negative)
-            {
+            } else if let Some(body) = residual(target, &negative) {
                 // Each nested discharge consumes at least one alternative.
                 // Match the reader's depth bound even for wide flat clauses.
                 if depth >= 40 {
                     return None;
                 }
-                let mut d = self.demand(child, end, work)?;
-                d.depth = Some(depth + 1);
+                let mut d = self.demand(child, end, depth + 1, work);
                 if let Some(mut ids) = d.formula(&body)? {
                     if !ids.contains(&a) {
                         ids.push(a);
