@@ -1,11 +1,13 @@
 mod blocks;
 mod data;
 mod definitions;
+mod links;
 mod patterns;
 use crate::measure::Measure;
 use crate::read::Reader;
 use crate::replay::{Book, Proof};
 use crate::{Result, Span, fail};
+pub(crate) use links::{Links, Uses};
 use std::collections::BTreeMap;
 
 #[derive(Default)]
@@ -15,6 +17,8 @@ pub(crate) struct Program<'a> {
     pub postulates: BTreeMap<&'a str, &'static str>,
     // Kind and name of each declaration, in the order of the source.
     pub declarations: Vec<(&'static str, &'a str)>,
+    /// Only in a file that is read twice.
+    links: Option<Links<'a>>,
 }
 
 impl<'a> Program<'a> {
@@ -22,7 +26,10 @@ impl<'a> Program<'a> {
         let mut p = Reader::new(source)?;
         let mut fuel = 65536;
         if p.declares_data() {
-            for place in self.declarations(&mut p)? {
+            self.book.twice = true;
+            let proofs = self.declarations(&mut p)?;
+            self.link(&mut p, &proofs)?;
+            for place in proofs {
                 let (end, start) = (p.place(), p.go(place));
                 self.proof(&mut p, start, &mut fuel)?;
                 p.go(end);
@@ -180,10 +187,12 @@ impl<'a> Program<'a> {
             proof.lifting = previous.lifting;
             proof.core.allowance.0 = previous.core.allowance.0;
         }
-        if self.book.defines() && p.decreases() {
-            let (params, forms) = (&self.book.specs[name].params, &self.book.signature.forms);
-            let measure = Measure::read(p, params, &|sort| forms.is_kind(sort))?;
-            proof.group.insert(name, measure);
+        if self.links.is_some() {
+            let cited = p.cited().into_iter().map(|one| one.0);
+            let cited = cited.filter(|used| self.book.specs.contains_key(used));
+            let cited = cited.collect();
+            let own = self.measure(p, name)?;
+            proof.uses = Some(self.uses(p, name, cited, own.as_ref())?);
         }
         self.proofs.push(proof);
         let proof = self.proofs.last_mut().unwrap();

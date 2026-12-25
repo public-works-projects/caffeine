@@ -611,6 +611,27 @@ impl<'a> Reader<'a> {
         })
     }
 
+    /// The names after `by` from here to the end of this proof. Parentheses
+    /// around a citation make no difference.
+    pub fn cited(&self) -> Vec<(&'a str, Span)> {
+        let end = self.proof_end();
+        let own = self.tokens[self.index..].iter();
+        let own: Vec<_> = own.take_while(|span| span.start < end).collect();
+        let text = |span: &Span| &self.source[span.clone()];
+        let mut cited = vec![];
+        for (at, _) in own
+            .iter()
+            .enumerate()
+            .filter(|(_, span)| text(span) == "by")
+        {
+            let mut after = own[at + 1..].iter().skip_while(|span| text(span) == "(");
+            if let Some(name) = after.next() {
+                cited.push((text(name), (*name).clone()));
+            }
+        }
+        cited
+    }
+
     pub fn place(&self) -> usize {
         self.index
     }

@@ -49,9 +49,15 @@ impl Program<'_> {
             }
         }
         // One spec can have several proofs. Only the place tells them apart.
-        let proofs = self.proofs.iter().map(
-            |proof| json!({"spec":proof.name,"span":range(&proof.span),"checked":proof.checked}),
-        );
+        let proofs = self.proofs.iter().map(|proof| {
+            let waits = self.waits(proof);
+            let checked = proof.checked && waits.is_empty();
+            let mut row = json!({"spec":proof.name,"span":range(&proof.span),"checked":checked});
+            if !waits.is_empty() {
+                row["waits"] = json!(waits);
+            }
+            row
+        });
         let proofs = proofs.collect::<Vec<_>>();
         let status = error.as_ref().map_or("checked", |e| e.status);
         let repair = self.repair(source, error.as_ref());

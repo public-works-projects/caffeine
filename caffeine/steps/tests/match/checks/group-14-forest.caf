@@ -1,0 +1,42 @@
+// Two types that contain each other (mutual.caf). Copying a tree gives the same tree.
+data Tree {
+    Leaf,
+    Node(children: Forest)
+}
+data Forest {
+    Bare,
+    Plant(tree: Tree, others: Forest)
+}
+def copy(t: Tree) -> Tree {
+    copy(Leaf) = Leaf
+    copy(Node(f)) = Node(copyAll(f))
+}
+def copyAll(f: Forest) -> Forest {
+    copyAll(Bare) = Bare
+    copyAll(Plant(t, r)) = Plant(copy(t), copyAll(r))
+}
+spec copyAllSame(f: Forest) { copyAll(f) = f }
+spec copySame(t: Tree) { copy(t) = t }
+proof copySame {
+    decreases t
+    match t {
+        Leaf { copy(t) = t by copy(t) }
+        Node(f) {
+            copyAll(f) = f by copyAllSame(f)
+            copy(t) = t by copy(t)
+        }
+    }
+    close
+}
+proof copyAllSame {
+    decreases f
+    match f {
+        Bare { copyAll(f) = f by copyAll(f) }
+        Plant(t, r) {
+            copy(t) = t by copySame(t)
+            copyAll(r) = r by copyAllSame(r)
+            copyAll(f) = f by copyAll(f)
+        }
+    }
+    close
+}

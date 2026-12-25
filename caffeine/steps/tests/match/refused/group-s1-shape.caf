@@ -1,0 +1,27 @@
+sort Thing
+data List { Empty, Cons(head: Thing, tail: List) }
+
+spec A(x: List, y: List) { x is Cons implies false }
+spec B(x: List, y: List) { y is Cons implies false }
+proof A {
+    decreases x
+  assume x is Cons
+  match x {
+    Empty { false by x = Empty }
+    Cons(h, r) { false by B(r, Cons(h, y)) }
+  }
+  close
+}
+proof B {
+    decreases x, y
+  assume y is Cons
+  match y {
+    Empty { false by y = Empty }
+    Cons(h, r) { false by A(Cons(h, x), r) }
+  }
+  close
+}
+function a -> Thing
+spec boom { false }
+proof boom { false by A(Cons(a, Empty), Empty)
+close }

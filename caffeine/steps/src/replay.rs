@@ -22,7 +22,7 @@ use crate::check::{Signature, arity};
 use crate::core::Approval;
 use crate::forms::Forms;
 use crate::guard::{Guard, Need};
-use crate::measure::Measure;
+use crate::program::Uses;
 use crate::standing::Standing;
 use crate::syntax::{Atom, Formula, Line, Parameter, Spec, Term};
 use crate::{Result, Span, fail};
@@ -40,6 +40,8 @@ pub(crate) struct Book<'a> {
     pub standing: Standing<'a>,
     // The specs that the present proof may cite.
     pub offered: BTreeSet<&'a str>,
+    /// Whether the file is read twice.
+    pub twice: bool,
 }
 
 /// A checked definition: what its lines say of the inputs, as one rule.
@@ -51,9 +53,10 @@ pub(crate) struct Definition<'a> {
 
 impl Book<'_> {
     /// Whether the file has data types or definitions. The words that come
-    /// with them mean nothing special in any other file.
+    /// with them mean nothing special in any other file, and there a proof
+    /// cites only what stands above it.
     pub fn defines(&self) -> bool {
-        !(self.signature.forms.is_empty() && self.definitions.is_empty())
+        self.twice
     }
 
     /// Where the rule or definition of this name is written.
@@ -207,9 +210,9 @@ pub(crate) struct Proof<'a> {
     pub checked: bool,
     // The specs cited as rules.
     pub dependencies: BTreeSet<&'a str>,
-    /// The statements proved together with this one, itself included, and
-    /// what gets smaller in each. Empty if this proof has no `decreases`.
-    pub group: BTreeMap<&'a str, Measure>,
+    /// What it may cite, and the statements proved together with it. Only in
+    /// a file that is read twice.
+    pub uses: Option<Uses<'a>>,
     pub awaited: Vec<Awaited<'a>>,
     pub scopes: Vec<Scope>,
     pub blocks: Vec<Block<'a>>,
@@ -247,7 +250,7 @@ impl<'a> Proof<'a> {
             close: None,
             checked: false,
             dependencies: BTreeSet::new(),
-            group: BTreeMap::new(),
+            uses: None,
             awaited: vec![],
             active: 0,
             has_blocks: false,
@@ -425,8 +428,9 @@ impl<'a> Proof<'a> {
                 self.record(self.active, formula, Origin::Refl(approval), span)
             }
             Formula::Atomic(Atom::Predicate(rule))
-                if self.group.contains_key(rule.name)
-                    || rule.name == self.name && book.defines() =>
+                if self.uses.as_ref().is_some_and(|uses| {
+                    rule.name == self.name || uses.ways.contains_key(rule.name)
+                }) =>
             {
                 let (says, instance) = self.itself(book, &rule, span, fuel)?;
                 self.select(formula, instance, None, Citation::Own(rule, says), span)
@@ -504,6 +508,21 @@ impl<'a> Proof<'a> {
         span: &Span,
         fuel: &mut usize,
     ) -> Result<Formula<'a>> {
+        if let Some(uses) = &self.uses
+            && book.specs.contains_key(reason.name)
+        {
+            // A name that the first reading did not see is never used.
+            let refusal = match uses.cited.get(reason.name) {
+                Some(refusal) => refusal.clone(),
+                None => Some(format!("Write `{}` directly after `by`", reason.name)),
+            };
+            if let Some(message) = refusal {
+                return fail("invalid", span.clone(), message);
+            }
+            let instance = self.instance(book, reason, span, fuel)?;
+            self.dependencies.insert(book.specs[reason.name].name);
+            return Ok(instance);
+        }
         let known = book.standing.postulated(reason.name) || book.standing.proved(reason.name);
         if known && !book.offered.contains(reason.name) {
             let (own, name) = (self.name, reason.name);

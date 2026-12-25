@@ -53,6 +53,9 @@ impl<'a> Proof<'a> {
                 Err(message) => _ = failed.get_or_insert(message),
             }
         }
+        if call.name != self.name {
+            self.dependencies.insert(book.specs[call.name].name);
+        }
         let because = match because.len() {
             0 => return fail("open", span.clone(), failed.expect("an open path")),
             1 => because.remove(0),
@@ -71,7 +74,10 @@ impl<'a> Proof<'a> {
         span: &Span,
         work: &mut usize,
     ) -> Result<Vec<std::result::Result<Vec<Formula<'a>>, String>>> {
-        let (Some(own), Some(used)) = (self.group.get(self.name), self.group.get(call.name)) else {
+        let group = self.uses.as_ref().map(|uses| &uses.group);
+        let own = group.and_then(|group| group.get(self.name));
+        let used = group.and_then(|group| group.get(call.name));
+        let (Some(own), Some(used)) = (own, used) else {
             let message = format!("`{}` uses itself, and has no `decreases`", self.name);
             return fail("invalid", span.clone(), message);
         };
@@ -120,6 +126,8 @@ impl<'a> Proof<'a> {
             if call.name == self.name {
                 let sized = (0..params.len()).filter(|&at| self.forms.is_kind(params[at].sort));
                 message += &hint(params, &sized.collect::<Vec<_>>(), &table);
+            } else if let Some(uses) = &self.uses {
+                message += &format!(". They use each other: {}", uses.ways[call.name]);
             }
             return Ok(Err(message));
         };
@@ -147,7 +155,8 @@ impl<'a> Proof<'a> {
             book.signature.check(arg, locals, Some(param.sort), &span)?;
         }
         let own = &self.name;
-        let answer = if !self.group.contains_key(call.name) {
+        let group = self.uses.as_ref().map(|uses| &uses.group);
+        let answer = if group.is_none_or(|group| !group.contains_key(call.name)) {
             let message = match call.name == *own {
                 true => format!("`{own}` has no `decreases`, so nothing is compared"),
                 false => format!("Nothing to show: this is not a use of `{own}` itself"),

@@ -1,0 +1,29 @@
+data N { Z, S(prev: N) }
+predicate P(N)
+predicate Q(N)
+postulate spec pz { P(Z) and Q(Z) }
+postulate spec pq(n: N) { Q(n) implies P(S(n)) }
+postulate spec qp(n: N) { P(n) implies Q(S(n)) }
+spec allP(n: N) { P(n) }
+spec allQ(n: N) { Q(n) }
+proof allP {
+ decreases n
+ match n {
+  Z { P(n) by pz }
+  S(k) {
+   Q(k) by allQ(k)
+   P(n) by pq(k)
+  }
+ }
+ close
+}
+proof allQ {
+ decreases n
+ match n {
+  Z { Q(n) by pz }
+  S(k) {
+   P(k) by allP(k)
+  }
+ }
+ close
+}

@@ -1,0 +1,9 @@
+data N { Z, S(prev: N) }
+predicate A
+spec a { A }
+proof a { A by b
+close }
+spec b { A }
+proof b { A by p
+close }
+postulate spec p { A }
