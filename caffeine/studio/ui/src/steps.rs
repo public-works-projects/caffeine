@@ -1,6 +1,7 @@
 //! The Steps checker's reply, as the worker serialises it. No language
 //! logic here: what a proof holds and why are the checker's to say.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use serde::Deserialize;
@@ -136,6 +137,30 @@ struct Supposition {
     /// Folded away: neither it nor anything under it is drawn.
     #[serde(default)]
     folded: bool,
+    /// `arm` for an arm of an `if` or a `cases`; none for an `assume`.
+    #[serde(default)]
+    kind: String,
+    /// Of an arm: all it supposes, by id, in order. A later arm of a
+    /// `cases` supposes each earlier test failed before its own.
+    #[serde(default)]
+    assumptions: Vec<usize>,
+    /// Of an arm: its test or `else` as written, and its braces with
+    /// what is between them.
+    heading_span: Option<Span>,
+    body_span: Option<Span>,
+    /// Of an arm: every row in it so far follows from what it supposes.
+    #[serde(default)]
+    gray: bool,
+}
+
+impl Supposition {
+    /// All that is supposed, by id.
+    fn supposed(&self) -> Vec<usize> {
+        match self.assumptions.is_empty() {
+            true => self.assumption.into_iter().collect(),
+            false => self.assumptions.clone(),
+        }
+    }
 }
 
 /// A fact as the lists have it, and where in the tree it sits. A line
@@ -159,6 +184,9 @@ struct Placed {
     /// What the checker remarks of the line. A remark is no premise.
     #[serde(default)]
     notices: Vec<Notice>,
+    /// In an arm, with the cursor after it: `unrestrict` may lift it out.
+    #[serde(default)]
+    can_unrestrict: bool,
     #[serde(flatten)]
     fact: Fact,
 }
@@ -186,11 +214,18 @@ pub struct Remark<'a> {
 
 /// What is said of a fact's row on request: how the fact was got, the
 /// places in the text of what it was got from, and the checker's remarks.
+/// Of the row of an arm it says only what an arm has.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Detail<'a> {
     pub how: String,
     pub from: Vec<Span>,
     pub remarks: Vec<Remark<'a>>,
+    /// Of a fact in an arm: `unrestrict` may lift it out from here.
+    pub held: bool,
+    /// Of an arm: its rows so far add nothing to what it supposes.
+    pub gray: bool,
+    /// Of an arm: its braces with what is between them.
+    pub arm: Option<Span>,
 }
 
 /// A goal of the tree.
@@ -212,8 +247,10 @@ struct Sought {
 /// and where in the text it is. Where a row came from is not said.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Row<'a> {
-    /// What is supposed, and the line that supposes it.
-    Supposition(usize, &'a str, Option<Span>),
+    /// What is supposed, and the line or the heading of an arm that
+    /// supposes it. An arm that supposes several things has them all,
+    /// with commas between.
+    Supposition(usize, Cow<'a, str>, Option<Span>),
     /// A fact, and the line that gave it.
     Fact(usize, &'a str, Span),
     /// A goal, whether it is met, and the statement it is of.
@@ -223,6 +260,18 @@ pub enum Row<'a> {
 impl Tree {
     fn fact(&self, id: usize) -> Option<&Placed> {
         self.facts.iter().find(|fact| fact.id == id)
+    }
+
+    /// Whether the proof has an arm of an `if` or a `cases`.
+    pub fn has_arms(&self) -> bool {
+        self.scopes.iter().any(|scope| scope.kind == "arm")
+    }
+
+    /// The braces of the innermost arm that `offset` is between.
+    pub fn arm_at(&self, offset: usize) -> Option<Span> {
+        let arms = self.scopes.iter().filter_map(|scope| scope.body_span);
+        let around = arms.filter(|body| body.start < offset && offset < body.end);
+        around.min_by_key(|body| body.end - body.start)
     }
 
     /// The rows in the order they are drawn, which is the order of the
@@ -261,6 +310,7 @@ impl Tree {
                 format!("holds under {}", opened.map_or("", |by| &by.fact.formula))
             }
             "wide" => format!("follows from {typed}"),
+            "unrestrict" => "lifted out of its braces by unrestrict".to_owned(),
             "cover" => format!("by cases on {typed}"),
             "application" => format!("got by the rule {typed}"),
             "substitution" => format!("got by putting equals for equals, by {typed}"),
@@ -268,7 +318,8 @@ impl Tree {
         };
         // What the line named is in the words above already.
         let named = |id: &usize| {
-            (fact.fact.reason_kind == "wide" && fact.cited.contains(id))
+            (matches!(fact.fact.reason_kind.as_str(), "wide" | "unrestrict")
+                && fact.cited.contains(id))
                 || opened.is_some_and(|by| by.id == *id)
         };
         let rest: Vec<usize> = (fact.sources.iter().copied())
@@ -291,6 +342,8 @@ impl Tree {
             how,
             from: spans(&fact.sources),
             remarks: remarks.collect(),
+            held: fact.can_unrestrict,
+            ..Detail::default()
         }
     }
 
@@ -301,14 +354,11 @@ impl Tree {
         source: &str,
         rows: &mut Vec<(Row<'a>, Option<Detail<'a>>)>,
     ) {
-        let supposed = |scope: usize| {
-            let scopes = self.scopes.iter();
-            scopes
-                .filter(move |other| other.id == scope)
-                .find_map(|scope| scope.assumption)
-        };
         // What is supposed is the supposition's own row, not a fact under it.
-        let own = supposed(scope);
+        let own: Vec<usize> = (self.scopes.iter())
+            .filter(|other| other.id == scope)
+            .flat_map(Supposition::supposed)
+            .collect();
         // Facts, goals and suppositions come in the order they were
         // written, each by where its span starts; among those of one
         // start, in the order the checker lists them.
@@ -320,7 +370,7 @@ impl Tree {
         let mut children: Vec<(usize, Child)> = Vec::new();
         let facts = self.facts.iter().filter(|fact| fact.scope == scope);
         let facts = facts.filter(|fact| fact.folded_into.is_empty());
-        for fact in facts.filter(|fact| Some(fact.id) != own) {
+        for fact in facts.filter(|fact| !own.contains(&fact.id)) {
             children.push((fact.fact.span.start, Child::Fact(fact)));
         }
         // A goal met by a fact under the same supposition is that fact's
@@ -357,9 +407,24 @@ impl Tree {
                     rows.push((Row::Goal(depth, &goal.formula, goal.met, goal.span), None));
                 }
                 Child::Supposition(inner) => {
-                    let supposed = inner.assumption.and_then(|id| self.fact(id));
-                    let formula = supposed.map_or("", |fact| fact.fact.formula.as_str());
-                    rows.push((Row::Supposition(depth, formula, line(inner)), None));
+                    let supposed = inner.supposed();
+                    let supposed: Vec<&str> = (supposed.iter())
+                        .filter_map(|id| self.fact(*id))
+                        .map(|fact| fact.fact.formula.as_str())
+                        .collect();
+                    let formula = match supposed[..] {
+                        [] => Cow::Borrowed(""),
+                        [one] => Cow::Borrowed(one),
+                        _ => Cow::Owned(supposed.join(", ")),
+                    };
+                    // An arm leads to its heading, and says what an arm has.
+                    let at = inner.heading_span.or(line(inner));
+                    let arm = (inner.kind == "arm").then(|| Detail {
+                        gray: inner.gray,
+                        arm: inner.body_span,
+                        ..Detail::default()
+                    });
+                    rows.push((Row::Supposition(depth, formula, at), arm));
                     self.under(inner.id, depth + 1, source, rows);
                 }
             }

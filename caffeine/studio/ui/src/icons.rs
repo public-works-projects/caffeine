@@ -28,8 +28,12 @@ const SIDE: u32 = 16;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
-    /// What a Steps proof supposes with `assume`.
+    /// What a Steps proof supposes with `assume` or in an arm.
     Supposition,
+    /// An arm whose rows so far add nothing to what it supposes.
+    Idle,
+    /// A fact that the braces of its arm hold in.
+    Held,
     Use,
     Goal,
     Allowed,
@@ -86,6 +90,8 @@ impl Kind {
     fn file(self) -> &'static [u8] {
         match self {
             Self::Supposition => file!("fugue", "flag-blue"),
+            Self::Idle => file!("fugue", "flag-gray"),
+            Self::Held => file!("fugue", "lock-small"),
             Self::Use => file!("sharpdevelop", "Icons.16x16.Reference"),
             Self::Goal => file!("fugue", "target"),
             Self::Allowed => file!("fugue", "book-open-text"),
@@ -106,6 +112,8 @@ impl Kind {
     fn name(self) -> &'static str {
         match self {
             Self::Supposition => "supposition",
+            Self::Idle => "supposition that adds nothing",
+            Self::Held => "held by the braces",
             Self::Use => "use of a spec",
             Self::Goal => "goal",
             Self::Allowed => "allowed spec",

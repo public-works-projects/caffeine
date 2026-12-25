@@ -82,7 +82,7 @@ impl Document {
 
     /// The cursor of the source editor in use, at a place Steps can be
     /// asked about: within the text and between two characters.
-    pub(super) fn cursor(&self) -> usize {
+    pub fn cursor(&self) -> usize {
         let mut cursor = self.place.cursor.min(self.source.len());
         while !self.source.is_char_boundary(cursor) {
             cursor -= 1;

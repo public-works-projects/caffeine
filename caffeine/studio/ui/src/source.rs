@@ -174,7 +174,10 @@ impl SourceEditor {
             Some(stepped) if stepped.stale => None,
             Some(stepped) => {
                 let scope = stepped.reply.scope.as_ref();
-                Some((scope.map(|scope| scope.span), None))
+                // In an arm, the stronger bar is beside the arm.
+                let tree = scope.and_then(|scope| scope.tree.as_ref());
+                let arm = tree.and_then(|tree| tree.arm_at(document.cursor()));
+                Some((scope.map(|scope| scope.span), arm))
             }
             None => Some((None, None)),
         };

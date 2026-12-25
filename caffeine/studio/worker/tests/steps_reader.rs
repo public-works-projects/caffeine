@@ -271,7 +271,7 @@ fn a_tree_of_suppositions_is_read_into_its_rows() {
         end: 107,
     });
     let drawn = [
-        Row::Supposition(0, "P(a)", Some(line)),
+        Row::Supposition(0, "P(a)".into(), Some(line)),
         Row::Goal(1, "R(a)", false, goal),
         Row::Fact(1, "Q(a)", line),
     ];
@@ -343,7 +343,7 @@ fn one_line_is_a_row_under_each_supposition_it_serves() {
     assert_eq!(shown, drawn);
     assert_eq!(
         rows[0],
-        Row::Supposition(0, "P(a)", Some(at("assume P(a)")))
+        Row::Supposition(0, "P(a)".into(), Some(at("assume P(a)")))
     );
     assert_eq!(rows[1], Row::Fact(1, "R(a)", line));
     assert_eq!(rows[3], Row::Fact(1, "R(a)", line));
@@ -722,4 +722,125 @@ fn a_bare_name_is_coloured_and_cited_as_its_other_spelling_is() {
             "follows from P() · with P implies Q"
         ]
     );
+}
+
+const THREE: &str = "predicate P
+predicate Q
+predicate R
+postulate spec pr { P implies R }
+postulate spec q { Q }
+postulate spec a3 { (not P and Q) implies R }
+postulate spec b3 { (not P and not Q) implies R }
+spec t { R }
+proof t {
+ P implies R by pr
+ (not P and Q) implies R by a3
+ (not P and not Q) implies R by b3
+ cases {
+  P { R by P }
+  Q { R by Q }
+  else { R by not Q }
+ }
+ R by P or (not P and Q) or (not P and not Q)
+ close
+}
+";
+
+/// An arm of a block is a supposition: its row has all it supposes, an
+/// `else` what it supposes and not the word, and it leads to its heading.
+/// The cursor between an arm's braces is in that arm.
+#[test]
+fn an_arm_is_a_supposition_with_all_it_supposes() {
+    let close = THREE.rfind("close").unwrap();
+    // The first arm opens `P implies R`, which is then its R and no row
+    // of its own, as under an `assume`.
+    let drawn = [
+        "0 fact not P and Q implies R",
+        "0 fact not P and not Q implies R",
+        "0 suppose P",
+        "1 fact R",
+        "1 fact R",
+        "0 suppose not P, Q",
+        "1 fact R",
+        "0 suppose not P, not Q",
+        "1 fact R",
+        "0 fact R",
+    ];
+    assert_eq!(tree(THREE, close), drawn);
+    let scope = read(THREE, close).scope.unwrap();
+    let tree = scope.tree.as_ref().unwrap();
+    assert!(tree.has_arms());
+    let rows = tree.detailed(THREE);
+    let arms: Vec<(&str, &str)> = (rows.iter())
+        .filter_map(|(row, detail)| match row {
+            Row::Supposition(_, _, Some(at)) => {
+                let body = detail.as_ref().unwrap().arm.unwrap();
+                Some((text(THREE, *at), text(THREE, body)))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        arms,
+        [
+            ("P", "{ R by P }"),
+            ("Q", "{ R by Q }"),
+            ("else", "{ R by not Q }")
+        ]
+    );
+    let inside = THREE.find("R by Q").unwrap();
+    assert_eq!(
+        tree.arm_at(inside).map(|arm| text(THREE, arm)),
+        Some("{ R by Q }")
+    );
+    assert_eq!(tree.arm_at(close), None);
+    let flat = include_str!("../../../examples/steps/dead.caf");
+    let flat = read(flat, flat.rfind("close").unwrap()).scope.unwrap();
+    assert!(!flat.tree.unwrap().has_arms());
+}
+
+/// With the cursor after a fact in an arm, the fact says the braces hold
+/// it; an arm with nothing of its own yet says so; and the words of a
+/// block are keywords in the language's tokens.
+#[test]
+fn a_fact_in_an_arm_is_held_and_an_arm_that_adds_nothing_is_gray() {
+    let source = "predicate P\npredicate Q\npostulate spec q { Q }\nspec t { Q }\n\
+                  proof t {\n if P {\n  Q by q\n  unrestrict Q\n } else {\n }\n close\n}\n";
+    let at = |offset: usize| {
+        let scope = read(source, offset).scope.unwrap();
+        let rows = scope.tree.as_ref().unwrap().detailed(source);
+        let said = rows.into_iter().map(|(row, detail)| {
+            let detail = detail.unwrap_or_default();
+            let formula = match row {
+                Row::Supposition(_, formula, _) => formula.into_owned(),
+                Row::Fact(_, formula, _) | Row::Goal(_, formula, _, _) => formula.to_owned(),
+            };
+            (formula, detail.held, detail.gray, detail.how)
+        });
+        said.collect::<Vec<_>>()
+    };
+    let before = at(source.find("unrestrict").unwrap());
+    assert!(before.contains(&("Q".to_owned(), true, false, "got by the rule q".to_owned())));
+    let after = at(source.rfind("close").unwrap());
+    let lifted = "lifted out of its braces by unrestrict".to_owned();
+    assert!(after.contains(&("Q".to_owned(), false, false, lifted)));
+    assert!(after.contains(&("not P".to_owned(), false, true, String::new())));
+    assert!(!after.iter().any(|row| row.1));
+
+    let source = format!("{THREE}{source}");
+    let reply: serde_json::Value =
+        serde_json::from_str(&caffeine_steps::tokens_json(&source)).unwrap();
+    let keywords: Vec<String> = (reply["tokens"].as_array().unwrap().iter())
+        .filter(|token| token["kind"] == "keyword")
+        .map(|token| {
+            let line = source.lines().nth(token["line"].as_u64().unwrap() as usize);
+            let line: Vec<char> = line.unwrap().chars().collect();
+            let from = token["start"].as_u64().unwrap() as usize;
+            let to = from + token["length"].as_u64().unwrap() as usize;
+            line[from..to].iter().collect()
+        })
+        .collect();
+    for word in ["if", "else", "cases", "unrestrict"] {
+        assert!(keywords.iter().any(|found| found == word), "{word}");
+    }
 }

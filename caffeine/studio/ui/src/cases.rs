@@ -82,6 +82,15 @@ pub fn standing(document: &Document) -> Notes {
             if let Some(offer) = offer {
                 notes.push((offer.message.clone(), Tone::Warning));
             }
+            // The writer adds lines to a proof without blocks only.
+            let scope = stepped
+                .as_ref()
+                .and_then(|stepped| stepped.reply.scope.as_ref());
+            let tree = scope.and_then(|scope| scope.tree.as_ref());
+            if tree.is_some_and(|tree| tree.has_arms()) {
+                let blocks = "Lines are not proposed for a proof with if or cases blocks.";
+                notes.push((blocks.to_owned(), Tone::Muted));
+            }
             notes.push(("Z3 has not been asked.".to_owned(), Tone::Muted));
         }
     }

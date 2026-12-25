@@ -22,8 +22,14 @@ impl FactsEditor {
             let theme = cx.theme();
             (theme.mono_font_family.clone(), theme.muted_foreground)
         };
-        let source = self.document.read(cx).source().clone();
+        let (source, cursor) = {
+            let document = self.document.read(cx);
+            (document.source().clone(), document.cursor())
+        };
         let rows = tree.detailed(&source);
+        // The arm the cursor is in, when the tree is of the text as it is.
+        let within = tree.arm_at(cursor).filter(|_| current);
+        let primary = cx.theme().primary;
         let count = |wanted: fn(&Row) -> bool| rows.iter().filter(|row| wanted(&row.0)).count();
         let facts = count(|row| matches!(row, Row::Fact(..)));
         let unmet = count(|row| matches!(row, Row::Goal(_, _, false, _)));
@@ -31,9 +37,14 @@ impl FactsEditor {
         // in the text. Where a fact came from is said by its icon when
         // asked, and pointed out in the text while the pointer is on it.
         let drawn = rows.iter().enumerate().map(|(at, (row, detail))| {
+            let gray = detail.as_ref().is_some_and(|detail| detail.gray);
             let (depth, formula, span, kind, named) = match *row {
-                Row::Supposition(depth, formula, span) => {
-                    (depth, formula, span, Kind::Supposition, "supposition")
+                Row::Supposition(depth, ref formula, span) if gray => {
+                    let idle = "This iff adds nothing here";
+                    (depth, &formula[..], span, Kind::Idle, idle)
+                }
+                Row::Supposition(depth, ref formula, span) => {
+                    (depth, &formula[..], span, Kind::Supposition, "supposition")
                 }
                 Row::Fact(depth, formula, span) => {
                     (depth, formula, Some(span), Kind::Checked, "fact")
@@ -46,11 +57,20 @@ impl FactsEditor {
                 }
             };
             let met = matches!(row, Row::Goal(_, _, true, _));
+            let lifts = format!("Held here by the braces. `unrestrict {formula}` lifts it out.");
             let formula = div().font_family(mono.clone()).child(formula.to_owned());
             let said = match detail {
-                Some(detail) => format!("{named}, {}", detail.how),
-                None => named.to_owned(),
+                Some(detail) if !detail.how.is_empty() => format!("{named}, {}", detail.how),
+                _ => named.to_owned(),
             };
+            // A fact its arm holds in has a small lock after it that says
+            // how it is let out.
+            let held = detail
+                .as_ref()
+                .filter(|detail| detail.held)
+                .map(|_| icons::named(("held", at), Kind::Held, lifts.clone()));
+            // The arm the cursor is in is tinted as the text it marks is.
+            let here = within.is_some() && detail.as_ref().and_then(|detail| detail.arm) == within;
             let from = detail.as_ref().map(|detail| detail.from.clone());
             // A remark is a small icon after the formula that says it when
             // asked and leads to what it is about.
@@ -76,8 +96,10 @@ impl FactsEditor {
             (self.leading_with(row, span, from.unwrap_or_default(), cx))
                 .child(icons::named("kind", kind, said))
                 .child(formula.when(met, |formula| formula.text_color(dim)))
+                .children(held)
                 .children(remarks)
                 .pl(STEP_IN * depth as f32)
+                .when(here, |row| row.bg(primary.opacity(0.16)))
         });
         let drawn: Vec<_> = drawn.collect();
         let heading = format!("Facts and goals ({facts} facts · {unmet} goals outstanding)");
