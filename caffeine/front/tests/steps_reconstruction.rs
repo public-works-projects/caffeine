@@ -222,13 +222,10 @@ fn no_case_join_without_both_arms_and_the_disjunction() {
         r["cases"][0]["lines"],
         json!([
             "A or B by either",
-            "if A {",
-            "F by left",
-            "}",
-            "if B {",
-            "F by right",
-            "}",
-            "F by A or B"
+            "F by cases {",
+            "A { F by left }",
+            "B { F by right }",
+            "}"
         ])
     );
     for keep in ["either, left", "either, right", "left, right"] {
@@ -247,8 +244,7 @@ fn a_shared_alternative_uses_the_observed_disjunction_in_either_order() {
         let or = split.replace("()", "");
         let lines = r["cases"][0]["lines"].as_array().unwrap();
         assert_eq!(lines[0], format!("{or} by split"), "{r}");
-        assert_eq!(*lines.last().unwrap(), format!("A or C by {or}"));
-        for line in ["A or C by A", "C by bc", "A or C by C"] {
+        for line in ["A or C by cases {", "A { A or C by A }", "C by bc"] {
             assert!(lines.contains(&json!(line)), "{r}");
         }
     }
@@ -300,11 +296,13 @@ fn complementary_cases_use_the_ground_pivot_and_both_observations() {
     );
     let events = ["requested (r0 v0)", "requested (r1 v0)"];
     let r = run(&src, &events);
-    assert_eq!(
-        r["lines"][5]["text"],
-        "Routed(x) by Urgent(x) or not Urgent(x)"
-    );
-    assert!(r["lines"][5]["observed"].is_null());
+    let texts = ["Routed(x) by cases {", "Urgent(x) {", "else {"];
+    for (text, line) in texts.iter().zip([0, 1, 2]) {
+        let said = r["lines"][line]["text"].as_str().unwrap();
+        assert!(said.starts_with(text), "{r}");
+    }
+    assert!(r["lines"][0]["observed"].is_null());
+    assert_eq!(r["lines"][0]["reason"], "by cases");
     assert_eq!(r["lines"][1]["observed"]["event"], 0);
     for event in events {
         assert!(run(&src, &[event])["proposal"].is_null());

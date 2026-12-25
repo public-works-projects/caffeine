@@ -53,8 +53,7 @@ pub(super) enum Narrowed {
 pub(super) enum Several {
     /// One `if` block each, then `F by A or B`.
     Apart,
-    /// `F by cases { A { .. } B { .. } else { .. } }`. The checker does not
-    /// read this form yet.
+    /// `F by cases { A { .. } B { .. } else { .. } }`
     Claimed,
 }
 
@@ -74,14 +73,22 @@ pub(super) struct Style {
     /// Rules that reach the goal in every case are stated in a row and
     /// closed by one "or", without a block.
     pub flat_cases: bool,
+    /// The conditions of rules for one goal are its cases, where several
+    /// "or"s together leave nothing else.
+    pub covering_cases: bool,
     /// The cases of such a closing "or" each get an `assume`.
     pub assumed_cases: bool,
     /// Arms stop at a fact they share. What follows from it comes once.
     pub joined_arms: bool,
-    /// One list of cases in place of an `if` in an `else`.
+    /// One list of cases in place of cases in an `else`.
     /// Only with `Several::Claimed`.
     pub ladder: bool,
     pub several: Several,
+    /// A case of one line goes on the line of its heading, up to this width.
+    pub one_line_case: usize,
+    /// Cases that end a case for the same goal do not say the goal again:
+    /// `F by cases { A { B { .. } C { .. } } .. }`
+    pub short_nested_cases: bool,
     /// A goal that `close` reads off the page still gets its own line.
     pub restated_goal: bool,
 }
@@ -95,10 +102,13 @@ pub(super) const STYLE: Style = Style {
     impossible: Impossible::Block,
     narrowed: Narrowed::Exclusions,
     flat_cases: false,
+    covering_cases: true,
     assumed_cases: false,
     joined_arms: true,
     ladder: true,
-    several: Several::Apart,
+    several: Several::Claimed,
+    one_line_case: 80,
+    short_nested_cases: true,
     restated_goal: false,
 };
 
@@ -115,6 +125,8 @@ pub(super) const ORDER: [Style; 3] = [
 const PLAIN: Style = Style {
     rules: Rules::AtStep,
     backwards: Back::Stated,
+    ladder: false,
+    covering_cases: false,
     ..STYLE
 };
 

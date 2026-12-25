@@ -34,7 +34,7 @@ impl Used {
             End::Known(keys) => self.trail(search, &plan.state, keys.clone()),
             End::Clash => self.trail(search, &plan.state, plan.state.clashing()),
             End::Split(arms, split) => {
-                self.trail(search, &plan.state, split.rule.into_iter().collect());
+                self.trail(search, &plan.state, split.known.clone());
                 for arm in arms {
                     self.plan(search, arm);
                 }
@@ -66,7 +66,7 @@ impl Used {
                     if !keys.contains(&key) {
                         keys.push(key);
                     }
-                    open.extend(join.split.rule);
+                    open.extend(&join.split.known);
                     for arm in &join.arms {
                         let keys = match arm.clash {
                             Some(_) => arm.clashing(),

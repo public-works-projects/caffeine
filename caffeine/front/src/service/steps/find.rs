@@ -15,6 +15,7 @@ mod key;
 mod link;
 mod page;
 mod plan;
+mod print;
 mod reading;
 mod reason;
 mod replay;
@@ -63,6 +64,9 @@ struct Site {
     pub suppose: Option<Vec<F>>,
     /// The case this place is inside, if it is an arm.
     pub guard: Option<F>,
+    /// Denials of the cases above that already give the goal. The checker
+    /// grants them to a line that says the goal, and to no other.
+    pub above: Vec<F>,
     /// No block may be written here.
     pub unsplit: bool,
 }

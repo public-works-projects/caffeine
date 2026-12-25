@@ -2,7 +2,7 @@
 //! ends at the common goal or in `false`, and one line closes the block.
 use super::form::{F, FALSE, Node};
 use super::key::Key;
-use super::page::{Block, Cite, Kind, Line, Row, walk};
+use super::page::{Arm, Block, Cite, Kind, Line, Row, Word, walk};
 use super::plan::{End, Plan, Shape, Split};
 use super::state::{Fact, How, Join, State};
 use super::style::{Rules, Several};
@@ -10,24 +10,39 @@ use super::write::{Page, Writer};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
-/// The guard of an arm, and whether the case is impossible.
-type Heading = (F, bool);
+/// An arm before the block has its form.
+struct Heading {
+    guard: F,
+    impossible: bool,
+    page: Page,
+}
+
+impl Heading {
+    fn case(self) -> Arm {
+        Arm {
+            guard: self.guard,
+            word: Word::Case,
+            rows: self.page.rows,
+        }
+    }
+}
 
 impl Writer<'_, '_, '_> {
     pub fn split(&mut self, state: &State, arms: &[Plan], split: &Split, goal: F, page: &mut Page) {
-        self.facts(state, split.rule.as_slice(), page);
+        self.facts(state, &split.known, page);
         for arm in arms {
             self.outer_of(state, arm, page);
         }
         let pages = self.arms(state, arms.len(), page, |writer, i, page| {
             writer.plan(&arms[i], page, false);
         });
-        let heading = |arm: &Plan| {
-            let impossible = matches!(arm.end, End::Clash);
-            (arm.state.guard.expect("an arm"), impossible)
+        let heading = |(arm, page): (&Plan, Page)| Heading {
+            guard: arm.state.guard.expect("an arm"),
+            impossible: matches!(arm.end, End::Clash),
+            page,
         };
-        let headings = arms.iter().map(heading).collect();
-        self.emit(headings, pages, split, goal, page);
+        let arms = arms.iter().zip(pages).map(heading).collect();
+        self.emit(arms, split, goal, page);
     }
 
     pub fn join(&mut self, state: &State, join: &Rc<Join>, page: &mut Page) {
@@ -35,7 +50,7 @@ impl Writer<'_, '_, '_> {
         let shared = self.used.joined(join).to_vec();
         let goals: Vec<_> = shared.iter().map(|&key| state.facts[key].form).collect();
         let goal = forms.all(&goals);
-        self.facts(state, join.split.rule.as_slice(), page);
+        self.facts(state, &join.split.known, page);
         let needs = |arm: &State| match arm.clash {
             Some(_) => arm.clashing(),
             None => self.search.truth(arm, goal).1,
@@ -52,9 +67,13 @@ impl Writer<'_, '_, '_> {
             }
         });
         self.done.extend(shared);
-        let heading = |arm: &State| (arm.guard.expect("an arm"), arm.clash.is_some());
-        let headings = join.arms.iter().map(heading).collect();
-        self.emit(headings, pages, &join.split, goal, page);
+        let heading = |(arm, page): (&State, Page)| Heading {
+            guard: arm.guard.expect("an arm"),
+            impossible: arm.clash.is_some(),
+            page,
+        };
+        let arms = join.arms.iter().zip(pages).map(heading).collect();
+        self.emit(arms, &join.split, goal, page);
     }
 
     /// `if S { .. false by lnc(X) }`
@@ -63,11 +82,12 @@ impl Writer<'_, '_, '_> {
         let mut pages = self.arms(state, 1, page, |writer, _, page| {
             writer.contradiction(inside, page);
         });
-        page.rows.push(Row::Block(Block {
-            shape: Shape::If,
-            arms: vec![(inside.guard.expect("a case"), pages.remove(0).rows)],
-            cases: None,
-        }));
+        let dead = Heading {
+            guard: inside.guard.expect("a case"),
+            impossible: true,
+            page: pages.remove(0),
+        };
+        page.rows.push(block(Shape::If, vec![dead.case()], false));
     }
 
     fn outer_of(&mut self, state: &State, plan: &Plan, page: &mut Page) {
@@ -75,7 +95,7 @@ impl Writer<'_, '_, '_> {
             End::Known(keys) => self.outer(state, &plan.state, keys, page),
             End::Clash => self.outer(state, &plan.state, &plan.state.clashing(), page),
             End::Split(arms, split) => {
-                self.outer(state, &plan.state, split.rule.as_slice(), page);
+                self.outer(state, &plan.state, &split.known, page);
                 for arm in arms {
                     self.outer_of(state, arm, page);
                 }
@@ -226,57 +246,40 @@ impl Writer<'_, '_, '_> {
         page.rows.push(Row::Line(line));
     }
 
-    fn emit(
-        &self,
-        headings: Vec<Heading>,
-        pages: Vec<Page>,
-        split: &Split,
-        goal: F,
-        page: &mut Page,
-    ) {
-        let forms = self.search.forms;
-        let silent = pages.iter().any(|page| page.silent && page.rows.is_empty());
-        let mut arms: Vec<_> = headings.into_iter().zip(pages).collect();
+    fn emit(&self, mut arms: Vec<Heading>, split: &Split, goal: F, page: &mut Page) {
+        let claimed = self.search.style.several == Several::Claimed;
+        let silent = |arm: &Heading| arm.page.silent && arm.page.rows.is_empty();
+        let (any_silent, all_silent) = (arms.iter().any(silent), arms.iter().all(silent));
+        if all_silent {
+            return self.close(goal, vec![split.or], page);
+        }
         if split.shape == Shape::If {
             // The living arm first, an impossible one last.
-            arms.sort_by_key(|((_, impossible), _)| *impossible);
+            arms.sort_by_key(|arm| arm.impossible);
         }
-        let block = |shape, arms, cases| Row::Block(Block { shape, arms, cases });
-        if silent {
-            for ((guard, _), arm) in arms {
-                if !arm.rows.is_empty() {
-                    page.rows
-                        .push(block(Shape::If, vec![(guard, arm.rows)], None));
-                }
+        if claimed && !nothing_alive(&arms) {
+            let arms = self.cases(arms, split, goal);
+            page.rows.push(block(split.shape, arms, true));
+            let cites = vec![Cite::Cases, Cite::Fact(split.or)];
+            let line = Line::new(goal, cites, Kind::Close);
+            return page.rows.push(Row::Line(line));
+        }
+        let live: Vec<_> = arms.iter().filter(|arm| !arm.impossible).collect();
+        let live: Vec<_> = live.into_iter().map(|arm| arm.guard).collect();
+        if any_silent {
+            for arm in arms.into_iter().filter(|arm| !silent(arm)) {
+                page.rows.push(block(Shape::If, vec![arm.case()], false));
             }
             return self.close(goal, vec![split.or], page);
         }
-        let live: Vec<_> = arms.iter().filter(|((_, dead), _)| !dead).collect();
-        let live: Vec<F> = live.into_iter().map(|((guard, _), _)| *guard).collect();
-        let all_live = live.len() == arms.len();
-        let mut arms: Vec<_> = arms.into_iter().map(|((g, _), p)| (g, p.rows)).collect();
-        if split.shape == Shape::If
-            && all_live
-            && self.ladders()
-            && let Some(cases) = self.ladder(&arms, goal)
-        {
-            let (_, mut inner) = arms.pop().expect("an else");
-            let Row::Block(rest) = inner.remove(0) else {
-                unreachable!("a ladder starts with a block")
-            };
-            arms.extend(rest.arms);
-            page.rows
-                .push(block(Shape::Ladder, arms, Some(cases.clone())));
-            return self.close(goal, vec![forms.any(&cases)], page);
+        if nothing_alive(&arms) {
+            let dead = arms.pop().expect("an arm");
+            let gone = self.search.forms.implies(dead.guard, FALSE);
+            page.rows.push(block(Shape::If, vec![dead.case()], false));
+            return self.close(goal, vec![gone, split.or], page);
         }
-        if split.shape == Shape::If && arms.len() == 2 && arms[0].1.is_empty() && !all_live {
-            // Nothing to say in the living arm.
-            let (dead, rows) = arms.pop().expect("an arm");
-            page.rows.push(block(Shape::If, vec![(dead, rows)], None));
-            return self.close(goal, vec![forms.implies(dead, FALSE), split.or], page);
-        }
-        let cases = (split.shape == Shape::If && all_live).then(|| live.clone());
-        page.rows.push(block(split.shape, arms, cases));
+        let arms = arms.into_iter().map(Heading::case).collect();
+        page.rows.push(block(split.shape, arms, false));
         let mut cites = vec![split.or];
         if let [only] = live[..] {
             cites.insert(0, only);
@@ -284,33 +287,57 @@ impl Writer<'_, '_, '_> {
         self.close(goal, cites, page);
     }
 
-    fn ladders(&self) -> bool {
-        let style = &self.search.style;
-        style.ladder && style.several == Several::Claimed
+    /// The arms as one list. The second of two that leave no case out is
+    /// an `else`. If it only holds cases for the same goal, they come up
+    /// into the list.
+    fn cases(&self, arms: Vec<Heading>, split: &Split, goal: F) -> Vec<Arm> {
+        let mut arms: Vec<_> = arms.into_iter().map(Heading::case).collect();
+        if split.shape != Shape::If {
+            return arms;
+        }
+        if self.search.style.ladder && self.inner(&arms[0], goal) && !self.inner(&arms[1], goal) {
+            arms.swap(0, 1);
+        }
+        let mut last = arms.pop().expect("an else");
+        if !(self.search.style.ladder && self.inner(&last, goal)) {
+            last.word = Word::Else;
+            arms.push(last);
+            return arms;
+        }
+        let Row::Block(inner) = last.rows.swap_remove(0) else {
+            unreachable!("the cases come first")
+        };
+        let below = |arm: Arm| Arm {
+            word: match arm.word {
+                Word::Case => Word::Below,
+                word => word,
+            },
+            ..arm
+        };
+        arms.extend(inner.arms.into_iter().map(below));
+        arms
     }
 
-    /// The cases of an `else` that only holds another split with the same
-    /// goal, seen as one list.
-    fn ladder(&self, arms: &[(F, Vec<Row>)], goal: F) -> Option<Vec<F>> {
-        let forms = self.search.forms;
-        let [(first, rows), (rest, inner)] = arms else {
-            return None;
-        };
-        let [Row::Block(block), Row::Line(line)] = inner.as_slice() else {
-            return None;
-        };
-        let nested = rows.iter().any(|row| matches!(row, Row::Block(_)));
-        if nested || line.kind != Kind::Close || !forms.same(line.form, goal) {
-            return None;
+    /// Whether an arm holds cases for this goal and nothing else.
+    fn inner(&self, arm: &Arm, goal: F) -> bool {
+        match arm.rows.as_slice() {
+            [Row::Block(block), Row::Line(line)] => {
+                block.claimed && self.search.forms.same(line.form, goal)
+            }
+            _ => false,
         }
-        let mut cases = vec![*first];
-        cases.extend(
-            block
-                .cases
-                .as_ref()?
-                .iter()
-                .map(|&f| forms.all(&[*rest, f])),
-        );
-        Some(cases)
     }
+}
+
+fn block(shape: Shape, arms: Vec<Arm>, claimed: bool) -> Row {
+    Row::Block(Block {
+        shape,
+        arms,
+        claimed,
+    })
+}
+
+/// Whether the living one of two arms has nothing to say.
+fn nothing_alive(arms: &[Heading]) -> bool {
+    matches!(arms, [live, dead] if live.page.rows.is_empty() && !live.impossible && dead.impossible)
 }
