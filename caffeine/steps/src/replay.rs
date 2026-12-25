@@ -243,6 +243,7 @@ impl<'a> Proof<'a> {
     ) -> Result<()> {
         let spec = &book.specs[self.name];
         match line {
+            Line::Unpack(formula) => self.unpack(book, formula, span),
             Line::Unrestrict(formula) => {
                 book.signature.formula(&formula, &spec.params, span)?;
                 self.lift(formula, span)

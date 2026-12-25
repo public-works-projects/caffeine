@@ -399,6 +399,18 @@ impl<'a> Reader<'a> {
                 self.expect("unrestrict")?;
                 Line::Unrestrict(self.formula(0)?)
             }
+            "unpack" => {
+                self.expect("unpack")?;
+                let formula = self.formula(0)?;
+                if self.current() == "by" {
+                    return fail(
+                        "invalid",
+                        self.here(),
+                        "unpack takes no by clause. Establish the iff on an earlier line",
+                    );
+                }
+                Line::Unpack(formula)
+            }
             "assume" => {
                 self.expect("assume")?;
                 Line::Assume(self.relation(0, false)?)

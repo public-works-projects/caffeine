@@ -180,6 +180,7 @@ impl Facts {
         let path = prefix.path(proof);
         let mut work = 1_048_576;
         let mut automatic = Vec::with_capacity(prefix.facts);
+        let mut budget = crate::wide::Budget::default();
         for (id, fact) in proof.facts[..prefix.facts].iter().enumerate() {
             let opened = match &fact.origin {
                 Origin::Opened { .. } => true,
@@ -188,6 +189,17 @@ impl Facts {
             };
             automatic.push(opened);
             let mut row = program.fact(proof, fact);
+            if matches!(
+                fact.origin,
+                Origin::Selected {
+                    reading: "unpack",
+                    ..
+                }
+            ) {
+                row["gray"] = Value::Bool(
+                    crate::wide::trivial(&[], &fact.formula, &mut budget).unwrap_or(false),
+                );
+            }
             if let Some(reason) = &fact.reason_span {
                 row["reason_span"] = range(reason);
             }

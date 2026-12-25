@@ -168,7 +168,8 @@ impl<'a> Proof<'a> {
             .take_while(|old| old.span == fact.span)
             .any(|old| {
                 cost = cost.saturating_add(1 + old.support.len());
-                labels(old) == wanted
+                // One unpack publishes two formulas with identical support.
+                old.formula == fact.formula && labels(old) == wanted
             });
         self.charge(cost, &fact.span)?;
         Ok(found)
