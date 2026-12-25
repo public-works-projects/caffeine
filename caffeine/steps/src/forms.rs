@@ -3,6 +3,11 @@
 //! a function of one value, and the type of that value says whose part.
 //! Local derivation. Types stay apart although they share part names: every
 //! term has one type, so equal terms never mix the parts of two types.
+//! Compare [ReynoldsEtAl2018] A. Reynolds et al., Datatypes with Shared
+//! Selectors (2018), §3.1. DOI 10.1007/978-3-319-94205-6_39. One part
+//! function serves several forms of a type. There it is chosen by type and
+//! position. Here it is the name the author wrote, with one type for each
+//! name.
 use crate::syntax::{Atom, Formula, Term};
 use std::collections::BTreeMap;
 
@@ -74,9 +79,10 @@ impl<'a> Forms<'a> {
         Formula::Atomic(Atom::Is(value.clone(), Self::whole(form, value)))
     }
 
-    /// The types with no way to build a first element. Local derivation: a
-    /// type leaves the list once all parts of one of its forms can be built,
-    /// so what stays needs itself. A plain sort is taken to have an element.
+    /// The types with no first element. [BarrettEtAl2007] §2.1 asks for the
+    /// same: a type is well-founded if some term without variables has it. A
+    /// plain sort is taken to have one. The loop is local: a type leaves the
+    /// list once all parts of one of its forms can be built.
     pub fn without_first(&self) -> Vec<&'a str> {
         let mut open: Vec<_> = self.kinds.keys().copied().collect();
         loop {

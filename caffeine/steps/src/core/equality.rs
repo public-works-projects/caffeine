@@ -352,9 +352,8 @@ impl Closure<'_, '_> {
     }
 }
 
-// Two values of a data type are equal if and only if they have the same form
-// and equal parts. Local derivation. Every conclusion is again a clause that
-// is true by form, with the equations that led to it.
+// What forms say of equations. Every conclusion is again a clause that is
+// true by form, with the equations that led to it.
 impl Closure<'_, '_> {
     // Equal values of two forms.
     fn clash(&mut self, marks: bool) {
@@ -370,6 +369,11 @@ impl Closure<'_, '_> {
     }
 
     // Written equations between values whose forms, or whose parts, differ.
+    // [BarrettEtAl2007] §3.3, Decompose and Refine with Empty, read
+    // backwards: values with two forms, or with one unequal part, are
+    // unequal. There the equation is supposed and refuted. Here its denial
+    // is concluded, only for written equations, and `seen` keeps the walk
+    // finite.
     fn differing(&mut self, wanted: &BTreeMap<Vec<usize>, Vec<Row>>) {
         if self.db.forms.is_empty() {
             return;
