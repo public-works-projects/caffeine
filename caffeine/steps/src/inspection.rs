@@ -59,9 +59,9 @@ impl Program<'_> {
     }
 
     /// A proof can be continued when every written line checks and only the
-    /// goals are left, or when the first refused line follows a block, whose
-    /// arms may still lack what the line rests on. The bool tells the writer
-    /// to supply close.
+    /// goals are left, or when a case does not reach its claim yet, or when
+    /// the first refused line follows a block, whose arms may still lack what
+    /// the line rests on. The bool tells the writer to supply close.
     fn insertion(&self, source: &str, error: Option<&crate::Diagnostic>) -> Option<bool> {
         let error = error?;
         let proof = self.proofs.last()?;
@@ -73,7 +73,7 @@ impl Program<'_> {
         }
         // A missing brace or an unreadable later line has no outline.
         let body = self.outline(source, proof).ok()?;
-        (body.follows_block(error.span.start) || error.span.start == body.end)
+        (body.rests_on_arms(error.span.start) || error.span.start == body.end)
             .then(|| !source[body.end..].starts_with("close"))
     }
 }
