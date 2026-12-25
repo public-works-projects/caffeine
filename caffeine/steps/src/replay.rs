@@ -324,7 +324,7 @@ impl<'a> Proof<'a> {
                 })
             }
             Line::ByCases(..) => unreachable!("the cases are read first"),
-            Line::Close => self.finish(span),
+            Line::Close => self.finish(&spec.statement, span),
         }
     }
 

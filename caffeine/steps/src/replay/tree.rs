@@ -152,7 +152,7 @@ impl<'a> Proof<'a> {
         Ok(())
     }
 
-    pub(super) fn finish(&mut self, span: &Span) -> Result<()> {
+    pub(super) fn finish(&mut self, statement: &Formula<'a>, span: &Span) -> Result<()> {
         let size = self
             .goals
             .iter()
@@ -161,13 +161,19 @@ impl<'a> Proof<'a> {
             .sum::<usize>();
         self.charge(size.saturating_mul(self.facts.len() + 1), span)?;
         let mut work = self.work;
-        self.with_core(|proof, core| proof.meet_goals(core, span, &mut work))?;
+        self.with_core(|proof, core| proof.meet_goals(core, statement, span, &mut work))?;
         self.work = work;
         self.close = Some(span.clone());
         Ok(())
     }
 
-    fn meet_goals(&self, core: &mut Core<'a>, span: &Span, work: &mut usize) -> Result<()> {
+    fn meet_goals(
+        &self,
+        core: &mut Core<'a>,
+        statement: &Formula<'a>,
+        span: &Span,
+        work: &mut usize,
+    ) -> Result<()> {
         for goal in self.goals.iter().filter(|g| g.opened.is_none()) {
             #[cfg(test)]
             crate::core::deaf::step("goal");
@@ -188,7 +194,21 @@ impl<'a> Proof<'a> {
                 );
             }
         }
-        Ok(())
+        // `assume` took the statement apart. Ask for it whole as well.
+        #[cfg(test)]
+        crate::core::deaf::step("goal");
+        let whole = self.goal_support(core, (0, statement), self.facts.len(), work);
+        match whole.map_err(|mut e| {
+            e.span = span.clone();
+            e
+        })? {
+            Some(_) => Ok(()),
+            None => fail(
+                "open",
+                span.clone(),
+                format!("Still need {statement} before close"),
+            ),
+        }
     }
 
     fn unmet(&self, goal: &Goal) -> String {
