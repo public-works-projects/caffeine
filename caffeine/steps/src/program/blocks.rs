@@ -90,9 +90,6 @@ impl<'a> Block<'a> {
             "else".to_owned()
         } else {
             let test = p.formula(0)?;
-            if !test.condition() {
-                return fail("invalid", p.through(start), "Expected an arm condition");
-            }
             book.signature
                 .formula(&test, &book.specs[proof.name].params, &p.through(start))?;
             let heading = test.to_string();

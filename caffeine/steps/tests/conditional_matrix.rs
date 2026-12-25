@@ -161,7 +161,7 @@ fn written_flat_and_block_conditionals_check_the_same_fifteen_uses() {
 fn an_exported_conditional_does_not_validate_bad_syntax_or_missing_evidence() {
     for (_, conditional) in CONDITIONALS {
         for (goal, prelude, use_line, status) in [
-            ("(P implies R) and S or P implies R", "", "", "unsupported"),
+            ("P implies R iff S", "", "", "unsupported"),
             ("(P implies R) and T", "T by T1", "", "invalid"),
             ("R", "", "", "open"),
             ("R", "", "R by P implies R", "open"),
