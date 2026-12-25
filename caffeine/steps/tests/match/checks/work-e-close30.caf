@@ -1,0 +1,39 @@
+data T { Leaf, Node(l: T, r: T) }
+predicate P(T)
+predicate Z
+postulate spec z { Z }
+spec s(v0: T, v1: T, v2: T, v3: T, v4: T, v5: T, v6: T, v7: T, v8: T, v9: T, v10: T, v11: T, v12: T, v13: T, v14: T, v15: T, v16: T, v17: T, v18: T, v19: T, v20: T, v21: T, v22: T, v23: T, v24: T, v25: T, v26: T, v27: T, v28: T, v29: T, v30: T) { v0 = Node(Leaf, v1) implies v1 = Node(Leaf, v2) implies v2 = Node(Leaf, v3) implies v3 = Node(Leaf, v4) implies v4 = Node(Leaf, v5) implies v5 = Node(Leaf, v6) implies v6 = Node(Leaf, v7) implies v7 = Node(Leaf, v8) implies v8 = Node(Leaf, v9) implies v9 = Node(Leaf, v10) implies v10 = Node(Leaf, v11) implies v11 = Node(Leaf, v12) implies v12 = Node(Leaf, v13) implies v13 = Node(Leaf, v14) implies v14 = Node(Leaf, v15) implies v15 = Node(Leaf, v16) implies v16 = Node(Leaf, v17) implies v17 = Node(Leaf, v18) implies v18 = Node(Leaf, v19) implies v19 = Node(Leaf, v20) implies v20 = Node(Leaf, v21) implies v21 = Node(Leaf, v22) implies v22 = Node(Leaf, v23) implies v23 = Node(Leaf, v24) implies v24 = Node(Leaf, v25) implies v25 = Node(Leaf, v26) implies v26 = Node(Leaf, v27) implies v27 = Node(Leaf, v28) implies v28 = Node(Leaf, v29) implies v29 = Node(Leaf, v0) implies false }
+proof s {
+assume v0 = Node(Leaf, v1)
+assume v1 = Node(Leaf, v2)
+assume v2 = Node(Leaf, v3)
+assume v3 = Node(Leaf, v4)
+assume v4 = Node(Leaf, v5)
+assume v5 = Node(Leaf, v6)
+assume v6 = Node(Leaf, v7)
+assume v7 = Node(Leaf, v8)
+assume v8 = Node(Leaf, v9)
+assume v9 = Node(Leaf, v10)
+assume v10 = Node(Leaf, v11)
+assume v11 = Node(Leaf, v12)
+assume v12 = Node(Leaf, v13)
+assume v13 = Node(Leaf, v14)
+assume v14 = Node(Leaf, v15)
+assume v15 = Node(Leaf, v16)
+assume v16 = Node(Leaf, v17)
+assume v17 = Node(Leaf, v18)
+assume v18 = Node(Leaf, v19)
+assume v19 = Node(Leaf, v20)
+assume v20 = Node(Leaf, v21)
+assume v21 = Node(Leaf, v22)
+assume v22 = Node(Leaf, v23)
+assume v23 = Node(Leaf, v24)
+assume v24 = Node(Leaf, v25)
+assume v25 = Node(Leaf, v26)
+assume v26 = Node(Leaf, v27)
+assume v27 = Node(Leaf, v28)
+assume v28 = Node(Leaf, v29)
+assume v29 = Node(Leaf, v0)
+false by v0 = Node(Leaf, v1)
+close
+}

@@ -1,0 +1,142 @@
+sort D
+data L { Empty, Cons(head: D, tail: L) }
+data T { Leaf, Node(lt: T, v: D, rt: T) }
+data M { Mk(ot: O) }
+data O { No, Some(me: M) }
+predicate P(D)
+predicate Q(L)
+predicate H(T)
+predicate Z
+function g(L) -> L
+postulate spec r1(l: L) { Q(l) iff l is Empty or l is Cons and P(head(l)) }
+postulate spec r2(l: L, d: D) { Q(Cons(d, l)) implies Q(l) }
+postulate spec r3(b: T) { H(b) iff b is Leaf or b = Node(lt(b), v(b), rt(b)) and P(v(b)) }
+spec s0(t: L, u: L, a: T, b: T, x: D, y: D, o: O) { (not (o = o)) implies ((P(y)) implies ((P(x)) or not (P(x)))) }
+proof s0 {
+    assume not (o = o)
+    assume P(y)
+    P(y) by (not (o = o)) and (P(y))
+    match a {
+    Node(n1, n2, n3) {
+        not (Node(n1, n2, a) is Node) by (a = Node(n1, n2, n3)) and (not (o = o))
+        match No {
+        No {
+            a = n3 by (a = Node(n1, n2, n3))
+            H(n3) by (No = No)
+            Q(u) by (a = Node(n1, n2, n3)) and (No = No)
+            (not (H(n1))) implies (u = Empty) by (not (o = o)) and (P(y))
+            (o = o) and (P(n2)) by (not (o = o)) and (Q(u))
+        }
+        Some(n4) {
+            No is Some by (a = Node(n1, n2, n3)) and (a = Node(n1, n2, n3))
+            P(n2) by (a = Node(n1, n2, n3)) and (P(y))
+            (t is Cons) and (Q(tail(t))) by (not (Node(n1, n2, a) is Node)) and (a = Node(n1, n2, n3))
+        }
+        }
+        not (n3 is Leaf) by r1(Cons(y, t))
+        Z by (P(y))
+    }
+    Leaf {
+        match t {
+        Cons(n5, n6) {
+        }
+        Empty {
+            H(Node(a, x, b)) iff Node(a, x, b) is Leaf or Node(a, x, b) = Node(lt(Node(a, x, b)), v(Node(a, x, b)), rt(Node(a, x, b))) and P(v(Node(a, x, b))) by r3(Node(a, x, b))
+            unpack H(Node(a, x, b)) iff Node(a, x, b) is Leaf or Node(a, x, b) = Node(lt(Node(a, x, b)), v(Node(a, x, b)), rt(Node(a, x, b))) and P(v(Node(a, x, b)))
+            P(y) by (P(y))
+            unrestrict H(Node(a, x, b)) iff Node(a, x, b) is Leaf or Node(a, x, b) = Node(lt(Node(a, x, b)), v(Node(a, x, b)), rt(Node(a, x, b))) and P(v(Node(a, x, b)))
+        }
+        }
+        (P(y)) or (H(Leaf)) by (P(y))
+        match o {
+        Some(n7) {
+            t = Empty by (o = Some(n7)) and (not (o = o))
+            (Z) implies (Q(Empty)) by (not (o = o))
+            Q(u) iff u is Empty or u is Cons and P(head(u)) by r1(u)
+            unpack Q(u) iff u is Empty or u is Cons and P(head(u))
+        }
+        No {
+            H(a) iff a is Leaf or a = Node(lt(a), v(a), rt(a)) and P(v(a)) by r3(a)
+            unpack H(a) iff a is Leaf or a = Node(lt(a), v(a), rt(a)) and P(v(a))
+            Q(u) iff u is Empty or u is Cons and P(head(u)) by r1(u)
+            unpack Q(u) iff u is Empty or u is Cons and P(head(u))
+        }
+        }
+        if b is Node {
+            H(Leaf) iff Leaf is Leaf or Leaf = Node(lt(Leaf), v(Leaf), rt(Leaf)) and P(v(Leaf)) by r3(Leaf)
+            unpack H(Leaf) iff Leaf is Leaf or Leaf = Node(lt(Leaf), v(Leaf), rt(Leaf)) and P(v(Leaf))
+            Q(u) iff u is Empty or u is Cons and P(head(u)) by r1(u)
+            unpack Q(u) iff u is Empty or u is Cons and P(head(u))
+        } else {
+            Q(u) by (not (Leaf is Leaf))
+        }
+    }
+    }
+    Q(u) iff u is Empty or u is Cons and P(head(u)) by r1(u)
+    unpack Q(u) iff u is Empty or u is Cons and P(head(u))
+    match tail(u) {
+    Cons(n8, n9) {
+        match a {
+        Leaf {
+            Cons(x, t) is Empty by (not (o = o))
+            Q(g(t)) iff g(t) is Empty or g(t) is Cons and P(head(g(t))) by r1(g(t))
+            unpack Q(g(t)) iff g(t) is Empty or g(t) is Cons and P(head(g(t)))
+        }
+        }
+        match o {
+        No {
+            H(a) by r3(Leaf)
+            (P(head(u))) or (Node(b, n8, b) is Node) by (not (o = o))
+            (not (Q(n9))) implies (not (o = o)) by r3(Leaf)
+        }
+        Some(n10) {
+            Z by (o = Some(n10))
+            (Q(n9)) and (o = o) by r1(Empty)
+        }
+        }
+    }
+    Empty {
+        if (y = x) or (a = b) {
+        } else {
+            P(x) by (not ((y = x) or (a = b))) and (not (o = o))
+            P(x) by ((P(v(a))) or (not (No is Some)))
+            H(Node(a, y, a)) by (not (o = o))
+            (Z) and (P(x)) by r1(Cons(y, t))
+        }
+        H(lt(b)) iff lt(b) is Leaf or lt(b) = Node(lt(lt(b)), v(lt(b)), rt(lt(b))) and P(v(lt(b))) by r3(lt(b))
+        unpack H(lt(b)) iff lt(b) is Leaf or lt(b) = Node(lt(lt(b)), v(lt(b)), rt(lt(b))) and P(v(lt(b)))
+        match Some(me(o)) {
+        No {
+        }
+        Some(n11) {
+        }
+        }
+        if (H(Node(b, y, b))) implies (a = Node(b, y, rt(b))) {
+            a = Leaf by (P(y))
+            not (Q(tail(t))) by (not (a = a)) and (u is Empty)
+            (t = t) implies (a = Leaf) by (Q(u) iff u is Empty or u is Cons and P(head(u)))
+        } else {
+            H(b) iff b is Leaf or b = Node(lt(b), v(b), rt(b)) and P(v(b)) by r3(b)
+            unpack H(b) iff b is Leaf or b = Node(lt(b), v(b), rt(b)) and P(v(b))
+            unrestrict H(b) iff b is Leaf or b = Node(lt(b), v(b), rt(b)) and P(v(b))
+            not (a = Node(a, x, Leaf)) by (not ((H(Node(b, y, b))) implies (a = Node(b, y, rt(b)))))
+        }
+        H(Leaf) by (P(y)) and (P(y))
+    }
+    }
+    close
+}
+spec s1(t: L, u: L, a: T, b: T, x: D, y: D, o: O) { (H(b)) implies (((P(y)) or (P(x))) or not ((P(y)) or (P(x)))) }
+proof s1 {
+    assume H(b)
+    match t {
+    Empty {
+    }
+    }
+    close
+}
+spec s2(t: L, u: L, a: T, b: T, x: D, y: D, o: O) { (not (P(x))) implies (((not (t is Empty)) and (t = u)) or not ((not (t is Empty)) and (t = u))) }
+proof s2 {
+    assume not (P(x))
+    close
+}

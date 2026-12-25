@@ -55,7 +55,7 @@ fn files(folder: &str) -> Vec<(String, Value)> {
 #[test]
 fn whole_examples_check() {
     let files = files("checks");
-    assert_eq!(files.len(), 51);
+    assert_eq!(files.len(), 54);
     for (name, doc) in files {
         assert_eq!(doc["checked"], true, "{name}: {}", doc["error"]);
     }
