@@ -161,6 +161,7 @@ impl<'a> Program<'a> {
         if let Some(previous) = self.proofs.last() {
             proof.work = previous.work;
             proof.lifting = previous.lifting;
+            proof.core.allowance.0 = previous.core.allowance.0;
         }
         self.proofs.push(proof);
         let proof = self.proofs.last_mut().unwrap();

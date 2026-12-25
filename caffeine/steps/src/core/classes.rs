@@ -64,6 +64,17 @@ struct Route {
     marked: usize,
 }
 
+/// One class went into another by a link, with its ends in that order.
+#[derive(Clone, Copy)]
+struct Union {
+    into: usize,
+    id: usize,
+    ends: [Node; 2],
+}
+
+// How many steps the search for a short explanation may take.
+const SHORT: usize = 1024;
+
 /// Kept while the same equations hold.
 #[derive(Clone, Default)]
 pub(super) struct Classes<'a> {
@@ -74,11 +85,10 @@ pub(super) struct Classes<'a> {
     members: Vec<Vec<Node>>,
     // Applications with an argument in this class.
     uses: Vec<Vec<Node>>,
-    // The links that first joined two groups, then all links.
-    tree: Vec<Vec<(Node, usize)>>,
+    // [NieuwenhuisOliveras2005] §2.1. The unions as a forest of small depth,
+    // each with its link. No path is compressed.
+    unions: Vec<Option<Union>>,
     near: Vec<Vec<(Node, usize)>>,
-    // The level of the first link in a class.
-    first: Vec<Option<Level>>,
     links: Vec<Link>,
     // For a marked congruence: the argument and its marked route.
     marks: Vec<Option<(usize, Option<Route>)>>,
@@ -98,9 +108,8 @@ impl<'a> Classes<'a> {
             class: (0..size).collect(),
             members: (0..size).map(|n| vec![n]).collect(),
             uses: vec![vec![]; size],
-            tree: vec![vec![]; size],
+            unions: vec![None; size],
             near: vec![vec![]; size],
-            first: vec![None; size],
             links: vec![],
             marks: vec![],
             work: size,
@@ -144,7 +153,6 @@ impl<'a> Classes<'a> {
         self.work += 1;
         let id = self.links.len();
         let [left, right] = link.ends;
-        let level = link.level;
         self.links.push(link);
         self.near[left].push((right, id));
         self.near[right].push((left, id));
@@ -152,13 +160,12 @@ impl<'a> Classes<'a> {
         if from == into {
             return;
         }
-        self.tree[left].push((right, id));
-        self.tree[right].push((left, id));
+        let mut ends = [left, right];
         if self.members[from].len() > self.members[into].len() {
             std::mem::swap(&mut from, &mut into);
+            ends.reverse();
         }
-        let firsts = [self.first[from], self.first[into], Some(level)];
-        self.first[into] = firsts.into_iter().flatten().min();
+        self.unions[from] = Some(Union { into, id, ends });
         for node in std::mem::take(&mut self.members[from]) {
             self.class[node] = into;
             self.members[into].push(node);
@@ -176,12 +183,6 @@ impl<'a> Classes<'a> {
         }
     }
 
-    /// Whether the other links of a class could settle an equation in it
-    /// further out than `level`. The first link is the outermost.
-    pub fn may_join(&self, node: Node, level: Level) -> bool {
-        self.first[self.class[node]].is_some_and(|first| first < level)
-    }
-
     pub fn class(&self, node: Node) -> usize {
         self.class[node]
     }
@@ -191,16 +192,70 @@ impl<'a> Classes<'a> {
         self.explain_all(vec![(left, right, self.links.len())], out);
     }
 
-    fn explain_all(&mut self, mut todo: Vec<Pair>, out: &mut BTreeSet<Lit>) {
-        let mut seen = BTreeSet::new();
+    // Prefer few equations. If the search takes long, the first links do.
+    fn explain_all(&mut self, pairs: Vec<Pair>, out: &mut BTreeSet<Lit>) {
+        let (mut todo, mut seen, mut short) = (pairs.clone(), BTreeSet::new(), BTreeSet::new());
+        let limit = self.work + SHORT;
         while let Some((left, right, before)) = todo.pop() {
+            if self.work > limit {
+                return self.explain_first(pairs, out);
+            }
             if left == right || !seen.insert((left, right, before)) {
                 continue;
             }
             for id in self.path(left, right, before) {
-                self.reason(id, out, &mut todo);
+                self.reason(id, &mut short, &mut todo);
             }
         }
+        out.append(&mut short);
+    }
+
+    // [NieuwenhuisOliveras2005] §2.1, lemma 1. The newest union on the way up
+    // from both terms to where they meet is part of what joins them. Each
+    // one is older than what it explains, so this never goes in a circle.
+    fn explain_first(&mut self, mut todo: Vec<Pair>, out: &mut BTreeSet<Lit>) {
+        let (mut seen, mut used) = (BTreeSet::new(), BTreeSet::new());
+        while let Some((left, right, _)) = todo.pop() {
+            self.work += 1;
+            if !seen.insert((left, right)) {
+                continue;
+            }
+            if let Some((id, [near, far])) = self.newest(left, right) {
+                if used.insert(id) {
+                    self.reason(id, out, &mut todo);
+                }
+                todo.extend([(left, near, id), (far, right, id)]);
+            }
+        }
+    }
+
+    // The newest union between two terms of one class, seen from the left.
+    fn newest(&self, left: Node, right: Node) -> Option<(usize, [Node; 2])> {
+        let (mut a, mut b) = (left, right);
+        let mut newest = None;
+        while a != b {
+            let (up, over) = (self.unions[a], self.unions[b]);
+            let later = |one: &Union, two: Option<Union>| two.is_none_or(|two| one.id < two.id);
+            newest = match (up, over) {
+                (Some(up), over) if later(&up, over) => {
+                    a = up.into;
+                    Some((up.id, up.ends))
+                }
+                (_, Some(over)) => {
+                    b = over.into;
+                    Some((over.id, [over.ends[1], over.ends[0]]))
+                }
+                _ => unreachable!("two terms of one class"),
+            };
+        }
+        newest
+    }
+
+    /// How far out two terms of one class are joined. The equations came
+    /// outermost first, so the newest union is the innermost.
+    pub fn joined(&self, left: Node, right: Node) -> Level {
+        self.newest(left, right)
+            .map_or(0, |(id, _)| self.links[id].level)
     }
 
     fn reason(&self, id: usize, out: &mut BTreeSet<Lit>, todo: &mut Vec<Pair>) {
@@ -222,12 +277,10 @@ impl<'a> Classes<'a> {
     // explanation is circular.
     fn path(&mut self, left: Node, right: Node, before: usize) -> Vec<usize> {
         let written = |id: usize| self.links[id].equation.is_some();
-        let ends = (left, right);
-        let first = Self::walk(&self.tree, ends, &mut self.work, written, |_| true);
-        let level = first.iter().map(|&id| self.links[id].level).max();
+        let level = self.joined(left, right);
         let links = &self.links;
-        Self::walk(&self.near, ends, &mut self.work, written, |id| {
-            links[id].before(id, before) && Some(links[id].level) <= level
+        Self::walk(&self.near, (left, right), &mut self.work, written, |id| {
+            links[id].before(id, before) && links[id].level <= level
         })
     }
 
@@ -244,7 +297,7 @@ impl<'a> Classes<'a> {
             if node == right {
                 break;
             }
-            *work += 1;
+            *work += 1 + near[node].len();
             // Of two links between the same terms, take the equation.
             for equation in [true, false] {
                 for &(next, id) in near[node].iter().filter(|l| written(l.1) == equation) {
@@ -436,5 +489,83 @@ impl Flow {
             .filter(|(_, n)| *n == 1)
             .map(|(id, _)| id)
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::syntax::Term;
+
+    fn term<'a>(terms: &mut Terms<'a>, at: usize, depth: usize) -> Node {
+        let names = ["a", "b", "c", "d"];
+        let mut term = Term {
+            name: names[at % 4],
+            args: None,
+        };
+        for level in 0..depth {
+            let other = Term {
+                name: names[(at >> level) % 4],
+                args: None,
+            };
+            term = match (at >> (2 + level)) % 2 {
+                0 => Term {
+                    name: "f",
+                    args: Some(vec![term]),
+                },
+                _ => Term {
+                    name: "g",
+                    args: Some(vec![term, other]),
+                },
+            };
+        }
+        terms.add(&term)
+    }
+
+    // Both ways of explaining give equations that join the two terms, and
+    // none from further in than `joined` says.
+    #[test]
+    fn an_explanation_is_enough() {
+        let mut seed = 7_usize;
+        let mut next = move |n: usize| {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 33) % n
+        };
+        for _ in 0..300 {
+            let mut terms = Terms::default();
+            let nodes: Vec<_> = (0..14)
+                .map(|_| term(&mut terms, next(256), next(4)))
+                .collect();
+            let mut equations: Vec<_> = (0..9)
+                .map(|i| {
+                    (
+                        next(3),
+                        Lit::at(2 * i + 2),
+                        nodes[next(14)],
+                        nodes[next(14)],
+                    )
+                })
+                .collect();
+            equations.sort_unstable();
+            let mut classes = Classes::new(&terms, &equations);
+            for (&left, &right) in nodes.iter().flat_map(|a| nodes.iter().map(move |b| (a, b))) {
+                if classes.class(left) != classes.class(right) {
+                    continue;
+                }
+                let (mut short, mut first) = (BTreeSet::new(), BTreeSet::new());
+                classes.explain(left, right, &mut short);
+                classes.explain_first(vec![(left, right, 0)], &mut first);
+                for found in [short, first] {
+                    let used = equations.iter().filter(|one| found.contains(&one.1));
+                    let used: Vec<_> = used.copied().collect();
+                    let level = used.iter().map(|one| one.0).max().unwrap_or(0);
+                    assert!(level <= classes.joined(left, right));
+                    let again = Classes::new(&terms, &used);
+                    assert_eq!(again.class(left), again.class(right));
+                }
+            }
+        }
     }
 }

@@ -54,11 +54,20 @@ impl<'a> Proof<'a> {
         core
     }
 
+    /// The same for a reply, which must not take as long as the check.
+    pub(crate) fn core_shown(&self, end: usize) -> Core<'a> {
+        let mut core = self.core_at(end);
+        core.allowance.0 /= 16;
+        core
+    }
+
     pub(super) fn with_core<T>(&mut self, ask: impl FnOnce(&Self, &mut Core<'a>) -> T) -> T {
         let mut core = std::mem::take(&mut self.core);
         #[cfg(test)]
         if super::tests::ANEW.get() {
+            let left = std::mem::take(&mut core.allowance);
             (core, self.judged) = (Core::default(), 0);
+            core.allowance = left;
         }
         self.inform(&mut core, self.judged, self.facts.len());
         self.judged = self.facts.len();
@@ -214,7 +223,7 @@ impl<'a> Proof<'a> {
         let before = own;
         let found = core.holds(scope, line, false, &mut own);
         *work -= before - own;
-        let found = found.map_err(|_| self.exhausted())?;
+        let found = found.map_err(|_| self.exhausted(core))?;
         Ok(found.map(|held| {
             let rows: Vec<_> = held
                 .rows
@@ -260,11 +269,19 @@ impl<'a> Proof<'a> {
         part.map_or(row, |found| found.0)
     }
 
-    pub(super) fn exhausted(&self) -> crate::Diagnostic {
+    /// Say so if the file as a whole is too much, else what was too much.
+    pub(crate) fn limit(core: &Core, other: &'static str) -> &'static str {
+        match core.allowance.0 {
+            0 => "This file is too much work to check. Divide it into smaller files.",
+            _ => other,
+        }
+    }
+
+    pub(super) fn exhausted(&self, core: &Core) -> crate::Diagnostic {
         crate::Diagnostic {
             span: self.span.clone(),
             status: "unsupported",
-            message: "Steps demand work limit exceeded".into(),
+            message: Self::limit(core, "Steps demand work limit exceeded").into(),
         }
     }
 

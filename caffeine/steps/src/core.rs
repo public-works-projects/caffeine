@@ -25,6 +25,7 @@ use crate::syntax::Formula;
 pub(crate) use approval::Approval;
 #[cfg(test)]
 pub(crate) use approval::deaf;
+use ask::Allowance;
 pub(crate) use cover::{ArmEvidence, Cover};
 use letters::{Letters, Lit, TRUE};
 pub(crate) use lift::{Finish, Lifted, Shared};
@@ -122,6 +123,7 @@ pub(crate) struct Core<'a> {
     // Rows true by form, which say nothing to the forcing.
     truths: Vec<(usize, Key<'a>, RowId)>,
     matched: usize,
+    pub allowance: Allowance,
     charged: usize,
 }
 
@@ -439,7 +441,9 @@ impl<'a> Core<'a> {
         }
         let claim = core.db.formula(claim);
         core.charge(work)?;
+        core.allowance.0 = *work;
         let mut state = core.visit(0)?;
+        *work = core.allowance.0;
         let ask = Question {
             seeds: &[],
             floor: 0,

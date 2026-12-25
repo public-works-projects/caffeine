@@ -316,7 +316,7 @@ impl Facts {
                 let arm = proof.scopes[frame].arm.as_ref().unwrap();
                 let end = arm.end.unwrap_or(prefix.facts).min(prefix.facts);
                 let can = prefix.arm == Some(frame) && {
-                    let core = core.get_or_insert_with(|| proof.core_at(end));
+                    let core = core.get_or_insert_with(|| proof.core_shown(end));
                     proof
                         .destination(core, id, end, &mut work)
                         .flatten()
@@ -351,7 +351,7 @@ fn goals(proof: &Proof, prefix: &Prefix, spec: &Spec) -> (Vec<Value>, Vec<Value>
     for &id in &prefix.goals {
         let goal = &proof.goals[id];
         let wanted = (goal.scope, &goal.formula);
-        let core = core.get_or_insert_with(|| proof.core_at(prefix.facts));
+        let core = core.get_or_insert_with(|| proof.core_shown(prefix.facts));
         let usage = proof.goal_support(core, wanted, prefix.facts, &mut work);
         let mut limited = usage.is_err();
         let mut used = usage.unwrap_or_default();

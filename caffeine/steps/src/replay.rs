@@ -181,7 +181,7 @@ pub(crate) struct Proof<'a> {
     pub goals: Vec<Goal<'a>>,
     pub(super) work: usize,
     pub(super) lifting: usize,
-    core: crate::core::Core<'a>,
+    pub(super) core: crate::core::Core<'a>,
     judged: usize,
     statement_bytes: usize,
 }
