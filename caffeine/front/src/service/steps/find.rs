@@ -93,6 +93,8 @@ struct Search<'s, 'a> {
     wanted: Vec<F>,
     /// The terms written there. Empty where nothing speaks of equality.
     terms: BTreeSet<T>,
+    /// The same terms for the checker's own closure under equations.
+    book: equal::Book<'a>,
     /// What the place is for. A rule that says just this is stated so.
     goal: Option<F>,
     banned: Cell<Key>,
@@ -116,6 +118,7 @@ impl<'s, 'a> Search<'s, 'a> {
             style,
             wanted: vec![],
             terms: BTreeSet::new(),
+            book: equal::Book::default(),
             goal: site.goal,
             banned: Cell::new(0),
             hopeless: RefCell::default(),
@@ -141,6 +144,7 @@ impl<'s, 'a> Search<'s, 'a> {
                     forms.subterms(t, &mut search.terms);
                 }
             }
+            search.book = equal::Book::new(forms, &search.terms);
         }
         search
     }

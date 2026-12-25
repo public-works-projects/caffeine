@@ -181,7 +181,7 @@ impl Search<'_, '_> {
                 }
             }
         }
-        Ok(self.swap(state, false)? || changed)
+        Ok(self.swap(state)? || changed)
     }
 
     pub fn saturate(&self, state: &mut State) -> Result<(), Stop> {

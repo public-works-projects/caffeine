@@ -3,6 +3,7 @@
 //! the outermost ones. [NieuwenhuisOliveras2005] §4: every link keeps its
 //! reason, and a congruence rests on equations and on earlier links. Links between
 //! terms already joined are kept, since a citation can name one of them.
+pub mod explain;
 use super::letters::Lit;
 use super::state::Level;
 use crate::forms::Forms;

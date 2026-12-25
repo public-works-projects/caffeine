@@ -1,102 +1,174 @@
-//! Lines that swap equal terms. Only terms already written are visited,
-//! and one line uses at most `SWAPS` known equations.
-use super::form::{F, Node, T};
+//! Lines that rest on equal terms. The checker's own closure tells which
+//! terms the known equations join and by what chain. One line says what is
+//! one step to a reader. A long chain is written in parts.
+//! [NieuwenhuisOliveras2007] §5, Explain. Adapted: the reasons are read off
+//! as a chain with an order, not as a set, so that it can be cut.
+use super::form::{F, Forms, Node, T};
 use super::key::Key;
 use super::state::{Fact, How, State, once};
-use super::style::SWAPS;
+use super::style::LINKS;
 use super::{Search, Stop};
-use std::collections::BTreeMap;
+use caffeine_steps::inspection::{Joined, Pair, Why, Written};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 /// The equation under test in `differ`. No fact has this key.
 const TRIAL: Key = 0;
 
-struct Equation {
-    key: Key,
-    sides: (T, T),
+/// All terms of a search, and what was last asked about them.
+#[derive(Default)]
+pub(super) struct Book<'a> {
+    written: Written<'a>,
+    numbers: BTreeMap<T, usize>,
+    terms: BTreeMap<usize, T>,
+    last: RefCell<Option<Rc<Page<'a>>>>,
 }
 
-/// Each term reached, with the equations used on the way.
-type Reached = BTreeMap<T, Vec<Key>>;
+/// The equations known somewhere, and the terms that they join.
+struct Page<'a> {
+    keys: Vec<Key>,
+    joined: RefCell<Joined<'a>>,
+}
 
-impl Search<'_, '_> {
-    fn equations(&self, state: &State) -> Vec<Equation> {
-        let rows = state.facts.iter();
-        let rows = rows.filter_map(|(key, fact)| {
-            let sides = self.forms.sides(fact.form)?;
-            Some(Equation { key: *key, sides })
+impl<'a> Book<'a> {
+    pub fn new(forms: &Forms<'a>, terms: &BTreeSet<T>) -> Self {
+        let mut book = Self::default();
+        for &t in terms {
+            let number = book.written.add(&forms.written(t));
+            book.numbers.insert(t, number);
+            book.terms.insert(number, t);
+        }
+        book
+    }
+}
+
+impl<'a> Page<'a> {
+    fn keys_of(&self, pairs: &[Pair]) -> Vec<Key> {
+        let found = self.joined.borrow_mut().equations(pairs);
+        found.into_iter().map(|i| self.keys[i]).collect()
+    }
+}
+
+impl<'a> Search<'_, 'a> {
+    /// The page's equations, and one more to try.
+    fn page(&self, state: &State, more: Option<(T, T)>) -> Result<Rc<Page<'a>>, Stop> {
+        let number = |t| self.book.numbers.get(&t).copied();
+        let row = |key, price, (s, t)| Some((key, (price, number(s)?, number(t)?)));
+        let rows = state.facts.iter().filter_map(|(key, fact)| {
+            // What is given or supposed is had for nothing.
+            let price = (fact.cost - 1.0).max(0.0).ceil() as usize;
+            row(*key, price, self.forms.sides(fact.form)?)
         });
-        rows.collect()
-    }
-
-    fn replaced(&self, t: T, from: T, to: T, out: &mut Vec<T>) {
-        if t == from {
-            out.push(to);
-        }
-        let (name, args) = self.forms.call(t);
-        for (i, &arg) in args.iter().flat_map(|args| args.iter()).enumerate() {
-            let mut inner = vec![];
-            self.replaced(arg, from, to, &mut inner);
-            for new in inner {
-                let mut args = args.as_ref().unwrap().to_vec();
-                args[i] = new;
-                out.push(self.forms.make(name, Some(args.into())));
-            }
-        }
-    }
-
-    // Local derivation: a breadth-first walk that swaps one subterm at a time.
-    // Each step uses one known equation, so each path is a true chain. Unlike
-    // [NieuwenhuisOliveras2007] §5 it visits written terms only and stops after
-    // SWAPS steps, so it can miss an equation that follows.
-    fn reach(&self, start: T, equations: &[Equation], swaps: usize) -> Result<Reached, Stop> {
-        let mut seen = BTreeMap::from([(start, vec![])]);
-        let mut last = vec![start];
-        for _ in 0..swaps {
-            let mut next = vec![];
-            for t in last {
-                self.spend(1 + equations.len() / 4)?;
-                for equation in equations {
-                    let (a, b) = equation.sides;
-                    for (from, to) in [(a, b), (b, a)] {
-                        let mut found = vec![];
-                        self.replaced(t, from, to, &mut found);
-                        for new in found {
-                            if self.terms.contains(&new) && !seen.contains_key(&new) {
-                                let mut path: Vec<Key> = seen[&t].clone();
-                                path.push(equation.key);
-                                seen.insert(new, path);
-                                next.push(new);
-                            }
-                        }
-                    }
-                }
-            }
-            last = next;
-        }
-        Ok(seen)
-    }
-
-    /// The equations that turn one atom into the other, argument by argument.
-    fn meet(&self, a: F, b: F, equations: &[Equation]) -> Result<Option<Vec<Key>>, Stop> {
-        let mut used = vec![];
-        for (s, t) in self
-            .forms
-            .operands(a)
-            .into_iter()
-            .zip(self.forms.operands(b))
+        let mut rows: Vec<_> = rows.collect();
+        rows.extend(more.and_then(|sides| row(TRIAL, 0, sides)));
+        rows.sort_by_key(|(_, (price, ..))| *price);
+        let (keys, sides): (Vec<_>, Vec<_>) = rows.into_iter().unzip();
+        if let Some(last) = &*self.book.last.borrow()
+            && last.keys == keys
+            && more.is_none()
         {
-            match self.reach(s, equations, SWAPS)?.remove(&t) {
-                Some(path) => used.extend(path),
-                None => return Ok(None),
-            }
+            return Ok(last.clone());
         }
-        Ok((used.len() <= SWAPS).then_some(used))
+        let joined = Joined::new(&self.book.written, &sides);
+        self.spend(1 + joined.work() / 4)?;
+        let joined = RefCell::new(joined);
+        let page = Rc::new(Page { keys, joined });
+        if more.is_none() {
+            *self.book.last.borrow_mut() = Some(page.clone());
+        }
+        Ok(page)
+    }
+
+    /// The pairs of terms at the same places, if all of them are equal.
+    fn pairs(&self, page: &Page, a: &[T], b: &[T]) -> Option<Vec<Pair>> {
+        let joined = page.joined.borrow();
+        let number = |t| self.book.numbers.get(t).copied();
+        let pairs = a.iter().zip(b).filter(|(s, t)| s != t);
+        pairs
+            .map(|(s, t)| joined.pair(number(s)?, number(t)?))
+            .collect()
+    }
+
+    /// The equations for a line about these pairs. Where they are many, some
+    /// equations are stated for it first.
+    fn because(&self, state: &mut State, page: &Page, pairs: &[Pair]) -> Vec<Key> {
+        let all = page.keys_of(pairs);
+        if all.len() <= LINKS || all.contains(&TRIAL) {
+            return all;
+        }
+        if let [pair] = pairs {
+            return self.cut(state, page, *pair);
+        }
+        let mut by = vec![];
+        for &pair in pairs {
+            let part = self.because(state, page, &[pair]);
+            by.extend(match part.len() {
+                0 | 1 => part,
+                _ => vec![self.stated(state, pair.ends, part)],
+            });
+        }
+        once(by)
+    }
+
+    /// A long chain, cut where a line has enough.
+    fn cut(&self, state: &mut State, page: &Page, pair: Pair) -> Vec<Key> {
+        let steps = page.joined.borrow_mut().steps(pair);
+        let mut by = vec![];
+        for step in steps {
+            let why = match step.why {
+                Why::Equation(i) => vec![page.keys[i]],
+                Why::Arguments(pairs) => self.because(state, page, &pairs),
+            };
+            let both = once(by.iter().chain(&why).copied());
+            by = match both.len() > LINKS && !by.is_empty() {
+                true => {
+                    let so_far = self.stated(state, (pair.ends.0, step.from), by);
+                    once([vec![so_far], why].concat())
+                }
+                false => both,
+            };
+        }
+        by
+    }
+
+    fn stated(&self, state: &mut State, (s, t): (usize, usize), by: Vec<Key>) -> Key {
+        let terms = &self.book.terms;
+        let form = self.forms.equal(terms[&s], terms[&t]);
+        self.swapped(state, form, by, &[]);
+        self.forms.key(form)
     }
 
     fn alike(&self, a: F, b: F) -> bool {
         match (self.forms.node(a), self.forms.node(b)) {
             (Node::Atom(p, _), Node::Atom(q, _)) => p == q,
             _ => false,
+        }
+    }
+
+    /// Whether more than one argument changes on the way to this atom, or
+    /// between its two sides. Then a line names all its equations.
+    pub fn in_two_places(&self, from: Option<F>, to: F) -> bool {
+        let forms = self.forms;
+        let plain = |f| match forms.node(f) {
+            Node::Not(inner) => inner,
+            _ => f,
+        };
+        let (mut a, mut b) = match (from, forms.sides(to)) {
+            (Some(from), _) => (forms.operands(plain(from)), forms.operands(plain(to))),
+            (None, Some((s, t))) => (vec![s], vec![t]),
+            _ => return false,
+        };
+        loop {
+            let mut apart = a.iter().zip(&b).filter(|(s, t)| s != t);
+            let (Some((&s, &t)), None) = (apart.next(), apart.next()) else {
+                return a != b;
+            };
+            let ((f, s), (g, t)) = (forms.call(s), forms.call(t));
+            let (Some(s), Some(t), true) = (s, t, f == g) else {
+                return false;
+            };
+            (a, b) = (s.to_vec(), t.to_vec());
         }
     }
 
@@ -110,30 +182,28 @@ impl Search<'_, '_> {
         self.add(state, Fact::new(form, How::Equal { by }, None, from, cost))
     }
 
-    pub fn swap(&self, state: &mut State, between: bool) -> Result<bool, Stop> {
+    pub fn swap(&self, state: &mut State) -> Result<bool, Stop> {
         if self.terms.is_empty() {
             return Ok(false);
         }
-        let equations = self.equations(state);
         let mut changed = false;
         let atoms = self.wanted.iter().copied();
         let atoms: Vec<_> = atoms.filter(|&f| self.forms.is_atom(f)).collect();
         for &atom in &atoms {
             if !state.facts.has(self.forms.key(atom)) {
-                changed |= self.carry(state, atom, &equations)?;
+                changed |= self.carry(state, atom)?;
             }
         }
+        let apart = self.apart(state);
         for &atom in &atoms {
             let key = self.forms.key(atom);
             if let Some(sides) = self.forms.sides(atom)
+                && !apart.is_empty()
                 && !state.facts.has(key)
                 && !state.facts.has(-key)
             {
-                changed |= self.differ(state, atom, sides)?;
+                changed |= self.differ(state, atom, sides, &apart)?;
             }
-        }
-        if between {
-            changed |= self.between(state, &equations)?;
         }
         Ok(changed)
     }
@@ -179,73 +249,82 @@ impl Search<'_, '_> {
     }
 
     /// The atom, or its denial, from the same atom about equal terms.
-    fn carry(&self, state: &mut State, atom: F, equations: &[Equation]) -> Result<bool, Stop> {
-        if let Some((s, t)) = self.forms.sides(atom) {
-            let path = self.reach(s, equations, SWAPS)?.remove(&t);
-            return Ok(path.is_some_and(|path| self.swapped(state, atom, path, &[])));
-        }
-        let mut changed = false;
-        if equations.is_empty() {
+    fn carry(&self, state: &mut State, atom: F) -> Result<bool, Stop> {
+        let page = self.page(state, None)?;
+        if page.keys.is_empty() {
             return Ok(false);
         }
+        self.spend(1)?;
+        if let Some((s, t)) = self.forms.sides(atom) {
+            let Some(pairs) = self.pairs(&page, &[s], &[t]) else {
+                return Ok(false);
+            };
+            let by = self.because(state, &page, &pairs);
+            return Ok(self.swapped(state, atom, by, &[]));
+        }
+        let mut changed = false;
         for (key, fact) in state.facts.list() {
             let (form, other) = match self.forms.node(fact.form) {
                 Node::Not(inner) => (self.forms.not(atom), inner),
                 _ => (atom, fact.form),
             };
             if self.alike(other, atom)
-                && let Some(by) = self.meet(other, atom, equations)?
-                && !by.is_empty()
+                && let (a, b) = (self.forms.operands(other), self.forms.operands(atom))
+                && let Some(pairs) = self.pairs(&page, &a, &b)
+                && !pairs.is_empty()
             {
+                let by = self.because(state, &page, &pairs);
                 changed |= self.swapped(state, form, by, &[key]);
             }
         }
         Ok(changed)
     }
 
-    /// `P(a)` and `not P(b)` give `not a = b`.
-    fn differ(&self, state: &mut State, atom: F, sides: (T, T)) -> Result<bool, Stop> {
-        let mut equations = self.equations(state);
-        equations.push(Equation { key: TRIAL, sides });
-        let rows = state.facts.list();
-        let mut changed = false;
-        let mut found = |state: &mut State, by: Option<Vec<Key>>, others: &[Key]| {
-            if let Some(by) = by.filter(|by| by.contains(&TRIAL)) {
-                let by = by.into_iter().filter(|&key| key != TRIAL).collect();
-                changed |= self.swapped(state, self.forms.not(atom), by, others);
-            }
-        };
-        for (denial, fact) in &rows {
+    /// The facts that keep terms apart: `not s = t`, or `P(s)` and `not P(t)`.
+    fn apart(&self, state: &State) -> Vec<Apart> {
+        let mut found = vec![];
+        for (denial, fact) in state.facts.iter() {
             let Node::Not(inner) = self.forms.node(fact.form) else {
                 continue;
             };
             if let Some((s, t)) = self.forms.sides(inner) {
-                let by = self.reach(s, &equations, SWAPS)?.remove(&t);
-                found(state, by, &[*denial]);
+                found.push((vec![s], vec![t], vec![*denial]));
                 continue;
             }
-            for (key, fact) in &rows {
+            for (key, fact) in state.facts.iter() {
                 if self.alike(fact.form, inner) {
-                    let by = self.meet(fact.form, inner, &equations)?;
-                    found(state, by, &[*key, *denial]);
+                    let (a, b) = (self.forms.operands(fact.form), self.forms.operands(inner));
+                    found.push((a, b, vec![*key, *denial]));
                 }
             }
         }
-        Ok(changed)
+        found
     }
 
-    // Equations nobody asked for, between terms of the page, at most two
-    // swaps each. They are tried when nothing else moves.
-    fn between(&self, state: &mut State, equations: &[Equation]) -> Result<bool, Stop> {
+    /// `P(a)` and `not P(b)` give `not a = b`.
+    fn differ(
+        &self,
+        state: &mut State,
+        atom: F,
+        sides: (T, T),
+        apart: &[Apart],
+    ) -> Result<bool, Stop> {
+        let page = self.page(state, Some(sides))?;
+        self.spend(1 + apart.len() / 4)?;
         let mut changed = false;
-        let size = |t| self.forms.show_term(t).len();
-        for &s in &self.terms {
-            for (t, by) in self.reach(s, equations, 2)? {
-                if !by.is_empty() && size(s) >= size(t) {
-                    changed |= self.swapped(state, self.forms.equal(s, t), by, &[]);
-                }
+        for (a, b, facts) in apart {
+            let Some(pairs) = self.pairs(&page, a, b) else {
+                continue;
+            };
+            let by = page.keys_of(&pairs);
+            if by.contains(&TRIAL) {
+                let by = by.into_iter().filter(|&key| key != TRIAL).collect();
+                changed |= self.swapped(state, self.forms.not(atom), by, facts);
             }
         }
         Ok(changed)
     }
 }
+
+/// Two lists of terms that are not all equal, and the facts that say so.
+type Apart = (Vec<T>, Vec<T>, Vec<Key>);

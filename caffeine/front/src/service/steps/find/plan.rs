@@ -64,8 +64,7 @@ impl Search<'_, '_> {
             }
             let moved = self.style.flat_cases && self.cover(state, goal)?
                 || self.rewrite(state)?
-                || self.refute(state, goal)?
-                || self.swap(state, true)?;
+                || self.refute(state, goal)?;
             if !moved {
                 return Ok(());
             }

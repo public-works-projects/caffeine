@@ -26,6 +26,7 @@ use crate::syntax::Formula;
 pub(crate) use approval::Approval;
 #[cfg(test)]
 pub(crate) use approval::deaf;
+pub use classes::explain;
 pub(crate) use cover::{ArmEvidence, Cover};
 pub(crate) use forms::{Cases, Shape};
 use letters::{Letters, Lit, TRUE};

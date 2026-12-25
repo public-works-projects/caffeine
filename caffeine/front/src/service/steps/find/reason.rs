@@ -184,6 +184,10 @@ impl Writer<'_, '_, '_> {
         let others = fact.from.iter().copied();
         let others: Vec<_> = others.filter(|key| !by.contains(key)).collect();
         let mut cites = vec![];
+        let from = others.first().map(|key| state.facts[*key].form);
+        if others.len() < 2 && self.search.in_two_places(from, fact.form) {
+            cites.push(self.all(state, by));
+        }
         if others.len() == 2 {
             cites.push(self.all(state, &others));
         } else if forms.sides(fact.form).is_some() && own.len() > 1 {
