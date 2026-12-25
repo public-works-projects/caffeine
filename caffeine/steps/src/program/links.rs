@@ -96,13 +96,13 @@ impl<'a> Program<'a> {
         }
         found
             .links
-            .retain(|(user, used, _)| !without[user].contains_key(used));
+            .retain(|(user, used, _)| !without[user].contains(used));
         let leads = reached(&found.links);
         let mut placed = BTreeSet::new();
         for (&name, own) in &leads {
             let mut group: Names = own.iter().copied().collect();
             group.retain(|other| leads.get(other).is_some_and(|back| back.contains(name)));
-            if group.len() > 1 && placed.insert(name) {
+            if self.book.defines() && group.len() > 1 && placed.insert(name) {
                 placed.extend(&group);
                 if !found.coming.groups.contains(&group) {
                     found.coming.groups.push(group);
@@ -160,8 +160,10 @@ impl<'a> Program<'a> {
         let without = coming.without(Some(name));
         for used in cited {
             let back = || links.leads.get(used).is_some_and(|own| own.contains(name));
-            let refusal = if used == name
-                || without.contains_key(used)
+            let refusal = if used == name && !self.book.defines() {
+                Some(format!("`{name}` cannot be used in a proof of `{name}`"))
+            } else if used == name
+                || without.contains(used)
                 || group.is_some_and(|group| group.contains(used))
             {
                 None
@@ -222,7 +224,7 @@ impl<'a> Program<'a> {
         if !proof.checked {
             return vec![];
         }
-        let standing = self.book.standing.without(None);
+        let standing = self.book.standing.stands();
         if standing.contains_key(proof.name) {
             return vec![];
         }

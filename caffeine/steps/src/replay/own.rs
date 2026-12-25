@@ -131,8 +131,8 @@ impl<'a> Proof<'a> {
             if call.name == self.name {
                 let sized = (0..params.len()).filter(|&at| self.forms.is_kind(params[at].sort));
                 message += &hint(params, &sized.collect::<Vec<_>>(), &table);
-            } else if let Some(uses) = &self.uses {
-                message += &format!(". They use each other: {}", uses.ways[call.name]);
+            } else if let Some(way) = self.uses.as_ref().and_then(|u| u.ways.get(call.name)) {
+                message += &format!(". They use each other: {way}");
             }
             return Ok(Err(message));
         };

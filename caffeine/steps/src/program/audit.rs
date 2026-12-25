@@ -32,7 +32,7 @@ impl<'a> Program<'a> {
                 return Some(proof.span.clone());
             }
         }
-        let standing = self.book.standing.without(None);
+        let standing = self.book.standing.stands();
         let fits = |proof: &Proof<'a>, assumed: &Names<'a>| {
             let mut named = proof.named.iter().filter(|name| **name != proof.name);
             named.all(|name| {

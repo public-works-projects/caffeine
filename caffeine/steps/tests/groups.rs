@@ -144,6 +144,69 @@ fn another_proof_does_not_hide_a_circle() {
     checks(&format!("{head}{ba}{ap}"));
 }
 
+// Only the whole file says what a statement rests on.
+#[test]
+fn the_order_of_proofs_does_not_decide() {
+    let head = "predicate A predicate B postulate spec s { A } postulate spec a { A }
+        postulate spec t { B } postulate spec b { B }\n";
+    let s = "proof s { B by t\nA by a\nclose }\n";
+    let (one, two) = (
+        "proof t { B by b\nclose }\n",
+        "proof t { A by s\nB by b\nclose }\n",
+    );
+    for proofs in [[s, one, two], [one, two, s], [one, s, two], [two, one, s]] {
+        let src = head.to_string() + &proofs.concat();
+        refused(
+            &src,
+            "`s` rests on `t`. `t` cannot be used in a proof of `t`",
+        );
+    }
+    for proofs in [[s, one], [one, s]] {
+        let doc = checks(&(head.to_string() + &proofs.concat()));
+        assert_eq!(assumes(&doc, "s"), json!(["a", "b"]));
+    }
+}
+
+#[test]
+fn the_first_proof_counts_for_whoever_cites() {
+    let head = "predicate A postulate spec x { A } postulate spec y { A }
+        spec b { A } spec c { A }\n";
+    let (x, y) = ("proof b { A by x\nclose }\n", "proof b { A by y\nclose }\n");
+    let c = "proof c { A by b\nclose }\n";
+    for (proofs, said) in [
+        ([x, c, y], "x"),
+        ([x, y, c], "x"),
+        ([y, c, x], "y"),
+        ([c, y, x], "y"),
+    ] {
+        let doc = checks(&(head.to_string() + &proofs.concat()));
+        assert_eq!(assumes(&doc, "c"), json!([said]));
+    }
+}
+
+#[test]
+fn a_statement_called_refl_is_not_the_built_in_reason() {
+    let head = "data N { Z } predicate P(N) postulate spec refl(n: N) { P(n) } spec a(n: N)";
+    let doc = checks(&format!(
+        "{head} {{ n = n }} proof a {{ n = n by refl\nclose }}"
+    ));
+    assert_eq!(assumes(&doc, "a"), json!([]));
+    let doc = checks(&format!(
+        "{head} {{ P(n) }} proof a {{ P(n) by refl(n)\nclose }}"
+    ));
+    assert_eq!(assumes(&doc, "a"), json!(["refl"]));
+}
+
+#[test]
+fn terminates_may_name_a_member_that_is_not_cited() {
+    let src = "data N { Z, S(p: N) } predicate P(N) postulate spec all(n: N) { P(n) }
+        spec a(n: N) { P(n) } spec b(n: N) { P(n) } spec c(n: N) { P(n) }
+        proof a { decreases n rank 2\nterminates c(S(n))\nP(n) by b(n)\nclose }
+        proof b { decreases n rank 1\nP(n) by c(n)\nclose }
+        proof c { decreases n\nmatch n { S(k) { P(k) by a(k) } else { } }\nP(n) by all(n)\nclose }";
+    assert_eq!(assumes(&checks(src), "a"), json!(["all"]));
+}
+
 #[test]
 fn a_file_without_data_types_may_cite_further_down() {
     let src = "predicate A spec a { A } spec b { A } postulate spec p { A }

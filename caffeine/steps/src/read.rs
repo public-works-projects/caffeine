@@ -492,9 +492,7 @@ impl<'a> Reader<'a> {
         // Inside a term or formula, refl has its ordinary declared rank.
         if let Formula::Atomic(Atom::Predicate(t)) = &mut reason
             && t.name == "refl"
-            && !self.tokens[first..self.index].windows(2).any(|pair| {
-                &self.source[pair[0].clone()] == "refl" && &self.source[pair[1].clone()] == "("
-            })
+            && !(first..self.index).any(|at| self.statement_refl(at))
         {
             t.args = None;
         }
@@ -506,6 +504,19 @@ impl<'a> Reader<'a> {
             return Ok(Formula::Or(parts.clone()));
         }
         Ok(reason)
+    }
+
+    // `refl` with values is a statement of that name. Alone it is always the
+    // built-in reason, which cites nothing.
+    fn statement_refl(&self, at: usize) -> bool {
+        let (word, next) = (&self.tokens[at], self.tokens.get(at + 1));
+        let ranked = self.heads.get("refl").is_some_and(|&rank| rank > 0);
+        let values = |next: &Span| {
+            let between = &self.source[word.end..next.start];
+            let apart = between.contains(['\n', '\r']) && !ranked;
+            &self.source[next.clone()] == "(" && !apart
+        };
+        &self.source[word.clone()] == "refl" && next.is_some_and(values)
     }
 
     pub fn line(&mut self) -> Result<Line<'a>> {
@@ -624,17 +635,20 @@ impl<'a> Reader<'a> {
             .enumerate()
             .filter(|(_, span)| text(span) == "by")
         {
-            let mut after = own[at + 1..].iter().skip_while(|span| text(span) == "(");
-            if let Some(name) = after.next() {
-                cited.push((text(name), (*name).clone()));
+            let place = (at + 1..own.len()).find(|&place| text(own[place]) != "(");
+            if let Some(place) = place
+                && (text(own[place]) != "refl" || self.statement_refl(self.index + place))
+            {
+                cited.push((text(own[place]), own[place].clone()));
             }
         }
         cited
     }
 
     /// Whether some proof cites a statement that is not proved yet, but
-    /// declared somewhere in this file.
-    pub fn cites_below(&mut self) -> bool {
+    /// declared somewhere in this file. Then, whether a statement has
+    /// several proofs, or a postulate and a proof.
+    pub fn cites_below(&mut self) -> (bool, bool) {
         let start = self.index;
         let mut declared = std::collections::BTreeSet::new();
         // Where each proof begins, and each statement that is assumed.
@@ -654,6 +668,11 @@ impl<'a> Reader<'a> {
             }
         }
         let mut known = std::collections::BTreeSet::new();
+        // A postulate after a proof is refused where it stands.
+        let mut seen = std::collections::BTreeSet::new();
+        let again = stands.iter().filter(|one| !seen.insert(one.0));
+        let again: Vec<_> = again.map(|one| one.1.is_some()).collect();
+        let several = !again.is_empty() && again.iter().all(|proof| *proof);
         let below = stands.into_iter().any(|(name, proof)| {
             let below = proof.is_some_and(|place| {
                 self.index = place;
@@ -667,7 +686,7 @@ impl<'a> Reader<'a> {
             below
         });
         self.index = start;
-        below
+        (below, several)
     }
 
     pub fn place(&self) -> usize {

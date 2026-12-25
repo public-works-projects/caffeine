@@ -33,7 +33,7 @@ impl Program<'_> {
 
     pub fn report(&self, source: &str, offset: usize, error: Option<Diagnostic>) -> Value {
         let mut proved = Vec::new();
-        let standing = self.book.standing.without(None);
+        let standing = self.book.standing.stands();
         for proof in self.proofs.iter().filter(|proof| proof.checked) {
             if let Some(deps) = rests_on(&standing, &proof.dependencies) {
                 let spec = &self.book.specs[proof.name];

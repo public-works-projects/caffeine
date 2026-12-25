@@ -46,7 +46,7 @@ fn a_spec_can_have_several_proofs() {
     let expected = [
         ("t", &json!(["b"])),
         ("t", &json!(["a", "ab"])),
-        // The proof with the fewest assumptions counts for later uses.
+        // The first proof counts for later uses.
         ("u", &json!(["b"])),
     ];
     assert_eq!(assumes(&doc), expected);

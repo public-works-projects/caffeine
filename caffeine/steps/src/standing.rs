@@ -46,33 +46,63 @@ impl<'a> Standing<'a> {
         self.groups.iter().find(|group| group.contains(name))
     }
 
-    /// Every spec that stands without one of them, and what it assumes.
-    /// Of several proofs the one with fewest assumptions counts, then the
-    /// earliest.
-    pub fn without(&self, barred: Option<&str>) -> BTreeMap<&'a str, Names<'a>> {
+    /// Every spec that stands without one of them.
+    pub fn without(&self, barred: Option<&str>) -> Names<'a> {
+        let found = self.follow(barred, &BTreeSet::new());
+        found.into_keys().collect()
+    }
+
+    /// Every spec that stands, and what it assumes. One proof of each counts,
+    /// for whoever cites it: the first in the file with which all still
+    /// stands that can stand.
+    pub fn stands(&self) -> BTreeMap<&'a str, Names<'a>> {
+        let all = self.follow(None, &BTreeSet::new()).len();
+        let mut left_out = BTreeSet::new();
+        let mut seen = Names::new();
+        for (name, _) in &self.proofs {
+            let places = (0..self.proofs.len()).filter(|&at| self.proofs[at].0 == *name);
+            let places: Vec<_> = places.collect();
+            if !seen.insert(name) || places.len() < 2 {
+                continue;
+            }
+            for &chosen in &places {
+                let mut without = left_out.clone();
+                without.extend(places.iter().filter(|&&at| at != chosen));
+                if self.follow(None, &without).len() == all {
+                    left_out = without;
+                    break;
+                }
+            }
+        }
+        self.follow(None, &left_out)
+    }
+
+    // What stands by these proofs, except those left out.
+    fn follow(
+        &self,
+        barred: Option<&str>,
+        left_out: &BTreeSet<usize>,
+    ) -> BTreeMap<&'a str, Names<'a>> {
         let assumed = self.assumed().filter(|name| Some(*name) != barred);
         let mut found: BTreeMap<_, _> = assumed.map(|name| (name, Names::from([name]))).collect();
         loop {
             let mut changed = false;
-            for (name, cited) in &self.proofs {
-                if Some(*name) == barred || self.group(name).is_some() {
+            for (at, (name, cited)) in self.proofs.iter().enumerate() {
+                let out = Some(*name) == barred || left_out.contains(&at);
+                if out || found.contains_key(name) || self.group(name).is_some() {
                     continue;
                 }
-                if let Some(rests) = rests_on(&found, cited)
-                    && found.get(name).is_none_or(|old| rests.len() < old.len())
-                {
+                if let Some(rests) = rests_on(&found, cited) {
                     found.insert(name, rests);
                     changed = true;
                 }
             }
             for group in &self.groups {
                 let first = *group.first().expect("two members");
-                if barred.is_some_and(|name| group.contains(name)) {
+                if barred.is_some_and(|name| group.contains(name)) || found.contains_key(first) {
                     continue;
                 }
-                if let Some(rests) = self.together(group, &found)
-                    && found.get(first).is_none_or(|old| rests.len() < old.len())
-                {
+                if let Some(rests) = self.together(group, &found) {
                     found.extend(group.iter().map(|&name| (name, rests.clone())));
                     changed = true;
                 }

@@ -22,6 +22,8 @@ pub(crate) struct Program<'a> {
     links: Option<Links<'a>>,
     // The work that the definitions leave to the proofs.
     left: Option<usize>,
+    // A citation that was good until a proof further down.
+    later: Option<(Span, String)>,
 }
 
 impl<'a> Program<'a> {
@@ -33,8 +35,9 @@ impl<'a> Program<'a> {
 
     fn read(&mut self, source: &'a str) -> Result<()> {
         let mut p = Reader::new(source)?;
-        if p.declares_data() || p.cites_below() {
-            self.book.twice = true;
+        let (below, several) = p.cites_below();
+        self.book.twice = below || p.declares_data();
+        if self.book.twice || several {
             let proofs = self.declarations(&mut p)?;
             self.link(&mut p, &proofs)?;
             for place in proofs {
@@ -57,6 +60,9 @@ impl<'a> Program<'a> {
                     );
                 }
             }
+        }
+        if let Some((span, message)) = self.later.take() {
+            return fail("invalid", span, message);
         }
         let pending = self
             .book
@@ -185,7 +191,7 @@ impl<'a> Program<'a> {
         self.declared(name, &p.through(start), p)?;
         p.expect("{")?;
         let standing = self.book.standing.without(Some(name));
-        self.book.offered = standing.into_keys().collect();
+        self.book.offered = standing;
         let mut proof = Proof::new(
             name,
             start..p.proof_end(),
@@ -194,12 +200,24 @@ impl<'a> Program<'a> {
         );
         let left = self.proofs.last().map(|previous| previous.work);
         proof.work = left.or(self.left).unwrap_or(crate::core::FILE);
-        let cited = p.cited().into_iter().map(|one| one.0);
-        let cited = cited.filter(|used| self.book.specs.contains_key(used));
-        proof.named = cited.collect();
+        let cited = p.cited().into_iter();
+        let cited: Vec<_> = cited
+            .filter(|one| self.book.specs.contains_key(one.0))
+            .collect();
+        proof.named = cited.iter().map(|one| one.0).collect();
         if self.links.is_some() {
             let own = self.measure(p, name)?;
-            proof.uses = Some(self.uses(p, name, proof.named.clone(), own.as_ref())?);
+            let mut uses = self.uses(p, name, proof.named.clone(), own.as_ref())?;
+            // Of two proofs that lean on each other the later one is to blame.
+            for (used, span) in cited {
+                if used != name
+                    && self.book.offered.contains(used)
+                    && let Some(message) = uses.cited.insert(used, None).flatten()
+                {
+                    self.later.get_or_insert((span, message));
+                }
+            }
+            proof.uses = Some(uses);
         }
         self.proofs.push(proof);
         let proof = self.proofs.last_mut().unwrap();

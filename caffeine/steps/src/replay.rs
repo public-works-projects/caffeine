@@ -433,9 +433,10 @@ impl<'a> Proof<'a> {
                 self.record(self.active, formula, Origin::Refl(approval), span)
             }
             Formula::Atomic(Atom::Predicate(rule))
-                if self.uses.as_ref().is_some_and(|uses| {
-                    rule.name == self.name || uses.ways.contains_key(rule.name)
-                }) =>
+                if book.defines()
+                    && self.uses.as_ref().is_some_and(|uses| {
+                        rule.name == self.name || uses.ways.contains_key(rule.name)
+                    }) =>
             {
                 let (says, instance) = self.itself(book, (&rule, &formula), span, fuel)?;
                 self.select(formula, instance, None, Citation::Own(rule, says), span)
