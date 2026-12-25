@@ -26,6 +26,9 @@ fn push(list: &mut Vec<Key>, key: Key) {
     }
 }
 
+// [BelovEtAl2012] §2, Algorithm 1: take one away, and keep it out if the
+// rest is still enough. One pass leaves nothing idle, since fewer facts
+// never give more. Adapted from clauses to facts, with a least number.
 /// Drop what is not needed, one after another.
 fn thin<X: Clone>(list: &mut Vec<X>, least: usize, enough: impl Fn(&[X]) -> bool) {
     let mut i = 0;
@@ -235,6 +238,9 @@ impl Search<'_, '_> {
         Ok(changed)
     }
 
+    // Local derivation: suppose one case and read each rule at most twice. A
+    // clash gives the denial of the case. It is right because the clash rests
+    // on that supposition and on facts from outside.
     pub fn refuted(&self, state: &State, case: F) -> Result<Option<Fact>, Stop> {
         let mut inside = self.under(state, case)?;
         self.step(&mut inside, true)?;
@@ -287,6 +293,9 @@ impl Search<'_, '_> {
         self.two_way(cases)
     }
 
+    // Local derivation: the cases are the leaves of a tree of yes-or-no splits.
+    // Each step finds an atom that every case settles, so no case is missing
+    // and no two overlap.
     fn two_way(&self, cases: Vec<Vec<F>>) -> bool {
         if let [only] = cases.as_slice() {
             return only.is_empty();

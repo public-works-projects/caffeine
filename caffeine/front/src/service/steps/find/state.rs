@@ -179,6 +179,11 @@ pub(super) fn once(keys: impl IntoIterator<Item = Key>) -> Vec<Key> {
 }
 
 impl Search<'_, '_> {
+    // [Nederhof2003] §§3–4, Knuth's algorithm for the cheapest derivation: a
+    // cost never falls below that of its premises. Adapted: rounds instead of a
+    // queue, so a fact may be replaced by a cheaper one. `rests_on` stops
+    // circles. A premise used twice is paid twice. Local: what a block shares
+    // or covers has a flat cost, so there the least cost is not assured.
     /// Add a fact unless a better reason for it is known.
     pub fn add(&self, state: &mut State, mut fact: Fact) -> bool {
         fact.level = state.level;

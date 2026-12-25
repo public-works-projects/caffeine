@@ -2,6 +2,9 @@
 //! works on a simplified rule: it drops a parameter that a condition
 //! `y = f(x)` fixes, and one that nothing mentions. Both are filled in
 //! again here. A constant that Z3 made up becomes a term one can write.
+//! Local derivation: the same removal is repeated on the written rule. It
+//! need not agree with what Z3 did, because the filled-in instance is an
+//! ordinary instance and the checker judges it.
 use super::super::query::{INVENTED, Names};
 use super::form::{F, Forms, Node, T};
 use crate::trace::Trace;

@@ -2,6 +2,10 @@
 //! by one rule at a time, splits into cases only where that is not enough,
 //! and writes what the goal rests on. Nothing here is trusted. A proposal
 //! counts once the checker has replayed the whole document.
+//! Local derivation: of Z3's answer only the rule instances are kept, and
+//! the proof is searched anew. Compare [BlanchetteEtAl2016] §4.3, which
+//! instead turns the prover's own refutation around. What keeps this right
+//! is the replay by the checker, never the search.
 mod ask;
 mod blocks;
 mod cases;

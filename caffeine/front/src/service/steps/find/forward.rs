@@ -43,6 +43,10 @@ impl Search<'_, '_> {
         }
     }
 
+    // [DavisEtAl1962] one-literal clause rule: one side is left open, so it
+    // holds. Adapted: a rule read backwards is the same step on its denial, and
+    // each line keeps its rule and the facts it used. Where a rule read
+    // backwards has more conditions open, they are denied together.
     fn narrow(&self, state: &State, sides: &[F]) -> Option<Read> {
         let values: Vec<_> = sides.iter().map(|&f| self.truth(state, f)).collect();
         let mut open = (0..sides.len()).filter(|&i| values[i].0.is_none());

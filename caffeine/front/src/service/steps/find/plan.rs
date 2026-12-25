@@ -176,6 +176,10 @@ impl Search<'_, '_> {
         }
     }
 
+    // The dilemma rule of Stålmarck's method, after [ThakurReps2012] §2.1,
+    // Fig. 5: go on after a split with what all branches share. A dead branch
+    // does not count. Adapted: the split may also be a written "or" of any
+    // width, and only formulas of the problem are shared.
     /// Add what the arms share. False if that is nothing, or no more than
     /// the goal itself, which each arm can say for itself.
     fn join(&self, after: &mut State, goal: F, sides: &[F], split: Split) -> Result<bool, Stop> {
@@ -272,6 +276,9 @@ impl Search<'_, '_> {
         found
     }
 
+    // [DavisEtAl1962] splitting rule: prove it with the atom true and with it
+    // false. Adapted: a written "or" is split into its own sides first, and
+    // only atoms written in the problem are split on.
     fn splits(&self, state: &State, goal: F) -> Result<Vec<(Vec<F>, Split)>, Stop> {
         let mut found = self.stated_splits(state);
         // Where one "or" says it, or none has to, the splits here do too.
@@ -309,6 +316,11 @@ impl Search<'_, '_> {
         Ok(found)
     }
 
+    // [Korf1985] §4, depth-first iterative deepening: try depth 0, 1, 2, ..
+    // and start over each time, so the first plan has the least depth.
+    // Local: a block that is followed by another split takes up a depth too,
+    // unless `forward` reads it. The goal itself is split on only after all
+    // depths have failed.
     /// Prove one leaf at the least depth that works. A split on the goal
     /// itself is a proof by contradiction in disguise, so it comes last.
     pub fn leaf(

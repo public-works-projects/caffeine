@@ -44,6 +44,10 @@ impl Search<'_, '_> {
         }
     }
 
+    // Local derivation: a breadth-first walk that swaps one subterm at a time.
+    // Each step uses one known equation, so each path is a true chain. Unlike
+    // [NieuwenhuisOliveras2007] §5 it visits written terms only and stops after
+    // SWAPS steps, so it can miss an equation that follows.
     fn reach(&self, start: T, equations: &[Equation], swaps: usize) -> Result<Reached, Stop> {
         let mut seen = BTreeMap::from([(start, vec![])]);
         let mut last = vec![start];

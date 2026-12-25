@@ -1,5 +1,8 @@
 //! What a plan rests on, walked back from its goals. Of an "and" only the
 //! parts found here are written.
+//! Local derivation: a fact is written only if a goal is reached from it by
+//! the reasons kept in `state.rs`. Those have no circles, so the walk ends
+//! and each written line has its reasons above it.
 use super::Search;
 use super::key::Key;
 use super::plan::{End, Plan};

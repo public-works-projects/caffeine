@@ -94,6 +94,9 @@ fn has_assume(body: &Body) -> bool {
     })
 }
 
+// [BelovEtAl2012] §2, Algorithm 1, with the checker as the test. Adapted:
+// at most TRIMS replays, and a longer page is not always accepted where a
+// shorter one is, so the result need not be the smallest.
 /// Leave out the instances that the closing line does not need.
 fn trim(asker: &Asker, gaps: &mut Vec<Gap>) {
     let mut left = TRIMS;
@@ -115,6 +118,9 @@ fn trim(asker: &Asker, gaps: &mut Vec<Gap>) {
     }
 }
 
+// Compare [BlanchetteEtAl2016] §6.1, proof preplay: try a proof before it
+// is shown. There each step is tried on its own. Here the checker replays
+// the whole document, so context and `allow` are judged too.
 fn judge(asker: &Asker, mut gaps: Vec<Gap>, style: Style) -> Result<Found, Halt> {
     let source = asker.source;
     gaps.sort_by_key(|gap| gap.end);

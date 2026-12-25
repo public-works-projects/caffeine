@@ -28,6 +28,9 @@ pub(super) enum Node<'a> {
 /// `args` is none for a parameter, as in `Term`.
 type Call<'a> = (&'a str, Option<Rc<[T]>>);
 
+// [FilliatreConchon2006] §1, hash-consing: look a node up before making it,
+// so equal text has an equal number. Adapted: numbers in a table for one
+// request, not shared pointers. Nothing is ever collected.
 struct Table<K> {
     rows: Vec<K>,
     index: BTreeMap<K, u32>,
