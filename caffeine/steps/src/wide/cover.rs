@@ -3,12 +3,19 @@
 //! every conditional in full. Never guess an additional case split.
 use super::*;
 
+// A tautological conditional has no cells. It still needs a real
+// subproof for cover, but is not a missing logical consequence.
+pub(crate) enum ArmEvidence {
+    ByForm,
+    Missing,
+    Rows(Vec<usize>),
+}
+
 pub(crate) enum Coverage {
     Unproved,
     Exhaustive {
         cited: Vec<usize>,
-        // A missing written arm still needs a real subproof.
-        arms: Vec<Option<Vec<usize>>>,
+        arms: Vec<ArmEvidence>,
     },
 }
 
@@ -53,9 +60,10 @@ pub(crate) fn coverage<'a>(
         let negative = compiler.compile(part, false, budget)?;
         let needed = cnf::disjunction([&negative, &claim], budget)?;
         arms.push(if needed.is_empty() {
-            None
+            ArmEvidence::ByForm
         } else {
             data.witnesses(&needed)
+                .map_or(ArmEvidence::Missing, ArmEvidence::Rows)
         });
     }
     Some(Coverage::Exhaustive { cited, arms })

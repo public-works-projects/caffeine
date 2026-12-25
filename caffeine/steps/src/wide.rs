@@ -4,7 +4,7 @@
 //! the cited occurrence. No solver or mutable proof tree enters here.
 mod cnf;
 mod cover;
-pub(crate) use cover::{Coverage, coverage};
+pub(crate) use cover::{ArmEvidence, Coverage, coverage};
 mod fold;
 mod force;
 mod parts;

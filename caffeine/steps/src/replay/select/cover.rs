@@ -1,6 +1,7 @@
 //! R-STEPS-29. [Pfenning2023NaturalDeduction] §5. Apply disjunction
 //! elimination only to the author's alternatives, at one destination.
 use super::*;
+use wide::ArmEvidence;
 
 impl<'a> LineCheck<'_, 'a> {
     pub(super) fn cases(
@@ -50,20 +51,16 @@ impl<'a> LineCheck<'_, 'a> {
             issue: &mut self.issue,
         };
         let mut groups = vec![];
-        for (part, arm) in parts.iter().zip(arms) {
-            if let Some(group) = site.arm(part, arm, &sources)? {
+        let mut remaining = parts.iter().zip(arms);
+        while let Some((part, arm)) = remaining.next() {
+            if let ArmEvidence::Rows(ids) = arm {
+                groups.push(rows(&source_ids(&sources, ids)));
+            } else if let Some(group) = site.arm(part)? {
                 groups.push(group);
             } else {
-                let mut message = format!(
-                    "The cases cover all possibilities. Still need {} under {part}.",
-                    self.target
-                );
-                if matches!(self.target, Formula::False) {
-                    message.push_str(
-                        " To derive false, the conflicting facts must be available in one scope.",
-                    );
-                }
-                self.failure = Some(message);
+                let next_gap =
+                    remaining.find_map(|(p, a)| matches!(a, ArmEvidence::Missing).then_some(p));
+                self.failure = Some(site.missing_case(part, arm, next_gap));
                 return Ok(None);
             }
         }
@@ -72,15 +69,53 @@ impl<'a> LineCheck<'_, 'a> {
 }
 
 impl<'a> Site<'_, 'a> {
-    fn arm(
-        &mut self,
+    // Diagnostics only. Prefer an unmet obligation over asking for
+    // Q under Q. Never guess about a possible flat discharge or a
+    // refutation, both of which have additional evidence paths below.
+    fn missing_case(
+        &self,
         part: &Formula<'a>,
-        cells: Option<Vec<usize>>,
-        sources: &[usize],
-    ) -> Result<Option<Vec<Witness>>> {
-        if let Some(ids) = cells {
-            return Ok(Some(rows(&source_ids(sources, ids))));
+        arm: ArmEvidence,
+        next_gap: Option<&Formula<'a>>,
+    ) -> String {
+        let missing = |part: &Formula| {
+            format!(
+                "The cases cover all possibilities. Still need {} under {part}.",
+                self.target
+            )
+        };
+        if matches!(arm, ArmEvidence::ByForm) {
+            if !matches!(self.target, Formula::False)
+                && let Some(other) = next_gap
+                && !self.has_flat_case(other)
+            {
+                return missing(other);
+            }
+            return format!(
+                "The case {part} gives {} immediately. Use one block with explicit arms for this split.",
+                self.target
+            );
         }
+        let mut message = missing(part);
+        if matches!(self.target, Formula::False) {
+            message.push_str(
+                " To derive false, the conflicting facts must be available in one scope.",
+            );
+        }
+        message
+    }
+
+    fn has_flat_case(&self, part: &Formula) -> bool {
+        let key = Key::of(part);
+        self.proof.scopes.iter().any(|s| {
+            s.parent == Some(self.scope)
+                && s.arm.is_none()
+                && s.assumption
+                    .is_some_and(|id| self.proof.facts[id].key == key)
+        })
+    }
+
+    fn arm(&mut self, part: &Formula<'a>) -> Result<Option<Vec<Witness>>> {
         // R-STEPS-30. [Pfenning2023NaturalDeduction] Negation is
         // implication to false. Demand the whole refutation here, e.g.
         // A proves A ∨ B against the arm ¬(A ∨ B). Keep every binder.
