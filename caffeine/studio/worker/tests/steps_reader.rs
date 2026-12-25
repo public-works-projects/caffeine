@@ -376,7 +376,7 @@ fn an_allow_is_listed_where_it_is_in_force() {
     let before = read(source, line).scope.unwrap();
     assert!(before.allows.is_empty());
     let reply = read(source, source.find("close").unwrap());
-    assert!(reply.offer_error.is_none() && reply.can_suggest());
+    assert!(reply.offer_error.is_none() && reply.ask_finder());
     let allows = reply.scope.unwrap().allows;
     assert_eq!(allows.len(), 1);
     let span = Span {
@@ -387,7 +387,7 @@ fn an_allow_is_listed_where_it_is_in_force() {
     let wrong = source.replace("allow step", "allow stop");
     let reply = read(&wrong, wrong.find("close").unwrap());
     let offer = reply.offer_error.as_ref().unwrap();
-    assert!(!reply.can_suggest() && !offer.message.is_empty());
+    assert!(!reply.ask_finder() && !offer.message.is_empty());
     assert_eq!(offer.span.start, line);
 }
 
@@ -1042,4 +1042,36 @@ fn a_block_lifts_what_its_branches_share() {
         .flat_map(|detail| detail.remarks.iter().map(|remark| remark.message))
         .collect();
     assert_eq!(said, ["Nothing is lifted. Missing: not S, not W"]);
+}
+
+/// A `match` is drawn by the headings as they were typed, says which form
+/// is missing on its last branch, and a file with data types is still
+/// brought to the finder, which says why it adds nothing.
+#[test]
+fn a_match_reads_by_its_headings_and_names_the_missing_form() {
+    let source = "sort Int\ndata Outcome { Worked(answer: Int), Cancelled }\n\
+                  predicate Clean(Outcome)\npredicate Known(Outcome)\npredicate Late(Outcome)\n\
+                  postulate spec worked(a: Int) { Clean(Worked(a)) }\n\
+                  spec clean(o: Outcome) { (Known(o) and Late(o)) implies Clean(o) }\n\
+                  proof clean {\n    assume Known(o) and Late(o)\n    match o {\n        \
+                  Worked(a) { Clean(o) by worked(a) }\n    }\n    close\n}\n";
+    let reply = read(source, source.rfind("close").unwrap());
+    assert!(reply.ask_finder());
+    let scope = reply.scope.unwrap();
+    let rows = scope.tree.as_ref().unwrap().detailed(source);
+    let said = |wanted: &str| {
+        let row = rows.iter().find(|(row, _)| match row {
+            Row::Supposition(_, formula, _)
+            | Row::Fact(_, formula, _)
+            | Row::Goal(_, formula, _, _) => *formula == wanted,
+        });
+        row.unwrap().1.as_ref().unwrap()
+    };
+    assert_eq!(said("Late(o)").how, "part of Known(o) and Late(o)");
+    let branch = said("Worked(a)");
+    assert_eq!(branch.how, "the branch Worked(a): o = Worked(a)");
+    assert_eq!(
+        branch.remarks[0].message,
+        "Nothing is lifted. Missing: Cancelled"
+    );
 }

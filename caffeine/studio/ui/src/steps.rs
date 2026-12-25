@@ -394,6 +394,8 @@ impl Tree {
         let opened =
             scope.filter(|scope| fact.fact.reason_kind == "opened" && !scope.supposed().is_empty());
         let whole = (fact.cited.first()).and_then(|id| self.fact(*id));
+        // A part of an `and` rests on the row that says the whole.
+        let joined = (fact.sources.first()).and_then(|id| self.fact(*id));
         // A block or a hypothesis the line used as an implication is said
         // as the implication, not as the rows it was shown by. One the
         // line itself names is said with what it names.
@@ -440,6 +442,9 @@ impl Tree {
                     whole.map_or("", |fact| &fact.fact.formula)
                 )
             }
+            "conjunct" if joined.is_some() => {
+                format!("part of {}", joined.map_or("", |fact| &fact.fact.formula))
+            }
             "wide" if cited_row => format!("follows from {typed}"),
             // Said below, once the rows the line used are known.
             "wide" => String::new(),
@@ -459,6 +464,7 @@ impl Tree {
             let row = |id: &usize| self.fact(*id).map(|row| &row.fact.formula);
             (matches!(fact.fact.reason_kind.as_str(), "unrestrict" | "unpack")
                 && fact.cited.contains(id))
+                || (fact.fact.reason_kind == "conjunct" && fact.sources.first() == Some(id))
                 || (fact.fact.reason_kind == "wide"
                     && cited_row
                     && fact.cited.contains(id)
@@ -724,9 +730,11 @@ impl Reply {
         }
     }
 
-    /// Whether the checker says its writer has a place to add lines.
-    pub fn can_suggest(&self) -> bool {
-        self.can_suggest
+    /// Whether the finder is to be asked: the checker says it has a place
+    /// to add lines, or leaves the proof open and gives no reason why not.
+    /// The finder then says itself why it adds nothing.
+    pub fn ask_finder(&self) -> bool {
+        self.can_suggest || (self.status() == Status::Open && self.offer_error.is_none())
     }
 
     pub fn status(&self) -> Status {

@@ -92,6 +92,15 @@ fn a_proposal_is_laid_out_as_the_text_will_read() {
             new(0, 1)
         ]
     );
+    // An `else` put behind the brace of its `if` stands as far in as it.
+    let open = "proof t {\n    if G {\n        R by s\n    }\n    close\n}\n";
+    let start = open.find("    }\n").unwrap() + 5;
+    let reply = json!({
+        "edit": { "start": start, "end": start, "text": " else {\n        R by l\n    }" },
+        "lines": [written("else {"), written("R by l"), written("}")],
+    });
+    let reply = Suggestion::parse(&reply.to_string()).unwrap();
+    assert_eq!(reply.page(open).unwrap(), [new(0, 0), new(4, 1), new(0, 2)]);
     // A text the edit was not made for has no such page.
     assert_eq!(reply.page("short"), None);
 }

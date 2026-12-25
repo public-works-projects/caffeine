@@ -148,17 +148,19 @@ impl Suggestion {
     pub fn page(&self, source: &str) -> Option<Vec<Shown<'_>>> {
         let edit = self.edit.as_ref()?;
         let left = source.get(..edit.start)?.rsplit(['\r', '\n']).next()?;
-        // The first piece goes on after what is left of its line.
-        let mut before = match left.trim().is_empty() {
-            true => left.chars().count(),
-            false => 0,
-        };
+        // The first piece goes on after what is left of its line. Behind
+        // words, as `else {` behind a brace, it is as far in as they are.
+        let spaces = |text: &str| text.chars().take_while(|c| c.is_whitespace()).count();
+        let mut first = Some(spaces(left));
+        let behind = !left.trim().is_empty();
         let mut next = 0;
         let mut rows = vec![];
         for piece in edit.text.split('\n') {
             let text = piece.trim();
-            let indent = before + piece.chars().take_while(|c| c.is_whitespace()).count();
-            before = 0;
+            let indent = match first.take() {
+                Some(before) if behind => before,
+                before => before.unwrap_or(0) + spaces(piece),
+            };
             let written = self.lines.get(next).is_some_and(|line| line.text == text);
             rows.push(match (text.is_empty(), written) {
                 (true, _) => Shown::Blank,

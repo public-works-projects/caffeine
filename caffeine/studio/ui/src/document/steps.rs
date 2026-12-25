@@ -168,7 +168,7 @@ impl Document {
                 this.stepping.waiting = false;
                 match outcome.and_then(|json| Reply::parse(&json)) {
                     Ok(reply) => {
-                        let unfinished = reply.can_suggest();
+                        let unfinished = reply.ask_finder();
                         this.stepping.answered = Some((reply, revision, source.clone()));
                         this.stepping.failed = None;
                         if this.stepping.written != Some(revision) {
