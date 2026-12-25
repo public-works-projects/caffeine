@@ -6,7 +6,7 @@ use super::ask::{Answer, Asker};
 use super::form::{F, Node};
 use super::link::Instance;
 use super::page::{Cite, Kind, Line, Row};
-use super::style::{Impossible, ORDER, Style};
+use super::style::{Impossible, ORDER, Rules, Style};
 use super::{Had, Search, Site, Stop};
 use caffeine_steps::inspection::{Body, Formula, Item};
 use std::cell::Cell;
@@ -193,6 +193,12 @@ impl<'g, 'q, 'a> Gaps<'g, 'q, 'a> {
                 impossible: match site.unsplit {
                     true => Impossible::Named,
                     false => style.impossible,
+                },
+                // Lines that are added to an arm of the page have no
+                // place above it for their rules.
+                rules_of_one_case: match site.guard {
+                    Some(_) => Rules::AtStep,
+                    None => style.rules_of_one_case,
                 },
                 ..style
             };

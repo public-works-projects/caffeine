@@ -118,6 +118,11 @@ pub(super) fn rules_of(rows: &mut Vec<Row>, inside: bool, rules: &mut Vec<Row>) 
             for (_, rows) in &mut block.arms {
                 rules_of(rows, inside, rules);
             }
+            // A rule that was all of an arm already gives that case.
+            block.arms.retain(|(_, rows)| !rows.is_empty());
+            if block.arms.is_empty() {
+                continue;
+            }
         }
         rows.push(row);
     }

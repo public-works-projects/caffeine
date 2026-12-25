@@ -1,6 +1,10 @@
 //! Lines that one stated rule gives when it is read once, from facts
 //! already there. What only follows once its own denial is supposed is
 //! never a line. It becomes an arm that ends in `false`.
+//! [DowlingGallier1984] W. F. Dowling and J. H. Gallier, Linear-time
+//! algorithms for testing the satisfiability of propositional Horn
+//! formulae (1984). Bottom-up derivation, but without their counters: each
+//! round reads all rules, so that a cheaper reason can replace an old one.
 use super::form::{F, Node};
 use super::key::Key;
 use super::state::{Fact, How, State, once};
