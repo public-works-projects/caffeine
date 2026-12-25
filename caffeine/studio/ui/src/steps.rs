@@ -1,7 +1,6 @@
 //! The Steps checker's reply, as the worker serialises it. No language
 //! logic here: what a proof holds and why are the checker's to say.
 
-use std::borrow::Cow;
 use std::collections::HashMap;
 
 use serde::Deserialize;
@@ -151,6 +150,19 @@ struct Supposition {
     /// Of an arm: every row in it so far follows from what it supposes.
     #[serde(default)]
     gray: bool,
+    /// Of an arm: all it supposes, as one formula.
+    supposition: Option<String>,
+}
+
+/// A finished block or hypothesis used as the implication it shows.
+#[derive(Clone, Debug, Deserialize)]
+struct Conditional {
+    formula: String,
+    /// The fact under the supposition that is what the implication gives.
+    body: usize,
+    /// What was supposed, by id, from the outermost in.
+    #[serde(default)]
+    assumptions: Vec<usize>,
 }
 
 impl Supposition {
@@ -193,6 +205,9 @@ struct Placed {
     /// What a line that closes a supposition closed, by id.
     #[serde(default)]
     discharged: Vec<usize>,
+    /// The blocks and hypotheses the line used as implications.
+    #[serde(default)]
+    conditional_inputs: Vec<Conditional>,
     #[serde(flatten)]
     fact: Fact,
 }
@@ -250,6 +265,9 @@ struct Sought {
     /// The facts that meet it, by id.
     #[serde(default)]
     witnesses: Vec<usize>,
+    /// The blocks and hypotheses that meet it as implications.
+    #[serde(default)]
+    conditional_inputs: Vec<Conditional>,
 }
 
 /// A row of the tree as it is drawn: how deep it is set in, its formula
@@ -257,9 +275,8 @@ struct Sought {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Row<'a> {
     /// What is supposed, and the line or the heading of an arm that
-    /// supposes it. An arm that supposes several things has them all,
-    /// joined by `and` as one formula.
-    Supposition(usize, Cow<'a, str>, Option<Span>),
+    /// supposes it. An arm has all it supposes as one formula.
+    Supposition(usize, &'a str, Option<Span>),
     /// A fact, and the line that gave it.
     Fact(usize, &'a str, Span),
     /// A goal, whether it is met, and the statement it is of.
@@ -271,25 +288,26 @@ impl Tree {
         self.facts.iter().find(|fact| fact.id == id)
     }
 
-    /// All that a supposition supposes, as one formula. A later arm of a
-    /// `cases` supposes several things: they are joined by `and`, and
-    /// one that an `and` beside it would take apart is put in brackets.
-    fn supposed(&self, scope: &Supposition) -> Cow<'_, str> {
-        let supposed = scope.supposed();
-        let supposed: Vec<&str> = (supposed.iter())
-            .filter_map(|id| self.fact(*id))
-            .map(|fact| fact.fact.formula.as_str())
-            .collect();
-        match supposed[..] {
-            [] => Cow::Borrowed(""),
-            [one] => Cow::Borrowed(one),
-            _ => {
-                let parts = supposed.iter().map(|part| match loose(part) {
-                    true => format!("({part})"),
-                    false => (*part).to_owned(),
-                });
-                Cow::Owned(parts.collect::<Vec<_>>().join(" and "))
-            }
+    /// All that a supposition supposes, as one formula: the checker's own
+    /// for an arm, and for an `assume` what it assumes.
+    fn supposed<'a>(&'a self, scope: &'a Supposition) -> &'a str {
+        let assumed = || {
+            let first = scope.supposed().first().and_then(|id| self.fact(*id));
+            first.map_or("", |fact| fact.fact.formula.as_str())
+        };
+        scope.supposition.as_deref().unwrap_or_else(assumed)
+    }
+
+    /// A block or a hypothesis used as the implication it shows: the
+    /// implication, and in brackets where it was shown.
+    fn shown(&self, conditional: &Conditional) -> String {
+        let body = self.fact(conditional.body);
+        let scope = body.and_then(|body| self.scopes.iter().find(|scope| scope.id == body.scope));
+        let formula = &conditional.formula;
+        match scope {
+            Some(scope) if scope.kind == "arm" => format!("{formula} (from the block above)"),
+            Some(scope) => format!("{formula} (shown under {})", self.supposed(scope)),
+            None => formula.clone(),
         }
     }
 
@@ -338,8 +356,13 @@ impl Tree {
         // A line that closes a supposition: what was supposed, and what
         // was got under it.
         let closes = fact.fact.reason_kind == "discharge";
-        let closed = fact.discharged.first().filter(|_| closes);
-        let closed = closed.and_then(|id| self.fact(*id));
+        // What an inner block supposed is part of the implication it shows.
+        let inner = |id: &&usize| {
+            let mut inputs = fact.conditional_inputs.iter();
+            inputs.any(|conditional| conditional.assumptions.contains(id))
+        };
+        let mut closed = fact.discharged.iter().filter(|id| closes && !inner(id));
+        let closed = closed.next().and_then(|id| self.fact(*id));
         let got = closed.and_then(|closed| {
             let under = |id: &&usize| {
                 let source = self.fact(**id);
@@ -349,20 +372,40 @@ impl Tree {
                 .sources
                 .iter()
                 .filter(|id| !fact.discharged.contains(id));
-            got.filter(under).find_map(|id| self.fact(*id))
+            let row = got.filter(under).find_map(|id| self.fact(*id));
+            let row = row.map(|row| row.fact.formula.clone());
+            row.or_else(|| {
+                fact.conditional_inputs
+                    .first()
+                    .map(|inner| self.shown(inner))
+            })
         });
         let whole = (fact.cited.first()).and_then(|id| self.fact(*id));
+        // A block or a hypothesis the line used as an implication is said
+        // as the implication, not as the rows it was shown by. One the
+        // line itself names is said with what it names.
+        let part = |id: &usize, conditional: &Conditional| {
+            conditional.body == *id || conditional.assumptions.contains(id)
+        };
+        let (cited, other): (Vec<&Conditional>, Vec<&Conditional>) = (fact.conditional_inputs)
+            .iter()
+            .partition(|conditional| fact.cited.contains(&conditional.body));
+        let typed = match (fact.fact.reason_kind.as_str(), &cited[..]) {
+            ("wide", [conditional]) => {
+                let shown = self.shown(conditional);
+                let from = shown.strip_prefix(conditional.formula.as_str());
+                format!("{typed}{}", from.unwrap_or_default())
+            }
+            _ => typed.clone(),
+        };
         let head = match fact.fact.reason_kind.as_str() {
             "opened" if opened.is_some() => {
-                format!(
-                    "holds under {}",
-                    opened.map_or("".into(), |by| self.supposed(by))
-                )
+                format!("holds under {}", opened.map_or("", |by| self.supposed(by)))
             }
             "discharge" if got.is_some() => format!(
                 "from {} giving {}",
                 closed.map_or("", |fact| &fact.fact.formula),
-                got.map_or("", |fact| &fact.fact.formula)
+                got.as_deref().unwrap_or_default()
             ),
             "unpack" if whole.is_some() => {
                 format!(
@@ -385,13 +428,19 @@ impl Tree {
             ) && fact.cited.contains(id))
                 || opened.is_some_and(|by| by.supposed().contains(id))
                 || (got.is_some() && fact.discharged.contains(id))
-                || got.is_some_and(|got| got.id == *id)
+                || (got.is_some()
+                    && self.fact(*id).is_some_and(|source| {
+                        closed.is_some_and(|closed| source.scope == closed.scope)
+                    }))
+                || (fact.conditional_inputs.iter()).any(|conditional| part(id, conditional))
         };
         let rest: Vec<usize> = (fact.sources.iter().copied())
             .filter(|id| !named(id))
             .collect();
-        let with: Vec<&str> = (used(&rest).iter())
-            .map(|fact| fact.fact.formula.as_str())
+        let with = used(&rest);
+        let with = with.iter().map(|fact| fact.fact.formula.clone());
+        let with: Vec<String> = with
+            .chain(other.iter().map(|conditional| self.shown(conditional)))
             .collect();
         let how = match with.is_empty() {
             true => head,
@@ -476,7 +525,19 @@ impl Tree {
                     rows.push((row, Some(self.detail(fact, source))));
                 }
                 Child::Goal(goal) => {
-                    rows.push((Row::Goal(depth, &goal.formula, goal.met, goal.span), None));
+                    // A goal a block meets says the implication the block
+                    // shows, and points out what showed it.
+                    let by = goal.conditional_inputs.iter();
+                    let by: Vec<String> = by.map(|conditional| self.shown(conditional)).collect();
+                    let met = (goal.met && !by.is_empty()).then(|| Detail {
+                        how: format!("by {}", by.join(", ")),
+                        from: (goal.witnesses.iter())
+                            .filter_map(|id| self.fact(*id))
+                            .map(|fact| fact.fact.span)
+                            .collect(),
+                        ..Detail::default()
+                    });
+                    rows.push((Row::Goal(depth, &goal.formula, goal.met, goal.span), met));
                 }
                 Child::Supposition(inner) => {
                     let formula = self.supposed(inner);
@@ -501,24 +562,6 @@ impl Tree {
             }
         }
     }
-}
-
-/// Whether a formula joined to another by `and` has to be in brackets to
-/// stay one part: it has, outside every bracket, a connective that holds
-/// its sides less tightly than `and` does.
-fn loose(formula: &str) -> bool {
-    let mut depth = 0usize;
-    let mut outside = String::new();
-    for letter in formula.chars() {
-        match letter {
-            '(' => depth += 1,
-            ')' => depth = depth.saturating_sub(1),
-            _ if depth == 0 => outside.push(letter),
-            _ => {}
-        }
-    }
-    let mut words = outside.split_whitespace();
-    words.any(|word| matches!(word, "or" | "implies" | "iff"))
 }
 
 /// One part of what a proof has to show.

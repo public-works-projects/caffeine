@@ -39,16 +39,16 @@ impl FactsEditor {
         let drawn = rows.iter().enumerate().map(|(at, (row, detail))| {
             let gray = detail.as_ref().is_some_and(|detail| detail.gray);
             let (depth, formula, span, kind, named) = match *row {
-                Row::Supposition(depth, ref formula, span) if gray => {
+                Row::Supposition(depth, formula, span) if gray => {
                     let from_iff = detail.as_ref().is_some_and(|detail| detail.from_iff);
                     let idle = match from_iff {
                         true => "This iff adds nothing here",
                         false => "Nothing has been learned here yet",
                     };
-                    (depth, &formula[..], span, Kind::Idle, idle)
+                    (depth, formula, span, Kind::Idle, idle)
                 }
-                Row::Supposition(depth, ref formula, span) => {
-                    (depth, &formula[..], span, Kind::Supposition, "supposition")
+                Row::Supposition(depth, formula, span) => {
+                    (depth, formula, span, Kind::Supposition, "supposition")
                 }
                 Row::Fact(depth, formula, span) if gray => {
                     (depth, formula, Some(span), Kind::Trivial, "fact")

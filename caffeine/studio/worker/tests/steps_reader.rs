@@ -130,7 +130,10 @@ fn a_broken_proof_says_what_is_wrong_and_where() {
 
     let wrong = TWICE.replace(FIRST, "    P(a) by step(a)\n");
     let error = read(&wrong, 0).error.unwrap();
-    assert_eq!(error.message, "step(a) plays no part in reaching P(a).");
+    assert_eq!(
+        error.message,
+        "P(a) is already in scope. step(a) plays no part in reaching it."
+    );
     assert!(
         "P(a) by step(a)".contains(text(&wrong, error.span)),
         "{error:?}"
@@ -271,7 +274,7 @@ fn a_tree_of_suppositions_is_read_into_its_rows() {
         end: 107,
     });
     let drawn = [
-        Row::Supposition(0, "P(a)".into(), Some(line)),
+        Row::Supposition(0, "P(a)", Some(line)),
         Row::Goal(1, "R(a)", false, goal),
         Row::Fact(1, "Q(a)", line),
     ];
@@ -343,7 +346,7 @@ fn one_line_is_a_row_under_each_supposition_it_serves() {
     assert_eq!(shown, drawn);
     assert_eq!(
         rows[0],
-        Row::Supposition(0, "P(a)".into(), Some(at("assume P(a)")))
+        Row::Supposition(0, "P(a)", Some(at("assume P(a)")))
     );
     assert_eq!(rows[1], Row::Fact(1, "R(a)", line));
     assert_eq!(rows[3], Row::Fact(1, "R(a)", line));
@@ -812,8 +815,9 @@ fn a_fact_in_an_arm_is_held_and_an_arm_that_adds_nothing_is_gray() {
         let said = rows.into_iter().map(|(row, detail)| {
             let detail = detail.unwrap_or_default();
             let formula = match row {
-                Row::Supposition(_, formula, _) => formula.into_owned(),
-                Row::Fact(_, formula, _) | Row::Goal(_, formula, _, _) => formula.to_owned(),
+                Row::Supposition(_, formula, _)
+                | Row::Fact(_, formula, _)
+                | Row::Goal(_, formula, _, _) => formula.to_owned(),
             };
             (formula, detail.held, detail.gray, detail.how)
         });
@@ -857,8 +861,9 @@ fn unpacked_rows_and_closed_suppositions_say_where_they_came_from() {
         let said = rows.into_iter().map(|(row, detail)| {
             let detail = detail.unwrap_or_default();
             let formula = match row {
-                Row::Supposition(_, formula, _) => formula.into_owned(),
-                Row::Fact(_, formula, _) | Row::Goal(_, formula, _, _) => formula.to_owned(),
+                Row::Supposition(_, formula, _)
+                | Row::Fact(_, formula, _)
+                | Row::Goal(_, formula, _, _) => formula.to_owned(),
             };
             (formula, detail.gray, detail.from_iff, detail.how)
         });
@@ -897,10 +902,10 @@ fn unpacked_rows_and_closed_suppositions_say_where_they_came_from() {
                   close\n}\n";
     let said = hows(nested);
     assert!(said.contains(&row("Q implies (P and Q)", false, "from Q giving P and Q")));
-    let outer = "from P giving Q implies (P and Q)";
+    let outer = "from P giving Q implies (P and Q) (from the block above)";
     assert!(said.contains(&row("P implies (Q implies (P and Q))", false, outer)));
     // The outer arm is gray, and no iff gave it anything.
-    assert_eq!(said[0], row("P", true, ""));
+    assert!(said.contains(&row("P", true, "")));
 
     let arms = "predicate P\npredicate Q\npredicate R\npostulate spec i { P iff R }\n\
                 spec t { R or not R }\nproof t {\n P iff R by i\n cases {\n  P or Q { }\n  \
@@ -915,4 +920,57 @@ fn unpacked_rows_and_closed_suppositions_say_where_they_came_from() {
         supposed.contains(&"not (P or Q) and not (R or Q)"),
         "{supposed:?}"
     );
+}
+
+/// A finished block or hypothesis that a line or the goal uses is said as
+/// the implication it shows, with where it was shown, and not as the
+/// rows that showed it; and the row points out those rows.
+#[test]
+fn a_block_used_as_an_implication_is_said_as_one() {
+    let said = |source: &str, formula: &str| {
+        let scope = read(source, source.rfind("close").unwrap()).scope.unwrap();
+        let rows = scope.tree.as_ref().unwrap().detailed(source);
+        let mut rows = rows.into_iter().rev();
+        let found = rows.find(|(row, _)| match row {
+            Row::Fact(_, found, _) | Row::Goal(_, found, _, _) => *found == formula,
+            Row::Supposition(..) => false,
+        });
+        let detail = found.unwrap().1.unwrap();
+        let from: Vec<String> = detail
+            .from
+            .iter()
+            .map(|span| text(source, *span).to_owned())
+            .collect();
+        (detail.how, from)
+    };
+    let head = "predicate P\npredicate Q\npredicate R\npredicate T\n\
+                postulate spec pq { P implies Q }\npostulate spec qr { Q implies R }\n\
+                postulate spec p { P }\npostulate spec nr { not R }\n\
+                postulate spec lic { P implies T }\n";
+    let block = format!(
+        "{head}spec t {{ R }}\nproof t {{\n P by p\n if P {{\n  Q by pq\n  R by qr\n }}\n \
+         R by P implies R\n close\n}}\n"
+    );
+    let (how, from) = said(&block, "R");
+    assert_eq!(
+        how,
+        "follows from P implies R (from the block above) · with P"
+    );
+    assert_eq!(from, ["R by qr", "P {", "P by p"]);
+
+    let flat = format!(
+        "{head}spec t {{ not P }}\nproof t {{\n P implies T by lic\n not R by nr\n assume P\n Q by pq\n R by qr\n \
+         not P by not R\n close\n}}\n"
+    );
+    let (how, from) = said(&flat, "not P");
+    assert_eq!(how, "follows from not R · with P implies R (shown under P)");
+    assert_eq!(from, ["not R by nr", "R by qr", "assume P"]);
+
+    let goal = format!(
+        "{head}spec t {{ P implies R }}\nproof t {{\n if P {{\n  Q by pq\n  R by qr\n }}\n \
+         close\n}}\n"
+    );
+    let (how, from) = said(&goal, "P implies R");
+    assert_eq!(how, "by P implies R (from the block above)");
+    assert_eq!(from, ["R by qr", "P {"]);
 }
