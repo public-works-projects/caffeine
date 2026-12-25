@@ -33,6 +33,17 @@ pub(crate) enum Finish {
 impl<'a> Core<'a> {
     pub fn finish(
         &mut self,
+        places: (usize, usize, usize),
+        question: &Formula<'a>,
+        shared: &[Shared<'a>],
+        usable: Usable,
+        work: &mut usize,
+    ) -> Result<Finish, Exhausted> {
+        self.ask(|core| core.finished(places, question, shared, usable, work))
+    }
+
+    fn finished(
+        &mut self,
         (floor, parent, block): (usize, usize, usize),
         question: &Formula<'a>,
         shared: &[Shared<'a>],

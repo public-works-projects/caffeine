@@ -1,5 +1,5 @@
-//! Take back one trial, or leave a place. A forced state outlives its line,
-//! so only the effects of the denial are ever recomputed.
+//! Take back one trial, or leave a place. A cover goes from
+//! one branch to the next, so only what differs is ever recomputed.
 use super::letters::{Letters, Lit};
 use super::state::{Clash, EMPTY, Known, Level, NEVER, Slot, State, Undo};
 

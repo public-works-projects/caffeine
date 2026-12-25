@@ -229,26 +229,19 @@ impl<'a> Proof<'a> {
                 format!("Nothing is lifted. Missing: {}", gap.join(", "))
             }
             Gap::Nothing(_) if self.clash(&rows) => {
-                "Nothing is lifted. What is known here is contradictory. First state `false`."
-                    .to_owned()
+                "Nothing is lifted. What is known here is contradictory.".to_owned()
             }
+            // Say what is missing, but advise no line: it could be refused.
             Gap::Nothing(letters) => {
-                let first = match asked(&rows, question, letters) {
-                    Some(letter) => {
-                        format!(
-                            "show {question} in both branches of `if {letter} {{ .. }} else {{ .. }}`"
-                        )
-                    }
-                    None => "state an `or` that says so".to_owned(),
-                };
+                let cases = asked(&rows, question, letters);
+                let cases = cases.map_or_else(String::new, |on| format!(" without cases on {on}"));
                 format!(
                     "Nothing is lifted. The branches cover everything, but forcing \
-                     does not show it. First {first}."
+                     does not show it{cases}."
                 )
             }
             Gap::Unknown => "Nothing is lifted. Forcing does not show that the branches \
-                             cover everything. Add `else`, or first state an `or` that \
-                             covers the rest."
+                             cover everything."
                 .to_owned(),
         }
     }

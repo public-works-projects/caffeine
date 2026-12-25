@@ -129,6 +129,8 @@ pub(super) struct State {
     pub trial: bool,
     pub definitions_only: bool,
     pub(super) marking: bool,
+    // Whether equations join in. They do once the rows have been forced.
+    joins: bool,
     // An atom was forced or marked since the terms were last compared.
     moved: bool,
     compared: usize,
@@ -158,6 +160,13 @@ impl State {
         self.run(db, None, work)
     }
 
+    /// Let the equations join in from here on.
+    pub fn join(&mut self, db: &mut Letters, work: &mut usize) -> Outcome {
+        self.joins = true;
+        self.moved = true;
+        self.run(db, None, work)
+    }
+
     fn read_new(&mut self, db: &Letters, work: &mut usize) -> Outcome {
         self.make_room(db);
         if self.forced[TRUE.index()].level == NEVER {
@@ -180,6 +189,7 @@ impl State {
     pub fn scratch(db: &mut Letters, work: &mut usize) -> Result<Self, Exhausted> {
         let mut state = Self {
             definitions_only: true,
+            joins: true,
             ..Self::default()
         };
         spend(work, 1 + db.clauses.len() / 64)?;
@@ -286,7 +296,7 @@ impl State {
     }
 
     pub fn run(&mut self, db: &mut Letters, stop: Option<Stop>, work: &mut usize) -> Outcome {
-        while self.settle(db, stop, work)? && db.equality.active() {
+        while self.settle(db, stop, work)? && self.joins && db.equality.active() {
             // Only an atom that moved, or a new one, can add anything.
             let size = db.equality.size();
             if !std::mem::take(&mut self.moved) && self.compared == size {

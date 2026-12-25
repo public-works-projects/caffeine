@@ -21,6 +21,14 @@ pub(super) struct Terms<'a> {
 }
 
 impl<'a> Terms<'a> {
+    pub fn truncate(&mut self, size: usize) {
+        if self.nodes.len() > size {
+            for key in Rc::make_mut(&mut self.nodes).drain(size..) {
+                self.ids.remove(&key);
+            }
+        }
+    }
+
     pub fn add(&mut self, term: &crate::syntax::Term<'a>) -> Node {
         let args = term.args.iter().flatten().map(|t| self.add(t)).collect();
         let key = (term.name, args);

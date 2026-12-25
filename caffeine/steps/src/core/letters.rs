@@ -75,9 +75,11 @@ impl Clause {
 
 pub(super) struct Letters<'a> {
     pub shapes: Vec<Shape>,
-    atoms: BTreeMap<Atom<'a>, Lit>,
-    groups: BTreeMap<Vec<Lit>, Lit>,
-    iffs: BTreeMap<(Lit, Lit), Lit>,
+    pub(super) atoms: BTreeMap<Atom<'a>, Lit>,
+    // The atoms in order of creation.
+    pub(super) names: Vec<Atom<'a>>,
+    pub(super) groups: BTreeMap<Vec<Lit>, Lit>,
+    pub(super) iffs: BTreeMap<(Lit, Lit), Lit>,
     pub clauses: Vec<Clause>,
     // Clauses that lose a member when this literal is forced.
     pub falsifies: Vec<Vec<usize>>,
@@ -87,7 +89,7 @@ pub(super) struct Letters<'a> {
     pub(super) by_first: BTreeMap<Lit, Vec<Lit>>,
     pub work: usize,
     // A number for each letter's form, whatever was written before it.
-    order: Vec<u64>,
+    pub(super) order: Vec<u64>,
     pub(super) equality: Equality<'a>,
 }
 
@@ -99,6 +101,7 @@ impl Default for Letters<'_> {
         Self {
             shapes: vec![Shape::And(vec![])],
             atoms: BTreeMap::new(),
+            names: vec![],
             groups: BTreeMap::new(),
             iffs: BTreeMap::new(),
             clauses: vec![],
@@ -192,6 +195,7 @@ impl<'a> Letters<'a> {
         }
         let lit = self.fresh(Shape::Atom, Some(atom));
         self.atoms.insert(atom.clone(), lit);
+        self.names.push(atom.clone());
         self.equality.add(lit, atom);
         lit
     }
