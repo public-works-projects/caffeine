@@ -3,7 +3,7 @@
 //! edge. Every implication use cites evidence in one scope.
 mod blocks;
 mod cases;
-pub(crate) use blocks::Arm;
+pub(crate) use blocks::{Arm, Written};
 mod conditional;
 mod context;
 mod gap;
@@ -50,6 +50,9 @@ pub(crate) struct Fact<'a> {
     pub bindings: Vec<[usize; 2]>,
     pub discharged: Vec<usize>,
     pub notices: Vec<Notice>,
+    /// For display: the row that says the reason, if the judge needed none
+    /// because the reason is true by its form.
+    pub said: Option<usize>,
 }
 
 pub(crate) enum Notice {
@@ -96,6 +99,13 @@ pub(crate) enum Origin<'a> {
 impl Fact<'_> {
     pub(crate) fn sources(&self) -> Vec<usize> {
         ids(&self.inputs())
+    }
+    pub(crate) fn shown_sources(&self) -> Vec<usize> {
+        let mut sources = self.sources();
+        if sources.is_empty() {
+            sources.extend(self.said);
+        }
+        sources
     }
     fn inputs(&self) -> Vec<Witness> {
         use Origin::*;
@@ -162,6 +172,7 @@ pub(crate) struct Proof<'a> {
     // The specs cited as rules.
     pub dependencies: BTreeSet<&'a str>,
     pub scopes: Vec<Scope>,
+    pub blocks: Vec<Written<'a>>,
     active: usize,
     has_blocks: bool,
     pub goals: Vec<Goal<'a>>,
@@ -194,6 +205,7 @@ impl<'a> Proof<'a> {
             dependencies: BTreeSet::new(),
             active: 0,
             has_blocks: false,
+            blocks: vec![],
             scopes: vec![Scope {
                 frame: 0,
                 arm: None,
