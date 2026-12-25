@@ -5,6 +5,7 @@ use super::branches::Note;
 use super::judge::LINE;
 use super::*;
 use crate::core::{Core, Line, Reason};
+use crate::key::Key;
 
 /// A list of branches. How the text wrote it matters only for display.
 pub(crate) struct Block {
@@ -15,6 +16,13 @@ pub(crate) struct Block {
     pub end: Option<usize>,
     pub lifted: Vec<usize>,
     pub note: Option<Note>,
+}
+
+impl Block {
+    /// An `if` without `else` leaves a gap on purpose.
+    pub(super) fn partial(&self) -> bool {
+        self.form == "if" && self.branches.len() == 1
+    }
 }
 
 /// One branch as the reader found it.
@@ -60,6 +68,14 @@ impl<'a> Proof<'a> {
             parent = *only;
         }
         Ok(parent)
+    }
+
+    // Whether a row says this here. An implication from a deeper line does
+    // not, and a heading only supposes it.
+    fn stands(&mut self, scope: usize, formula: &Formula<'a>, span: &Span) -> Result<bool> {
+        let row = self.row_for(scope, &Key::of(formula), span)?;
+        let row = row.map(|row| &self.facts[row]);
+        Ok(row.is_some_and(|row| !row.conditional() && !matches!(row.origin, Origin::Assume)))
     }
 
     pub(crate) fn begin_block(&mut self, form: &'static str, start: usize) -> Result<usize> {
@@ -120,25 +136,21 @@ impl<'a> Proof<'a> {
             let visible = proof.visible_ids(parent, &span)?;
             for source in visible.into_iter().filter(|&id| id < first) {
                 let width = match &proof.facts[source].formula {
-                    Formula::Implies(head, _) => head.to_string().len(),
-                    f @ Formula::Iff(..) => f.to_string().len(),
+                    f @ (Formula::Implies(..) | Formula::Iff(..)) => f.to_string().len(),
                     _ => continue,
                 };
                 proof.charge(1 + width, &span)?;
+                let ways = proof.facts[source].ways();
                 for assumption in first..end {
-                    if let Formula::Implies(head, _) = &proof.facts[source].formula
-                        && std::mem::discriminant(head.as_ref())
-                            != std::mem::discriminant(&proof.facts[assumption].formula)
-                    {
-                        proof.charge(1, &span)?;
+                    proof.charge(1, &span)?;
+                    let supposed = &proof.facts[assumption].same;
+                    let Some((_, result)) = ways.iter().find(|(head, _)| head == supposed) else {
                         continue;
-                    }
-                    proof.charge(1 + width, &span)?;
-                    if let Some(result) = iff::opened(
-                        &proof.facts[source].formula,
-                        &proof.facts[assumption].formula,
-                    ) {
-                        proof.record_opened(frame, result, (source, assumption), &span)?;
+                    };
+                    // What a deeper line shows can come many times over.
+                    let shown = proof.facts[source].conditional();
+                    if !(shown && proof.stands(frame, result, &span)?) {
+                        proof.record_opened(frame, result.clone(), (source, assumption), &span)?;
                     }
                 }
             }
@@ -177,6 +189,24 @@ impl<'a> Proof<'a> {
         end: usize,
         work: &mut usize,
     ) -> Option<Option<Outside>> {
+        let formula = &self.facts[id].formula;
+        let Some(held) = self.held_outside(core, id, work)? else {
+            return Some(None);
+        };
+        *work = work.checked_sub(end.saturating_mul(1 + formula.to_string().len()))?;
+        let known = self.facts[..end]
+            .iter()
+            .any(|f| self.ancestor(f.scope, held.scope) && f.formula == *formula);
+        Some((!known).then_some(held))
+    }
+
+    // Also if a row there says it already.
+    fn held_outside(
+        &self,
+        core: &mut Core<'a>,
+        id: usize,
+        work: &mut usize,
+    ) -> Option<Option<Outside>> {
         let fact = &self.facts[id];
         let frame = self.scopes[fact.scope].frame;
         if frame == 0 || matches!(fact.origin, Origin::Assume) {
@@ -193,15 +223,42 @@ impl<'a> Proof<'a> {
         let Some(held) = found.filter(|held| held.place < frame) else {
             return Some(None);
         };
-        *work = work.checked_sub(end.saturating_mul(1 + fact.formula.to_string().len()))?;
-        let known = self.facts[..end]
-            .iter()
-            .any(|f| self.ancestor(f.scope, held.place) && f.formula == fact.formula);
-        Some((!known).then_some(Outside {
+        Some(Some(Outside {
             scope: held.place,
             rows: held.rows,
             approval: held.approval,
         }))
+    }
+
+    // A row outside this brace that says it, though no line here does.
+    fn said_outside(&mut self, formula: &Formula<'a>, span: &Span) -> Result<Option<usize>> {
+        let Some(outer) = self.scopes[self.active].parent else {
+            return Ok(None);
+        };
+        let row = self.row_for(outer, &Key::of(formula), span)?;
+        let says = |row: &usize| {
+            let fact = &self.facts[*row];
+            !fact.conditional() && fact.formula == *formula && self.ancestor(fact.scope, outer)
+        };
+        Ok(row.filter(says))
+    }
+
+    fn repeat(&mut self, row: usize, span: &Span) -> Result<()> {
+        let (scope, formula) = (self.facts[row].scope, self.facts[row].formula.clone());
+        let Some(approval) = self.confirm(&[row], &formula, span)? else {
+            return fail("open", span.clone(), format!("Still need {formula}"));
+        };
+        let origin = Origin::Selected {
+            reading: "unrestrict",
+            citation: formula.to_string(),
+            cited: rows(&[row]),
+            partners: vec![],
+            approval,
+        };
+        let new = self.facts.len();
+        self.record(scope, formula, origin, span)?;
+        self.facts[new].notices = vec![Notice::Already(vec![row])];
+        Ok(())
     }
 
     pub(super) fn lift(&mut self, formula: Formula<'a>, span: &Span) -> Result<()> {
@@ -217,7 +274,7 @@ impl<'a> Proof<'a> {
                 {
                     continue;
                 }
-                let next = proof.destination(core, id, proof.facts.len(), &mut work)?;
+                let next = proof.held_outside(core, id, &mut work)?;
                 if let Some(next) = next
                     && found.as_ref().is_none_or(|(old, _)| next.scope < old.scope)
                 {
@@ -235,6 +292,9 @@ impl<'a> Proof<'a> {
         };
         self.charge(LINE - work, span)?;
         let Some((outside, id)) = found else {
+            if let Some(row) = self.said_outside(&formula, span)? {
+                return self.repeat(row, span);
+            }
             return fail(
                 "open",
                 span.clone(),
@@ -263,6 +323,11 @@ impl<'a> Proof<'a> {
             partners,
             approval,
         };
-        self.record(scope, formula, origin, span)
+        // It may hold there already, as a row that a block lifted.
+        let notices = self.prior_notice(scope, &Key::of(&formula), span)?;
+        let row = self.facts.len();
+        self.record(scope, formula, origin, span)?;
+        self.facts[row].notices = notices;
+        Ok(())
     }
 }

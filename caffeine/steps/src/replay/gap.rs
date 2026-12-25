@@ -25,6 +25,8 @@ pub(super) struct Search<'a> {
     letters: Vec<Atom<'a>>,
     // Each with the letters in it.
     wanted: Vec<(Node, Vec<usize>)>,
+    // Where the denied cases begin among them.
+    denied: usize,
     work: usize,
 }
 
@@ -37,11 +39,13 @@ impl<'a> Search<'a> {
         let mut search = Self {
             letters: vec![],
             wanted: vec![],
+            denied: 0,
             work: WORK,
         };
-        let mut keys: Vec<_> = rows.iter().map(|row| Key::of(row)).collect();
-        keys.push(Key::of(cases).negated());
+        let mut keys: Vec<_> = rows.iter().map(|row| Key::of(row).same()).collect();
+        keys.push(Key::of(cases).same().negated());
         for key in &keys {
+            search.denied = search.wanted.len();
             for part in key.conjuncts() {
                 let mut used = vec![];
                 let node = search.node(part, &mut used);
@@ -155,14 +159,15 @@ impl<'a> Search<'a> {
         !Core::follows(&known, &Formula::False, &mut WORK.clone()).unwrap_or(false)
     }
 
-    // Leave out each letter that nothing needs, first those that hold.
+    // Name only what rules the cases out. Leave out each letter that is not
+    // needed for that, first those that hold.
     fn shorten(&self, mut found: Situation) -> Situation {
         for sign in [true, false] {
             for id in 0..found.len() {
                 if found[id] == Some(sign) {
                     found[id] = None;
                     let enough = |w: &(Node, _)| w.0.value(&found) == Some(true);
-                    if !self.wanted.iter().all(enough) {
+                    if !self.wanted[self.denied..].iter().all(enough) {
                         found[id] = Some(sign);
                     }
                 }

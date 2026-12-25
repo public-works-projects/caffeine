@@ -8,6 +8,18 @@ impl Fact<'_> {
     pub(crate) fn conditional(&self) -> bool {
         matches!(self.origin, Origin::Conditional { .. })
     }
+
+    pub(super) fn implication(&self) -> bool {
+        matches!(self.formula, Formula::Implies(..))
+    }
+
+    /// A line that states something, not a supposition or what that opens.
+    pub(super) fn written(&self) -> bool {
+        matches!(
+            self.origin,
+            Origin::Selected { .. } | Origin::Application { .. } | Origin::Refl(_)
+        )
+    }
 }
 
 impl<'a> Proof<'a> {

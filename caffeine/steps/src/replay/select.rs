@@ -131,7 +131,12 @@ impl<'a> Proof<'a> {
         said.ok().flatten()
     }
 
-    fn prior_notice(&mut self, scope: usize, key: &Key<'a>, span: &Span) -> Result<Vec<Notice>> {
+    pub(super) fn prior_notice(
+        &mut self,
+        scope: usize,
+        key: &Key<'a>,
+        span: &Span,
+    ) -> Result<Vec<Notice>> {
         if let Some(id) = self.row_for(scope, key, span)? {
             return Ok(vec![Notice::Already(vec![id])]);
         }
