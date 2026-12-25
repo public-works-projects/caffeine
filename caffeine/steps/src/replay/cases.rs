@@ -10,20 +10,18 @@ impl<'a> Proof<'a> {
     /// At the brace of a case its claim must follow from the rows there, as
     /// a goal must at `close`. A row says so if no line did.
     pub(crate) fn end_case(&mut self, claim: &Formula<'a>, brace: &Span) -> Result<()> {
+        #[cfg(test)]
+        crate::core::deaf::step("case");
         let scope = self.active;
-        if self.row_for(scope, &Key::of(claim), brace)?.is_some() {
-            return Ok(());
-        }
         let mut work = LINE;
         let end = self.facts.len();
-        let found =
-            self.with_core(|proof, core| proof.goal_support(core, (scope, claim), end, &mut work));
+        let found = self.with_core(|proof, core| proof.met(core, (scope, claim), end, &mut work));
         self.charge(LINE - work, brace)?;
         let found = found.map_err(|mut error| {
             error.span = brace.clone();
             error
         })?;
-        let Some(mut rows) = found else {
+        let Some((mut rows, approval)) = found else {
             let arm = self.scopes[scope].arm.as_ref().expect("a case");
             return fail(
                 "open",
@@ -31,13 +29,16 @@ impl<'a> Proof<'a> {
                 format!("Still need {claim} under {}", arm.heading),
             );
         };
+        if self.row_for(scope, &Key::of(claim), brace)?.is_some() {
+            return Ok(());
+        }
         self.shorten(&mut rows, claim);
         let origin = Origin::Selected {
             reading: "case_end",
-            premise_rebinding: None,
             citation: "the end of the case".to_owned(),
             cited: vec![],
             partners: rows.into_iter().map(|row| vec![row]).collect(),
+            approval,
         };
         self.atomic(brace, |proof| {
             proof.record(scope, claim.clone(), origin, brace)

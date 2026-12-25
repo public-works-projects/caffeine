@@ -1,107 +1,80 @@
-//! R-STEPS-29. [Pfenning2023NaturalDeduction] §5. Apply disjunction
-//! elimination only to the author's alternatives, at one destination.
+//! R-STEPS-29. [Pfenning2023NaturalDeduction] §5. The evidence of a cover
+//! the judge accepted, one group for each case, and what a refused one lacks.
 use super::*;
-use crate::core::{ArmEvidence, Cover, Line};
+use crate::core::ArmEvidence;
 
-impl<'a> LineCheck<'_, 'a> {
-    pub(super) fn cases(
-        &mut self,
-        proof: &mut Proof<'a>,
-        scope: usize,
-        evidence: Option<&[Witness]>,
-    ) -> Result<Option<Origin<'a>>> {
-        let Formula::Or(parts) = self.reason else {
-            return Ok(None);
-        };
-        let label = match &self.citation {
-            Citation::Rule(_) => return Ok(None),
-            Citation::Local => self.reason.to_string(),
-        };
-        if !self.thorough && !self.has_cases(proof, scope, parts) {
-            return Ok(None);
-        }
-        let Some(Cover { cited, arms }) = self.cover(proof, scope, evidence.is_some())? else {
-            self.failure.get_or_insert_with(|| {
-                format!(
-                    "Could not establish that {label} covers every case here. \
-                         Prove the disjunction first or split the proof explicitly."
-                )
-            });
-            return Ok(None);
-        };
-        let witnesses =
-            evidence.map_or_else(|| proof.witnesses(scope, &cited), <[Witness]>::to_vec);
-        let mut site = Site {
-            proof,
-            scope,
-            target: self.target,
-            reason: self.reason,
-            span: self.span,
-            cited: &witnesses,
-            unused: vec![],
-            issue: &mut self.issue,
-        };
-        let mut groups = vec![];
-        let mut remaining = parts.iter().zip(arms);
-        while let Some((part, arm)) = remaining.next() {
-            if let ArmEvidence::Rows(ids) = arm {
-                groups.push(site.proof.witnesses(scope, &ids));
-            } else if let Some(group) = site.arm(part)? {
-                groups.push(group);
-            } else {
-                let next_gap =
-                    remaining.find_map(|(p, a)| matches!(a, ArmEvidence::Missing).then_some(p));
-                self.failure = Some(site.missing_case(part, arm, next_gap));
-                return Ok(None);
+impl<'a> Proof<'a> {
+    // A case proved at its own place discharges what that place supposes.
+    pub(super) fn arms(&self, scope: usize, cover: &Cover) -> Vec<Vec<Witness>> {
+        let arms = cover.arms.iter().map(|arm| match arm {
+            ArmEvidence::Rows(rows) => self.witnesses(scope, rows),
+            ArmEvidence::Place(place, rows) => {
+                let guards = self.scopes[*place].guards().into_iter();
+                guards.fold(self.witnesses(*place, rows), discharge_at)
             }
-        }
-        Ok(Some(site.selected("cover", label, groups)))
-    }
-
-    // Whether each side has a row or a supposition of its own here. A line
-    // that nothing else explains is looked at again without this test.
-    fn has_cases(&self, proof: &mut Proof<'a>, scope: usize, parts: &[Formula<'a>]) -> bool {
-        let refutes = matches!(self.target, Formula::False);
-        parts.iter().all(|part| {
-            refutes
-                || proof.supposed(scope, &Key::of(part))
-                || proof.with_core(|_, core| core.says(part, self.target))
-        })
-    }
-
-    pub(super) fn cover(
-        &mut self,
-        proof: &mut Proof<'a>,
-        scope: usize,
-        supplied: bool,
-    ) -> Result<Option<Cover>> {
-        let Formula::Or(parts) = self.reason else {
-            return Ok(None);
-        };
-        let floor = proof.active;
-        let cover = proof.with_core(|proof, core| {
-            let line = Line {
-                claim: self.target,
-                reason: Reason::Local(self.reason),
-                floor,
-                usable: &|row, scope| proof.usable(row, scope),
-            };
-            core.cover(scope, parts, supplied, line, &mut self.work)
+            _ => unreachable!("an accepted cover has every case"),
         });
-        cover.or_else(|_| fail("unsupported", self.span.clone(), LIMIT))
+        arms.collect()
     }
 }
 
-impl<'a> Site<'_, 'a> {
-    // Diagnostics only. Prefer an unmet obligation over asking for
-    // Q under Q. Never guess about a possible flat discharge or a
-    // refutation, both of which have additional evidence paths below.
-    fn missing_case(
+impl<'a> LineCheck<'_, 'a> {
+    // The claim was known before the split, and no case shows it from what
+    // it supposes. The judge accepts that, so only warn.
+    pub(super) fn idle_split(
         &self,
-        part: &Formula<'a>,
-        arm: ArmEvidence,
-        next_gap: Option<&Formula<'a>>,
-    ) -> String {
+        proof: &mut Proof<'a>,
+        cover: &Cover,
+        partners: &[Vec<Witness>],
+        stated: bool,
+    ) -> Result<Option<Notice>> {
+        let open = || !Core::follows(&[], self.reason, &mut LINE.clone()).unwrap_or(false);
+        if stated && open() {
+            return Ok(None);
+        }
+        let size = 1 + self.target.to_string().len();
+        proof.charge(proof.facts.len().saturating_mul(size), self.span)?;
+        let key = Key::of(self.target);
+        let mut assumptions = vec![];
+        for arm in &cover.arms {
+            let ArmEvidence::Place(place, _) = arm else {
+                return Ok(None);
+            };
+            let guards = proof.scopes[*place].guards();
+            let uses = |fact: &Fact| fact.support.iter().any(|row| guards.contains(row));
+            let shows = |fact: &Fact| fact.key.projects(&key) && uses(fact);
+            let mut own = proof.facts.iter();
+            if own.any(|f| proof.ancestor(*place, f.scope) && shows(f)) {
+                return Ok(None);
+            }
+            assumptions.extend(guards);
+        }
+        let rows = partners.iter().flatten().map(|w| w.id);
+        let witnesses: BTreeSet<_> = rows.filter(|id| !assumptions.contains(id)).collect();
+        let uses = |id: &usize| {
+            let mut support = proof.facts[*id].support.iter();
+            support.any(|row| assumptions.contains(row))
+        };
+        if witnesses.iter().any(uses) {
+            return Ok(None);
+        }
+        Ok(Some(Notice::IdleCover {
+            assumptions,
+            witnesses: witnesses.into_iter().collect(),
+        }))
+    }
+
+    // Prefer an unmet obligation over asking for Q under Q.
+    pub(super) fn missing_case(&self, proof: &Proof<'a>, scope: usize, cover: &Cover) -> String {
+        let Formula::Or(parts) = self.reason else {
+            unreachable!("only an `or` has cases");
+        };
+        let shown =
+            |arm: &ArmEvidence| matches!(arm, ArmEvidence::Rows(_) | ArmEvidence::Place(..));
+        let mut open = parts.iter().zip(&cover.arms).filter(|(_, arm)| !shown(arm));
+        let (part, arm) = open.next().expect("a case without a proof");
+        let next = open.find(|(_, arm)| matches!(arm, ArmEvidence::Missing));
+        let next = next.map(|(part, _)| part);
         let missing = |part: &Formula| {
             format!(
                 "The cases cover all possibilities. Still need {} under {part}.",
@@ -110,8 +83,8 @@ impl<'a> Site<'_, 'a> {
         };
         if matches!(arm, ArmEvidence::ByForm) {
             if !matches!(self.target, Formula::False)
-                && let Some(other) = next_gap
-                && !self.has_flat_case(other)
+                && let Some(other) = next
+                && !proof.supposed(scope, &Key::of(other))
             {
                 return missing(other);
             }
@@ -120,7 +93,7 @@ impl<'a> Site<'_, 'a> {
                 self.target
             );
         }
-        let gap = match (arm, next_gap) {
+        let gap = match (arm, next) {
             (ArmEvidence::Given, Some(other)) => other,
             _ => part,
         };
@@ -132,22 +105,15 @@ impl<'a> Site<'_, 'a> {
         }
         message
     }
+}
 
-    fn has_flat_case(&self, part: &Formula) -> bool {
-        self.proof.supposed(self.scope, &Key::of(part))
-    }
-
-    fn arm(&mut self, part: &Formula<'a>) -> Result<Option<Vec<Witness>>> {
-        // R-STEPS-30. [Pfenning2023NaturalDeduction] Negation is
-        // implication to false. Demand the whole refutation here, e.g.
-        // A proves A ∨ B against the arm ¬(A ∨ B). Keep every binder.
-        if matches!(self.target, Formula::False)
-            && let Some(ids) = self.support(self.scope, &Formula::Not(Box::new(part.clone())))?
-        {
-            return Ok(Some(ids));
-        }
-        Ok(self
-            .cover(std::slice::from_ref(part))?
-            .and_then(|mut arms| arms.pop()))
+impl<'a> Proof<'a> {
+    // Whether a flat supposition directly under this scope has this key.
+    fn supposed(&self, scope: usize, key: &Key) -> bool {
+        self.scopes.iter().any(|s| {
+            s.parent == Some(scope)
+                && s.arm.is_none()
+                && s.assumption.is_some_and(|a| self.facts[a].key == *key)
+        })
     }
 }

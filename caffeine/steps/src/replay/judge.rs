@@ -2,6 +2,7 @@
 //! rows and turns the rows of an answer into evidence with actual binders.
 use super::*;
 use crate::core::{Answer, Core, Exhausted, Line, Reason, RowId};
+use crate::key::Key;
 
 /// Work that one written line may spend.
 pub(super) const LINE: usize = 262_144;
@@ -21,7 +22,8 @@ impl<'a> Proof<'a> {
                 .iter()
                 .map(|&a| (&self.facts[a].formula, a))
                 .collect();
-            core.place(scope.parent, &guards);
+            let block = scope.arm.as_ref().map(|arm| arm.block_id);
+            core.place((scope.parent, block), &guards);
         }
         for (id, fact) in self.facts[..end].iter().enumerate().skip(judged) {
             // Places hold the suppositions. A part has its whole row, and
@@ -168,18 +170,26 @@ impl<'a> Proof<'a> {
         path
     }
 
-    /// What meets a goal. `close` needs no citation: a goal that is not
-    /// already stated or shown is denied and forced over the rows.
+    /// What meets a goal. `close` needs no citation: a goal is denied and
+    /// forced over the rows.
     pub(crate) fn goal_support(
+        &self,
+        core: &mut Core<'a>,
+        goal: (usize, &Formula<'a>),
+        end: usize,
+        work: &mut usize,
+    ) -> Result<Option<Vec<Witness>>> {
+        let met = self.met(core, goal, end, work)?;
+        Ok(met.map(|(rows, _)| rows))
+    }
+
+    pub(super) fn met(
         &self,
         core: &mut Core<'a>,
         (scope, formula): (usize, &Formula<'a>),
         end: usize,
         work: &mut usize,
-    ) -> Result<Option<Vec<Witness>>> {
-        if let Some(found) = self.visible_support(scope, formula, end, work)? {
-            return Ok(Some(found));
-        }
+    ) -> Result<Option<(Vec<Witness>, Approval)>> {
         let line = Line {
             claim: formula,
             reason: Reason::Local(formula),
@@ -191,7 +201,57 @@ impl<'a> Proof<'a> {
         let found = core.holds(scope, line, false, &mut own);
         *work -= before - own;
         let found = found.map_err(|_| self.exhausted())?;
-        Ok(found.map(|(_, rows)| self.witnesses_before(scope, &rows, end)))
+        Ok(found.map(|held| {
+            let rows: Vec<_> = held
+                .rows
+                .iter()
+                .map(|&row| self.precise(row, formula))
+                .collect();
+            (self.witnesses_before(scope, &rows, end), held.approval)
+        }))
+    }
+
+    /// Let the judge confirm a row that the text does not state itself.
+    pub(super) fn confirm(
+        &mut self,
+        premises: &[usize],
+        claim: &Formula<'a>,
+        span: &Span,
+    ) -> Result<Option<Approval>> {
+        let mut work = LINE;
+        let premises: Vec<_> = premises.iter().map(|&id| &self.facts[id].formula).collect();
+        let approval = Core::confirm(&premises, claim, &mut work).unwrap_or(None);
+        self.charge(LINE - work, span)?;
+        Ok(approval)
+    }
+
+    // Name the part of a row that is the goal or one side of it.
+    fn precise(&self, row: RowId, goal: &Formula<'a>) -> RowId {
+        let goal = Key::of(goal);
+        let sides = match &goal {
+            Key::Or(sides) => sides.as_slice(),
+            _ => &[],
+        };
+        if !matches!(self.facts[row].formula, Formula::And(_)) {
+            return row;
+        }
+        let part = |wanted: &dyn Fn(&Key<'a>) -> bool| {
+            let mut parts = self.facts.iter().enumerate().skip(row + 1);
+            parts.find(|(_, fact)| {
+                matches!(fact.origin, Origin::Part { source, .. } if source == row)
+                    && wanted(&fact.key)
+            })
+        };
+        let part = part(&|key| *key == goal).or_else(|| part(&|key| sides.contains(key)));
+        part.map_or(row, |found| found.0)
+    }
+
+    fn exhausted(&self) -> crate::Diagnostic {
+        crate::Diagnostic {
+            span: self.span.clone(),
+            status: "unsupported",
+            message: "Steps demand work limit exceeded".into(),
+        }
     }
 
     /// Every goal that `close` met, with the rows that meet it.

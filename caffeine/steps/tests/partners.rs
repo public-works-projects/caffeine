@@ -101,7 +101,8 @@ fn a_child_proof_can_be_applied_but_cannot_supply_its_own_premise() {
     let doc = check(&src);
     assert_eq!(doc["checked"], true, "{doc}");
     let row = &doc["scope"]["tree"]["facts"][5];
-    assert_eq!(row["reading"], "discharge");
+    assert_eq!(row["reading"], "wide");
+    assert_eq!(row["cited"], json!([4]));
     assert_eq!(row["partners"], json!([[3, 1]]));
     assert_eq!(row["support"], json!([]));
     assert_eq!(check(&src.replace("R() by P()", ""))["checked"], true);
@@ -175,7 +176,7 @@ fn signed_clause_partner_views_still_need_every_slot() {
 }
 
 #[test]
-fn an_earlier_parent_result_does_not_hide_a_real_child_proof() {
+fn a_child_proof_serves_only_while_the_parent_lacks_the_result() {
     let src = format!(
         "{DECL}
         postulate spec start {{ P() implies R() }}
@@ -192,11 +193,11 @@ fn an_earlier_parent_result_does_not_hide_a_real_child_proof() {
             close }}"
     );
     let doc = check(&src);
-    assert_eq!(doc["checked"], true, "{doc}");
-    let facts = &doc["scope"]["tree"]["facts"];
-    assert_eq!(facts[5]["scope"], 0);
-    assert_eq!(facts[6]["partners"], json!([[5, 3]]));
-    assert_eq!(facts[6]["premise_rebinding"], json!([0, 3]));
+    assert_eq!(doc["status"], "open", "{doc}");
+    assert_eq!(
+        doc["error"]["message"],
+        "Q is already in scope. P plays no part in reaching it."
+    );
 
     let late = src
         .replace("P() by p()", "")

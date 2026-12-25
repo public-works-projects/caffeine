@@ -1,11 +1,10 @@
-//! R-STEPS-28. Check every destination against one frozen prefix.
-//! Only the placement layer interprets evidence IDs as actual binders.
-mod blocks;
+//! R-STEPS-28. Put one written line to the judge and record its answer. The
+//! judge alone accepts it. This layer names the evidence with its actual
+//! binders and explains a refusal.
 mod cover;
 use super::judge::LINE;
-use super::special::Site;
 use super::*;
-use crate::core::{Answer, Core, Reason, Verdict};
+use crate::core::{Answer, Core, Cover, Reason, Verdict};
 use crate::key::Key;
 
 const LIMIT: &str =
@@ -23,26 +22,6 @@ struct LineCheck<'p, 'a> {
     reason: &'p Formula<'a>,
     citation: Citation<'a>,
     span: &'p Span,
-    work: usize,
-    leaves: Vec<usize>,
-    answers: Vec<Answer>,
-    openings: bool,
-    // Look for the reason in every proof by discharge.
-    thorough: bool,
-    exhaustive: bool,
-    issue: Option<String>,
-    failure: Option<String>,
-    idle: Option<String>,
-}
-
-// R-STEPS-30. A split true by form needs no proof by discharge.
-// Never cite its own arm as the major premise via the identity A → A.
-// An actual earlier split row remains eligible for direct citation.
-fn split_by_form(reason: &Formula, work: &mut usize, span: &Span) -> Result<bool> {
-    if !matches!(reason, Formula::Or(_)) {
-        return Ok(false);
-    }
-    Core::follows(&[], reason, work).or_else(|_| fail("unsupported", span.clone(), LIMIT))
 }
 
 impl<'a> Proof<'a> {
@@ -53,53 +32,25 @@ impl<'a> Proof<'a> {
         citation: Citation<'a>,
         span: &Span,
     ) -> Result<()> {
-        let local = matches!(citation, Citation::Local);
-        let mut work = LINE;
-        let openings = local && self.scopes.len() > 1;
-        // Copying a known formula never needs case elimination.
-        // Keep exact witnesses ahead of potentially large distribution.
-        let exhaustive =
-            openings && !target.same_key(&reason) && split_by_form(&reason, &mut work, span)?;
-        let ids = if openings && !exhaustive {
-            self.cited(&reason, span)?
-        } else {
-            vec![None; self.scopes.len()]
-        };
-        let leaves = self.leaves();
         let source = match citation {
             Citation::Rule(_) => Reason::Rule(&reason),
             Citation::Local => Reason::Local(&reason),
         };
+        let leaves = self.leaves();
+        let mut work = LINE;
         let Ok(answers) = self.judge(&leaves, &target, source, &mut work) else {
             return fail("unsupported", span.clone(), LIMIT);
         };
-        let mut line = LineCheck {
+        self.charge(LINE - work, span)?;
+        let line = LineCheck {
             target: &target,
             reason: &reason,
             citation,
             span,
-            work,
-            leaves,
-            answers,
-            openings,
-            thorough: false,
-            exhaustive,
-            issue: None,
-            failure: None,
-            idle: None,
         };
-        let mut plans = self.placements(&mut line, &ids)?;
-        if plans.is_empty() && local && matches!(reason, Formula::Or(_)) {
-            line.thorough = true;
-            plans = self.placements(&mut line, &ids)?;
-        }
-        self.charge(LINE - line.work, span)?;
+        let plans = self.placements(&line, &leaves, &answers)?;
         if plans.is_empty() {
-            let message = line
-                .idle
-                .or(line.failure)
-                .or(line.issue)
-                .unwrap_or_else(|| format!("Still need {reason} before using it"));
+            let message = line.refusal(self, &leaves, &answers)?;
             return fail("open", span.clone(), message);
         }
         let rule = matches!(line.citation, Citation::Rule(_)).then(|| reason.clone());
@@ -109,12 +60,13 @@ impl<'a> Proof<'a> {
     // The outermost scope on each path that takes the line.
     fn placements(
         &mut self,
-        line: &mut LineCheck<'_, 'a>,
-        ids: &[Option<Vec<Witness>>],
+        line: &LineCheck<'_, 'a>,
+        leaves: &[usize],
+        answers: &[Answer],
     ) -> Result<Vec<Placed<'a>>> {
         let mut covered = vec![false; self.scopes.len()];
         let mut plans = vec![];
-        for (scope, evidence) in ids.iter().enumerate() {
+        for scope in 0..self.scopes.len() {
             if self.scopes[scope].frame != self.active {
                 continue;
             }
@@ -122,21 +74,17 @@ impl<'a> Proof<'a> {
                 covered[scope] = true;
                 continue;
             }
-            if let Some((origin, notices)) = line.at(self, scope, evidence.as_deref())? {
+            let mut taken = leaves.iter().zip(answers);
+            let taken = taken.find(|(leaf, answer)| {
+                self.ancestor(scope, **leaf)
+                    && matches!(answer.verdict, Verdict::Proven { place, .. } if place == scope)
+            });
+            if let Some((_, answer)) = taken {
                 covered[scope] = true;
-                plans.push((scope, origin, notices));
+                plans.push(line.placed(self, scope, answer)?);
             }
         }
         Ok(plans)
-    }
-
-    // Whether a flat supposition directly under this scope has this key.
-    fn supposed(&self, scope: usize, key: &Key) -> bool {
-        self.scopes.iter().any(|s| {
-            s.parent == Some(scope)
-                && s.arm.is_none()
-                && s.assumption.is_some_and(|a| self.facts[a].key == *key)
-        })
     }
 
     // Commit only after every incomparable placement has been checked.
@@ -207,141 +155,105 @@ impl<'a> Proof<'a> {
     }
 }
 
-type Placement<'a> = Option<(Origin<'a>, Vec<Notice>)>;
-
 impl<'a> LineCheck<'_, 'a> {
-    fn at(
-        &mut self,
-        proof: &mut Proof<'a>,
-        scope: usize,
-        evidence: Option<&[Witness]>,
-    ) -> Result<Placement<'a>> {
+    fn placed(&self, proof: &mut Proof<'a>, scope: usize, answer: &Answer) -> Result<Placed<'a>> {
         proof.charge(1 + self.target.to_string().len(), self.span)?;
         let mut notices = proof.prior_notice(scope, &Key::of(self.target), self.span)?;
-        // Retained proof constructors need a whole source. A forced clash
-        // may have used just one clause and cannot license a discharge.
-        let direct = match self.citation {
-            Citation::Local if evidence.is_none() => {
-                proof.row_for(scope, &Key::of(self.reason), self.span)?
-            }
-            _ => None,
+        if notices.is_empty() && !answer.prior.is_empty() {
+            let prior = proof.witnesses(scope, &answer.prior);
+            notices.push(Notice::Already(ids(&prior)));
+        }
+        let Verdict::Proven {
+            cited,
+            partners,
+            approval,
+            ..
+        } = &answer.verdict
+        else {
+            unreachable!("only a proven line is placed");
         };
-        let direct = direct.map(|id| rows(&[id]));
-        let mut evidence = evidence.map(<[Witness]>::to_vec).or(direct);
-        if evidence.is_none()
-            && self.openings
-            && !self.exhaustive
-            && (self.thorough || self.opened(proof, scope))
-        {
-            evidence = proof.cited_by_discharge(scope, self.reason, self.span)?;
+        let cited = proof.witnesses(scope, cited);
+        if let Some(cover) = &answer.cover {
+            let partners = proof.arms(scope, cover);
+            notices.extend(self.idle_split(proof, cover, &partners, !notices.is_empty())?);
+            return Ok((
+                scope,
+                self.origin("cover", (cited, partners), *approval),
+                notices,
+            ));
         }
-        let evidence = evidence.as_deref();
-        if let Some(origin) = self.block_exit(proof, scope, evidence, &mut notices)? {
-            return Ok(Some((origin, notices)));
-        }
-        let mut site = Site {
-            proof,
+        let partners = proof.witnesses(scope, partners).into_iter();
+        let partners = partners.map(|w| vec![w]).collect();
+        Ok((
             scope,
-            target: self.target,
-            reason: self.reason,
-            span: self.span,
-            cited: evidence.unwrap_or_default(),
-            unused: vec![],
-            issue: &mut self.issue,
-        };
-        if !matches!(self.citation, Citation::Rule(_))
-            && let Some(origin) = site.constructor(&mut notices, self.exhaustive)?
-        {
-            return Ok(Some((origin, notices)));
-        }
-        // Name the proof of each case if the author wrote them all.
-        let split = self.answers.iter().any(|answer| answer.split);
-        if split && let Some(origin) = self.cases(proof, scope, evidence)? {
-            return Ok(Some((origin, notices)));
-        }
-        // A real discharge above has priority over an indirect proof.
-        let origin = match self.forced(proof, scope, &mut notices)? {
-            Some(origin) => Some(origin),
-            None => self.cases(proof, scope, evidence)?,
-        };
-        Ok(origin.map(|origin| (origin, notices)))
+            self.origin("wide", (cited, partners), *approval),
+            notices,
+        ))
     }
 
-    // Whether the reason, or every side of it, was supposed directly under
-    // this scope. Only then can its own proof be put to use.
-    fn opened(&self, proof: &Proof<'a>, scope: usize) -> bool {
-        proof.supposed(scope, &Key::of(self.reason))
-            || matches!(self.reason, Formula::Or(parts)
-                if parts.iter().all(|part| proof.supposed(scope, &Key::of(part))))
-    }
-
-    // The judge has answered for every open path. This scope takes the
-    // line if it is the outermost place of one of them.
-    fn forced(
-        &mut self,
+    // Why no open path took the line.
+    fn refusal(
+        &self,
         proof: &mut Proof<'a>,
-        scope: usize,
-        notices: &mut Vec<Notice>,
-    ) -> Result<Option<Origin<'a>>> {
-        for at in 0..self.leaves.len() {
-            if !proof.ancestor(scope, self.leaves[at]) {
-                continue;
+        leaves: &[usize],
+        answers: &[Answer],
+    ) -> Result<String> {
+        let mut failure = None;
+        for (&leaf, answer) in leaves.iter().zip(answers) {
+            if let Verdict::Idle { place } = answer.verdict {
+                return self.idle(proof, place);
             }
-            match &self.answers[at].verdict {
-                Verdict::Proven {
-                    place,
-                    cited,
-                    partners,
-                } if *place == scope => {
-                    if notices.is_empty() && !self.answers[at].prior.is_empty() {
-                        let prior = proof.witnesses(scope, &self.answers[at].prior);
-                        notices.push(Notice::Already(ids(&prior)));
-                    }
-                    let cited = proof.witnesses(scope, cited);
-                    let partners = proof.witnesses(scope, partners);
-                    return Ok(Some(self.origin(cited, partners)));
-                }
-                Verdict::Idle { place } if *place == scope => self.report_idle(proof, scope)?,
-                Verdict::Stalled if self.leaves[at] == scope => {
-                    let visible = proof.visible_ids(scope, self.span)?;
-                    self.failure = Some(self.diagnose(proof, &visible));
-                }
-                _ => {}
+            let split = matches!(
+                (&self.citation, self.reason),
+                (Citation::Local, Formula::Or(_))
+            );
+            if let Some(cover) = &answer.cover {
+                failure = Some(self.missing_case(proof, leaf, cover));
+            } else if answer.verdict == Verdict::Stalled {
+                let visible = proof.visible_ids(leaf, self.span)?;
+                failure = Some(self.diagnose(proof, &visible));
+            } else if split && failure.is_none() {
+                failure = Some(format!(
+                    "Could not establish that {} covers every case here. \
+                     Prove the disjunction first or split the proof explicitly.",
+                    self.label()
+                ));
             }
         }
-        Ok(None)
+        Ok(failure.unwrap_or_else(|| format!("Still need {} before using it", self.reason)))
     }
 
-    fn report_idle(&mut self, proof: &mut Proof<'a>, scope: usize) -> Result<()> {
+    fn idle(&self, proof: &mut Proof<'a>, scope: usize) -> Result<String> {
         let rows = proof.rows_with(scope, &Key::of(self.target), self.span)?;
-        let known = rows
-            .iter()
-            .map(|&id| &proof.facts[id])
-            .any(|f| !f.conditional() && f.formula == *self.target);
+        let mut rows = rows.iter().map(|&id| &proof.facts[id]);
+        let known = rows.any(|f| !f.conditional() && f.formula == *self.target);
         let (label, target) = (self.label(), self.target);
-        self.idle.get_or_insert_with(|| {
-            if known {
+        Ok(match known {
+            true => {
                 format!("{target} is already in scope. {label} plays no part in reaching it.")
-            } else {
-                format!("{label} plays no part in reaching {target}.")
             }
-        });
-        Ok(())
+            false => format!("{label} plays no part in reaching {target}."),
+        })
     }
 
-    fn origin(&self, cited: Vec<Witness>, partners: Vec<Witness>) -> Origin<'a> {
-        let partners = partners.into_iter().map(|w| vec![w]).collect();
+    fn origin(
+        &self,
+        reading: &'static str,
+        (cited, partners): (Vec<Witness>, Vec<Vec<Witness>>),
+        approval: Approval,
+    ) -> Origin<'a> {
         match &self.citation {
             Citation::Rule(reason) => Origin::Application {
                 reason: reason.clone(),
                 partners,
+                approval,
             },
             Citation::Local => Origin::Selected {
-                premise_rebinding: None,
-                reading: "wide",
+                reading,
                 citation: self.label(),
                 cited,
                 partners,
+                approval,
             },
         }
     }

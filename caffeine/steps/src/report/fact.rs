@@ -26,7 +26,9 @@ impl Program<'_> {
                     .collect(),
             ),
             Origin::Assume => ("assume", "assume".to_owned(), vec![]),
-            Origin::Opened { source, assumption } => {
+            Origin::Opened {
+                source, assumption, ..
+            } => {
                 let cited = &proof.facts[*source];
                 let premise = &proof.facts[*assumption];
                 let kind = if matches!(cited.formula, crate::syntax::Formula::Iff(..)) {
@@ -40,8 +42,10 @@ impl Program<'_> {
                     vec![input(kind, &cited.span), input("assumption", &premise.span)],
                 )
             }
-            Origin::Refl => ("reflexivity", "refl".to_owned(), vec![]),
-            Origin::Application { reason, partners } => {
+            Origin::Refl(_) => ("reflexivity", "refl".to_owned(), vec![]),
+            Origin::Application {
+                reason, partners, ..
+            } => {
                 let rule = &self.book.specs[reason.name];
                 let mut inputs = vec![];
                 let mut witnesses = vec![];
@@ -100,13 +104,9 @@ pub(super) fn evidence(row: &mut Value, fact: &Fact, public: &Occurrences, proof
     match &fact.origin {
         Selected {
             cited: uses,
-            premise_rebinding,
             partners: groups,
             ..
         } => {
-            if let Some(binding) = premise_rebinding {
-                row["premise_rebinding"] = json!(binding.map(|id| public.id(id)));
-            }
             cited = ids(uses);
             partners.extend(groups.iter().map(|g| ids(g)));
         }
@@ -115,7 +115,7 @@ pub(super) fn evidence(row: &mut Value, fact: &Fact, public: &Occurrences, proof
         } => {
             partners.extend(groups.iter().map(|g| ids(g)));
         }
-        Refl | Assume => (),
+        Refl(_) | Assume => (),
         Part { .. } | Opened { .. } | Conditional { .. } => return,
     }
     row["notices"] = Value::Array(notices(fact, public));

@@ -52,9 +52,9 @@ fn missing_second_opening_can_discharge_one_real_input_only() {
     assert_eq!(tree["scopes"].as_array().unwrap().len(), 4);
     let g = &tree["goals"][0];
     assert_eq!(g["formula"], "P(a) implies R(a)");
-    assert_eq!(g["witnesses"], json!([4, 0]));
+    assert_eq!(g["witnesses"], json!([3, 4, 0, 3]));
     assert_eq!(g["bindings"], json!([[3, 2]]));
-    assert_eq!(g["discharged"], json!([0]));
+    assert_eq!(g["discharged"], json!([0, 3]));
     assert_eq!(g["support"], json!([2]));
     assert_eq!(
         src.replace("(Q(a) implies (P(a) implies R(a)))", "(Q(a) implies R(a))"),
@@ -181,10 +181,10 @@ fn reverse_application_checks_dependency_after_binding_to_the_child() {
     let doc = check(src);
     assert_eq!(doc["checked"], true, "{doc}");
     let row = &doc["scope"]["tree"]["facts"][6];
-    assert_eq!(row["reading"], "discharge");
+    assert_eq!(row["reading"], "wide");
     assert_eq!(row["support"], json!([1]));
-    assert_eq!(row["discharged"], json!([3]));
-    assert_eq!(row["bindings"], json!([[0, 3], [2, 1]]));
+    assert_eq!(row["discharged"], json!([0, 2]));
+    assert_eq!(row["bindings"], json!([[2, 1]]));
     let inherited = src
         .replace(
             "spec t {",
@@ -195,7 +195,7 @@ fn reverse_application_checks_dependency_after_binding_to_the_child() {
     assert_eq!(doc["checked"], true, "{doc}");
     assert_eq!(
         doc["scope"]["tree"]["facts"][7]["partners"],
-        json!([[4, 3]])
+        json!([[1], [2], [4, 0, 2]])
     );
 }
 
