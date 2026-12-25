@@ -244,14 +244,25 @@ impl<'a> Forms<'a> {
             Node::True | Node::Atom(..) | Node::Equal(..) => f,
             Node::Not(f) => self.not(self.tidy(f)),
             Node::And(fs) => self.all(&without(each(&fs), TRUE)),
-            Node::Or(fs) => self.any(&without(each(&fs), FALSE)),
+            Node::Or(fs) => {
+                // `A` goes from `A or (not B implies A)`.
+                let mut kept = without(each(&fs), FALSE);
+                let mut i = 0;
+                while i < kept.len() {
+                    let more = |g: F| g != kept[i] && self.same(self.any(&[kept[i], g]), g);
+                    match kept.iter().any(|&g| more(g)) {
+                        true => drop(kept.remove(i)),
+                        false => i += 1,
+                    }
+                }
+                self.any(&kept)
+            }
             Node::Implies(a, b) => {
                 let (head, tail) = (self.tidy(a), self.tidy(b));
-                let within = |fs: Rc<[F]>| fs.iter().any(|&f| self.key(f) == -self.key(head));
                 match self.node(tail) {
-                    _ if head == TRUE => tail,
+                    // `B implies not (B and C)` says its tail.
+                    _ if self.key(f) == self.key(tail) => tail,
                     Node::Not(TRUE) if b != FALSE => self.denied(head),
-                    Node::Or(sides) if within(sides.clone()) => tail,
                     _ => self.implies(head, tail),
                 }
             }

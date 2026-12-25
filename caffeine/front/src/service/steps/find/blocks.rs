@@ -48,7 +48,11 @@ impl Writer<'_, '_, '_> {
     pub fn join(&mut self, state: &State, join: &Rc<Join>, page: &mut Page) {
         let forms = self.search.forms;
         let shared = self.used.joined(join).to_vec();
-        let goals: Vec<_> = shared.iter().map(|&key| state.facts[key].form).collect();
+        let mut goals: Vec<_> = shared.iter().map(|&key| state.facts[key].form).collect();
+        if let Some(whole) = self.search.goal {
+            let parts = forms.parts(whole);
+            goals.sort_by_key(|f| parts.iter().position(|g| g == f).unwrap_or(parts.len()));
+        }
         let goal = forms.all(&goals);
         self.facts(state, &join.split.known, page);
         let needs = |arm: &State| match arm.clash {
@@ -257,12 +261,16 @@ impl Writer<'_, '_, '_> {
         }
         // Rows on the page that give the goal in each case need no block.
         let idle = |arm: &Heading| arm.page.silent && arm.page.rows.len() <= 1;
-        let lifts = self.search.style.lifts() && !arms.iter().all(idle);
+        // A case that is the goal itself has nothing to say. Without it the
+        // others are an `if` each, and the "or" closes them.
+        let empty = |arm: &Heading| arm.page.rows.is_empty() && !arm.impossible;
+        let lifts = self.search.style.lifts() && !arms.iter().any(empty);
+        let lifts = lifts && !arms.iter().all(idle);
         if lifts && !nothing_alive(&arms) {
             let arms = self.cases(arms, split, goal);
             return page.rows.push(block(split.shape, arms, Some(goal)));
         }
-        let silent = |arm: &Heading| arm.page.silent && arm.page.rows.is_empty();
+        let silent = |arm: &Heading| arm.page.rows.is_empty();
         let (any_silent, all_silent) = (arms.iter().any(silent), arms.iter().all(silent));
         if all_silent || arms.iter().all(idle) {
             return self.close(goal, vec![split.or], page);

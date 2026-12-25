@@ -105,6 +105,9 @@ impl Facts {
     pub fn iter(&self) -> impl Iterator<Item = &(Key, Rc<Fact>)> {
         self.rows.iter()
     }
+    pub fn count(&self) -> usize {
+        self.rows.len()
+    }
     pub fn list(&self) -> Vec<(Key, Rc<Fact>)> {
         self.rows.clone()
     }

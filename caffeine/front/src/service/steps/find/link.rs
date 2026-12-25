@@ -33,6 +33,8 @@ pub(super) struct Linker<'l, 'a> {
     pub forms: &'l Forms<'a>,
 }
 
+/// Rows after which no more pairs of terms are formed.
+const PAIRED: usize = 60;
 /// Bounds the text of all reasons, since a long argument can be missing
 /// from the formula it was used for.
 const TEXT_BYTES: usize = 4 * 1024 * 1024;
@@ -43,6 +45,9 @@ impl<'a> Linker<'_, 'a> {
         let mut seen = BTreeSet::new();
         let mut fuel = 65536;
         let mut bytes = TEXT_BYTES;
+        // Of a rule that says that a function is one-to-one Z3 makes one of
+        // its own without a name. It is asked for the terms, not for pairs.
+        let mut unnamed: Vec<(usize, Term<'a>)> = vec![];
         for (offer, rule) in self.scope.rules.iter().enumerate() {
             if rule.params.is_empty() {
                 links.rows.push(Rc::new(Instance {
@@ -55,6 +60,13 @@ impl<'a> Linker<'_, 'a> {
         }
         for (i, event) in events.iter().enumerate() {
             if !event.starts_with("requested ") {
+                continue;
+            }
+            if let Some((id, args)) = self.names.called(self.scope, event)
+                && id == "anonymous"
+                && let [term] = &args[..]
+            {
+                unnamed.push((i, term.clone()));
                 continue;
             }
             let step = trace.start("steps_instance", json!({"event":i}));
@@ -80,11 +92,68 @@ impl<'a> Linker<'_, 'a> {
                 break;
             }
         }
+        links.skipped |= !unnamed.is_empty() && !self.pairs(&unnamed, &mut fuel, &mut links.rows);
         links
+    }
+
+    /// The rules `f(x) = f(y) implies x = y` for each two of these terms.
+    fn pairs(
+        &self,
+        terms: &[(usize, Term<'a>)],
+        fuel: &mut usize,
+        rows: &mut Vec<Rc<Instance>>,
+    ) -> bool {
+        let rules = self.scope.rules.iter().enumerate();
+        let rules: Vec<_> = rules.filter(|(_, rule)| self.one_to_one(rule)).collect();
+        for &(offer, _) in &rules {
+            for (i, (_, s)) in terms.iter().enumerate() {
+                for (event, t) in &terms[i + 1..] {
+                    if s == t || rows.len() >= PAIRED {
+                        continue;
+                    }
+                    let args = vec![s.clone(), t.clone()];
+                    rows.extend(self.filled(offer, args, *event, fuel).map(Rc::new));
+                }
+            }
+        }
+        !rules.is_empty()
+    }
+
+    fn one_to_one(&self, rule: &Spec<'a>) -> bool {
+        let forms = self.forms;
+        let [x, y] = &rule.params[..] else {
+            return false;
+        };
+        let (x, y) = (forms.make(x.name, None), forms.make(y.name, None));
+        let form = forms.read(&rule.statement);
+        forms.atoms(form).iter().any(|&atom| {
+            let Some((s, t)) = forms.sides(atom) else {
+                return false;
+            };
+            let plain = |s| forms.args(s).len() == 1;
+            let own = [forms.args(s), forms.args(t)].concat();
+            let both = own == [x, y] || own == [y, x];
+            let says = forms.implies(atom, forms.equal(x, y));
+            plain(s)
+                && plain(t)
+                && both
+                && forms.call(s).0 == forms.call(t).0
+                && forms.same(form, says)
+        })
     }
 
     fn instance(&self, event: &str, index: usize, fuel: &mut usize) -> Option<Instance> {
         let (offer, args) = self.names.request(self.scope, event)?;
+        self.filled(offer, args, index, fuel)
+    }
+
+    fn filled(
+        &self,
+        offer: usize,
+        args: Vec<Term<'a>>,
+        index: usize,
+        fuel: &mut usize,
+    ) -> Option<Instance> {
         let rule = &self.scope.rules[offer];
         let args = self.arguments(rule, args)?;
         let form = self.scope.instance(rule, &args, fuel)?;

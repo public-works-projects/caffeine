@@ -176,10 +176,13 @@ impl<'g, 'q, 'a> Gaps<'g, 'q, 'a> {
         if let Some(found) = self.one_line(&rows, site)? {
             return Ok(found);
         }
+        if first.fails {
+            return Err(Halt::Open(self.fails(site)));
+        }
         if let Some(found) = self.search(&rows, site)? {
             return Ok(found);
         }
-        if here.is_some() && !first.fails {
+        if here.is_some() {
             for row in self.ask_whole()?.rows {
                 if !rows.iter().any(|old| old.reason == row.reason) {
                     rows.push(row);
@@ -248,6 +251,21 @@ impl<'g, 'q, 'a> Gaps<'g, 'q, 'a> {
         }
         step.finish("open", serde_json::Value::Null);
         Ok(None)
+    }
+
+    /// Z3 knows a way for the rules and the page to hold and the goal not.
+    fn fails(&self, site: &Site) -> String {
+        let goal = self.asker.forms.show(site.goal.expect("a goal"));
+        let scope = self.asker.scope;
+        let mut text = match scope.not_offered.is_empty() && scope.rules.is_empty() {
+            true => format!("{goal} does not follow. No rule is offered."),
+            false => format!("{goal} does not follow from the rules offered here."),
+        };
+        if !scope.not_offered.is_empty() {
+            let names = scope.not_offered.join(", ");
+            text += &format!(" Not offered: {names}.");
+        }
+        text
     }
 
     fn why(&self, rows: &[Rc<Instance>], site: &Site) -> String {

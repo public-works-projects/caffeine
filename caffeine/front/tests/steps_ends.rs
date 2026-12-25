@@ -70,8 +70,12 @@ fn a_block_may_rest_on_what_an_earlier_block_gave() {
         "H implies C",
         "K implies G",
     ];
-    // Each of the two could be had again from the third block.
-    assert!(reply(&source(&rules, "C and G", ""))["proposal"].is_string());
+    assert_eq!(
+        proof(&rules, "C and G", ""),
+        "A or B by r0 D or E by r3 \
+         cases { A { C by r1 } B { C by r2 } } \
+         cases { D { G by r4 } E { G by r5 } }"
+    );
 }
 
 #[test]
@@ -96,4 +100,129 @@ fn each_open_proof_is_judged_by_itself() {
         assert!(text.contains("allow r0\n    A by r0\n    close"), "{text}");
         assert!(text.ends_with(second), "{text}");
     }
+}
+
+#[test]
+fn one_or_leads_to_the_next() {
+    let rules = [
+        "A or B",
+        "A implies (C or D)",
+        "B implies (C or D)",
+        "C implies G",
+        "D implies G",
+    ];
+    assert_eq!(
+        proof(&rules, "G", ""),
+        "A or B by r0 cases { A { C or D by r1 } B { C or D by r2 } } \
+         cases { C { G by r3 } D { G by r4 } }"
+    );
+}
+
+#[test]
+fn a_block_says_for_itself_what_it_is_the_reason_of() {
+    let text = proof(&["D iff not A", "D implies A"], "A", "");
+    assert!(
+        text.contains("A by r1") && text.contains("false by"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_part_with_cases_does_not_stand_under_the_part_before() {
+    let rules = ["(C or D) implies A", "(C and A) implies D"];
+    let text = proof(
+        &rules,
+        "(not A implies not D) and (not D implies not C)",
+        "",
+    );
+    assert!(
+        text.contains("if not A { not D by not A } assume not D"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_rule_is_read_without_what_is_true_by_form() {
+    let rules = ["(not B and D) iff (C or not C)"];
+    let text = proof(&rules, "not (B iff D)", "");
+    assert!(text.contains("not B and D by r0"), "{text}");
+}
+
+#[test]
+fn sixteen_rules_over_four_letters_are_all_used() {
+    let mut rules = vec![];
+    for i in 0..16 {
+        let side = |bit: usize, letter: &str| match i >> bit & 1 {
+            1 => format!("not {letter}"),
+            _ => letter.to_owned(),
+        };
+        let sides = [side(3, "A"), side(2, "B"), side(1, "C"), side(0, "D")];
+        rules.push(format!("({}) implies G", sides.join(" and ")));
+    }
+    let rules: Vec<_> = rules.iter().map(String::as_str).collect();
+    let text = proof(&rules, "G", "");
+    assert!(
+        (0..16).all(|i| text.contains(&format!("G by r{i} "))),
+        "{text}"
+    );
+}
+
+#[test]
+fn an_empty_case_of_the_author_is_filled_and_used() {
+    let rules = ["not (B and C)", "not (C and not B)"];
+    proof(&rules, "not C", "    if B {\n    }\n");
+}
+
+const TERMS: &str = "sort T\nfunction f(T) -> T\npredicate P(T)\n";
+
+fn asked(rule: &str, goal: &str, events: &[&str]) -> String {
+    let source =
+        format!("{TERMS}postulate spec {rule}\nspec goal{goal}\nproof goal {{\nclose\n}}\n")
+            .replace("proof goal {", "proof goal {\nallow r");
+    let raw = suggest_steps_source(&source, |_| {
+        Ok(Observation {
+            output: "unsat\n".into(),
+            events: events.iter().map(ToString::to_string).collect(),
+            ..Default::default()
+        })
+    });
+    let reply: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(reply["explained"], true, "{reply}");
+    reply["proposal"].as_str().unwrap().to_owned()
+}
+
+#[test]
+fn a_one_to_one_function_is_used_twice() {
+    // Z3 makes an inverse of its own and asks for single terms.
+    let text = asked(
+        "r(x: T, y: T) { f(x) = f(y) implies x = y }",
+        "(a: T, b: T) { f(f(a)) = f(f(b)) implies a = b }",
+        &[
+            "requested (anonymous v0)",
+            "requested (anonymous (s1 v0))",
+            "requested (anonymous v1)",
+            "requested (anonymous (s1 v1))",
+        ],
+    );
+    assert!(
+        text.contains("by r(f(a), f(b))") && text.contains("by r(a, b)"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_deep_term_that_z3_names_is_read() {
+    let text = asked(
+        "r(x: T) { P(x) implies P(f(x)) }",
+        "(a: T) { P(f(a)) implies P(f(f(a))) }",
+        &["requested (r0 (let ((a!1 (s1 v0))) a!1))"],
+    );
+    assert!(text.contains("by r(f(a))"), "{text}");
+}
+
+#[test]
+fn a_goal_that_can_fail_is_called_so() {
+    let reply = answered(&source(&["A implies B"], "B", ""), "sat\n");
+    let told = reply["error"].as_str().unwrap();
+    assert_eq!(told, "B does not follow from the rules offered here.");
 }

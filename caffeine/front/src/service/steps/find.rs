@@ -34,7 +34,7 @@ use link::Instance;
 use page::{Cite, Kind, Line, Row};
 use plan::{Leaf, Plan};
 use state::{How, State};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::rc::Rc;
 use style::{DEPTH, Rules, Style};
@@ -44,7 +44,7 @@ use write::{Page, Writer};
 struct Stop;
 
 /// Bounds all searches of one request together.
-const WORK: usize = 2_000_000;
+const WORK: usize = 1_000_000;
 
 /// A formula on the page already, or given by a finished arm.
 #[derive(Clone)]
@@ -89,6 +89,9 @@ struct Search<'s, 'a> {
     /// What the place is for. A rule that says just this is stated so.
     goal: Option<F>,
     banned: Cell<Key>,
+    /// Places where no split helps: what is supposed there, how many facts
+    /// there are and how deep the look went.
+    hopeless: RefCell<BTreeSet<(Vec<Key>, usize, usize)>>,
     work: &'s Cell<usize>,
 }
 
@@ -108,6 +111,7 @@ impl<'s, 'a> Search<'s, 'a> {
             terms: BTreeSet::new(),
             goal: site.goal,
             banned: Cell::new(0),
+            hopeless: RefCell::default(),
             work,
         };
         let had = site.had.iter().map(|had| had.form);
@@ -150,7 +154,11 @@ impl<'s, 'a> Search<'s, 'a> {
         }
         for had in &site.had {
             let (whole, arm) = (had.whole, had.arm);
-            self.place(&mut root, self.forms.tidy(had.form), How::Had { whole, arm });
+            self.place(
+                &mut root,
+                self.forms.tidy(had.form),
+                How::Had { whole, arm },
+            );
         }
         for row in rows {
             let form = self.forms.tidy(row.form);

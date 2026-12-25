@@ -154,5 +154,5 @@ pub(super) mod price {
 }
 
 /// How deep blocks may nest, and how many equations one line may use.
-pub(super) const DEPTH: usize = 3;
+pub(super) const DEPTH: usize = 4;
 pub(super) const SWAPS: usize = 3;
