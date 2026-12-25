@@ -1,10 +1,11 @@
 //! R-POINT-01 and R-STEPS-10/16. Preview only committed nodes at the
 //! requested byte boundary. The flat projection follows a common path;
 //! the tree keeps each placement and its original input occurrences.
+use super::occurrences::Occurrences;
 use super::{parameters, range};
 use crate::Span;
 use crate::program::Program;
-use crate::replay::{Origin, Proof, Written};
+use crate::replay::{Block, Fact, Note, Origin, Proof};
 use crate::syntax::{Formula, Spec};
 use serde_json::{Value, json};
 
@@ -121,24 +122,54 @@ pub(super) fn scope(
     result
 }
 
-// The blocks begun before the cursor, also one that has no case yet.
+// The blocks begun before the cursor, also one that has no branch yet.
 fn blocks(proof: &Proof, prefix: &Prefix, offset: usize) -> Vec<Value> {
-    let begun = proof.blocks.iter().filter(|block| block.id < offset);
-    let row = |block: &Written| {
-        let scopes = proof.scopes[..prefix.scopes].iter().enumerate();
-        let arms = scopes.filter_map(|(id, scope)| {
-            let arm = scope.arm.as_ref().filter(|arm| arm.block_id == block.id)?;
+    let begun = proof.blocks.iter().filter(|block| block.start < offset);
+    let row = |block: &Block| {
+        let arms = block.branches.iter().filter(|&&id| id < prefix.scopes);
+        let arms = arms.map(|&id| {
+            let arm = proof.scopes[id].arm.as_ref().expect("a branch");
             let span = range(&arm.heading_span);
-            Some(json!({"scope": id, "heading": arm.heading, "heading_span": span}))
+            json!({"scope": id, "heading": arm.heading, "heading_span": span})
         });
-        json!({
-            "block_id": block.id, "form": block.form,
-            "claim": block.claim.as_ref().map(|(claim, _)| claim.to_string()),
-            "finished": block.end.is_some_and(|end| end <= offset),
-            "arms": arms.collect::<Vec<_>>(),
-        })
+        let finished = block.end.is_some_and(|end| end <= offset);
+        let mut row = json!({
+            "block_id": block.start, "form": block.form, "finished": finished,
+            "arms": arms.collect::<Vec<_>>(), "lifted": [], "note": null,
+        });
+        if finished {
+            row["lifted"] = json!(prefix.public.list(&block.lifted));
+            row["note"] = block.note.as_ref().map_or(Value::Null, note);
+        }
+        row
     };
     begun.map(row).collect()
+}
+
+// The evidence of a lifted row, by branch.
+fn branches(proof: &Proof, public: &Occurrences, fact: &Fact, block: &Block) -> Value {
+    let Origin::Selected { partners, .. } = &fact.origin else {
+        unreachable!("a lifted row is selected");
+    };
+    let branches = block.branches.iter().zip(partners).map(|(&id, group)| {
+        let arm = proof.scopes[id].arm.as_ref().expect("a branch");
+        let rows = public.list(&crate::replay::ids(group));
+        json!({"scope": id, "heading": arm.heading, "rows": rows})
+    });
+    branches.collect()
+}
+
+fn note(note: &Note) -> Value {
+    let (code, severity, message) = match note {
+        Note::Missing(message) => ("not_covered", "info", message.as_str()),
+        Note::Unknown(message) => ("lift_limit", "info", message.as_str()),
+        Note::Idle => (
+            "vacuous_cover",
+            "warning",
+            "Every branch only repeats what was known before the block.",
+        ),
+    };
+    json!({"code": code, "severity": severity, "message": message})
 }
 
 fn scopes(proof: &Proof, prefix: &Prefix) -> Vec<Value> {
@@ -167,7 +198,8 @@ fn scopes(proof: &Proof, prefix: &Prefix) -> Vec<Value> {
             if let Some(arm) = &scope.arm {
                 return json!({
                     "id":id, "parent":scope.parent,"assumption":scope.assumption.map(|i| prefix.public.id(i)),"span":range(&scope.span),"folded":false,
-                    "kind":"arm","form":arm.form,"block_id":arm.block_id,"heading":arm.heading,
+                    "kind":"arm","form":proof.blocks[arm.block].form,
+                    "block_id":proof.blocks[arm.block].start,"heading":arm.heading,
                     "heading_span":range(&arm.heading_span),"body_span":range(&arm.body_span),
                     "assumptions":prefix.public.list(&arm.guards),
                     "supposition":proof.path(id).to_string(),"gray":gray[id]
@@ -275,6 +307,9 @@ impl Facts {
             row["bindings"] = json!(public.pairs(&fact.bindings));
             let sources = fact.shown_sources();
             public.evidence(proof, &mut row, &sources, &fact.discharged);
+            if let Some(block) = proof.blocks.iter().find(|block| block.lifted.contains(&id)) {
+                row["branches"] = branches(proof, public, fact, block);
+            }
             row["sources"] = json!(public.witnesses(proof, &sources));
             if proof.scopes[fact.scope].frame != 0 {
                 let frame = proof.scopes[fact.scope].frame;
@@ -308,64 +343,14 @@ impl Facts {
     }
 }
 
-/// Something still to be shown at the cursor.
-struct Wanted<'p, 'a> {
-    id: usize,
-    scope: usize,
-    formula: &'p Formula<'a>,
-    span: &'p Span,
-    case: bool,
-}
-
-// What each case open at the cursor must show, from inside outwards. A case
-// that ends in cases of its own wants the same formula as they do.
-fn cases<'p, 'a>(proof: &'p Proof<'a>, prefix: &Prefix) -> Vec<Wanted<'p, 'a>> {
-    let mut wanted: Vec<Wanted> = vec![];
-    let mut scope = prefix.arm;
-    while let Some(id) = scope {
-        scope = proof.scopes[id].parent;
-        let Some(arm) = &proof.scopes[id].arm else {
-            continue;
-        };
-        let block = proof.blocks.iter().find(|block| block.id == arm.block_id);
-        let Some((formula, span)) = block.and_then(|block| block.claim.as_ref()) else {
-            continue;
-        };
-        if wanted.iter().all(|other| other.formula != formula) {
-            wanted.push(Wanted {
-                id: proof.goals.len() + id,
-                scope: id,
-                formula,
-                span,
-                case: true,
-            });
-        }
-    }
-    wanted
-}
-
 fn goals(proof: &Proof, prefix: &Prefix, spec: &Spec) -> (Vec<Value>, Vec<Value>) {
-    let written = prefix.goals.iter().map(|&id| {
-        let goal = &proof.goals[id];
-        let span = match goal.scope {
-            0 => &spec.statement_span,
-            _ => &spec.conclusion_span,
-        };
-        Wanted {
-            id,
-            scope: goal.scope,
-            formula: &goal.formula,
-            span,
-            case: false,
-        }
-    });
-    let wanted: Vec<_> = written.chain(cases(proof, prefix)).collect();
     let mut work = 1_048_576;
     let mut flat = Vec::new();
     let mut tree = Vec::new();
     let mut core = None;
-    for goal in wanted {
-        let wanted = (goal.scope, goal.formula);
+    for &id in &prefix.goals {
+        let goal = &proof.goals[id];
+        let wanted = (goal.scope, &goal.formula);
         let core = core.get_or_insert_with(|| proof.core_at(prefix.facts));
         let usage = proof.goal_support(core, wanted, prefix.facts, &mut work);
         let mut limited = usage.is_err();
@@ -381,7 +366,7 @@ fn goals(proof: &Proof, prefix: &Prefix, spec: &Spec) -> (Vec<Value>, Vec<Value>
         let met = used.is_some();
         let witnesses = crate::replay::ids(&used.unwrap_or_default());
         let formula = goal.formula.to_string();
-        if goal.case || goal.scope == prefix.common {
+        if goal.scope == prefix.common {
             let rows = witnesses
                 .iter()
                 .map(|&i| {
@@ -389,15 +374,13 @@ fn goals(proof: &Proof, prefix: &Prefix, spec: &Spec) -> (Vec<Value>, Vec<Value>
                     json!({"formula": fact.formula.to_string(), "span": range(&fact.span)})
                 })
                 .collect::<Vec<_>>();
-            flat.push(
-                json!({"formula": formula, "case": goal.case, "met": met, "witnesses": rows}),
-            );
+            flat.push(json!({"formula": formula, "met": met, "witnesses": rows}));
         }
         let public = &prefix.public;
         let mut row = json!({
-            "id": goal.id, "scope": goal.scope, "case": goal.case, "formula": formula, "met": met, "witnesses": public.witnesses(proof,&witnesses),
+            "id": id, "scope": goal.scope, "formula": formula, "met": met, "witnesses": public.witnesses(proof,&witnesses),
             "bindings":public.pairs(&bindings.changed),"support":public.list(&bindings.support),
-            "limited":limited,"span":range(goal.span),
+            "limited":limited,"span":range(if goal.scope==0 {&spec.statement_span} else {&spec.conclusion_span}),
         });
         public.evidence(proof, &mut row, &witnesses, &bindings.discharged);
         tree.push(row);

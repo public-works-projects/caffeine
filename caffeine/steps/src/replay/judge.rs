@@ -22,7 +22,7 @@ impl<'a> Proof<'a> {
                 .iter()
                 .map(|&a| (&self.facts[a].formula, a))
                 .collect();
-            let block = scope.arm.as_ref().map(|arm| arm.block_id);
+            let block = scope.arm.as_ref().map(|arm| arm.block);
             core.place((scope.parent, block), &guards);
         }
         for (id, fact) in self.facts[..end].iter().enumerate().skip(judged) {
@@ -246,7 +246,7 @@ impl<'a> Proof<'a> {
         part.map_or(row, |found| found.0)
     }
 
-    fn exhausted(&self) -> crate::Diagnostic {
+    pub(super) fn exhausted(&self) -> crate::Diagnostic {
         crate::Diagnostic {
             span: self.span.clone(),
             status: "unsupported",

@@ -38,7 +38,6 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
                     false => forms.implies(forms.all(&rest), goal),
                 },
                 span: self.asker.scope.target.conclusion_span.clone(),
-                early: false,
             };
             if self.unwind != Unwind::No && rest.is_empty() && !foreign.is_empty() {
                 rows.extend(self.unwound(&said, &flat, &heads, goal)?);
@@ -124,11 +123,7 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
                 };
                 let known = self.known(&assumed, known);
                 let span = self.asker.scope.target.conclusion_span.clone();
-                let target = Target {
-                    form: aim,
-                    span,
-                    early: false,
-                };
+                let target = Target { form: aim, span };
                 new = self.solve(&site, Some((&known, &target)))?;
             }
             if let Some(case) = case {

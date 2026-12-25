@@ -167,18 +167,19 @@ fn the_barber_can_discharge_its_one_armed_refutation() {
 fn ordered_guards_and_nested_covers_use_the_same_parent_context() {
     expect(ROUTE, "checked");
     let no_nested_cover = ROUTE.replace("            F by lem(C)\n", "");
-    // The written outer step can use both nested conditional proofs
-    // by ordinary propagation. It must not create a direct F in B.
+    // Without the line the nested block lifts F to the same place.
     let derived = expect(&no_nested_cover, "checked");
-    assert!(
-        !facts(&derived)
-            .iter()
-            .any(|f| f["formula"] == "F" && f["scope"] == 2)
-    );
+    let here = |f: &&Value| f["formula"] == "F" && f["scope"] == 2;
+    let lifted: Vec<_> = facts(&derived).iter().filter(here).collect();
+    assert_eq!(lifted.len(), 1);
+    assert_eq!(lifted[0]["reading"], "lifted");
     let omitted_parent_export =
         ROUTE.replace("    F by A or (not A and B) or (not A and not B)\n", "");
     let reply = expect(&omitted_parent_export, "checked");
-    assert!(!root_fact(&reply, "F"));
+    // The outer block lifts F, so the line that joins it is not needed.
+    let last = facts(&reply).last().unwrap();
+    assert_eq!(last["reading"], "lifted");
+    assert!(root_fact(&reply, "F"));
     let wrong_ordered_paths = ROUTE.replace(
         "F by A or (not A and B) or (not A and not B)",
         "F by A or B or (not A and not B)",
@@ -313,7 +314,7 @@ fn lexical_cursor_keeps_future_facts_private_and_does_not_change_verdict() {
     };
     assert_eq!(authored(&previous), 0);
     assert_eq!(authored(&written), 1);
-    assert_eq!(authored(&sibling), 4);
+    assert_eq!(authored(&sibling), 5);
     assert!(!root_fact(&sibling, "F"));
     assert!(root_fact(&restored, "F"));
     let arm_rows = restored["scope"]["tree"]["scopes"]
@@ -420,10 +421,12 @@ proof island {
 }
 "#;
     let reply = expect(src, "checked");
-    let conclusion = &facts(&reply)[7];
+    let lifted = facts(&reply)[7..10].iter().map(|row| &row["formula"]);
+    let lifted: Vec<_> = lifted.collect();
+    assert_eq!(lifted, ["Ada", "not Ada or not Bo", "not Bo"]);
+    let conclusion = &facts(&reply)[10];
     assert_eq!(conclusion["formula"], "Ada and not Bo");
-    assert_eq!(conclusion["cited"], serde_json::json!([0]));
-    assert_eq!(conclusion["sources"], serde_json::json!([0]));
+    assert_eq!(conclusion["cited"], serde_json::json!([7]));
     let mut shorter = src.to_string();
     shorter.replace_range(
         src.find("if Ada").unwrap()..src.find("Ada() and not Bo() by").unwrap(),

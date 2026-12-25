@@ -165,11 +165,11 @@ fn close_needs_no_line_for_a_forced_goal() {
         checked(&proof(goal, "assume P and Q"));
     }
     checked(&proof("(P or Q) implies (Q or P)", "assume P or Q"));
-    // Two arms together, and the rows that meet the goal are listed.
+    // The block lifts R, and that row meets the goal.
     let arms = proof("R", "if P {\n R by p\n} else {\n R by q\n}");
     checked(&arms);
     let goal = &check(&arms)["scope"]["tree"]["goals"][0];
-    assert_eq!(goal["witnesses"].as_array().unwrap().len(), 4, "{goal}");
+    assert_eq!(goal["witnesses"], serde_json::json!([4]), "{goal}");
     refused(
         &proof("R", "if P {\n R by p\n}"),
         "Still need R before close",

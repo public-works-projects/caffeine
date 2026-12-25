@@ -2,7 +2,7 @@
 //! what a finished arm gives is had after its block.
 use super::form::{F, FALSE, Node};
 use super::gaps::{Gap, Gaps, Result, Said, Supposed, Target, forms_of};
-use super::missing::Lacking;
+use super::missing::{Common, Lacking};
 use super::page::{Kind, Row};
 use super::{Had, Site, key::Key};
 use caffeine_steps::inspection::{Arm, Body, Formula, Item};
@@ -49,17 +49,10 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
                     form: self.asker.forms.read(formula),
                     span: span.clone(),
                 }),
-                Item::Block {
-                    arms,
-                    claimed,
-                    slot,
-                    span,
-                } => {
+                Item::Block { arms, slot, span } => {
                     let here = [assumed, &flat].concat();
-                    let mut aim = self.aim(body, i, arms, &flat, target);
-                    aim.0.early = *claimed;
-                    let slot = slot.filter(|_| *claimed);
-                    let place = (span, slot);
+                    let aim = self.aim(body, i, arms, &flat, target);
+                    let place = (span, *slot);
                     let new = self.block(arms, place, &said, &here, forms_of(&flat), aim)?;
                     said.extend(new);
                 }
@@ -81,11 +74,7 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
         let read = |formula: &Formula<'a>, span: &Range<usize>| Target {
             form: forms.read(formula),
             span: span.clone(),
-            early: false,
         };
-        if let Some(Item::Line { formula, span, .. }) = body.items.get(at + 1) {
-            return (read(formula, span), true);
-        }
         let lines = |arm: &Arm<'a>| -> Vec<Target> {
             let lines = arm.body.items.iter().filter_map(|item| match item {
                 Item::Line { formula, span, .. } => Some(read(formula, span)),
@@ -93,8 +82,15 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
             });
             lines.collect()
         };
-        // Finished arms stop at the goal or at a fact to share.
         let done: Vec<_> = arms.iter().map(lines).collect();
+        if let Some(next) = self.next_use(body, at, arms) {
+            let empty = done.iter().all(Vec::is_empty);
+            let named = |t: &Target| forms.same(t.form, next.form);
+            if empty || done.iter().flatten().any(named) {
+                return (next, true);
+            }
+        }
+        // Finished arms stop at the goal or at a fact to share.
         let done = done
             .iter()
             .filter(|lines| lines.last().is_some_and(|t| t.form != FALSE));
@@ -115,6 +111,34 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
         (goal, target.is_some() || same)
     }
 
+    /// What the line below a block takes from it: the fact it cites, or
+    /// what it says itself where it cites the cases or a rule.
+    fn next_use(&self, body: &Body<'a>, at: usize, arms: &[Arm<'a>]) -> Option<Target> {
+        let forms = &self.asker.forms;
+        let Item::Line {
+            formula,
+            rule,
+            reason,
+            span,
+            ..
+        } = body.items.get(at + 1)?
+        else {
+            return None;
+        };
+        let headings = arms.iter().filter_map(|arm| arm.guard.as_ref());
+        let headings: Vec<_> = headings.map(|guard| forms.read(guard)).collect();
+        let cited = forms.read(reason);
+        let closes = rule.is_some() || matches!(forms.node(cited), Node::Or(_));
+        let heading = headings.iter().any(|&f| forms.same(f, cited));
+        Some(Target {
+            form: match closes || heading {
+                true => forms.read(formula),
+                false => cited,
+            },
+            span: span.clone(),
+        })
+    }
+
     /// The first leaf of the statement that these suppositions open.
     pub(super) fn under(&self, suppose: &[F]) -> Target {
         let known = self.parts_of(suppose);
@@ -125,7 +149,6 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
         Target {
             form: form.map_or(statement.form, |(_, goal)| goal),
             span: self.asker.scope.target.conclusion_span.clone(),
-            early: false,
         }
     }
 
@@ -152,6 +175,7 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
         let mut said = self.visible_said(said, &flat);
         let outer = said.len();
         let mut headings = vec![];
+        let mut common = Common::default();
         for arm in arms {
             let forms = &self.asker.forms;
             let mut guards = match arm.otherwise {
@@ -182,6 +206,8 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
                 goal.form = tail;
             }
             let inside = self.arm(&arm.body, &said, &here, &goal, guard)?;
+            let forms = &self.asker.forms;
+            common.arm(forms, inside.iter().map(|row| row.form), &guards);
             // A finished arm is had in the arms below it too.
             let gone = inside.into_iter().map(|row| Said {
                 under: vec![],
@@ -190,16 +216,24 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
             });
             said.extend(gone);
         }
-        if let Some(slot) = slot {
-            let block = Lacking {
-                slot,
-                headings,
-                failed,
-                outer,
-            };
-            self.add_cases(block, &said, assumed, &aim)?;
-        }
+        let block = Lacking {
+            slot,
+            headings,
+            failed,
+            outer,
+        };
+        let whole = self.add_cases(block, &said, assumed, &aim)?;
         let mut gives = said.split_off(outer);
+        let lifted = common.shared().into_iter();
+        gives.extend(lifted.filter(|_| whole).map(|form| Said {
+            form,
+            whole: false,
+            arm: false,
+            free: false,
+            under: vec![],
+            span: span.clone(),
+            written: None,
+        }));
         for row in &mut gives {
             row.under = flat.clone();
         }
@@ -251,10 +285,6 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
             return Ok(own);
         }
         let assumed = [assumed, &self.opened(body)].concat();
-        let (had, _) = self.visible(&said, &forms_of(&assumed));
-        if goal.early && self.reached_early(&had, &own, &assumed, goal.form) {
-            return Ok(own);
-        }
         let rows = self.inside(&said, &assumed, goal, guard)?;
         own.extend(self.new_said(&rows, vec![]));
         self.found.push(Gap {
@@ -296,29 +326,13 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
         denials.collect()
     }
 
-    /// Whether a row takes what this arm says to the goal. A case above
-    /// that gives the goal is such a row.
-    fn reached_early(&self, had: &[Had], own: &[Said], assumed: &[Supposed], goal: F) -> bool {
-        let forms = &self.asker.forms;
-        let own = own.iter().map(|row| row.form);
-        let known = self.parts_of(&own.chain(forms_of(assumed)).collect::<Vec<_>>());
-        had.iter()
-            .any(|had| match forms.node(forms.plain(had.form)) {
-                Node::Implies(case, tail) => {
-                    let there = |&f: &F| known.contains(&forms.key(f));
-                    forms.same(tail, goal) && forms.parts(case).iter().all(there)
-                }
-                _ => false,
-            })
-    }
-
     /// The new lines, as if they had been on the page.
     pub(super) fn new_said(&self, rows: &[Row], under: Vec<F>) -> Vec<Said<'a>> {
         let end = self.asker.scope.target.conclusion_span.clone();
-        let lines = rows.iter().filter_map(Row::line);
-        let lines = lines.map(|line| Said {
-            form: line.form,
-            whole: line.kind == Kind::Rule,
+        let lines = rows.iter().filter_map(|row| Some((row, row.says()?)));
+        let lines = lines.map(|(row, form)| Said {
+            form,
+            whole: row.line().is_some_and(|line| line.kind == Kind::Rule),
             arm: false,
             free: false,
             under: under.clone(),

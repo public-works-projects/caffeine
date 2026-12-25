@@ -55,7 +55,7 @@ fn cases_in_order_make_one_flat_list() {
     // F is what the first case gives, so the second may take A for false.
     assert_eq!(
         proof(&ORDERED, ""),
-        "F by cases { A { F by a } B { F by b } else { F by c } }"
+        "cases { A { F by a } B { F by b } else { F by c } }"
     );
 }
 
@@ -83,7 +83,7 @@ fn conditions_that_leave_nothing_out_are_the_cases() {
         "z: (A and C) implies F",
     ];
     let new = proof(&rules, "");
-    let block = "F by cases { A and B { F by x } B and C { F by y } A and C { F by z } }";
+    let block = "cases { A and B { F by x } B and C { F by y } A and C { F by z } }";
     assert!(new.ends_with(block), "{new}");
 }
 
@@ -91,20 +91,20 @@ fn conditions_that_leave_nothing_out_are_the_cases() {
 fn an_empty_case_is_filled_where_it_stands() {
     for (cut, whole) in [
         (
-            "F by cases { A { F by a } B { } else { F by c } }",
-            "F by cases { A { F by a } B { F by b } else { F by c } }",
+            "cases { A { F by a } B { } else { F by c } }",
+            "cases { A { F by a } B { F by b } else { F by c } }",
         ),
         (
-            "F by cases { A { F by a } else B { } else { } }",
-            "F by cases { A { F by a } else B { F by b } else { F by c } }",
+            "cases { A { F by a } else B { } else { } }",
+            "cases { A { F by a } else B { F by b } else { F by c } }",
         ),
         (
-            "F by cases { A { F by a } else { B { } else { F by c } } }",
-            "F by cases { A { F by a } else { B { F by b } else { F by c } } }",
+            "cases { A { F by a } else { cases { B { } else { F by c } } } }",
+            "cases { A { F by a } else { cases { B { F by b } else { F by c } } } }",
         ),
         (
-            "F by if A { F by a } else { F by cases { B { } else { F by c } } }",
-            "F by if A { F by a } else { F by cases { B { F by b } else { F by c } } }",
+            "if A { F by a } else { cases { B { } else { F by c } } }",
+            "if A { F by a } else { cases { B { F by b } else { F by c } } }",
         ),
     ] {
         assert_eq!(proof(&ORDERED, &format!("{cut}\n")), whole);
@@ -114,12 +114,9 @@ fn an_empty_case_is_filled_where_it_stands() {
 #[test]
 fn a_case_that_ends_in_an_earlier_one_is_finished() {
     let rules = ["ab: A or B", "a: A implies F", "ba: B implies A"];
-    let cut = "A or B by ab\nF by cases {\nA { }\nB { A by ba }\n}\n";
+    let cut = "A or B by ab\ncases {\nA { }\nB { A by ba }\n}\n";
     let new = proof(&rules, cut);
-    assert_eq!(
-        new,
-        "A or B by ab F by cases { A { F by a } B { A by ba } }"
-    );
+    assert_eq!(new, "A or B by ab cases { A { F by a } B { A by ba } }");
 }
 
 #[test]
@@ -130,7 +127,7 @@ fn a_finished_split_inside_an_arm_is_closed_by_its_or() {
         "c: not A implies F",
     ];
     let new = proof(&rules, "if A {\nif B { F by a } else { }\n}\n");
-    let arm = "if A { if B { F by a } else { F by b } F by B or not B }";
+    let arm = "if A { if B { F by a } else { F by b } }";
     assert!(new.starts_with(arm), "{new}");
 }
 
@@ -145,12 +142,12 @@ fn a_case_that_the_author_left_out_is_added() {
     ];
     let new = proof(
         &rules,
-        &format!("{known}F by cases {{\nA {{ F by a }}\nC {{ F by c }}\n}}\n"),
+        &format!("{known}cases {{\nA {{ F by a }}\nC {{ F by c }}\n}}\n"),
     );
-    let block = "F by cases { A { F by a } C { F by c } B { F by b } }";
+    let block = "cases { A { F by a } C { F by c } B { F by b } }";
     assert!(new.ends_with(block), "{new}");
     // Two of them, and an unfinished one.
-    let new = proof(&rules, &format!("{known}F by cases {{\nA {{ }}\n}}\n"));
+    let new = proof(&rules, &format!("{known}cases {{\nA {{ }}\n}}\n"));
     for case in ["A { F by a }", "B { F by b }", "C { F by c }"] {
         assert!(new.contains(case), "{new}");
     }
@@ -160,23 +157,20 @@ fn a_case_that_the_author_left_out_is_added() {
 fn what_no_name_covers_is_an_else() {
     for (cut, whole) in [
         (
-            "F by cases { A { F by a } }",
-            "F by cases { A { F by a } B { F by b } else { F by c } }",
+            "cases { A { F by a } }",
+            "cases { A { F by a } B { F by b } else { F by c } }",
         ),
         (
-            "F by cases { A { F by a } B { F by b } }",
-            "F by cases { A { F by a } B { F by b } else { F by c } }",
+            "cases { A { F by a } B { F by b } }",
+            "cases { A { F by a } B { F by b } else { F by c } }",
         ),
         (
-            "F by cases { A { F by a } else { B { F by b } } }",
-            "F by cases { A { F by a } else { B { F by b } else { F by c } } }",
+            "cases { A { F by a } else { cases { B { F by b } } } }",
+            "cases { A { F by a } else { cases { B { F by b } else { F by c } } } }",
         ),
     ] {
         assert_eq!(proof(&ORDERED, &format!("{cut}\n")), whole);
     }
-    let rules = ["a: A implies F", "n: not A implies F"];
-    let new = proof(&rules, "F by if A {\nF by a\n}\n");
-    assert_eq!(new, "F by if A { F by a } else { F by n }");
 }
 
 /// Eight rules, one for each answer to A, B and C.
@@ -201,7 +195,7 @@ fn the_case_beside_an_open_assume_is_covered_outside_it() {
     let body = "not F implies (not A implies (not B implies not C)) by r6\n\
         assume not F\nassume not A\n";
     let new = proof(&rules, body);
-    assert!(new.contains("assume not A false by cases {"), "{new}");
+    assert!(new.contains("assume not A cases {"), "{new}");
     let whole = "F by not A or (A and B and C) or (A and B and not C) \
         or (A and not B and C) or (A and not B and not C)";
     assert!(new.ends_with(whole), "{new}");
@@ -230,7 +224,7 @@ fn an_assume_that_nothing_discharges_is_named() {
 #[test]
 fn a_permission_that_a_written_case_uses_is_not_unused() {
     let rules = [&ORDERED[..], &["d: D implies F"]].concat();
-    let page = "F by cases {\nA { F by a }\nB { F by b }\n}\n";
+    let page = "cases {\nA { F by a }\nB { F by b }\n}\n";
     let reply = reply(&source(&rules, page));
     let text = reply["proposal"].as_str().unwrap();
     assert!(text.contains("else { F by c }"), "{text}");

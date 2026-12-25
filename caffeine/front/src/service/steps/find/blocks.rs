@@ -1,11 +1,11 @@
 //! Write a split: what the arms share comes before the block, each arm
-//! ends at the common goal or in `false`, and one line closes the block.
+//! ends at the common goal or in `false`, and the goal holds after it.
 use super::form::{F, FALSE, Node};
 use super::key::Key;
 use super::page::{Arm, Block, Cite, Kind, Line, Row, Word, only_cases, raised, walk};
 use super::plan::{End, Plan, Shape, Split};
 use super::state::{Fact, How, Join, State};
-use super::style::{Rules, Several};
+use super::style::Rules;
 use super::write::{Page, Writer};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
@@ -87,7 +87,7 @@ impl Writer<'_, '_, '_> {
             impossible: true,
             page: pages.remove(0),
         };
-        page.rows.push(block(Shape::If, vec![dead.case()], false));
+        page.rows.push(block(Shape::If, vec![dead.case()], None));
     }
 
     fn outer_of(&mut self, state: &State, plan: &Plan, page: &mut Page) {
@@ -247,39 +247,39 @@ impl Writer<'_, '_, '_> {
     }
 
     fn emit(&self, mut arms: Vec<Heading>, split: &Split, goal: F, page: &mut Page) {
-        let claimed = self.search.style.several == Several::Claimed;
-        let silent = |arm: &Heading| arm.page.silent && arm.page.rows.is_empty();
-        let (any_silent, all_silent) = (arms.iter().any(silent), arms.iter().all(silent));
-        if all_silent {
-            return self.close(goal, vec![split.or], page);
-        }
+        let forms = self.search.forms;
         if split.shape == Shape::If {
             // The living arm first, an impossible one last.
             arms.sort_by_key(|arm| arm.impossible);
         }
-        if claimed && !nothing_alive(&arms) {
+        // Rows on the page that give the goal in each case need no block.
+        let idle = |arm: &Heading| arm.page.silent && arm.page.rows.len() <= 1;
+        let lifts = self.search.style.lifts() && !arms.iter().all(idle);
+        if lifts && !nothing_alive(&arms) {
             let arms = self.cases(arms, split, goal);
-            page.rows.push(block(split.shape, arms, true));
-            let cites = vec![Cite::Cases, Cite::Fact(split.or)];
-            let line = Line::new(goal, cites, Kind::Close);
-            return page.rows.push(Row::Line(line));
+            return page.rows.push(block(split.shape, arms, Some(goal)));
+        }
+        let silent = |arm: &Heading| arm.page.silent && arm.page.rows.is_empty();
+        let (any_silent, all_silent) = (arms.iter().any(silent), arms.iter().all(silent));
+        if all_silent || arms.iter().all(idle) {
+            return self.close(goal, vec![split.or], page);
         }
         let live: Vec<_> = arms.iter().filter(|arm| !arm.impossible).collect();
         let live: Vec<_> = live.into_iter().map(|arm| arm.guard).collect();
         if any_silent {
             for arm in arms.into_iter().filter(|arm| !silent(arm)) {
-                page.rows.push(block(Shape::If, vec![arm.case()], false));
+                page.rows.push(block(Shape::If, vec![arm.case()], None));
             }
             return self.close(goal, vec![split.or], page);
         }
         if nothing_alive(&arms) {
             let dead = arms.pop().expect("an arm");
-            let gone = self.search.forms.implies(dead.guard, FALSE);
-            page.rows.push(block(Shape::If, vec![dead.case()], false));
+            let gone = forms.implies(dead.guard, FALSE);
+            page.rows.push(block(Shape::If, vec![dead.case()], None));
             return self.close(goal, vec![gone, split.or], page);
         }
         let arms = arms.into_iter().map(Heading::case).collect();
-        page.rows.push(block(split.shape, arms, false));
+        page.rows.push(block(split.shape, arms, None));
         let mut cites = vec![split.or];
         if let [only] = live[..] {
             cites.insert(0, only);
@@ -309,12 +309,8 @@ impl Writer<'_, '_, '_> {
     }
 }
 
-fn block(shape: Shape, arms: Vec<Arm>, claimed: bool) -> Row {
-    Row::Block(Block {
-        shape,
-        arms,
-        claimed,
-    })
+fn block(shape: Shape, arms: Vec<Arm>, gives: Option<F>) -> Row {
+    Row::Block(Block { shape, arms, gives })
 }
 
 /// Whether the living one of two arms has nothing to say.

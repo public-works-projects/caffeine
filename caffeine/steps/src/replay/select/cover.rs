@@ -5,16 +5,18 @@ use crate::core::ArmEvidence;
 
 impl<'a> Proof<'a> {
     // A case proved at its own place discharges what that place supposes.
-    pub(super) fn arms(&self, scope: usize, cover: &Cover) -> Vec<Vec<Witness>> {
+    pub(in crate::replay) fn arms(&self, scope: usize, cover: &Cover) -> Vec<Vec<Witness>> {
         let arms = cover.arms.iter().map(|arm| match arm {
             ArmEvidence::Rows(rows) => self.witnesses(scope, rows),
-            ArmEvidence::Place(place, rows) => {
-                let guards = self.scopes[*place].guards().into_iter();
-                guards.fold(self.witnesses(*place, rows), discharge_at)
-            }
+            ArmEvidence::Place(place, rows) => self.discharged(*place, rows),
             _ => unreachable!("an accepted cover has every case"),
         });
         arms.collect()
+    }
+
+    pub(in crate::replay) fn discharged(&self, place: usize, rows: &[usize]) -> Vec<Witness> {
+        let guards = self.scopes[place].guards().into_iter();
+        guards.fold(self.witnesses(place, rows), discharge_at)
     }
 }
 

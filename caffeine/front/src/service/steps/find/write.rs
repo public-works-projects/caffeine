@@ -187,8 +187,13 @@ impl<'w, 's, 'a> Writer<'w, 's, 'a> {
         self.facts(state, keys, page);
         let forms = self.search.forms;
         let key = forms.key(goal);
-        let said = page.rows.last().and_then(Row::line);
-        if said.is_some_and(|line| forms.key(line.form) == key)
+        // A block lifts only what every case says for itself.
+        let shares = self.search.style.lifts() && !last && state.guard.is_some();
+        if shares && page.silent {
+            return self.say_all(state, goal, keys, page);
+        }
+        let said = page.rows.last().and_then(Row::says);
+        if said.is_some_and(|form| forms.key(form) == key)
             || keys.contains(&key) && page.silent && page.rows.len() == before
         {
             return;
@@ -219,6 +224,27 @@ impl<'w, 's, 'a> Writer<'w, 's, 'a> {
             cites = vec![Cite::Fact(forms.either(goal))];
         }
         self.put(page, state, Line::new(goal, cites, Kind::Goal), keys);
+    }
+
+    /// Say each part of the goal that is only had without a line.
+    fn say_all(&self, state: &State, goal: F, keys: &[Key], page: &mut Page) {
+        let forms = self.search.forms;
+        let said = |page: &Page, key| {
+            let mut said = page.rows.iter().filter_map(Row::says);
+            said.any(|form| forms.key(form) == key)
+        };
+        for &part in forms.parts(goal).iter() {
+            let key = forms.key(part);
+            let fact = state.facts.get(key).filter(|_| self.silent.contains(&key));
+            if said(page, key) || fact.is_none() && state.facts.has(key) {
+                continue;
+            }
+            let from = fact.map_or(keys, |fact| fact.from.as_slice());
+            let mut cites = vec![Cite::Fact(self.all(state, from))];
+            let rule = fact.and_then(|fact| fact.rule);
+            cites.extend(rule.map(|key| Cite::Fact(state.facts[key].form)));
+            self.put(page, state, Line::new(part, cites, Kind::Goal), from);
+        }
     }
 
     fn read_off(&self, state: &State, f: F) -> bool {

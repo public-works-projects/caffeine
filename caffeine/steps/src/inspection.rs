@@ -59,9 +59,9 @@ impl Program<'_> {
     }
 
     /// A proof can be continued when every written line checks and only the
-    /// goals are left, or when cases do not reach their claim yet, or when
-    /// the first refused line follows a block, whose arms may still lack what
-    /// the line rests on. The bool tells the writer to supply close.
+    /// goals are left, or when
+    /// the first refused line stands below a block, whose arms may still lack
+    /// what the line rests on. The bool tells the writer to supply close.
     fn insertion(&self, source: &str, error: Option<&crate::Diagnostic>) -> Option<bool> {
         let error = error?;
         let proof = self.proofs.last()?;

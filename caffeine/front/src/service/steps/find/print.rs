@@ -1,5 +1,5 @@
 //! Turn rows into lines of text, and remember which row a line came from.
-use super::form::{F, Forms};
+use super::form::Forms;
 use super::page::{Arm, Block, Cite, Line, Row, Word};
 use super::plan::Shape;
 use super::style::Style;
@@ -42,7 +42,6 @@ impl<'p, 'a> Printer<'p, 'a> {
             Cite::Fact(f) => self.forms.show(*f),
             Cite::Rule(rule) => rule.reason.clone(),
             Cite::Clash(f) => format!("lnc({})", self.forms.show(*f)),
-            Cite::Cases => "cases".to_owned(),
         }
     }
 
@@ -62,8 +61,7 @@ impl<'p, 'a> Printer<'p, 'a> {
     }
 
     pub fn print(&mut self, rows: &[Row], depth: usize) {
-        let mut rows = rows.iter();
-        while let Some(row) = rows.next() {
+        for row in rows {
             match row {
                 Row::Assume { hidden: true, .. } => self.next += 1,
                 Row::Blank => self.put(depth, String::new()),
@@ -71,15 +69,14 @@ impl<'p, 'a> Printer<'p, 'a> {
                     self.put(depth, format!("assume {}", self.forms.show(*form)));
                 }
                 Row::Line(line) => self.put(depth, self.line(line)),
-                Row::Case { arm, goal } => {
+                Row::Case(arm) => {
                     self.next += 1;
-                    self.case(arm, *goal, depth);
+                    self.case(arm, depth);
                 }
                 Row::Block(block) => {
                     self.next += 1;
-                    if block.claimed {
-                        let head = rows.next().and_then(Row::line);
-                        self.claimed(block, head.expect("a head"), depth);
+                    if block.gives.is_some() {
+                        self.list(block, depth);
                     } else if block.shape == Shape::If {
                         self.two(block, depth);
                     } else {
@@ -110,19 +107,15 @@ impl<'p, 'a> Printer<'p, 'a> {
         }
     }
 
-    /// The line after the block comes first here, as its head.
-    fn claimed(&mut self, block: &Block, line: &Line, depth: usize) {
-        let head = self.lines.len();
-        self.frame(depth, format!("{} {{", self.line(line)));
+    fn list(&mut self, block: &Block, depth: usize) {
+        self.frame(depth, "cases {");
         for arm in &block.arms {
-            self.case(arm, line.form, depth + 1);
+            self.case(arm, depth + 1);
         }
         self.frame(depth, "}");
-        self.lines[head].row = Some(self.next);
-        self.next += 1;
     }
 
-    fn case(&mut self, arm: &Arm, goal: F, depth: usize) {
+    fn case(&mut self, arm: &Arm, depth: usize) {
         let guard = self.forms.show(arm.guard);
         let head = match arm.word {
             Word::Case | Word::Below => guard,
@@ -141,21 +134,7 @@ impl<'p, 'a> Printer<'p, 'a> {
             _ => {}
         }
         self.frame(depth, format!("{head} {{"));
-        match arm.rows.as_slice() {
-            [first @ .., Row::Block(block), Row::Line(line)]
-                if self.style.short_nested_cases
-                    && block.claimed
-                    && self.forms.same(line.form, goal) =>
-            {
-                self.print(first, depth + 1);
-                self.next += 1;
-                for arm in &block.arms {
-                    self.case(arm, goal, depth + 1);
-                }
-                self.next += 1;
-            }
-            rows => self.print(rows, depth + 1),
-        }
+        self.print(&arm.rows, depth + 1);
         self.frame(depth, "}");
     }
 }

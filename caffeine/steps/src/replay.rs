@@ -2,8 +2,9 @@
 //! Schließen, §II.2.21, pp. 185–186. Each goal records its own introduction
 //! edge. Every implication use cites evidence in one scope.
 mod blocks;
-mod cases;
-pub(crate) use blocks::{Arm, Written};
+mod branches;
+pub(crate) use blocks::{Arm, Block, Branch};
+pub(crate) use branches::Note;
 mod conditional;
 mod context;
 mod gap;
@@ -172,11 +173,12 @@ pub(crate) struct Proof<'a> {
     // The specs cited as rules.
     pub dependencies: BTreeSet<&'a str>,
     pub scopes: Vec<Scope>,
-    pub blocks: Vec<Written<'a>>,
+    pub blocks: Vec<Block>,
     active: usize,
     has_blocks: bool,
     pub goals: Vec<Goal<'a>>,
     pub(super) work: usize,
+    pub(super) lifting: usize,
     core: crate::core::Core<'a>,
     judged: usize,
     statement_bytes: usize,
@@ -217,6 +219,7 @@ impl<'a> Proof<'a> {
             }],
             goals: vec![],
             work: 1_048_576,
+            lifting: 1_048_576,
             core: Default::default(),
             judged: 0,
             statement_bytes: statement.to_string().len(),
@@ -335,7 +338,6 @@ impl<'a> Proof<'a> {
                     error
                 })
             }
-            Line::ByCases(..) => unreachable!("the cases are read first"),
             Line::Close => self.finish(&spec.statement, span),
         }
     }
