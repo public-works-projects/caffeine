@@ -1,7 +1,7 @@
 //! Read the page from the top. Every arm is completed where it stands, and
 //! what a finished arm gives is had after its block.
 use super::form::{F, FALSE, Node};
-use super::gaps::{Gap, Gaps, Halt, Result, Said, Supposed, Target, forms_of};
+use super::gaps::{Gap, Gaps, Halt, Result, Said, Start, Supposed, Target, forms_of};
 use super::missing::{Common, Lacking, Whole};
 use super::page::{Kind, Row};
 use super::{Had, Site, key::Key};
@@ -22,6 +22,11 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
     ) -> Result<Vec<Said<'a>>> {
         let mut said = outer.to_vec();
         let mut flat: Vec<Supposed> = vec![];
+        // Only the proof itself has no target.
+        let mut before = match target {
+            None => self.before(),
+            Some(_) => vec![],
+        };
         for (i, item) in body.items.iter().enumerate() {
             match item {
                 Item::Line {
@@ -57,6 +62,14 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
                     other,
                     span,
                 } => {
+                    if !before.is_empty() {
+                        let rows = before.iter().map(|s| Row::Assume {
+                            form: s.form,
+                            hidden: false,
+                        });
+                        self.found.push(Gap::new(span.start, rows.collect()));
+                        flat.append(&mut before);
+                    }
                     let here = [assumed, &flat].concat();
                     let (aim, other_aim) = self.aims(body, i, arms, &flat, target);
                     let place = (span, *slot, *other);
@@ -242,6 +255,7 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
             slot,
             other: other.filter(|_| reached && self.others),
             headings,
+            span: span.clone(),
             failed,
             outer,
         };
@@ -310,7 +324,7 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
         let said = self.arms_first(body, outer, assumed, Some(goal))?;
         let mut own = said[outer.len()..].to_vec();
         let said_so = self.covers(own.iter().map(|row| row.form), goal.form);
-        if said_so || own.iter().any(|row| row.form == FALSE) {
+        if self.start == Start::Aside || said_so || own.iter().any(|row| row.form == FALSE) {
             return Ok(own);
         }
         let assumed = [assumed, &self.opened(body)].concat();

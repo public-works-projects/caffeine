@@ -2,7 +2,7 @@
 //! refuses a new line, the line's next citation is tried.
 use super::ask::Asker;
 use super::edit::{Edit, Layout, Placed};
-use super::gaps::{Gap, Gaps, Halt, Unwind};
+use super::gaps::{Gap, Gaps, Halt, Start, Unwind};
 use super::page::{Cite, Kind, Line, Row, deny_above, find as row_at, walk};
 use super::print::Printer;
 use super::style::{ORDER, Style};
@@ -33,34 +33,44 @@ const REFUSED: &str = "The complete edited document did not pass Steps replay";
 
 pub(in super::super) fn find(asker: &mut Asker) -> Result<Found, String> {
     let work = Cell::new(WORK);
-    let assumes = has_assume(&asker.scope.body);
     let mut why = None;
-    let mut keep = |halt| match halt {
+    // Whether the first trouble was with lines, not with finding them.
+    let mut lines = false;
+    let mut keep = |halt, judged| match halt {
         Halt::Solver(error) => Err(error),
         Halt::Open(error) => {
-            why.get_or_insert(error);
+            if why.is_none() {
+                (why, lines) = (Some(error), judged);
+            }
             Ok(())
         }
     };
-    for unwind in [Unwind::No, Unwind::Each, Unwind::Past] {
-        for (first, &style) in ORDER.iter().enumerate() {
-            if unwind != Unwind::No && !assumes {
-                break;
-            }
-            let mut gaps = Gaps::new(asker, &work);
-            (gaps.unwind, gaps.first) = (unwind, first);
-            let found = gaps.document().map(|()| gaps.take());
-            let again = found.as_ref().is_ok_and(|found| gaps.asks_again(found));
-            match found.and_then(|gaps| judge(asker, gaps, style)) {
-                Ok(found) if again => {
-                    let other = with_others(asker, &work, first);
-                    let shorter = other.filter(|other| other.lines.len() < found.lines.len());
-                    return Ok(shorter.unwrap_or(found));
-                }
-                Ok(found) => return Ok(found),
-                Err(halt) => keep(halt)?,
-            }
+    let mut best: Option<Found> = None;
+    for start in Gaps::new(asker, &work).starts() {
+        if let Some(found) = started(asker, &work, &start, &mut keep)?
+            && best
+                .as_ref()
+                .is_none_or(|best| found.lines.len() < best.lines.len())
+        {
+            best = Some(found);
         }
+    }
+    if best.is_none() && has_block(&asker.scope.body) {
+        let mut apart = None;
+        let mut keep = |halt, judged| {
+            if let (Halt::Open(error), false) = (halt, judged) {
+                apart.get_or_insert(error);
+            }
+            Ok(())
+        };
+        best = started(asker, &work, &Start::Aside, &mut keep)?;
+        // It speaks of the goal, not of what a case might be for.
+        if !lines {
+            why = apart.or(why);
+        }
+    }
+    if let Some(found) = best {
+        return Ok(found);
     }
     let mut gaps = Gaps::new(asker, &work);
     gaps.bare = true;
@@ -78,12 +88,53 @@ pub(in super::super) fn find(asker: &mut Asker) -> Result<Found, String> {
     Err(why.unwrap_or_else(|| REFUSED.into()))
 }
 
+fn started(
+    asker: &mut Asker,
+    work: &Cell<usize>,
+    start: &Start,
+    keep: &mut impl FnMut(Halt, bool) -> Result<(), String>,
+) -> Result<Option<Found>, String> {
+    let assumes = *start != Start::Page || has_assume(&asker.scope.body);
+    for unwind in [Unwind::No, Unwind::Each, Unwind::Past] {
+        for (first, &style) in ORDER.iter().enumerate() {
+            if unwind != Unwind::No && !assumes {
+                break;
+            }
+            let mut gaps = Gaps::new(asker, work);
+            (gaps.unwind, gaps.first, gaps.start) = (unwind, first, start.clone());
+            let found = gaps.document().map(|()| gaps.take());
+            let again = found.as_ref().is_ok_and(|found| gaps.asks_again(found));
+            let judged = found.is_ok();
+            match found.and_then(|gaps| judge(asker, gaps, style)) {
+                Ok(found) if again && *start != Start::Aside => {
+                    let other = with_others(asker, work, first, start);
+                    let shorter = other.filter(|other| other.lines.len() < found.lines.len());
+                    return Ok(Some(shorter.unwrap_or(found)));
+                }
+                Ok(found) => return Ok(Some(found)),
+                Err(halt) => keep(halt, judged)?,
+            }
+        }
+    }
+    Ok(None)
+}
+
 /// The same with an `else` for each lone `if` of the page that can have one.
-fn with_others(asker: &mut Asker, work: &Cell<usize>, first: usize) -> Option<Found> {
+fn with_others(
+    asker: &mut Asker,
+    work: &Cell<usize>,
+    first: usize,
+    start: &Start,
+) -> Option<Found> {
     let mut gaps = Gaps::new(asker, work);
-    (gaps.others, gaps.first) = (true, first);
+    (gaps.others, gaps.first, gaps.start) = (true, first, start.clone());
     let found = gaps.document().map(|()| gaps.take());
     found.and_then(|gaps| judge(asker, gaps, ORDER[first])).ok()
+}
+
+fn has_block(body: &Body) -> bool {
+    let mut items = body.items.iter();
+    items.any(|item| matches!(item, Item::Block { .. }))
 }
 
 fn has_assume(body: &Body) -> bool {
