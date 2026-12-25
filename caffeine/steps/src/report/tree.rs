@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 struct Prefix {
     facts: usize,
+    public: super::occurrences::Occurrences,
     scopes: usize,
     goals: Vec<usize>,
     common: usize,
@@ -39,6 +40,7 @@ impl Prefix {
                 .is_some_and(|a| a.end.is_none() || offset < a.body_span.end)
         });
         Self {
+            public: super::occurrences::Occurrences::new(proof, facts),
             arm,
             facts,
             scopes,
@@ -123,7 +125,8 @@ fn scopes(proof: &Proof, prefix: &Prefix) -> Vec<Value> {
     let mut gray = vec![true; prefix.scopes];
     for fact in &proof.facts[..prefix.facts] {
         let id = fact.scope;
-        if gray[id]
+        if !fact.conditional()
+            && gray[id]
             && !matches!(fact.origin, Origin::Assume)
             && let Some(arm) = &proof.scopes[id].arm
         {
@@ -141,14 +144,15 @@ fn scopes(proof: &Proof, prefix: &Prefix) -> Vec<Value> {
         .map(|(id, scope)| {
             if let Some(arm) = &scope.arm {
                 return json!({
-                    "id":id, "parent":scope.parent,"assumption":scope.assumption,"span":range(&scope.span),"folded":false,
+                    "id":id, "parent":scope.parent,"assumption":scope.assumption.map(|i| prefix.public.id(i)),"span":range(&scope.span),"folded":false,
                     "kind":"arm","form":arm.form,"block_id":arm.block_id,"heading":arm.heading,
                     "heading_span":range(&arm.heading_span),"body_span":range(&arm.body_span),
-                    "assumptions":arm.guards,"gray":gray[id]
+                    "assumptions":prefix.public.list(&arm.guards),
+                    "supposition":proof.path(id).to_string(),"gray":gray[id]
                 });
             }
             json!({
-                "id": id, "parent": scope.parent, "assumption": scope.assumption,
+                "id": id, "parent": scope.parent, "assumption": scope.assumption.map(|i| prefix.public.id(i)),
                 "span": range(&scope.span), "folded": false,
             })
         })
@@ -188,6 +192,11 @@ impl Facts {
                 _ => false,
             };
             automatic.push(opened);
+            if fact.conditional() {
+                continue;
+            }
+            let public = &prefix.public;
+            let row_id = public.id(id);
             let mut row = program.fact(proof, fact);
             if matches!(
                 fact.origin,
@@ -212,31 +221,35 @@ impl Facts {
                 table.push(row.clone());
             }
             if !matches!(fact.origin, Origin::Opened { .. } | Origin::Part { .. }) {
-                rows.place(&fact.span, id);
+                rows.place(&fact.span, row_id);
             }
             if let Origin::Opened { source, assumption } = fact.origin {
                 // Keep earlier evidence addressable. Only a direct opening
                 // represents the parent fact without extra assumptions.
                 let base = proof.facts[source].scope;
-                if !matches!(proof.facts[source].formula, Formula::Iff(..))
+                if !proof.facts[source].conditional()
+                    && !matches!(proof.facts[source].formula, Formula::Iff(..))
                     && (base == fact.scope || proof.scopes[fact.scope].parent == Some(base))
                 {
-                    let folded = &mut rows.tree[source]["folded_into"];
+                    let folded = &mut rows.tree[public.id(source)]["folded_into"];
                     if folded.is_null() {
                         *folded = json!([]);
                     }
-                    folded.as_array_mut().unwrap().push(json!(id));
+                    folded.as_array_mut().unwrap().push(json!(row_id));
                 }
-                row["implication"] = Value::from(source);
-                row["assumption"] = Value::from(assumption);
+                if !proof.facts[source].conditional() {
+                    row["implication"] = Value::from(public.id(source));
+                }
+                row["assumption"] = Value::from(public.id(assumption));
             }
-            super::fact::evidence(&mut row, fact);
-            row["id"] = Value::from(id);
+            super::fact::evidence(&mut row, fact, public, proof);
+            row["id"] = Value::from(row_id);
             row["scope"] = Value::from(fact.scope);
-            row["support"] = json!(fact.support);
-            row["bindings"] = json!(fact.bindings);
-            row["discharged"] = json!(fact.discharged);
-            row["sources"] = json!(fact.sources());
+            row["support"] = json!(public.list(&fact.support));
+            row["bindings"] = json!(public.pairs(&fact.bindings));
+            let sources = fact.sources();
+            public.evidence(proof, &mut row, &sources, &fact.discharged);
+            row["sources"] = json!(public.witnesses(proof, &sources));
             if proof.scopes[fact.scope].frame != 0 {
                 let frame = proof.scopes[fact.scope].frame;
                 let arm = proof.scopes[frame].arm.as_ref().unwrap();
@@ -294,11 +307,14 @@ fn goals(proof: &Proof, prefix: &Prefix, spec: &Spec) -> (Vec<Value>, Vec<Value>
                 .collect::<Vec<_>>();
             flat.push(json!({"formula": formula, "met": met, "witnesses": rows}));
         }
-        tree.push(json!({
-            "id": id, "scope": goal.scope, "formula": formula, "met": met, "witnesses": witnesses,
-            "bindings":bindings.changed,"discharged":bindings.discharged,"support":bindings.support,
+        let public = &prefix.public;
+        let mut row = json!({
+            "id": id, "scope": goal.scope, "formula": formula, "met": met, "witnesses": public.witnesses(proof,&witnesses),
+            "bindings":public.pairs(&bindings.changed),"support":public.list(&bindings.support),
             "limited":limited,"span":range(if goal.scope==0 {&spec.statement_span} else {&spec.conclusion_span}),
-        }));
+        });
+        public.evidence(proof, &mut row, &witnesses, &bindings.discharged);
+        tree.push(row);
     }
     (flat, tree)
 }

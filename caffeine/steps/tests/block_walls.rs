@@ -69,9 +69,10 @@ fn an_independent_result_still_needs_an_explicit_exit() {
 }
 
 #[test]
-fn an_implication_can_be_written_off_an_arm_but_close_does_not_write_it() {
+fn close_uses_the_implicit_conditional_without_writing_it() {
     let src = INDEPENDENT.replace("spec trial { P }", "spec trial { A implies P }");
-    expect(&src, "open");
+    let r = expect(&src, "checked");
+    assert!(placements_of(&r, "A implies P").is_empty());
     let explicit = src.replace("    close", "    A implies P by A implies P\n    close");
     expect(&explicit, "checked");
     let lost = explicit.replace("        P by seed\n", "");

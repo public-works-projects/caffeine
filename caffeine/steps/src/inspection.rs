@@ -126,7 +126,7 @@ fn extract(mut program: Program<'_>, insert: usize, needs_close: bool) -> Option
     let (facts, fact_origins) = proof
         .facts
         .into_iter()
-        .filter(|f| !matches!(f.formula, Formula::And(_)))
+        .filter(|f| !f.conditional() && !matches!(f.formula, Formula::And(_)))
         .map(|fact| {
             let origin = FactOrigin {
                 span: fact.span.clone(),

@@ -1,6 +1,7 @@
 //! R-POINT-01. Display the successful prefix at a source position. Only the
 //! completed replay decides status. Cursor selection cannot change a proof.
 mod fact;
+mod occurrences;
 mod tree;
 
 use crate::program::Program;

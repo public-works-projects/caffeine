@@ -116,9 +116,9 @@ impl<'a> Block<'a> {
         while !matches!(p.current(), "}" | "") {
             statement(p, book, proof, fuel, depth + 1)?;
         }
-        let end = p.here().end;
+        let end = p.here();
         p.expect("}")?;
-        proof.seal(end);
+        proof.seal(end)?;
         Ok(otherwise)
     }
 }

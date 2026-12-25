@@ -198,7 +198,11 @@ impl<'a> Proof<'a> {
         }
         visible.sort_by_key(|&id| {
             let src = self.facts[id].scope;
-            (!self.ancestor(src, scope), src)
+            (
+                self.facts[id].conditional(),
+                !self.ancestor(src, scope),
+                src,
+            )
         });
         Ok(visible)
     }
@@ -299,6 +303,18 @@ impl<'a> LineCheck<'_, 'a> {
         if notices.is_empty() && !report.prior.is_empty() {
             notices.push(Notice::Already(source_ids(&sources, report.prior)));
         }
+        if matches!(report.verdict, Verdict::Idle)
+            && self.idle.is_none()
+            && visible
+                .iter()
+                .any(|&i| !proof.facts[i].conditional() && proof.facts[i].formula == *self.target)
+        {
+            self.idle = Some(format!(
+                "{} is already in scope. {} plays no part in reaching it.",
+                self.target,
+                self.label()
+            ));
+        }
         if matches!(report.verdict, Verdict::Stalled) {
             self.failure = Some(self.diagnose(&formulas));
         }
@@ -308,13 +324,17 @@ impl<'a> LineCheck<'_, 'a> {
         Ok(origin)
     }
 
+    fn label(&self) -> String {
+        match &self.citation {
+            Citation::Rule(rule) => rule.to_string(),
+            Citation::Local => self.reason.to_string(),
+        }
+    }
+
     // Explain a failed direct application only after forcing has stalled.
     // This diagnostic never supplies evidence or chooses a placement.
     fn diagnose(&self, formulas: &[&Formula]) -> String {
-        let label = match &self.citation {
-            Citation::Rule(rule) => rule.to_string(),
-            Citation::Local => self.reason.to_string(),
-        };
+        let label = self.label();
         let mut tail = self.reason;
         let mut missing = None;
         while let Formula::Implies(head, body) = tail {
@@ -349,15 +369,13 @@ impl<'a> LineCheck<'_, 'a> {
         discharge: Option<&[Witness]>,
         extra: &[(Formula, Vec<Witness>)],
     ) -> Option<Origin<'a>> {
-        let label = match &self.citation {
-            Citation::Rule(rule) => rule.to_string(),
-            Citation::Local => self.reason.to_string(),
-        };
+        let label = self.label();
         let target = self.target;
         match result {
             Verdict::Absent => None,
             Verdict::Idle => {
-                self.idle = Some(format!("{label} plays no part in reaching {target}."));
+                self.idle
+                    .get_or_insert_with(|| format!("{label} plays no part in reaching {target}."));
                 None
             }
             Verdict::Stalled => None,

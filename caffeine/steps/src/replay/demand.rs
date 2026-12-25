@@ -84,13 +84,19 @@ impl Demand<'_, '_> {
             }
         }
         if self.scope != 0
-            && let Some(ids) = self.under_assumptions(&target)?
+            && let Some(ids) = self.under_assumptions(&target, false)?
         {
             return Some(Some(ids));
         }
         if let Some(ids) = self
             .proof
             .discharge(self.scope, self.end, &target, self.depth, self.work)?
+        {
+            return Some(Some(ids));
+        }
+        if self.scope != 0
+            && self.proof.private_count > 0
+            && let Some(ids) = self.under_assumptions(&target, true)?
         {
             return Some(Some(ids));
         }
@@ -130,10 +136,10 @@ impl Demand<'_, '_> {
     // R-STEPS-21. The tree shows authored openings only. A checked
     // clause can justify a demand under the current assumptions without
     // adding a row. Require support at this path. Never use a goal or chain guesses.
-    fn under_assumptions(&mut self, target: &Key) -> Option<Option<Vec<Witness>>> {
+    fn under_assumptions(&mut self, target: &Key, private: bool) -> Option<Option<Vec<Witness>>> {
         let facts = &self.proof.facts;
         for (id, fact) in facts[..self.end].iter().enumerate() {
-            if !self.proof.visible(fact, self.scope, self.work)? {
+            if fact.conditional() != private || !self.proof.visible(fact, self.scope, self.work)? {
                 continue;
             }
             let mut clauses = fact.clauses().peekable();

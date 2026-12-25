@@ -13,6 +13,9 @@ pub(super) use clauses::disjunction;
 #[derive(Default)]
 pub(super) struct Compiler<'a> {
     atoms: atoms::Interner<'a>,
+    // Consecutive implications often share a large discharged condition.
+    // Only the negative CNF is reused, within this single atom environment.
+    antecedent: Option<(Formula<'a>, Cnf)>,
 }
 
 const POS: usize = 0;
@@ -29,6 +32,17 @@ impl<'a> Compiler<'a> {
         positive: bool,
         budget: &mut Budget,
     ) -> Option<Cnf> {
+        if positive && let Formula::Implies(head, tail) = formula {
+            budget.charge(1)?;
+            if matches!(&self.antecedent, Some((old, _)) if old == head.as_ref()) {
+                budget.charge(head.to_string().len())?;
+            } else {
+                let [_, negative] = self.signed(head, [false, true], budget)?;
+                self.antecedent = Some(((**head).clone(), negative));
+            }
+            let [conclusion, _] = self.signed(tail, [true, false], budget)?;
+            return disjunction([&self.antecedent.as_ref()?.1, &conclusion], budget);
+        }
         let [yes, no] = self.signed(formula, [positive, !positive], budget)?;
         Some(if positive { yes } else { no })
     }

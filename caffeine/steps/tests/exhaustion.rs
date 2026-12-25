@@ -164,7 +164,7 @@ fn pivot_uses_an_earlier_split_only_when_present() {
     let idle = check(&program(&["C()"], "C()", "C() by lem(A())"));
     assert_eq!(
         idle["error"]["message"],
-        "A or not A plays no part in reaching C."
+        "C is already in scope. A or not A plays no part in reaching it."
     );
 }
 

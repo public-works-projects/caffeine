@@ -66,9 +66,21 @@ impl<'a> Proof<'a> {
             // In particular, a consequent iff waits for a later edge.
             let visible = proof.visible_ids(parent, &span)?;
             for source in visible.into_iter().filter(|&id| id < first) {
-                let size = proof.facts[source].formula.to_string().len();
-                proof.charge((1 + size).saturating_mul(end - first), &span)?;
+                let width = match &proof.facts[source].formula {
+                    Formula::Implies(head, _) => head.to_string().len(),
+                    f @ Formula::Iff(..) => f.to_string().len(),
+                    _ => continue,
+                };
+                proof.charge(1 + width, &span)?;
                 for assumption in first..end {
+                    if let Formula::Implies(head, _) = &proof.facts[source].formula
+                        && std::mem::discriminant(head.as_ref())
+                            != std::mem::discriminant(&proof.facts[assumption].formula)
+                    {
+                        proof.charge(1, &span)?;
+                        continue;
+                    }
+                    proof.charge(1 + width, &span)?;
                     if let Some(result) = iff::opened(
                         &proof.facts[source].formula,
                         &proof.facts[assumption].formula,
@@ -84,15 +96,6 @@ impl<'a> Proof<'a> {
             }
             Ok(())
         })
-    }
-
-    pub(crate) fn seal(&mut self, end: usize) {
-        let scope = &mut self.scopes[self.active];
-        let arm = scope.arm.as_mut().unwrap();
-        arm.end = Some(self.facts.len());
-        arm.body_span.end = end;
-        let parent = scope.parent.unwrap();
-        self.active = self.scopes[parent].frame;
     }
 }
 
@@ -166,7 +169,8 @@ impl<'a> Proof<'a> {
         let mut work = self.work;
         let mut found = None;
         for (id, f) in self.facts.iter().enumerate() {
-            if self.scopes[f.scope].frame != self.active || f.formula != formula {
+            if f.conditional() || self.scopes[f.scope].frame != self.active || f.formula != formula
+            {
                 continue;
             }
             let Some(candidate) = self.destination(id, self.facts.len(), &mut work) else {

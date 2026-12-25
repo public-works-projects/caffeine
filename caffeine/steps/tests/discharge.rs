@@ -94,9 +94,11 @@ fn a_named_application_can_prove_its_premise_from_earlier_root_rows() {
         assert_eq!(result["reading"], "application");
         assert_eq!(
             result["witnesses"],
-            json!(["A(a) or B(a)", "A(a) implies X(a)", "A(a) implies not X(a)"])
+            json!(["A(a) or B(a)", "A(a) implies false"])
         );
-        assert_eq!(result["sources"], json!([0, 1, 2]));
+        assert_eq!(result["sources"], json!([0, 6, 3]));
+        assert_eq!(result["conditional_inputs"][0]["body"], 6);
+        assert_eq!(result["discharged"], json!([3]));
     }
     let src = DEAD.replace(B, "").replace(C, "C(a) by false");
     assert_eq!(check(&src)["checked"], false);
@@ -111,18 +113,19 @@ fn a_future_or_missing_clash_is_not_a_refutation_at_this_prefix() {
         .replace(B, &format!("{B}\n    {CLASH}"));
     for src in [CHILD_CLASH.replace(CLASH, ""), early] {
         let doc = check(&src);
-        assert_eq!(doc["status"], "open", "{doc}");
+        assert_eq!(doc["status"], "checked", "{doc}");
         let facts = doc["scope"]["tree"]["facts"].as_array().unwrap();
-        assert!(
-            facts
-                .iter()
-                .any(|f| f["formula"] == "B(a)" && f["scope"] == 1)
+        let result = facts
+            .iter()
+            .find(|f| f["formula"] == "B(a)" && f["scope"] == 0)
+            .unwrap();
+        assert_eq!(
+            result["conditional_inputs"][0]["formula"],
+            "A(a) implies X(a)"
         );
-        assert!(
-            !facts
-                .iter()
-                .any(|f| f["formula"] == "C(a)" && f["scope"] == 0)
-        );
+        assert_eq!(result["sources"], json!([0, 2, 7, 4]));
+        let missing = src.replace("X(a) by X(b)", "");
+        assert_eq!(check(&missing)["status"], "open");
     }
     let goal = CHILD_CLASH
         .replace("out(a: T, b: T) { C(a)", "out(a: T, b: T) { not A(a)")
@@ -208,14 +211,28 @@ fn refuting_a_condition_does_not_lift_the_opposite_branch() {
         "not A(a) implies B(a) by A(a) or B(a)\n    assume not A(a)",
     );
     let doc = check(&src);
-    assert_eq!(doc["status"], "open", "{doc}");
+    assert_eq!(doc["status"], "checked", "{doc}");
     let facts = doc["scope"]["tree"]["facts"].as_array().unwrap();
     let result = facts.last().unwrap();
     assert_eq!(result["formula"], "C(a)");
-    assert_eq!(result["scope"], 2);
+    assert_eq!(result["scope"], 0);
+    assert_eq!(
+        result["conditional_inputs"][0]["formula"],
+        "A(a) implies false"
+    );
+    assert!(
+        !facts
+            .iter()
+            .any(|r| r["formula"] == "B(a)" && r["scope"] == 0)
+    );
     let applied = src.replace(C, &format!("B(a) by not A(a) implies B(a)\n    {C}"));
     assert_eq!(check(&applied)["checked"], true);
-    assert_eq!(check(&applied.replace(CLASH, ""))["status"], "open");
+    let no_clash = applied.replace(CLASH, "");
+    assert_eq!(check(&no_clash)["status"], "checked");
+    assert_eq!(
+        check(&no_clash.replace("X(a) by X(b)", ""))["status"],
+        "open"
+    );
     assert_eq!(
         check(&applied.replace("assume not A(a)", ""))["checked"],
         true

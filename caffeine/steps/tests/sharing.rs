@@ -237,5 +237,8 @@ fn separate_premises_retain_distinct_discharges_of_one_label() {
         .map(|r| r["id"].clone())
         .collect();
     assert_eq!(p.len(), 2);
-    assert_eq!(t["discharged"], json!(p), "{t}");
+    assert_eq!(t["discharged"], json!([0, 1, p[0], p[1]]), "{t}");
+    assert_eq!(t["conditional_inputs"][0]["assumptions"], json!([0, p[0]]));
+    assert_eq!(t["conditional_inputs"][1]["assumptions"], json!([1, p[1]]));
+    assert_eq!(t["support"], json!([0, 2]));
 }

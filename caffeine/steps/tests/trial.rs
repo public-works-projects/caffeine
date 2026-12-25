@@ -72,7 +72,7 @@ fn three_edits_stop_at_the_failing_line_without_publishing_it() {
         (
             TWICE.replace(FIRST, wrong),
             wrong,
-            "step(a) plays no part in reaching P(a).",
+            "P(a) is already in scope. step(a) plays no part in reaching it.",
             1,
             "open",
         ),
