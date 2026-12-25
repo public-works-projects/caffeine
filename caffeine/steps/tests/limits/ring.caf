@@ -1,0 +1,103 @@
+sort S
+function f(S) -> S
+postulate spec e(x: S, y: S) { x = y }
+spec t(x0: S, x1: S, x2: S, x3: S, x4: S, x5: S, x6: S, x7: S, x8: S, x9: S, x10: S, x11: S, x12: S, x13: S, x14: S, x15: S, x16: S, x17: S, x18: S, x19: S, x20: S, x21: S, x22: S, x23: S, x24: S, x25: S, x26: S, x27: S, x28: S, x29: S, x30: S, x31: S, x32: S, x33: S, x34: S, x35: S, x36: S, x37: S, x38: S, x39: S, x40: S, x41: S, x42: S, x43: S, x44: S, x45: S, x46: S, x47: S) { x0 = x1 }
+proof t {
+x0 = x1 by e(x0, x1)
+x1 = x2 by e(x1, x2)
+x2 = x3 by e(x2, x3)
+x3 = x4 by e(x3, x4)
+x4 = x5 by e(x4, x5)
+x5 = x6 by e(x5, x6)
+x6 = x7 by e(x6, x7)
+x7 = x8 by e(x7, x8)
+x8 = x9 by e(x8, x9)
+x9 = x10 by e(x9, x10)
+x10 = x11 by e(x10, x11)
+x11 = x12 by e(x11, x12)
+x12 = x13 by e(x12, x13)
+x13 = x14 by e(x13, x14)
+x14 = x15 by e(x14, x15)
+x15 = x16 by e(x15, x16)
+x16 = x17 by e(x16, x17)
+x17 = x18 by e(x17, x18)
+x18 = x19 by e(x18, x19)
+x19 = x20 by e(x19, x20)
+x20 = x21 by e(x20, x21)
+x21 = x22 by e(x21, x22)
+x22 = x23 by e(x22, x23)
+x23 = x24 by e(x23, x24)
+x24 = x25 by e(x24, x25)
+x25 = x26 by e(x25, x26)
+x26 = x27 by e(x26, x27)
+x27 = x28 by e(x27, x28)
+x28 = x29 by e(x28, x29)
+x29 = x30 by e(x29, x30)
+x30 = x31 by e(x30, x31)
+x31 = x32 by e(x31, x32)
+x32 = x33 by e(x32, x33)
+x33 = x34 by e(x33, x34)
+x34 = x35 by e(x34, x35)
+x35 = x36 by e(x35, x36)
+x36 = x37 by e(x36, x37)
+x37 = x38 by e(x37, x38)
+x38 = x39 by e(x38, x39)
+x39 = x40 by e(x39, x40)
+x40 = x41 by e(x40, x41)
+x41 = x42 by e(x41, x42)
+x42 = x43 by e(x42, x43)
+x43 = x44 by e(x43, x44)
+x44 = x45 by e(x44, x45)
+x45 = x46 by e(x45, x46)
+x46 = x47 by e(x46, x47)
+x47 = x0 by e(x47, x0)
+f(f(f(x0))) = f(f(f(x1))) by x0 = x1
+f(f(f(x1))) = f(f(f(x2))) by x1 = x2
+f(f(f(x2))) = f(f(f(x3))) by x2 = x3
+f(f(f(x3))) = f(f(f(x4))) by x3 = x4
+f(f(f(x4))) = f(f(f(x5))) by x4 = x5
+f(f(f(x5))) = f(f(f(x6))) by x5 = x6
+f(f(f(x6))) = f(f(f(x7))) by x6 = x7
+f(f(f(x7))) = f(f(f(x8))) by x7 = x8
+f(f(f(x8))) = f(f(f(x9))) by x8 = x9
+f(f(f(x9))) = f(f(f(x10))) by x9 = x10
+f(f(f(x10))) = f(f(f(x11))) by x10 = x11
+f(f(f(x11))) = f(f(f(x12))) by x11 = x12
+f(f(f(x12))) = f(f(f(x13))) by x12 = x13
+f(f(f(x13))) = f(f(f(x14))) by x13 = x14
+f(f(f(x14))) = f(f(f(x15))) by x14 = x15
+f(f(f(x15))) = f(f(f(x16))) by x15 = x16
+f(f(f(x16))) = f(f(f(x17))) by x16 = x17
+f(f(f(x17))) = f(f(f(x18))) by x17 = x18
+f(f(f(x18))) = f(f(f(x19))) by x18 = x19
+f(f(f(x19))) = f(f(f(x20))) by x19 = x20
+f(f(f(x20))) = f(f(f(x21))) by x20 = x21
+f(f(f(x21))) = f(f(f(x22))) by x21 = x22
+f(f(f(x22))) = f(f(f(x23))) by x22 = x23
+f(f(f(x23))) = f(f(f(x24))) by x23 = x24
+f(f(f(x24))) = f(f(f(x25))) by x24 = x25
+f(f(f(x25))) = f(f(f(x26))) by x25 = x26
+f(f(f(x26))) = f(f(f(x27))) by x26 = x27
+f(f(f(x27))) = f(f(f(x28))) by x27 = x28
+f(f(f(x28))) = f(f(f(x29))) by x28 = x29
+f(f(f(x29))) = f(f(f(x30))) by x29 = x30
+f(f(f(x30))) = f(f(f(x31))) by x30 = x31
+f(f(f(x31))) = f(f(f(x32))) by x31 = x32
+f(f(f(x32))) = f(f(f(x33))) by x32 = x33
+f(f(f(x33))) = f(f(f(x34))) by x33 = x34
+f(f(f(x34))) = f(f(f(x35))) by x34 = x35
+f(f(f(x35))) = f(f(f(x36))) by x35 = x36
+f(f(f(x36))) = f(f(f(x37))) by x36 = x37
+f(f(f(x37))) = f(f(f(x38))) by x37 = x38
+f(f(f(x38))) = f(f(f(x39))) by x38 = x39
+f(f(f(x39))) = f(f(f(x40))) by x39 = x40
+f(f(f(x40))) = f(f(f(x41))) by x40 = x41
+f(f(f(x41))) = f(f(f(x42))) by x41 = x42
+f(f(f(x42))) = f(f(f(x43))) by x42 = x43
+f(f(f(x43))) = f(f(f(x44))) by x43 = x44
+f(f(f(x44))) = f(f(f(x45))) by x44 = x45
+f(f(f(x45))) = f(f(f(x46))) by x45 = x46
+f(f(f(x46))) = f(f(f(x47))) by x46 = x47
+f(f(f(x47))) = f(f(f(x0))) by x47 = x0
+close
+}

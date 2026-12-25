@@ -64,6 +64,9 @@ struct Route {
     marked: usize,
 }
 
+// For a marked congruence: the argument and its marked route.
+type Mark = Option<(usize, Option<Route>)>;
+
 /// One class went into another by a link, with its ends in that order.
 #[derive(Clone, Copy)]
 struct Union {
@@ -90,8 +93,8 @@ pub(super) struct Classes<'a> {
     unions: Vec<Option<Union>>,
     near: Vec<Vec<(Node, usize)>>,
     links: Vec<Link>,
-    // For a marked congruence: the argument and its marked route.
-    marks: Vec<Option<(usize, Option<Route>)>>,
+    // None: not asked yet.
+    marks: Vec<Option<Mark>>,
     pub work: usize,
 }
 
@@ -322,23 +325,24 @@ impl<'a> Classes<'a> {
 impl Classes<'_> {
     pub fn mark(&mut self, cited: impl Fn(Lit) -> bool) -> bool {
         let cited = |link: &Link| link.equation.is_some_and(&cited);
-        let marks = self.links.iter().map(|l| cited(l).then_some((0, None)));
-        self.marks = marks.collect();
-        if self.marks.iter().all(Option::is_none) {
-            return false;
+        let written = |link: &Link| link.equation.map(|_| cited(link).then_some((0, None)));
+        self.marks = self.links.iter().map(written).collect();
+        self.marks.iter().any(|mark| matches!(mark, Some(Some(_))))
+    }
+
+    // A congruence is marked if one of its arguments has a marked route. Find
+    // that out when a route needs it. It rests on earlier links only.
+    fn marked(&mut self, id: usize) -> bool {
+        if self.marks[id].is_none() {
+            let [left, right] = self.links[id].ends;
+            let args = self.nodes[left].1.iter().zip(&self.nodes[right].1);
+            let args: Vec<_> = args.map(|(&a, &b)| (a, b)).collect();
+            let found = args.into_iter().enumerate();
+            let mut found = found.filter_map(|(at, (a, b))| Some((at, self.route(a, b, id)?)));
+            let first = found.next();
+            self.marks[id] = Some(first.map(|(at, route)| (at, Some(route))));
         }
-        for id in 0..self.links.len() {
-            if self.links[id].equation.is_none() {
-                let [left, right] = self.links[id].ends;
-                let args = self.nodes[left].1.iter().zip(&self.nodes[right].1);
-                let args: Vec<_> = args.map(|(&a, &b)| (a, b)).collect();
-                let found = args.into_iter().enumerate();
-                let mut found = found.filter_map(|(at, (a, b))| Some((at, self.route(a, b, id)?)));
-                let first = found.next();
-                self.marks[id] = first.map(|(at, route)| (at, Some(route)));
-            }
-        }
-        true
+        matches!(self.marks[id], Some(Some(_)))
     }
 
     /// The equations of a marked path between two terms, if there is one.
@@ -351,7 +355,7 @@ impl Classes<'_> {
             for &id in route.links.iter().filter(|&&id| id != route.marked) {
                 self.reason(id, out, &mut todo);
             }
-            let Some((at, Some(inner))) = self.marks[route.marked].clone() else {
+            let Some(Some((at, Some(inner)))) = self.marks[route.marked].clone() else {
                 self.reason(route.marked, out, &mut todo);
                 break;
             };
@@ -369,12 +373,13 @@ impl Classes<'_> {
         if left == right || self.class[left] != self.class[right] {
             return None;
         }
-        (0..self.marks.len())
-            .filter(|&id| self.marks[id].is_some() && self.links[id].before(id, before))
-            .filter(|&id| self.class[self.links[id].ends[0]] == self.class[left])
-            .collect::<Vec<_>>()
-            .into_iter()
-            .find_map(|marked| self.through(left, right, marked, before))
+        (0..self.marks.len()).find_map(|id| {
+            let here = self.class[self.links[id].ends[0]] == self.class[left];
+            if !here || !self.links[id].before(id, before) || !self.marked(id) {
+                return None;
+            }
+            self.through(left, right, id, before)
+        })
     }
 
     // Two paths from the ends of the link to the two terms, with no term in

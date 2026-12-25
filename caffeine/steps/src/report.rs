@@ -2,6 +2,7 @@
 //! completed replay decides status. Cursor selection cannot change a proof.
 mod fact;
 mod occurrences;
+mod room;
 mod tree;
 
 use crate::program::Program;

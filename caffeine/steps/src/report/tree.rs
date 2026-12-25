@@ -2,6 +2,7 @@
 //! requested byte boundary. The flat projection follows a common path;
 //! the tree keeps each placement and its original input occurrences.
 use super::occurrences::Occurrences;
+use super::room::{self, Room};
 use super::{parameters, range};
 use crate::Span;
 use crate::program::Program;
@@ -82,9 +83,12 @@ pub(super) fn scope(
     closed: bool,
 ) -> Value {
     let prefix = Prefix::new(proof, offset);
-    let rows = Facts::render(program, proof, &prefix);
+    // The goals come first, so that a long reply cuts rows before them.
+    let mut room = Room::new();
     // `close` leaves nothing open, but its goals still say what met them.
-    let (goals, tree_goals) = goals(proof, &prefix, spec);
+    let (goals, tree_goals) = goals(proof, &prefix, spec, &mut room);
+    let scopes = scopes(proof, &prefix, &mut room);
+    let rows = Facts::render(program, proof, &prefix, &mut room);
     let (goal, goal_span) = match (closed, prefix.common) {
         (true, _) => (None, None),
         (false, 0) => (
@@ -113,12 +117,15 @@ pub(super) fn scope(
     result["goals"] = Value::Array(goals);
 
     let mut tree = json!({"root": 0});
-    tree["scopes"] = Value::Array(scopes(proof, &prefix));
+    tree["scopes"] = Value::Array(scopes);
     tree["blocks"] = Value::Array(blocks(proof, &prefix, offset));
     tree["facts"] = Value::Array(rows.tree);
     tree["placements"] = Value::Array(rows.placements.into_iter().map(Placement::row).collect());
     tree["goals"] = Value::Array(tree_goals);
     result["tree"] = tree;
+    if room.cut > 0 {
+        result["cut"] = Value::from(room.cut);
+    }
     result
 }
 
@@ -172,7 +179,7 @@ fn note(note: &Note) -> Value {
     json!({"code": code, "severity": severity, "message": message})
 }
 
-fn scopes(proof: &Proof, prefix: &Prefix) -> Vec<Value> {
+fn scopes(proof: &Proof, prefix: &Prefix, room: &mut Room) -> Vec<Value> {
     let mut budget = GRAY;
     let mut gray = vec![true; prefix.scopes];
     for fact in &proof.facts[..prefix.facts] {
@@ -196,14 +203,20 @@ fn scopes(proof: &Proof, prefix: &Prefix) -> Vec<Value> {
         .enumerate()
         .map(|(id, scope)| {
             if let Some(arm) = &scope.arm {
-                return json!({
+                let full = room.full();
+                let mut row = json!({
                     "id":id, "parent":scope.parent,"assumption":scope.assumption.map(|i| prefix.public.id(i)),"span":range(&scope.span),"folded":false,
                     "kind":"arm","form":proof.blocks[arm.block].form,
                     "block_id":proof.blocks[arm.block].start,"heading":arm.heading,
                     "heading_span":range(&arm.heading_span),"body_span":range(&arm.body_span),
                     "assumptions":prefix.public.list(&arm.guards),
-                    "supposition":proof.path(id).to_string(),"gray":gray[id]
+                    "supposition":room.text(&proof.path(id)),"gray":gray[id]
                 });
+                if full {
+                    room.cut(&mut row);
+                }
+                room.take(&row);
+                return row;
             }
             json!({
                 "id": id, "parent": scope.parent, "assumption": scope.assumption.map(|i| prefix.public.id(i)),
@@ -233,7 +246,7 @@ impl Placement {
 }
 
 impl Facts {
-    fn render(program: &Program, proof: &Proof, prefix: &Prefix) -> Self {
+    fn render(program: &Program, proof: &Proof, prefix: &Prefix, room: &mut Room) -> Self {
         let mut rows = Self::default();
         let path = prefix.path(proof);
         let mut work = 1_048_576;
@@ -252,14 +265,20 @@ impl Facts {
             }
             let public = &prefix.public;
             let row_id = public.id(id);
-            let mut row = program.fact(proof, fact);
-            if matches!(
-                fact.origin,
-                Origin::Selected {
-                    reading: "unpack",
-                    ..
-                }
-            ) {
+            let full = room.full();
+            let mut row = match full {
+                true => room::fact(fact),
+                false => program.fact(proof, fact),
+            };
+            if !full
+                && matches!(
+                    fact.origin,
+                    Origin::Selected {
+                        reading: "unpack",
+                        ..
+                    }
+                )
+            {
                 row["gray"] = Value::Bool(
                     crate::core::Core::follows(&[], &fact.formula, &mut budget).unwrap_or(false),
                 );
@@ -273,36 +292,24 @@ impl Facts {
                 } else {
                     &mut rows.facts
                 };
+                room.take(&row);
                 table.push(row.clone());
             }
             if !matches!(fact.origin, Origin::Opened { .. } | Origin::Part { .. }) {
                 rows.place(&fact.span, row_id);
             }
-            if let Origin::Opened {
-                source, assumption, ..
-            } = fact.origin
-            {
-                // Keep earlier evidence addressable. Only a direct opening
-                // represents the parent fact without extra assumptions.
-                let base = proof.facts[source].scope;
-                if !proof.facts[source].conditional()
-                    && !matches!(proof.facts[source].formula, Formula::Iff(..))
-                    && (base == fact.scope || proof.scopes[fact.scope].parent == Some(base))
-                {
-                    let folded = &mut rows.tree[public.id(source)]["folded_into"];
-                    if folded.is_null() {
-                        *folded = json!([]);
-                    }
-                    folded.as_array_mut().unwrap().push(json!(row_id));
+            row["id"] = Value::from(row_id);
+            rows.open(proof, public, fact, &mut row);
+            row["scope"] = Value::from(fact.scope);
+            if full {
+                for list in ["support", "bindings", "sources", "discharged"] {
+                    row[list] = json!([]);
                 }
-                if !proof.facts[source].conditional() {
-                    row["implication"] = Value::from(public.id(source));
-                }
-                row["assumption"] = Value::from(public.id(assumption));
+                room.cut(&mut row);
+                rows.tree.push(row);
+                continue;
             }
             super::fact::evidence(&mut row, fact, public, proof);
-            row["id"] = Value::from(row_id);
-            row["scope"] = Value::from(fact.scope);
             row["support"] = json!(public.list(&fact.support));
             row["bindings"] = json!(public.pairs(&fact.bindings));
             let sources = fact.shown_sources();
@@ -324,9 +331,36 @@ impl Facts {
                 };
                 row["can_unrestrict"] = Value::Bool(can);
             }
+            room.take(&row);
             rows.tree.push(row);
         }
         rows
+    }
+
+    // An opened row names its implication and its assumption.
+    fn open(&mut self, proof: &Proof, public: &Occurrences, fact: &Fact, row: &mut Value) {
+        if let Origin::Opened {
+            source, assumption, ..
+        } = fact.origin
+        {
+            // Keep earlier evidence addressable. Only a direct opening
+            // represents the parent fact without extra assumptions.
+            let base = proof.facts[source].scope;
+            if !proof.facts[source].conditional()
+                && !matches!(proof.facts[source].formula, Formula::Iff(..))
+                && (base == fact.scope || proof.scopes[fact.scope].parent == Some(base))
+            {
+                let folded = &mut self.tree[public.id(source)]["folded_into"];
+                if folded.is_null() {
+                    *folded = json!([]);
+                }
+                folded.as_array_mut().unwrap().push(row["id"].clone());
+            }
+            if !proof.facts[source].conditional() {
+                row["implication"] = Value::from(public.id(source));
+            }
+            row["assumption"] = Value::from(public.id(assumption));
+        }
     }
 
     fn place(&mut self, span: &Span, id: usize) {
@@ -343,7 +377,7 @@ impl Facts {
     }
 }
 
-fn goals(proof: &Proof, prefix: &Prefix, spec: &Spec) -> (Vec<Value>, Vec<Value>) {
+fn goals(proof: &Proof, prefix: &Prefix, spec: &Spec, room: &mut Room) -> (Vec<Value>, Vec<Value>) {
     let mut work = 1_048_576;
     let mut flat = Vec::new();
     let mut tree = Vec::new();
@@ -365,16 +399,22 @@ fn goals(proof: &Proof, prefix: &Prefix, spec: &Spec) -> (Vec<Value>, Vec<Value>
         let bindings = bindings.unwrap_or_default();
         let met = used.is_some();
         let witnesses = crate::replay::ids(&used.unwrap_or_default());
-        let formula = goal.formula.to_string();
+        let full = room.full();
+        let formula = room.text(&goal.formula);
         if goal.scope == prefix.common {
             let rows = witnesses
                 .iter()
                 .map(|&i| {
                     let fact = &proof.facts[i];
-                    json!({"formula": fact.formula.to_string(), "span": range(&fact.span)})
+                    json!({"formula": room.text(&fact.formula), "span": range(&fact.span)})
                 })
                 .collect::<Vec<_>>();
-            flat.push(json!({"formula": formula, "met": met, "witnesses": rows}));
+            let mut row = json!({"formula": formula, "met": met, "witnesses": rows});
+            if full {
+                row["cut"] = Value::Bool(true);
+            }
+            room.take(&row);
+            flat.push(row);
         }
         let public = &prefix.public;
         let mut row = json!({
@@ -382,7 +422,13 @@ fn goals(proof: &Proof, prefix: &Prefix, spec: &Spec) -> (Vec<Value>, Vec<Value>
             "bindings":public.pairs(&bindings.changed),"support":public.list(&bindings.support),
             "limited":limited,"span":range(if goal.scope==0 {&spec.statement_span} else {&spec.conclusion_span}),
         });
-        public.evidence(proof, &mut row, &witnesses, &bindings.discharged);
+        if full {
+            row["discharged"] = json!([]);
+            room.cut(&mut row);
+        } else {
+            public.evidence(proof, &mut row, &witnesses, &bindings.discharged);
+        }
+        room.take(&row);
         tree.push(row);
     }
     (flat, tree)

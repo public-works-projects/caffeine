@@ -184,7 +184,6 @@ pub(crate) struct Proof<'a> {
     pub(super) work: usize,
     pub(super) core: crate::core::Core<'a>,
     judged: usize,
-    statement_bytes: usize,
 }
 
 impl<'a> Proof<'a> {
@@ -224,7 +223,6 @@ impl<'a> Proof<'a> {
             work: crate::core::FILE,
             core: Default::default(),
             judged: 0,
-            statement_bytes: statement.to_string().len(),
         };
         proof.add_goals(0, statement);
         proof
@@ -265,18 +263,9 @@ impl<'a> Proof<'a> {
             .and_then(|_| self.expand(before, scopes, span))
             .and_then(|_| self.publish_conditionals(before, span))
             .and_then(|_| {
-                // Bound every possible cursor projection, including open proofs.
-                let cost = self
-                    .statement_bytes
-                    .saturating_mul(self.facts.len() - self.private_count);
-                if cost > 1_048_576
-                    || self.facts.len() + self.goals.len() + self.scopes.len() > 65_536
-                {
-                    return fail(
-                        "unsupported",
-                        span.clone(),
-                        "Steps proof tree display limit exceeded",
-                    );
+                // The rows of one proof are kept in memory.
+                if self.facts.len() + self.goals.len() + self.scopes.len() > 65_536 {
+                    return fail("unsupported", span.clone(), TOO_MUCH);
                 }
                 Ok(())
             });
