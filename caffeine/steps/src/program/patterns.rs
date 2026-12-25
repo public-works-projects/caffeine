@@ -7,9 +7,9 @@ use crate::core::Shape;
 use crate::read::Pattern;
 use crate::syntax::{Atom, Formula, Parameter, Term};
 
-pub(super) type Short<'a> = Vec<(&'a str, Term<'a>)>;
+pub(crate) type Short<'a> = Vec<(&'a str, Term<'a>)>;
 
-pub(super) struct Heading<'a> {
+pub(crate) struct Heading<'a> {
     /// What it supposes, if it says anything.
     pub test: Option<Formula<'a>>,
     pub shapes: Vec<Shape<'a>>,
@@ -19,7 +19,7 @@ pub(super) struct Heading<'a> {
 
 impl<'a> Book<'a> {
     /// The values after `match`, each with its type.
-    pub(super) fn values(
+    pub(crate) fn values(
         &self,
         p: &mut Reader<'a>,
         proof: &str,
@@ -45,7 +45,7 @@ impl<'a> Book<'a> {
         }
     }
 
-    pub(super) fn heading(
+    pub(crate) fn heading(
         &self,
         p: &mut Reader<'a>,
         proof: &str,

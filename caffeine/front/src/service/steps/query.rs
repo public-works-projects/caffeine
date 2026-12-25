@@ -1,13 +1,17 @@
 //! The wire alphabet is generated, including for names like Bool and λ.
 //! Only exact aliases can return as source terms. No worker text is pasted.
+mod datatypes;
+
 use super::{Known, Task};
 use caffeine_discovery::SExpr;
 use caffeine_steps::inspection::{Atom, Formula, Parameter, Prefix, Spec, Term, bare_calls};
+use datatypes::Datatypes;
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, ops::Range};
 
 // Record the source range at the only point that emits an assertion.
 // Neither the order of rules nor the spelling of a fact identifies a row.
+
 #[derive(Default)]
 struct Query {
     smt: String,
@@ -63,13 +67,16 @@ pub(super) struct Names<'a> {
     symbols: BTreeMap<&'a str, String>,
     reverse: BTreeMap<String, &'a str>,
     sorts: BTreeMap<&'a str, String>,
+    data: Datatypes<'a>,
 }
 
-fn binders<'a>(params: &[Parameter<'a>]) -> BTreeMap<&'a str, String> {
+/// The inputs of a rule or of the goal, each with its type.
+type Vars<'a> = BTreeMap<&'a str, (String, &'a str)>;
+
+fn binders<'a>(params: &[Parameter<'a>]) -> Vars<'a> {
+    let params = params.iter().enumerate();
     params
-        .iter()
-        .enumerate()
-        .map(|(i, p)| (p.name, format!("v{i}")))
+        .map(|(i, p)| (p.name, (format!("v{i}"), p.sort)))
         .collect()
 }
 
@@ -80,7 +87,9 @@ impl<'a> Names<'a> {
             .enumerate()
             .map(|(i, (name, _, _))| (name, format!("s{i}")))
             .collect();
-        let reverse = symbols.iter().map(|(&s, wire)| (wire.clone(), s)).collect();
+        let mut reverse: BTreeMap<_, _> =
+            symbols.iter().map(|(&s, wire)| (wire.clone(), s)).collect();
+        let data = Datatypes::new(prefix, &mut reverse);
         let sorts = prefix
             .sorts()
             .enumerate()
@@ -90,14 +99,16 @@ impl<'a> Names<'a> {
             symbols,
             reverse,
             sorts,
+            data,
         }
     }
 
-    fn term(&self, t: &Term, vars: &BTreeMap<&str, String>) -> String {
+    fn term(&self, t: &Term, vars: &Vars) -> String {
         let Some(args) = &t.args else {
-            return vars[t.name].clone();
+            return vars[t.name].0.clone();
         };
-        let id = &self.symbols[t.name];
+        let id = self.symbols.get(t.name);
+        let id = id.unwrap_or_else(|| &self.data.parts[&(self.kind(&args[0], vars), t.name)].0);
         if args.is_empty() {
             return id.clone();
         }
@@ -105,16 +116,29 @@ impl<'a> Names<'a> {
         format!("({id} {})", children.join(" "))
     }
 
-    fn atom(&self, a: &Atom, vars: &BTreeMap<&str, String>) -> String {
+    /// The type of a term. The checker has read it, so it has one.
+    fn kind<'t>(&'t self, t: &Term, vars: &Vars<'t>) -> &'t str {
+        match (&t.args, self.data.results.get(t.name)) {
+            (None, _) => vars[t.name].1,
+            (_, Some(sort)) => sort,
+            (Some(args), None) => self.data.parts[&(self.kind(&args[0], vars), t.name)].1,
+        }
+    }
+
+    fn atom(&self, a: &Atom, vars: &Vars) -> String {
         match a {
             Atom::Predicate(t) => self.term(t, vars),
-            Atom::Equal(x, y) | Atom::Is(x, y) => {
+            Atom::Is(value, whole) => {
+                let form = &self.symbols[whole.name];
+                format!("((_ is {form}) {})", self.term(value, vars))
+            }
+            Atom::Equal(x, y) => {
                 format!("(= {} {})", self.term(x, vars), self.term(y, vars))
             }
         }
     }
 
-    fn formula(&self, f: &Formula, vars: &BTreeMap<&str, String>) -> String {
+    fn formula(&self, f: &Formula, vars: &Vars) -> String {
         match f {
             Formula::Atomic(a) => self.atom(a, vars),
             Formula::False => "false".into(),
@@ -150,13 +174,16 @@ impl<'a> Names<'a> {
     }
 
     fn signature(&self, prefix: &Prefix, query: &mut Query) {
-        for sort in prefix.sorts() {
+        let data: BTreeMap<_, _> = prefix.data().collect();
+        for sort in prefix.sorts().filter(|sort| !data.contains_key(sort)) {
             let wire = &self.sorts[sort];
             query.smt += &format!("(declare-sort {wire} 0)\n");
             query.display += &format!("sort {sort}\n");
             query.declarations.push(format!("Sort {sort} · {wire}"));
         }
-        for (name, inputs, output) in prefix.symbols() {
+        self.datatypes(&data, query);
+        let form = |name| data.values().flatten().any(|form| form.0 == name);
+        for (name, inputs, output) in prefix.symbols().filter(|symbol| !form(symbol.0)) {
             let args: Vec<_> = inputs.iter().map(|s| self.sorts[s].as_str()).collect();
             let result = output.map_or("Bool", |s| &self.sorts[s]);
             let id = &self.symbols[name];
@@ -180,7 +207,7 @@ impl<'a> Names<'a> {
                 let decls: Vec<_> = rule
                     .params
                     .iter()
-                    .map(|p| format!("({} {})", vars[p.name], self.sorts[p.sort]))
+                    .map(|p| format!("({} {})", vars[p.name].0, self.sorts[p.sort]))
                     .collect();
                 body = format!("(forall ({}) (! {body} :qid r{i}))", decls.join(" "));
             }
@@ -206,7 +233,7 @@ impl<'a> Names<'a> {
         self.rules(prefix, &mut q);
         let vars = binders(&target.params);
         for p in &target.params {
-            let wire = &vars[p.name];
+            let wire = &vars[p.name].0;
             q.smt += &format!("(declare-const {wire} {})\n", self.sorts[p.sort]);
             q.declarations
                 .push(format!("Parameter {} of sort {} · {wire}", p.name, p.sort));

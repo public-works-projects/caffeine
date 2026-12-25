@@ -47,7 +47,7 @@ impl<'a> Letters<'a> {
             (None, Some(form)) => (left, form, right),
             (None, None) => return,
         };
-        self.tested(value, form.kind);
+        self.split(value, form.kind);
         let test = self.is(value, &Forms::whole(form, value));
         if test == lit {
             return;
@@ -72,15 +72,14 @@ impl<'a> Letters<'a> {
         self.clause(parts, Owner::Data);
     }
 
-    fn tested(&mut self, value: &Term<'a>, kind: &str) {
-        if !self.tested.insert(value.clone()) {
+    fn split(&mut self, value: &Term<'a>, kind: &str) {
+        let Some(tested) = self.test(value) else {
             return;
-        }
-        self.asked.push(value.clone());
+        };
         let forms = Rc::clone(&self.forms);
         let one = forms.of_kind(kind);
         let one = one.map(|form| self.is(value, &Forms::whole(form, value)));
-        let one = one.collect();
+        let one = std::iter::once(!tested).chain(one).collect();
         self.clause(one, Owner::Data);
     }
 }

@@ -5,14 +5,23 @@ use super::{Classes, Node, Terms};
 use crate::forms::Forms;
 use crate::syntax::Term;
 use std::collections::BTreeSet;
+use std::rc::Rc;
 
-/// The terms of a page, each with a number.
-#[derive(Default)]
-pub struct Written<'a>(Terms<'a>);
+/// The terms of a page, each with a number, and the data types of the file.
+#[derive(Clone, Default)]
+pub struct Written<'a> {
+    terms: Terms<'a>,
+    forms: Rc<Forms<'a>>,
+}
 
 impl<'a> Written<'a> {
+    pub(crate) fn new(forms: Rc<Forms<'a>>) -> Self {
+        let terms = Terms::default();
+        Self { terms, forms }
+    }
+
     pub fn add(&mut self, term: &Term<'a>) -> usize {
-        self.0.add(term)
+        self.terms.add(term)
     }
 }
 
@@ -50,7 +59,23 @@ impl<'a> Joined<'a> {
         let equations =
             equations.map(|(i, &(price, left, right))| (price, Lit::at(i), left, right));
         let equations: Vec<_> = equations.collect();
-        Self(Classes::new(&terms.0, &equations, &Forms::default()))
+        Self(Classes::new(&terms.terms, &equations, &terms.forms))
+    }
+
+    /// The term equal to this one that is written in a form.
+    pub fn form(&self, term: usize) -> Option<usize> {
+        self.0.form(term)
+    }
+
+    /// Equal pairs that no values can meet: two different forms, or a value
+    /// that would be a part of itself.
+    pub fn impossible(&self) -> Vec<Vec<Pair>> {
+        let before = self.0.links.len();
+        let clashing = self.0.clashing().into_iter().map(|ends| vec![ends]);
+        let all = clashing.chain(self.0.circles.iter().cloned());
+        let pair = |ends| Pair { ends, before };
+        all.map(|ends| ends.into_iter().map(pair).collect())
+            .collect()
     }
 
     pub fn work(&self) -> usize {

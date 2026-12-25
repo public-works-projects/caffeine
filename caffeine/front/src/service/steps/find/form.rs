@@ -58,11 +58,23 @@ pub(super) struct Forms<'a> {
     nodes: RefCell<Table<Node<'a>>>,
     terms: RefCell<Table<Call<'a>>>,
     pub(super) keys: super::key::Keys,
+    pub(super) data: super::data::Data<'a>,
+    pub(super) short: RefCell<Vec<Short>>,
+}
+
+/// A name for a term, from the heading of a `match`.
+#[derive(Clone)]
+pub(super) struct Short {
+    pub term: T,
+    pub name: String,
+    pub used: bool,
 }
 
 impl<'a> Forms<'a> {
-    pub fn new() -> Self {
+    pub fn new(data: super::data::Data<'a>) -> Self {
         let forms = Self {
+            data,
+            short: RefCell::default(),
             nodes: RefCell::new(Table::new()),
             terms: RefCell::new(Table::new()),
             keys: Default::default(),
@@ -138,6 +150,9 @@ impl<'a> Forms<'a> {
         }
     }
 
+    pub fn atom(&self, name: &'a str, args: Rc<[T]>) -> F {
+        self.put(Node::Atom(name, args))
+    }
     pub fn equal(&self, s: T, t: T) -> F {
         self.put(Node::Equal(s, t))
     }
@@ -366,7 +381,32 @@ impl<'a> Forms<'a> {
     }
 
     pub fn show_term(&self, t: T) -> String {
-        self.written(t).to_string()
+        let mut short = self.short.borrow_mut();
+        if let Some(known) = short.iter_mut().find(|known| known.term == t) {
+            known.used = true;
+            return known.name.clone();
+        }
+        drop(short);
+        self.show_call(self.call(t).0, &self.args(t))
+    }
+
+    pub fn shorten(&self, term: T, name: String) {
+        let used = false;
+        self.short.borrow_mut().push(Short { term, name, used });
+    }
+
+    /// Whether a heading may give this name.
+    pub fn is_free(&self, name: &str) -> bool {
+        let short = self.short.borrow();
+        !self.data.taken.contains(name) && !short.iter().any(|known| known.name == name)
+    }
+
+    pub fn show_call(&self, name: &str, args: &[T]) -> String {
+        if args.is_empty() {
+            return name.into();
+        }
+        let args: Vec<_> = args.iter().map(|&t| self.show_term(t)).collect();
+        format!("{name}({})", args.join(", "))
     }
 
     /// Every compound inside another has its own parentheses.
@@ -383,12 +423,13 @@ impl<'a> Forms<'a> {
         match self.node(f) {
             Node::True => "not false".into(),
             Node::Not(TRUE) => "false".into(),
-            Node::Atom(name, args) if args.is_empty() => name.into(),
-            Node::Atom(name, args) => {
-                let args = args.iter().map(|&t| self.show_term(t));
-                format!("{name}({})", args.collect::<Vec<_>>().join(", "))
-            }
-            Node::Equal(s, t) => format!("{} = {}", self.show_term(s), self.show_term(t)),
+            Node::Atom(name, args) => self.show_call(name, &args),
+            Node::Equal(s, t) => match self.test(f) {
+                Some((v, form)) if !form.parts.is_empty() => {
+                    format!("{} is {}", self.show_term(v), form.name)
+                }
+                _ => format!("{} = {}", self.show_term(s), self.show_term(t)),
+            },
             Node::Not(f) => format!("not {}", join(&[f], "")),
             Node::And(fs) => join(&fs, " and "),
             Node::Or(fs) => join(&fs, " or "),

@@ -38,6 +38,8 @@ pub enum Item<'a> {
         /// Where another case can go. None after an `else`, which leaves
         /// nothing out, and after a lone `if`, which need not be more.
         slot: Option<usize>,
+        /// The values of a `match`, whose headings are equations.
+        values: Vec<Term<'a>>,
         /// Where an `else` can go, after a lone `if`.
         other: Option<usize>,
         span: Span,
@@ -51,6 +53,8 @@ pub struct Arm<'a> {
     pub start: usize,
     pub otherwise: bool,
     pub guard: Option<Formula<'a>>,
+    /// What the names in the heading of a `match` are short for.
+    pub names: Vec<(&'a str, Term<'a>)>,
     pub body: Body<'a>,
 }
 
@@ -118,6 +122,7 @@ impl Item<'_> {
 impl<'a> Program<'a> {
     pub(super) fn outline(&self, source: &'a str, proof: &Proof<'a>) -> Result<Body<'a>> {
         let mut reader = Reader::new(source)?;
+        reader.forms = self.book.signature.forms.clone();
         reader.seek(proof.span.start);
         let symbols = self.book.signature.symbols.iter();
         reader
@@ -169,20 +174,31 @@ impl<'a> Program<'a> {
         let mut arms = vec![];
         let mut slot = None;
         let mut other = None;
+        let mut matched = vec![];
+        let whole = |arm: &Arm| arm.otherwise && arm.guard.is_none();
         if p.eat("if") {
-            arms.push(self.arm(p, depth)?);
+            arms.push(self.arm(p, depth, None)?);
             if p.current() == "else" {
-                arms.push(self.arm(p, depth)?);
+                arms.push(self.arm(p, depth, None)?);
             } else {
                 other = Some(p.through(start).end);
             }
+        } else if p.eat("match") {
+            let proof = self.proofs.last().expect("the open proof").name;
+            let values = self.book.values(p, proof)?;
+            p.expect("{")?;
+            while p.current() != "}" {
+                arms.push(self.arm(p, depth, Some((proof, &values)))?);
+            }
+            slot = (!arms.last().is_some_and(whole)).then_some(p.here().start);
+            matched = values.into_iter().map(|value| value.0).collect();
+            p.expect("}")?;
         } else {
             p.expect("cases")?;
             p.expect("{")?;
             while p.current() != "}" {
-                arms.push(self.arm(p, depth)?);
+                arms.push(self.arm(p, depth, None)?);
             }
-            let whole = |arm: &Arm| arm.otherwise && arm.guard.is_none();
             slot = (!arms.last().is_some_and(whole)).then_some(p.here().start);
             p.expect("}")?;
         }
@@ -190,24 +206,41 @@ impl<'a> Program<'a> {
             arms,
             slot,
             other,
+            values: matched,
             span: p.through(start),
         })
     }
 
-    fn arm(&self, p: &mut Reader<'a>, depth: usize) -> Result<Arm<'a>> {
+    /// `values` are those of a `match`, with the name of the proof.
+    fn arm(
+        &self,
+        p: &mut Reader<'a>,
+        depth: usize,
+        values: Option<(&str, &[(Term<'a>, &'a str)])>,
+    ) -> Result<Arm<'a>> {
         let start = p.here().start;
         let otherwise = p.eat("else");
-        let guard = match otherwise && p.current() == "{" {
-            true => None,
-            false => Some(p.formula(0)?),
+        let mut names = vec![];
+        let guard = match (otherwise && p.current() == "{", values) {
+            (true, _) => None,
+            (false, None) => Some(p.formula(0)?),
+            (false, Some((proof, values))) => {
+                let heading = self.book.heading(p, proof, values)?;
+                names = heading.names;
+                heading.test
+            }
         };
         p.expect("{")?;
+        let outer = p.short.len();
+        p.short.extend(names.iter().cloned());
         let body = self.body(p, depth + 1)?;
+        p.short.truncate(outer);
         p.expect("}")?;
         Ok(Arm {
             start,
             otherwise,
             guard,
+            names,
             body,
         })
     }

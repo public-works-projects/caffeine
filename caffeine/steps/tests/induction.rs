@@ -222,3 +222,9 @@ fn terminates_only_shows() {
     let tokens: Value = serde_json::from_str(&tokens_json(&src)).unwrap();
     assert_eq!(tokens["resolved"], true);
 }
+
+#[test]
+fn an_open_branch_is_named() {
+    let body = "decreases n\nmatch n { Z { } S(k) { false by s(k) } }";
+    refused("n: N", "false", body, "The branch `Z` does not show it");
+}

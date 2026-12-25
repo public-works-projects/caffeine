@@ -256,3 +256,49 @@ fn definitions_can_stand_below_their_use() {
         proof("n: N", "f(n) = Z", "f(n) = h(n) by f(n)\nf(n) = Z by h(n)")
     ));
 }
+
+#[test]
+fn a_test_inside_the_answer_counts() {
+    for says in [
+        "a = Z or (a is S and P(prev(a)))",
+        "(P(prev(a)) and a is S) or a = Z",
+        "a is S implies P(prev(a))",
+        "a = Z or P(prev(a))",
+        "not (a = Z or not P(prev(a)))",
+        "P(g(a)) and a = S(g(a))",
+    ] {
+        checks(&format!("def P(a: N) decreases a {{ P(a) iff ({says}) }}"));
+    }
+    // What another definition gives is known before.
+    let f = "def f(a: N) -> N { f(Z) = Z f(S(k)) = k }";
+    checks(&format!(
+        "{f} def P(a: N) decreases a {{ P(a) iff (P(f(a)) and a = S(f(a))) }}"
+    ));
+    for says in [
+        "a = Z or P(a)",
+        "a is S and P(g(a))",
+        "a is S or P(g(a))",
+        "(P(a) and Q()) and (a = S(g(a)) and P(g(a)))",
+        // Each side would need the other first.
+        "(P(g(a)) and a = S(h(a))) and (P(h(a)) and a = S(g(a)))",
+        "a = S(g(a)) iff P(g(a))",
+    ] {
+        let src = format!("function h(N) -> N def P(a: N) decreases a {{ P(a) iff ({says}) }}");
+        refused(&src, "needs something smaller");
+    }
+}
+
+#[test]
+fn a_name_without_inputs_never_uses_itself() {
+    refused("def c -> N { c = c }", "it has no inputs");
+    refused(
+        "def c -> N { c = d } def d -> N { d = c }",
+        "it has no inputs",
+    );
+}
+
+#[test]
+fn a_file_of_definitions_says_so() {
+    let doc = run("def f(n: N) -> N { f(Z) = Z } def c -> N { c = Z }");
+    assert_eq!(doc["definitions"], serde_json::json!(["c", "f"]));
+}

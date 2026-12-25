@@ -4,8 +4,9 @@
 //! share one signed group. The defining clauses never carry evidence.
 use super::RowId;
 use super::equality::Equality;
+use super::tested::Tested;
 use crate::forms::Forms;
-use crate::syntax::{Atom, Formula, Term};
+use crate::syntax::{Atom, Formula};
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Not;
@@ -97,9 +98,7 @@ pub(super) struct Letters<'a> {
     pub(super) equality: Equality<'a>,
     pub(super) forms: Rc<Forms<'a>>,
     // The values that have been asked for their form.
-    pub(super) tested: BTreeSet<Term<'a>>,
-    // The same in order of creation.
-    pub(super) asked: Vec<Term<'a>>,
+    pub(super) tested: Tested<'a>,
     // Facts that need no premise. Only data types have them.
     pub(super) units: Vec<usize>,
 }
@@ -124,8 +123,7 @@ impl Default for Letters<'_> {
             order: vec![0],
             equality: Equality::default(),
             forms: Rc::default(),
-            tested: BTreeSet::new(),
-            asked: vec![],
+            tested: Tested::default(),
             units: vec![],
         }
     }
@@ -140,7 +138,7 @@ impl<'a> Letters<'a> {
         }
     }
 
-    fn fresh(&mut self, shape: Shape, name: Option<&Atom<'a>>) -> Lit {
+    pub(super) fn fresh(&mut self, shape: Shape, name: Option<&Atom<'a>>) -> Lit {
         let lit = Lit::at(2 * self.shapes.len());
         let mut form = DefaultHasher::new();
         let mut parts = match &shape {
@@ -221,6 +219,7 @@ impl<'a> Letters<'a> {
         };
         let atom = turned.as_ref().unwrap_or(atom);
         if let Some(&lit) = self.atoms.get(atom) {
+            self.again(lit);
             return lit;
         }
         let lit = self.fresh(Shape::Atom, Some(atom));
@@ -228,7 +227,7 @@ impl<'a> Letters<'a> {
         self.names.push(atom.clone());
         self.equality.add(lit, atom);
         if let Atom::Equal(left, right) = atom {
-            self.relate(lit, left, right);
+            self.tests_in(lit, |db| db.relate(lit, left, right));
         }
         lit
     }

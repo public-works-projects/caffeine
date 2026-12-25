@@ -13,10 +13,13 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
+#[derive(Clone)]
 pub(super) struct Instance {
     pub form: F,
     /// As it follows `by`: `step(f(a))`.
     pub reason: String,
+    pub rule: String,
+    pub args: Vec<T>,
     pub observed: Value,
     pub offer: usize,
 }
@@ -29,6 +32,10 @@ pub(super) struct Links {
 }
 
 type Map<'a> = BTreeMap<&'a str, T>;
+
+fn invented(t: &Term) -> bool {
+    t.name == INVENTED || t.args.iter().flatten().any(invented)
+}
 
 pub(super) struct Linker<'l, 'a> {
     pub scope: &'l Prefix<'a>,
@@ -56,13 +63,16 @@ impl<'a> Linker<'_, 'a> {
                 links.rows.push(Rc::new(Instance {
                     form: self.forms.read(&rule.statement),
                     reason: rule.name.into(),
+                    rule: rule.name.into(),
+                    args: vec![],
                     observed: Value::Null,
                     offer,
                 }));
             }
         }
         for (i, event) in events.iter().enumerate() {
-            if !event.starts_with("requested ") {
+            // What says how a shared part is read is no rule of the page.
+            if !event.starts_with("requested ") || event.starts_with("requested (d") {
                 continue;
             }
             if let Some((id, args)) = self.names.called(self.scope, event)
@@ -83,7 +93,11 @@ impl<'a> Linker<'_, 'a> {
                         Some(left) => bytes = left,
                         None => fuel = 0,
                     }
+                    let anywhere = self.anywhere(&row, &mut fuel);
                     links.rows.push(Rc::new(row));
+                    if let Some(row) = anywhere.filter(|row| seen.insert(row.reason.clone())) {
+                        links.rows.push(Rc::new(row));
+                    }
                 }
                 None => {
                     links.skipped = true;
@@ -196,14 +210,38 @@ impl<'a> Linker<'_, 'a> {
         fuel: &mut usize,
     ) -> Option<Instance> {
         let rule = &self.scope.rules[offer];
+        let forms = self.forms;
+        let terms = args.iter().map(|t| forms.reduced(forms.term(t)));
+        let terms: Vec<_> = terms.collect();
+        let args: Vec<_> = terms.iter().map(|&t| forms.written(t)).collect();
         let form = self.scope.instance(rule, &args, fuel)?;
-        let form = self.forms.read(&form);
         Some(Instance {
-            form,
+            form: forms.reduce(forms.read(&form)),
+            rule: rule.name.into(),
+            args: terms,
             reason: Term::call(rule.name, args).to_string(),
             observed,
             offer,
         })
+    }
+
+    /// Z3 may use `code(o)` where any number would do. Then one that is
+    /// always there does.
+    fn anywhere(&self, row: &Instance, fuel: &mut usize) -> Option<Instance> {
+        if row.args.iter().all(|&t| self.forms.sure(t)) {
+            return None;
+        }
+        let params = &self.scope.rules[row.offer].params;
+        let args = row
+            .args
+            .iter()
+            .zip(params)
+            .map(|(&t, param)| match self.forms.sure(t) {
+                true => Some(self.forms.written(t)),
+                false => self.ground(param.sort, 0),
+            });
+        let args = args.collect::<Option<_>>()?;
+        self.written(row.offer, args, row.observed.clone(), fuel)
     }
 
     fn arguments(&self, rule: &Spec<'a>, args: Vec<Term<'a>>) -> Option<Vec<Term<'a>>> {
@@ -259,7 +297,11 @@ impl<'a> Linker<'_, 'a> {
         }
         let args = match &t.args {
             Some(args) if !args.is_empty() => {
-                let rank = self.scope.symbols().find(|(name, ..)| *name == t.name)?;
+                let rank = self.scope.symbols().find(|(name, ..)| *name == t.name);
+                let Some(rank) = rank else {
+                    // A part of a value.
+                    return (!invented(t)).then(|| t.clone());
+                };
                 let args = args.iter().zip(rank.1);
                 Some(
                     args.map(|(t, sort)| self.writable(t, sort))

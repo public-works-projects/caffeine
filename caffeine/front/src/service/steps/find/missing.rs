@@ -1,7 +1,7 @@
 //! What the author's page leaves out: whole cases of `cases { .. }`,
 //! and the other side of an `assume` that nothing discharges.
 use super::Site;
-use super::form::{F, FALSE, Forms};
+use super::form::{F, FALSE, Forms, T};
 use super::gaps::{Gap, Gaps, Halt, Result, Said, Start, Supposed, Target, forms_of};
 use super::page::{Arm, Row, Word, raised, walk};
 use caffeine_steps::inspection::{Body, Formula, Item};
@@ -10,13 +10,21 @@ use std::ops::Range;
 /// Cases with a name of their own. What is left then is one `else`.
 const NAMED: usize = 8;
 
-pub(super) struct Lacking {
+/// A block of the page, and where more of it can go.
+#[derive(Clone)]
+pub(super) struct Place {
+    pub span: Range<usize>,
     /// Where another case goes, if one can.
     pub slot: Option<usize>,
     /// Where its `else` goes, if it is to have one.
     pub other: Option<usize>,
+    /// What a `match` looks at.
+    pub values: Vec<T>,
+}
+
+pub(super) struct Lacking {
+    pub place: Place,
     pub headings: Vec<F>,
-    pub span: Range<usize>,
     /// The denial of each condition above.
     pub failed: Vec<Supposed>,
     /// How many of the rows are from outside the block.
@@ -86,13 +94,16 @@ impl<'a> Gaps<'_, '_, 'a> {
         assumed: &[Supposed],
         aim: &Target,
     ) -> Result<Whole> {
-        if let (Some(end), true) = (block.other, self.start != Start::Aside) {
+        if !block.place.values.is_empty() {
+            return self.add_forms(&block, said, assumed, aim);
+        }
+        if let (Some(end), true) = (block.place.other, self.start != Start::Aside) {
             return self.add_other(end, &block, said, assumed, aim);
         }
         let (had, _) = self.visible(&said[..block.outer], &forms_of(assumed));
         let mut known = forms_of(assumed);
         known.extend(had.iter().map(|had| had.form));
-        let slot = block.slot.filter(|_| self.start != Start::Aside);
+        let slot = block.place.slot.filter(|_| self.start != Start::Aside);
         let Some(slot) = slot else {
             let whole = self.left_out(&known, &block.headings).is_none();
             return Ok(match whole && block.headings.len() > 1 {
@@ -138,7 +149,7 @@ impl<'a> Gaps<'_, '_, 'a> {
         }
         let added = !rows.is_empty();
         if added {
-            self.found.push(Gap::new(slot, rows));
+            self.gap(slot, rows);
         }
         // A block of one case lifts nothing.
         Ok(match block.headings.len() > 1 {
@@ -146,6 +157,46 @@ impl<'a> Gaps<'_, '_, 'a> {
             true => Whole::Written,
             false => Whole::No,
         })
+    }
+
+    /// Add the forms that no heading of a `match` names. Where a heading
+    /// asks for more than a form, the checker says what is left out.
+    fn add_forms(
+        &mut self,
+        block: &Lacking,
+        said: &[Said<'a>],
+        assumed: &[Supposed],
+        aim: &Target,
+    ) -> Result<Whole> {
+        let forms = &self.asker.forms;
+        let named = |&f: &F| forms.test(f).is_some();
+        let (Some(slot), [value]) = (block.place.slot, &block.place.values[..]) else {
+            return Ok(Whole::Written);
+        };
+        if self.start == Start::Aside || !block.headings.iter().all(named) {
+            return Ok(Whole::Written);
+        }
+        let (had, _) = self.visible(&said[..block.outer], &forms_of(assumed));
+        let gone = |f| {
+            let mut had = had.iter().map(|had| had.form);
+            had.any(|had| forms.same(had, forms.not(f)))
+        };
+        let mut left = forms.tests(*value);
+        left.retain(|&f| !block.headings.iter().any(|&g| forms.same(f, g)) && !gone(f));
+        let mut rows = vec![];
+        for form in left {
+            let arm = match self.new_case(&[], Some(vec![form]), said, assumed, aim) {
+                Err(Halt::Open(_)) => return Ok(Whole::No),
+                arm => arm?,
+            };
+            let word = Word::Form;
+            rows.push(Row::Case(Arm { word, ..arm }));
+        }
+        if rows.is_empty() {
+            return Ok(Whole::Written);
+        }
+        self.gap(slot, rows);
+        Ok(Whole::Added)
     }
 
     /// The cases may be all there are, by an "or" that the page has yet to
@@ -174,7 +225,7 @@ impl<'a> Gaps<'_, '_, 'a> {
         let known = self.known(assumed, known);
         let target = Target {
             form: or,
-            span: block.span.clone(),
+            span: block.place.span.clone(),
         };
         let rows = match self.solve(&site, Some((&known, &target))) {
             Err(Halt::Open(_)) => return Ok(false),
@@ -182,7 +233,7 @@ impl<'a> Gaps<'_, '_, 'a> {
         };
         let plain = rows.iter().all(|row| row.line().is_some());
         if plain {
-            self.found.push(Gap::new(block.span.start, rows));
+            self.gap(block.place.span.start, rows);
         }
         Ok(plain)
     }
@@ -199,7 +250,13 @@ impl<'a> Gaps<'_, '_, 'a> {
             Err(Halt::Open(_)) => Ok(Whole::No),
             arm => {
                 let (rows, other) = (vec![Row::Case(arm?)], true);
-                self.found.push(Gap { end, rows, other });
+                let names = self.names.clone();
+                self.found.push(Gap {
+                    end,
+                    rows,
+                    other,
+                    names,
+                });
                 Ok(Whole::Added)
             }
         }

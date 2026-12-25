@@ -1,0 +1,11 @@
+sort D
+data T { Leaf, Node(l: T, v: D, r: T) }
+spec s(a: T, b: T, c: T, e: T, x: D, y: D) { not false }
+proof s {
+    if a = Node(Node(b, x, b), y, Node(c, x, b)) {
+        if e = Node(Node(c, x, b), y, b) {
+            not c = Node(Node(a, y, a), x, Node(Leaf, x, e)) by e = Node(Node(c, x, b), y, b)
+        }
+    }
+    close
+}

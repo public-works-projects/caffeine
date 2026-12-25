@@ -48,6 +48,9 @@ impl<'w, 's, 'a> Writer<'w, 's, 'a> {
         let forms = self.search.forms;
         // `S implies false` on the page is cited as `not S`.
         let cited = |&key: &Key| match forms.node(state.facts[key].form) {
+            _ if matches!(state.facts[key].how, How::Data) => {
+                self.all(state, &state.facts[key].from)
+            }
             Node::Implies(case, FALSE) => forms.denied(case),
             _ => state.facts[key].form,
         };
@@ -103,6 +106,11 @@ impl<'w, 's, 'a> Writer<'w, 's, 'a> {
             }
             How::Part => {
                 self.fact(state, fact.rule.expect("the whole"), page);
+                self.done.insert(key);
+                return;
+            }
+            How::Data => {
+                self.facts(state, &fact.from, page);
                 self.done.insert(key);
                 return;
             }

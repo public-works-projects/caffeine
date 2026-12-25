@@ -178,9 +178,13 @@ impl Writer<'_, '_, '_> {
                 let fact = state.facts.get(key);
                 fact.is_some_and(|fact| matches!(forms.node(fact.form), Node::Iff(..)))
             };
-            let shared = |key: &Key| {
-                state.facts.has(*key) && !hoisted.contains(key) && (uses[key] > 1 || iff(*key))
+            // What the block itself gives cannot come before it.
+            let there = |key: &Key| {
+                let fact = state.facts.get(*key);
+                fact.is_some_and(|fact| !matches!(fact.how, How::Joined { .. }))
             };
+            let shared =
+                |key: &Key| there(key) && !hoisted.contains(key) && (uses[key] > 1 || iff(*key));
             let shared: Vec<_> = order.into_iter().filter(shared).collect();
             if shared.is_empty() {
                 return pages;
@@ -240,6 +244,12 @@ impl Writer<'_, '_, '_> {
         let mut line = falsum(sides.clone());
         line.cites
             .insert(0, Cite::Clash(sides[usize::from(denied)]));
+        if keys
+            .iter()
+            .any(|&key| matches!(state.facts[key].how, How::Data))
+        {
+            line.cites.insert(0, Cite::Fact(self.all(state, &keys)));
+        }
         self.put(page, state, line, &keys);
     }
 
@@ -259,6 +269,12 @@ impl Writer<'_, '_, '_> {
             // The living arm first, an impossible one last.
             arms.sort_by_key(|arm| arm.impossible);
         }
+        let forms_named = matches!(split.shape, Shape::Match(_));
+        for arm in arms.iter_mut().filter(|_| forms_named) {
+            if arm.page.rows.is_empty() && !arm.impossible {
+                self.close(goal, vec![arm.guard], &mut arm.page);
+            }
+        }
         // Rows on the page that give the goal in each case need no block.
         let idle = |arm: &Heading| arm.page.silent && arm.page.rows.len() <= 1;
         // A case that is the goal itself has nothing to say. Without it the
@@ -266,7 +282,7 @@ impl Writer<'_, '_, '_> {
         let empty = |arm: &Heading| arm.page.rows.is_empty() && !arm.impossible;
         let lifts = self.search.style.lifts() && !arms.iter().any(empty);
         let lifts = lifts && !arms.iter().all(idle);
-        if lifts && !nothing_alive(&arms) {
+        if forms_named || lifts && !nothing_alive(&arms) {
             let arms = self.cases(arms, split, goal);
             return page.rows.push(block(split.shape, arms, Some(goal)));
         }
@@ -302,6 +318,42 @@ impl Writer<'_, '_, '_> {
         self.close(goal, cites, page);
     }
 
+    /// Forms for which the same lines do may cite what they are not, such as
+    /// `not d = Sunday`. Then they read the same, and one `else` does.
+    fn alike(&self, arms: &mut [Arm]) {
+        let forms = self.search.forms;
+        let denies = |&f: &F| match forms.node(f) {
+            Node::Not(inner) => forms.test(inner).is_some(),
+            _ => false,
+        };
+        let general = |arm: &Arm| -> Option<Vec<Line>> {
+            let lines = arm.rows.iter().map(|row| {
+                let mut line = row.line()?.clone();
+                if line.from.iter().any(denies) {
+                    line.cites.insert(0, Cite::Fact(forms.all(&line.from)));
+                }
+                Some(line)
+            });
+            lines.collect()
+        };
+        let reads = |lines: &[Line]| -> Vec<(F, String)> {
+            let cite = |line: &Line| match &line.cites[0] {
+                Cite::Fact(f) | Cite::Clash(f) => forms.show(*f),
+                Cite::Rule(rule) => rule.reason.clone(),
+            };
+            lines.iter().map(|line| (line.form, cite(line))).collect()
+        };
+        let all: Vec<_> = arms.iter().map(general).collect();
+        let texts: Vec<_> = all.iter().flatten().map(|lines| reads(lines)).collect();
+        for (arm, lines) in arms.iter_mut().zip(all) {
+            let Some(lines) = lines else { continue };
+            let text = reads(&lines);
+            if texts.iter().filter(|other| **other == text).count() > 1 {
+                arm.rows = lines.into_iter().map(Row::Line).collect();
+            }
+        }
+    }
+
     /// The arms as one list. The second of two that leave no case out is
     /// an `else`. If it only holds cases for the same goal, they come up
     /// into the list.
@@ -310,6 +362,13 @@ impl Writer<'_, '_, '_> {
         let forms = self.search.forms;
         let yes_no = matches!(&arms[..], [yes, no]
             if forms.key(yes.guard) == -forms.key(no.guard));
+        if let Shape::Match(_) = split.shape {
+            match yes_no {
+                true => arms[1].word = Word::Else,
+                false => self.alike(&mut arms),
+            }
+            return arms;
+        }
         if split.shape != Shape::If && !yes_no {
             return arms;
         }
@@ -330,6 +389,7 @@ impl Writer<'_, '_, '_> {
 /// `if S { .. }`, where `if A { if B { .. } }` is `if A and B { .. }`.
 pub(super) fn one_case(forms: &Forms, guard: F, mut rows: Vec<Row>) -> Row {
     if let [Row::Block(inner)] = &mut rows[..]
+        && !matches!(inner.shape, Shape::Match(_))
         && let [arm] = &mut inner.arms[..]
     {
         let (guard, rows) = (

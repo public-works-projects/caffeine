@@ -8,6 +8,9 @@ pub use outline::{Arm, Body, Item};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
+/// A form, and its parts with their types.
+pub type Shape<'p, 'a> = (&'a str, &'p [(&'a str, &'a str)]);
+
 pub struct Prefix<'a> {
     signature: Signature<'a>,
     pub target: Spec<'a>,
@@ -21,16 +24,16 @@ pub struct Prefix<'a> {
 }
 
 /// Return the ordinary submitted report and, only at a missing or open
-/// close, the target and its proof as written. A file with data types has
-/// `data` in its report, and no target yet.
+/// close, the target and its proof as written. The report has `held` where
+/// the finder leaves the file alone.
 pub fn inspect(source: &str) -> (Value, Option<Prefix<'_>>) {
     let mut program = Program::default();
     let error = program.run(source).err();
     let offset = error.as_ref().map_or(source.len(), |e| e.span.start);
     let repair = program.repair(source, error.as_ref()).ok().flatten();
     let mut report = program.report(source, offset, error);
-    if !program.book.signature.forms.is_empty() {
-        report["data"] = true.into();
+    if program.held() {
+        report["held"] = true.into();
     }
     (
         report,
@@ -39,6 +42,16 @@ pub fn inspect(source: &str) -> (Value, Option<Prefix<'_>>) {
 }
 
 impl Program<'_> {
+    /// The finder does not know definitions yet, nor proofs that use
+    /// themselves.
+    fn held(&self) -> bool {
+        let own = self
+            .proofs
+            .last()
+            .is_some_and(|proof| !proof.group.is_empty());
+        own || !self.book.definitions.is_empty()
+    }
+
     // A bad setting blocks only the finder. Both API entry points must agree
     // on whether a solver call is possible, independent of the editor cursor.
     pub(crate) fn repair(
@@ -69,12 +82,9 @@ impl Program<'_> {
     /// what the line rests on. The bool tells the writer to supply close.
     fn insertion(&self, source: &str, error: Option<&crate::Diagnostic>) -> Option<bool> {
         let error = error?;
-        // The finder does not know data types yet.
-        if self.book.defines() {
-            return None;
-        }
         let proof = self.proofs.last()?;
         if error.status != "open"
+            || self.held()
             || proof.close.is_some()
             || !proof.span.contains(&error.span.start)
         {
@@ -132,6 +142,27 @@ impl<'a> Prefix<'a> {
             .symbols
             .iter()
             .map(|(&name, rank)| (name, rank.inputs.as_slice(), rank.output))
+    }
+
+    /// The data types, each with its forms and their parts.
+    pub fn data(&self) -> impl Iterator<Item = (&'a str, Vec<Shape<'_, 'a>>)> + '_ {
+        let forms = &self.signature.forms;
+        let kinds = self.sorts().filter(|sort| forms.is_kind(sort));
+        kinds.map(|kind| {
+            let shapes = forms.of_kind(kind);
+            (kind, shapes.map(|f| (f.name, &f.parts[..])).collect())
+        })
+    }
+
+    /// The names that a heading may not give to a part.
+    pub fn names(&self) -> impl Iterator<Item = &'a str> + '_ {
+        let inputs = self.target.params.iter().map(|input| input.name);
+        self.signature.names().chain(inputs)
+    }
+
+    /// An empty list of terms that knows the data types.
+    pub fn written(&self) -> Written<'a> {
+        Written::new(self.signature.forms.clone())
     }
 
     /// Recover the whole typed source instance. This confers no proof status.

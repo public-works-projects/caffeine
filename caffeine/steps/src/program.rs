@@ -1,7 +1,7 @@
 mod blocks;
 mod data;
 mod definitions;
-mod patterns;
+pub(crate) mod patterns;
 use crate::measure::Measure;
 use crate::read::Reader;
 use crate::replay::{Book, Proof};
@@ -178,6 +178,7 @@ impl<'a> Program<'a> {
         if let Some(previous) = self.proofs.last() {
             proof.work = previous.work;
             proof.lifting = previous.lifting;
+            proof.core.allowance.0 = previous.core.allowance.0;
         }
         if self.book.defines() && p.decreases() {
             let (params, forms) = (&self.book.specs[name].params, &self.book.signature.forms);
