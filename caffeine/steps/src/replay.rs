@@ -11,12 +11,15 @@ mod gap;
 mod iff;
 mod index;
 mod judge;
+mod names;
 mod select;
 #[cfg(test)]
 mod tests;
 mod tree;
 use crate::check::{Signature, arity};
 use crate::core::Approval;
+use crate::forms::Forms;
+use crate::guard::{Guard, Need};
 use crate::standing::Standing;
 use crate::syntax::{Atom, Formula, Line, Spec, Term};
 use crate::{Result, Span, fail};
@@ -24,6 +27,7 @@ pub(crate) use context::{Witness, ids};
 use context::{discharge_at, rows};
 use select::Citation;
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 #[derive(Default)]
 pub(crate) struct Book<'a> {
@@ -37,6 +41,8 @@ pub(crate) struct Book<'a> {
 pub(crate) struct Fact<'a> {
     identity: bool,
     key: crate::key::Key<'a>,
+    // The key that the judge would give it.
+    same: crate::key::Key<'a>,
     directions: Vec<crate::key::Key<'a>>,
     iff_views: Vec<Formula<'a>>,
     // The instance of the named rule on this line, kept for `unrestrict`.
@@ -62,6 +68,8 @@ pub(crate) enum Notice {
         assumptions: Vec<usize>,
         witnesses: Vec<usize>,
     },
+    /// A part of a value that may lack it.
+    Unsure(String),
 }
 
 /// How a row came to be. What states something new carries the approval of
@@ -173,7 +181,10 @@ pub(crate) struct Proof<'a> {
     // The specs cited as rules.
     pub dependencies: BTreeSet<&'a str>,
     pub scopes: Vec<Scope>,
-    pub blocks: Vec<Block>,
+    pub blocks: Vec<Block<'a>>,
+    pub forms: Rc<Forms<'a>>,
+    // The scopes whose headings give names, with those names.
+    names: Vec<(usize, Vec<&'a str>)>,
     active: usize,
     has_blocks: bool,
     pub goals: Vec<Goal<'a>>,
@@ -193,7 +204,7 @@ impl<'a> Proof<'a> {
         rows
     }
 
-    pub fn new(name: &'a str, span: Span, statement: &Formula<'a>) -> Self {
+    pub fn new(name: &'a str, span: Span, statement: &Formula<'a>, forms: &Rc<Forms<'a>>) -> Self {
         let mut proof = Self {
             name,
             span: span.clone(),
@@ -208,6 +219,8 @@ impl<'a> Proof<'a> {
             active: 0,
             has_blocks: false,
             blocks: vec![],
+            forms: Rc::clone(forms),
+            names: vec![],
             scopes: vec![Scope {
                 frame: 0,
                 arm: None,
@@ -220,7 +233,7 @@ impl<'a> Proof<'a> {
             goals: vec![],
             work: 1_048_576,
             lifting: 1_048_576,
-            core: Default::default(),
+            core: crate::core::Core::new(forms),
             judged: 0,
             statement_bytes: statement.to_string().len(),
         };
@@ -323,7 +336,11 @@ impl<'a> Proof<'a> {
             Line::By(formula, reason, reason_span) => {
                 book.signature.formula(&formula, &spec.params, span)?;
                 let before = self.facts.len();
+                let needs = self.unsure(book, &formula, &reason);
                 let result = self.derive(book, formula, reason, span, fuel);
+                if result.is_ok() {
+                    self.note_unsure(needs, before);
+                }
                 for fact in &mut self.facts[before..] {
                     fact.reason_span = Some(reason_span.clone());
                 }
@@ -354,6 +371,7 @@ impl<'a> Proof<'a> {
             Formula::Atomic(Atom::Predicate(Term {
                 name: "refl",
                 args: None,
+                ..
             })) => {
                 let approval = match formula.atom() {
                     Some(Atom::Equal(..)) => self.confirm(&[], &formula, span)?,

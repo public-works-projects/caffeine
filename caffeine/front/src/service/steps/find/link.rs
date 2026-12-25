@@ -2,6 +2,9 @@
 //! works on a simplified rule: it drops a parameter that a condition
 //! `y = f(x)` fixes, and one that nothing mentions. Both are filled in
 //! again here. A constant that Z3 made up becomes a term one can write.
+//! Local derivation: the same removal is repeated on the written rule. It
+//! need not agree with what Z3 did, because the filled-in instance is an
+//! ordinary instance and the checker judges it.
 use super::super::query::{INVENTED, Names};
 use super::form::{F, Forms, Node, T};
 use crate::trace::Trace;
@@ -33,6 +36,8 @@ pub(super) struct Linker<'l, 'a> {
     pub forms: &'l Forms<'a>,
 }
 
+/// Rows after which no more pairs of terms are formed.
+const PAIRED: usize = 60;
 /// Bounds the text of all reasons, since a long argument can be missing
 /// from the formula it was used for.
 const TEXT_BYTES: usize = 4 * 1024 * 1024;
@@ -43,6 +48,9 @@ impl<'a> Linker<'_, 'a> {
         let mut seen = BTreeSet::new();
         let mut fuel = 65536;
         let mut bytes = TEXT_BYTES;
+        // Of a rule that says that a function is one-to-one Z3 makes one of
+        // its own without a name. It is asked for the terms, not for pairs.
+        let mut unnamed: Vec<(usize, Term<'a>)> = vec![];
         for (offer, rule) in self.scope.rules.iter().enumerate() {
             if rule.params.is_empty() {
                 links.rows.push(Rc::new(Instance {
@@ -55,6 +63,13 @@ impl<'a> Linker<'_, 'a> {
         }
         for (i, event) in events.iter().enumerate() {
             if !event.starts_with("requested ") {
+                continue;
+            }
+            if let Some((id, args)) = self.names.called(self.scope, event)
+                && id == "anonymous"
+                && let [term] = &args[..]
+            {
+                unnamed.push((i, term.clone()));
                 continue;
             }
             let step = trace.start("steps_instance", json!({"event":i}));
@@ -80,21 +95,77 @@ impl<'a> Linker<'_, 'a> {
                 break;
             }
         }
+        links.skipped |= !unnamed.is_empty() && !self.pairs(&unnamed, &mut fuel, &mut links.rows);
         links
+    }
+
+    /// The rules `f(x) = f(y) implies x = y` for each two of these terms.
+    fn pairs(
+        &self,
+        terms: &[(usize, Term<'a>)],
+        fuel: &mut usize,
+        rows: &mut Vec<Rc<Instance>>,
+    ) -> bool {
+        let rules = self.scope.rules.iter().enumerate();
+        let rules: Vec<_> = rules.filter(|(_, rule)| self.one_to_one(rule)).collect();
+        for &(offer, _) in &rules {
+            for (i, (_, s)) in terms.iter().enumerate() {
+                for (event, t) in &terms[i + 1..] {
+                    if s == t || rows.len() >= PAIRED {
+                        continue;
+                    }
+                    let args = vec![s.clone(), t.clone()];
+                    rows.extend(self.filled(offer, args, *event, fuel).map(Rc::new));
+                }
+            }
+        }
+        !rules.is_empty()
+    }
+
+    fn one_to_one(&self, rule: &Spec<'a>) -> bool {
+        let forms = self.forms;
+        let [x, y] = &rule.params[..] else {
+            return false;
+        };
+        let (x, y) = (forms.make(x.name, None), forms.make(y.name, None));
+        let form = forms.read(&rule.statement);
+        forms.atoms(form).iter().any(|&atom| {
+            let Some((s, t)) = forms.sides(atom) else {
+                return false;
+            };
+            let plain = |s| forms.args(s).len() == 1;
+            let own = [forms.args(s), forms.args(t)].concat();
+            let both = own == [x, y] || own == [y, x];
+            let says = forms.implies(atom, forms.equal(x, y));
+            plain(s)
+                && plain(t)
+                && both
+                && forms.call(s).0 == forms.call(t).0
+                && forms.same(form, says)
+        })
     }
 
     fn instance(&self, event: &str, index: usize, fuel: &mut usize) -> Option<Instance> {
         let (offer, args) = self.names.request(self.scope, event)?;
+        self.filled(offer, args, index, fuel)
+    }
+
+    fn filled(
+        &self,
+        offer: usize,
+        args: Vec<Term<'a>>,
+        index: usize,
+        fuel: &mut usize,
+    ) -> Option<Instance> {
         let rule = &self.scope.rules[offer];
         let args = self.arguments(rule, args)?;
         let form = self.scope.instance(rule, &args, fuel)?;
         let form = self.forms.read(&form);
         let shown: Vec<_> = args.iter().map(ToString::to_string).collect();
         let observed = json!({"event":index,"rule":rule.name,"arguments":shown});
-        let (name, args) = (rule.name, Some(args));
         Some(Instance {
             form,
-            reason: Term { name, args }.to_string(),
+            reason: Term::call(rule.name, args).to_string(),
             observed,
             offer,
         })
@@ -162,14 +233,21 @@ impl<'a> Linker<'_, 'a> {
             }
             args => args.clone(),
         };
-        Some(Term { name: t.name, args })
+        Some(Term {
+            name: t.name,
+            args,
+            short: None,
+        })
     }
 
     fn ground(&self, sort: &str, depth: usize) -> Option<Term<'a>> {
         let params = &self.scope.target.params;
         if let Some(param) = params.iter().find(|p| p.sort == sort) {
-            let (name, args) = (param.name, None);
-            return Some(Term { name, args });
+            return Some(Term {
+                name: param.name,
+                args: None,
+                short: None,
+            });
         }
         let makers = || {
             self.scope
@@ -177,8 +255,7 @@ impl<'a> Linker<'_, 'a> {
                 .filter(|(_, _, out)| *out == Some(sort))
         };
         if let Some((name, ..)) = makers().find(|(_, inputs, _)| inputs.is_empty()) {
-            let args = Some(vec![]);
-            return Some(Term { name, args });
+            return Some(Term::call(name, vec![]));
         }
         if depth > 4 {
             return None;
@@ -188,8 +265,7 @@ impl<'a> Linker<'_, 'a> {
                 let other = *input != sort;
                 other.then(|| self.ground(input, depth + 1)).flatten()
             });
-            let args = Some(args.collect::<Option<_>>()?);
-            Some(Term { name, args })
+            Some(Term::call(name, args.collect::<Option<_>>()?))
         })
     }
 

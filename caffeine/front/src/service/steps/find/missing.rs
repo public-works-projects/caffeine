@@ -2,8 +2,8 @@
 //! and the other side of an `assume` that nothing discharges.
 use super::form::{F, FALSE, Forms};
 use super::gaps::{Gap, Gaps, Halt, Result, Said, Supposed, Target, forms_of};
-use super::page::{Arm, Row, Word, raised};
-use caffeine_steps::inspection::Item;
+use super::page::{Arm, Row, Word, raised, walk};
+use caffeine_steps::inspection::{Body, Formula, Item};
 
 /// Cases with a name of their own. What is left then is one `else`.
 const NAMED: usize = 8;
@@ -11,11 +11,34 @@ const NAMED: usize = 8;
 pub(super) struct Lacking {
     /// Where another case goes, if one can.
     pub slot: Option<usize>,
+    /// Where its `else` goes, if it is to have one.
+    pub other: Option<usize>,
     pub headings: Vec<F>,
     /// The denial of each condition above.
     pub failed: Vec<Supposed>,
     /// How many of the rows are from outside the block.
     pub outer: usize,
+}
+
+fn lone<'b, 'a>(body: &'b Body<'a>, visit: &mut impl FnMut(&'b Formula<'a>)) {
+    for item in &body.items {
+        if let Item::Block { arms, other, .. } = item {
+            if let (Some(_), Some(guard)) = (other, &arms[0].guard) {
+                visit(guard);
+            }
+            for arm in arms {
+                lone(&arm.body, visit);
+            }
+        }
+    }
+}
+
+/// Whether the cases of a block leave nothing out.
+pub(super) enum Whole {
+    No,
+    Written,
+    /// They do with the new ones.
+    Added,
 }
 
 /// What every arm of a block says. One that ends in `false` agrees with
@@ -59,13 +82,19 @@ impl<'a> Gaps<'_, '_, 'a> {
         said: &[Said<'a>],
         assumed: &[Supposed],
         aim: &Target,
-    ) -> Result<bool> {
+    ) -> Result<Whole> {
+        if let Some(end) = block.other {
+            return self.add_other(end, &block, said, assumed, aim);
+        }
         let (had, _) = self.visible(&said[..block.outer], &forms_of(assumed));
         let mut known = forms_of(assumed);
         known.extend(had.iter().map(|had| had.form));
         let Some(slot) = block.slot else {
             let whole = self.left_out(&known, &block.headings).is_none();
-            return Ok(whole && block.headings.len() > 1);
+            return Ok(match whole && block.headings.len() > 1 {
+                true => Whole::Written,
+                false => Whole::No,
+            });
         };
         let mut rows = vec![];
         while let Some(mut there) = self.left_out(&known, &block.headings) {
@@ -81,7 +110,7 @@ impl<'a> Gaps<'_, '_, 'a> {
                 Some(arm) => arm,
                 None => match self.new_case(&block.failed, None, said, assumed, aim) {
                     // A block that leaves cases out is no mistake.
-                    Err(Halt::Open(_)) => return Ok(false),
+                    Err(Halt::Open(_)) => return Ok(Whole::No),
                     other => other?,
                 },
             };
@@ -100,11 +129,34 @@ impl<'a> Gaps<'_, '_, 'a> {
                 break;
             }
         }
-        if !rows.is_empty() {
-            self.found.push(Gap { end: slot, rows });
+        let added = !rows.is_empty();
+        if added {
+            self.found.push(Gap::new(slot, rows));
         }
         // A block of one case lifts nothing.
-        Ok(block.headings.len() > 1)
+        Ok(match block.headings.len() > 1 {
+            true if added => Whole::Added,
+            true => Whole::Written,
+            false => Whole::No,
+        })
+    }
+
+    fn add_other(
+        &mut self,
+        end: usize,
+        block: &Lacking,
+        said: &[Said<'a>],
+        assumed: &[Supposed],
+        aim: &Target,
+    ) -> Result<Whole> {
+        match self.new_case(&block.failed, None, said, assumed, aim) {
+            Err(Halt::Open(_)) => Ok(Whole::No),
+            arm => {
+                let (rows, other) = (vec![Row::Case(arm?)], true);
+                self.found.push(Gap { end, rows, other });
+                Ok(Whole::Added)
+            }
+        }
     }
 
     fn left_out(&self, known: &[F], headings: &[F]) -> Option<Vec<F>> {
@@ -133,6 +185,25 @@ impl<'a> Gaps<'_, '_, 'a> {
         let here = [assumed, &guards].concat();
         let rows = self.inside(said, &here, aim, guard)?;
         Ok(Arm { guard, word, rows })
+    }
+
+    /// Whether new blocks split on what a lone `if` of the page has asked.
+    pub(super) fn asks_again(&self, found: &[Gap]) -> bool {
+        let forms = &self.asker.forms;
+        let mut asked = vec![];
+        lone(&self.asker.scope.body, &mut |guard| {
+            asked.push(forms.key(forms.read(guard)).abs());
+        });
+        let mut again = false;
+        for gap in found {
+            walk(&gap.rows, &mut |row| {
+                if let Row::Block(block) = row {
+                    let mut guards = block.arms.iter().map(|arm| forms.key(arm.guard).abs());
+                    again |= guards.any(|key| asked.contains(&key));
+                }
+            });
+        }
+        again
     }
 
     /// Lines and blocks after an open `assume S` hold only under S. Without

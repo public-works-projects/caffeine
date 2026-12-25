@@ -1,0 +1,13 @@
+data A { A0, A1, A2, A3, A4, A5 }
+data B { B0, B1, B2, B3, B4, B5 }
+predicate G
+postulate spec g { G }
+spec s(a: A, b: B) { G }
+proof s { match a {
+ A0 { match b { B0 { G by g } B1 { G by g } B2 { G by g } B3 { G by g } B4 { G by g } B5 { G by g } } }
+ A1 { match b { B0 { G by g } B1 { G by g } B2 { G by g } B3 { G by g } B4 { G by g } B5 { G by g } } }
+ A2 { match b { B0 { G by g } B1 { G by g } B2 { G by g } B3 { G by g } B4 { G by g } B5 { G by g } } }
+ A3 { match b { B0 { G by g } B1 { G by g } B2 { G by g } B3 { G by g } B4 { G by g } B5 { G by g } } }
+ A4 { match b { B0 { G by g } B1 { G by g } B2 { G by g } B3 { G by g } B4 { G by g } B5 { G by g } } }
+ A5 { match b { B0 { G by g } B1 { G by g } B2 { G by g } B3 { G by g } B4 { G by g } B5 { G by g } } }
+} close }

@@ -116,20 +116,20 @@ fn a_constant_that_z3_made_up_becomes_a_term_of_its_sort() {
 }
 
 #[test]
-fn final_recheck_rejects_the_entire_edit_if_a_later_proof_fails() {
-    let reply = run(
-        &format!("{OPEN}\nspec another(a:A) {{ P(a) }}"),
-        &[FIRST, NEXT],
-    );
-    assert!(reply["proposal"].is_null());
-    assert_eq!(reply["cases"][0]["lines"], json!([]));
-    assert!(
-        reply["trace"]["steps"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|s| s["kind"] == "steps_replay" && s["outcome"] == "rejected")
-    );
+fn a_spec_below_that_nobody_proved_does_not_hold_the_edit_back() {
+    let source = format!("{OPEN}\nspec another(a:A) {{ P(a) }}");
+    let raw = suggest_steps_source(&source, |_| {
+        Ok(Observation {
+            output: "unsat\n".into(),
+            events: vec![FIRST.into(), NEXT.into()],
+            ..Default::default()
+        })
+    });
+    let reply: Value = serde_json::from_str(&raw).unwrap();
+    let judged = check_source(reply["proposal"].as_str().unwrap(), 0);
+    let judged: Value = serde_json::from_str(&judged).unwrap();
+    assert_eq!(judged["proofs"][0]["checked"], true);
+    assert_eq!(judged["status"], "open");
 }
 
 #[test]

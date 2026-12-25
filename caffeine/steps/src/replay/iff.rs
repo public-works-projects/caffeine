@@ -2,6 +2,7 @@
 //! Both directions of a checked equivalence have the same source row.
 //! An equivalence goal requires both directions, with separate discharge.
 use super::*;
+use crate::key::Key;
 
 pub(super) fn direction<'a>(left: &Formula<'a>, right: &Formula<'a>, reverse: bool) -> Formula<'a> {
     let (head, tail) = if reverse {
@@ -26,8 +27,46 @@ pub(super) fn views<'a>(formula: &Formula<'a>) -> Vec<Formula<'a>> {
 }
 
 impl<'a> Fact<'a> {
+    /// What each supposition would open here, by the key that the judge
+    /// gives it. `not B implies not A` opens under A too, as `A implies B`
+    /// does. Plain arrows stay positive: `A implies B` is idle under `not B`.
+    pub(super) fn ways(&self) -> Vec<(Key<'a>, Formula<'a>)> {
+        let formula = bare(&self.formula);
+        let (left, right) = match formula {
+            Formula::Implies(left, right) | Formula::Iff(left, right) => (left, right),
+            _ => return vec![],
+        };
+        let [first, second] = [left, right].map(|side| Key::of(side).same());
+        let mut ways = vec![(first.clone(), (**right).clone())];
+        let iff = matches!(formula, Formula::Iff(..));
+        if iff || matches!(bare(right), Formula::Not(_)) {
+            ways.push((second.negated(), denied(left)));
+        }
+        if iff {
+            ways.extend([(second, (**left).clone()), (first.negated(), denied(right))]);
+        }
+        ways
+    }
+
     pub(super) fn views(&self) -> impl Iterator<Item = &Formula<'a>> {
         std::iter::once(&self.formula).chain(&self.iff_views)
+    }
+}
+
+// Two negations say nothing.
+fn bare<'p, 'a>(mut formula: &'p Formula<'a>) -> &'p Formula<'a> {
+    while let Formula::Not(inner) = formula
+        && let Formula::Not(inner) = inner.as_ref()
+    {
+        formula = inner;
+    }
+    formula
+}
+
+pub(super) fn denied<'a>(formula: &Formula<'a>) -> Formula<'a> {
+    match formula {
+        Formula::Not(inner) => (**inner).clone(),
+        formula => Formula::Not(Box::new(formula.clone())),
     }
 }
 

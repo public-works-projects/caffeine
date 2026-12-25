@@ -1,0 +1,24 @@
+// Equal forms have equal parts; different forms differ. (put_put_observable in the Lean file.)
+sort Number
+data List {
+    Empty,
+    Cons(head: Number, tail: List)
+}
+predicate Small(Number)
+function one -> Number
+function two -> Number
+spec sameHead(a: Number, b: Number, p: List, q: List) { (Cons(a, p) = Cons(b, q) and Small(a)) implies Small(b) }
+proof sameHead {
+    assume Cons(a, p) = Cons(b, q) and Small(a)
+    a = b by Cons(a, p) = Cons(b, q)
+    Small(b) by a = b
+    close
+}
+spec logsDiffer(a: Number, b: Number) { not Cons(a, Cons(b, Empty)) = Cons(a, Empty) }
+proof logsDiffer {
+    if Cons(a, Cons(b, Empty)) = Cons(a, Empty) {
+        Cons(b, Empty) = Empty by Cons(a, Cons(b, Empty)) = Cons(a, Empty)
+        false by Cons(b, Empty) = Empty
+    }
+    close
+}

@@ -32,7 +32,10 @@ impl<'a> Index<'a> {
 
 // Every change to the list of facts goes through these two.
 impl<'a> Proof<'a> {
-    pub(super) fn push_fact(&mut self, fact: Fact<'a>) {
+    pub(super) fn push_fact(&mut self, mut fact: Fact<'a>) {
+        if !self.names.is_empty() {
+            fact.formula = self.outside(fact.scope, &fact.formula);
+        }
         let id = self.facts.len();
         for (key, form) in Index::forms(&fact) {
             if let Some(ids) = self.index.rows.get_mut(key) {

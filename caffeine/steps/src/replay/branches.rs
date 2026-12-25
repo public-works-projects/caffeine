@@ -5,7 +5,7 @@
 use super::gap::{Gap, Search};
 use super::judge::LINE;
 use super::*;
-use crate::core::{ArmEvidence, Core, Line, Reason, Verdict};
+use crate::core::{Core, Finish, Lifted, Shared};
 use crate::key::Key;
 
 /// What a finished block says about lifting, if there is something to say.
@@ -23,193 +23,210 @@ impl<'a> Proof<'a> {
     /// in the block, and its implications stay with it.
     pub(crate) fn finish_block(&mut self, block: usize, span: Span) {
         self.blocks[block].end = Some(span.end);
-        // One branch has nothing to agree with. So a lone `if` lifts nothing.
-        if self.blocks[block].branches.len() > 1 {
-            // Lifting spends work of its own, never that of the lines.
-            std::mem::swap(&mut self.work, &mut self.lifting);
-            self.blocks[block].note = self.lift_shared(block, &span);
-            std::mem::swap(&mut self.work, &mut self.lifting);
-        }
+        // Lifting spends work of its own, never that of the lines.
+        std::mem::swap(&mut self.work, &mut self.lifting);
+        self.blocks[block].note = self.lift_shared(block, &span);
+        std::mem::swap(&mut self.work, &mut self.lifting);
     }
 
     fn lift_shared(&mut self, block: usize, span: &Span) -> Option<Note> {
         let parent = self.blocks[block].parent;
-        let shared = self.shared(block);
-        let mut new = vec![];
-        for (row, _) in &shared {
-            match self.outside(parent, &self.facts[*row].key.clone(), span) {
-                Ok(known) => new.extend((!known).then_some(*row)),
-                Err(_) => return Some(Note::Unknown(tired("what is known outside"))),
-            }
-        }
-        if new.is_empty() {
-            return self.repeats(block, span).then_some(Note::Idle);
-        }
         let question = self.question(block);
-        #[cfg(test)]
-        crate::core::deaf::step("cover");
-        match self.covers(parent, &question) {
-            Ok(true) => (),
-            Ok(false) => return Some(Note::Missing(self.missing(parent, &question))),
+        if self.charge(self.facts.len(), span).is_err() {
+            return Some(Note::Unknown(tired("what the branches share")));
+        }
+        let (shared, idle) = self.shared(block);
+        let ends = (self.active, parent, block);
+        let mut work = LINE.min(self.work);
+        let before = work;
+        let finish = self.with_core(|proof, core| {
+            let usable = &|row, scope| proof.usable(row, scope);
+            let cases = proof.blocks[block].cases.as_ref();
+            core.finish(ends, (&question, cases), &shared, usable, &mut work)
+        });
+        self.work -= before - work;
+        let answers = match finish {
+            Ok(Finish::Covered(answers)) => answers,
+            Ok(Finish::Missing(forms)) => {
+                let forms = forms.join("; ");
+                return Some(Note::Missing(format!(
+                    "Nothing is lifted. Missing: {forms}"
+                )));
+            }
+            // An `if` alone does not claim to cover everything.
+            Ok(Finish::Open) if self.blocks[block].partial() => return None,
+            Ok(Finish::Open) => return Some(Note::Missing(self.missing(parent, &question))),
             Err(_) => {
                 return Some(Note::Unknown(tired(
                     "whether the branches cover everything",
                 )));
             }
+        };
+        if idle && shared.is_empty() {
+            return Some(Note::Idle);
         }
-        let mut refused = vec![];
-        for (row, groups) in shared.into_iter().filter(|(row, _)| new.contains(row)) {
-            let before = self.facts.len();
-            let formula = self.facts[row].formula.clone();
-            let lifted = self.atomic(span, |proof| {
-                proof.lift_row(block, (&formula, &groups), &question, span)
-            });
-            match lifted {
-                Ok(()) if self.facts.len() > before => self.blocks[block].lifted.push(before),
-                Ok(()) => (),
-                Err(error) => refused.push(match error.status {
-                    "open" => format!("Could not lift {formula}."),
-                    _ => format!("Too much work to lift {formula}."),
-                }),
+        let (mut unshown, mut late) = (vec![], vec![]);
+        let mut answers = answers.into_iter();
+        for one in shared {
+            match answers.next() {
+                Some(Some(lifted)) => {
+                    let row = self.facts.len();
+                    match self.lift_row(&one, &lifted, &question, span) {
+                        Ok(()) if self.facts.len() > row => self.blocks[block].lifted.push(row),
+                        Ok(()) => (),
+                        Err(_) => late.push(one.formula.to_string()),
+                    }
+                }
+                Some(None) => unshown.push(one.formula.to_string()),
+                None => late.push(one.formula.to_string()),
             }
         }
-        (!refused.is_empty()).then(|| Note::Unknown(refused.join(" ")))
+        let mut notes = vec![];
+        for (why, facts) in [("Could not lift", unshown), ("Too much work to lift", late)] {
+            match facts.as_slice() {
+                [] => (),
+                [one] => notes.push(format!("{why} {one}.")),
+                [one, rest @ ..] => notes.push(format!("{why} {one} and {} more.", rest.len())),
+            }
+        }
+        (!notes.is_empty()).then(|| Note::Unknown(notes.join(" ")))
     }
 
-    // What the branches cover together. For headings this is their `or`. A
-    // `match` will put here what its datatype says of the patterns.
+    fn lift_row(
+        &mut self,
+        one: &Shared<'a>,
+        lifted: &Lifted,
+        question: &Formula<'a>,
+        span: &Span,
+    ) -> Result<()> {
+        let origin = Origin::Selected {
+            reading: "lifted",
+            citation: question.to_string(),
+            cited: self.witnesses(lifted.place, &lifted.cover.cited),
+            partners: self.arms(lifted.place, &lifted.cover),
+            approval: lifted.approval,
+        };
+        self.atomic(span, |proof| {
+            proof.record(lifted.place, one.formula.clone(), origin, span)
+        })
+    }
+
+    // What the branches cover together. For headings this is their `or`. For
+    // a `match` the judge asks its forms, value by value.
     fn question(&self, block: usize) -> Formula<'a> {
-        let branches = self.blocks[block].branches.iter();
-        Formula::Or(branches.map(|&branch| self.path(branch)).collect())
+        let parent = self.blocks[block].parent;
+        let paths = self.blocks[block].branches.iter();
+        let mut paths = paths.map(|&b| self.outside(parent, &self.path(b)));
+        match self.blocks[block].branches.len() {
+            1 => paths.next().expect("one branch"),
+            _ => Formula::Or(paths.collect()),
+        }
     }
 
-    // The rows of a branch itself: what it supposes, what that opens, and
-    // its lines. A row under a further `assume` holds only there.
+    // The rows of a branch itself: what it supposes, what that opens, its
+    // lines, and what a block directly in it shows as an implication. What
+    // a block further in shows would only repeat the headings between.
     fn own_rows(&self, branch: usize) -> impl Iterator<Item = (usize, &Fact<'a>)> {
         let end = self.scopes[branch].arm.as_ref().and_then(|arm| arm.end);
         let first = self.scopes[branch].assumption.expect("a branch supposes");
         let rows = self.facts.iter().enumerate();
         let rows = rows.take(end.unwrap_or(self.facts.len())).skip(first);
-        rows.filter(move |(_, fact)| fact.scope == branch && !fact.conditional())
+        rows.filter(move |(id, fact)| fact.scope == branch && self.headings(*id) < 2)
     }
 
-    // Each fact that all branches have, with its row in each of them. The
-    // row `false` agrees with everything.
-    fn shared(&self, block: usize) -> Vec<(usize, Vec<usize>)> {
-        let falsity = Key::of(&Formula::False);
-        let rows: Vec<_> = self.blocks[block]
-            .branches
+    // Each new fact that all branches have, with its row in each of them.
+    // The row `false` agrees with everything. Also say whether every branch
+    // has lines and all of them say what held before.
+    fn shared(&self, block: usize) -> (Vec<Shared<'a>>, bool) {
+        let Block {
+            parent, branches, ..
+        } = &self.blocks[block];
+        let rows = self.facts.iter().enumerate();
+        let known = rows.filter(|(id, fact)| !fact.conditional() && self.usable(*id, *parent));
+        let known: BTreeSet<_> = known.map(|(_, fact)| &fact.same).collect();
+        let idle = branches.iter().all(|&branch| {
+            let lines = self.own_rows(branch).filter(|(_, fact)| fact.written());
+            let mut lines = lines.map(|(_, fact)| known.contains(&fact.same)).peekable();
+            lines.peek().is_some() && lines.all(|known| known)
+        });
+        let falsity = Key::constant(false);
+        let rows: Vec<_> = branches
             .iter()
             .map(|&branch| {
-                let mut rows = BTreeMap::new();
+                let mut rows = BTreeMap::<_, (bool, usize)>::new();
                 for (id, fact) in self.own_rows(branch) {
-                    rows.entry(&fact.key).or_insert(id);
+                    let row = (fact.conditional(), id);
+                    let old = rows.entry(&fact.same).or_insert(row);
+                    *old = row.min(*old);
                 }
                 rows
             })
             .collect();
-        let live = rows.iter().find(|rows| !rows.contains_key(&falsity));
-        let mut wanted: Vec<_> = match live {
-            Some(rows) => rows.iter().map(|(key, id)| (*id, *key)).collect(),
-            None => vec![(rows[0][&falsity], &falsity)],
+        let mut live = rows.iter().filter(|rows| !rows.contains_key(&falsity));
+        let mut wanted: BTreeMap<_, _> = match live.next() {
+            Some(rows) => rows.clone(),
+            None => rows[0]
+                .iter()
+                .filter(|r| **r.0 == falsity)
+                .map(|r| (*r.0, *r.1))
+                .collect(),
         };
-        wanted.sort_unstable_by_key(|row| row.0);
-        let shared = wanted.into_iter().filter_map(|(row, key)| {
-            let groups = rows.iter().map(|rows| rows.get(&falsity).or(rows.get(key)));
-            Some((row, groups.map(|id| id.copied()).collect::<Option<_>>()?))
-        });
-        shared.collect()
-    }
-
-    // Whether each branch has lines, and all of them say what held before.
-    fn repeats(&mut self, block: usize, span: &Span) -> bool {
-        let parent = self.blocks[block].parent;
-        self.blocks[block]
-            .branches
-            .clone()
-            .into_iter()
-            .all(|branch| {
-                let lines = self.own_rows(branch).filter(|(_, fact)| {
-                    matches!(
-                        fact.origin,
-                        Origin::Selected { .. } | Origin::Application { .. } | Origin::Refl(_)
-                    )
-                });
-                let lines: Vec<_> = lines.map(|(_, fact)| fact.key.clone()).collect();
-                let mut known = |key| matches!(self.outside(parent, key, span), Ok(true));
-                !lines.is_empty() && lines.iter().all(&mut known)
-            })
-    }
-
-    // Whether a row outside says this. What a block shows as an implication
-    // is not a row, also if it comes to the same.
-    fn outside(&mut self, scope: usize, key: &Key<'a>, span: &Span) -> Result<bool> {
-        let first = self.row_for(scope, key, span)?;
-        Ok(first.is_some_and(|row| !self.facts[row].conditional()))
-    }
-
-    fn covers(&mut self, parent: usize, question: &Formula<'a>) -> Result<bool> {
-        let mut work = LINE.min(self.work);
-        let before = work;
-        let held = self.with_core(|proof, core| {
-            let line = Line {
-                claim: question,
-                reason: Reason::Local(question),
-                floor: 0,
-                usable: &|row, scope| proof.usable(row, scope),
-            };
-            core.holds(parent, line, false, &mut work)
-        });
-        self.work -= before - work;
-        Ok(held.map_err(|_| self.exhausted())?.is_some())
-    }
-
-    fn lift_row(
-        &mut self,
-        block: usize,
-        (formula, groups): (&Formula<'a>, &[usize]),
-        question: &Formula<'a>,
-        span: &Span,
-    ) -> Result<()> {
-        let parent = self.blocks[block].parent;
-        // An earlier row out of this block can hold this one as its part.
-        if self.outside(parent, &Key::of(formula), span)? {
-            return Ok(());
+        // Prefer a branch that states it to one that shows an implication.
+        for rows in live {
+            wanted.retain(|key, row| match rows.get(key) {
+                Some(other) if row.0 && !other.0 => {
+                    *row = *other;
+                    true
+                }
+                other => other.is_some(),
+            });
         }
-        #[cfg(test)]
-        crate::core::deaf::step("lift");
-        let mut work = LINE.min(self.work);
-        let before = work;
-        let reason = Reason::Block(question, block);
-        let answers = self.judge(&[parent], formula, reason, &mut work);
-        self.charge(before - work, span)?;
-        let answer = answers.map_err(|_| self.exhausted())?.remove(0);
-        let (
-            Verdict::Proven {
-                place,
-                cited,
-                approval,
-                ..
-            },
-            Some(cover),
-        ) = (&answer.verdict, &answer.cover)
-        else {
-            return fail("open", span.clone(), "not shown outside");
+        wanted.retain(|key, _| !known.contains(key));
+        let has = |id: usize| {
+            let same = &self.facts[id].same;
+            wanted.contains_key(same) || known.contains(same)
         };
-        let mut partners = self.arms(*place, cover);
-        for ((group, arm), &row) in partners.iter_mut().zip(&cover.arms).zip(groups) {
-            if let ArmEvidence::Place(branch, _) = arm {
-                *group = self.discharged(*branch, &[row]);
+        let mut news: Vec<_> = wanted.iter().collect();
+        news.retain(|(_, (_, id))| !self.behind(*id).any(has));
+        news.sort_unstable_by_key(|(_, row)| **row);
+        let news = news.into_iter().map(|(key, (_, id))| Shared {
+            formula: self.outside(*parent, &self.shown(*id)),
+            rows: rows
+                .iter()
+                .map(|rows| rows.get(&falsity).unwrap_or_else(|| &rows[key]).1)
+                .collect(),
+        });
+        (news.collect(), idle)
+    }
+
+    // The rows that already say all of this one: the whole of a part, and
+    // what an implication concludes.
+    fn behind(&self, id: usize) -> impl Iterator<Item = usize> {
+        std::iter::successors(Some(id), |&id| match self.facts[id].origin {
+            Origin::Part { source, .. } => Some(source),
+            Origin::Conditional { body, .. } => Some(body),
+            _ => None,
+        })
+        .skip(1)
+    }
+
+    // `A implies false` is what a block shows. Write `not A`.
+    fn shown(&self, id: usize) -> Formula<'a> {
+        match &self.facts[id].formula {
+            Formula::Implies(head, tail)
+                if **tail == Formula::False && self.facts[id].conditional() =>
+            {
+                iff::denied(head)
             }
+            formula => formula.clone(),
         }
-        let origin = Origin::Selected {
-            reading: "lifted",
-            citation: question.to_string(),
-            cited: self.witnesses(*place, cited),
-            partners,
-            approval: *approval,
-        };
-        self.record(*place, formula.clone(), origin, span)
+    }
+
+    fn clash(&self, rows: &[&Formula<'a>]) -> bool {
+        matches!(
+            Search::new(&self.forms, rows, &Formula::False).run(),
+            Gap::Nothing(_)
+        )
     }
 
     // Name a situation that no branch covers. The search is for the message
@@ -218,17 +235,22 @@ impl<'a> Proof<'a> {
         let rows = self.facts.iter().enumerate();
         let rows = rows.filter(|(id, _)| self.usable(*id, parent));
         let rows: Vec<_> = rows.map(|(_, fact)| &fact.formula).collect();
-        match Search::new(&rows, question).run() {
+        match Search::new(&self.forms, &rows, question).run() {
             Gap::Found(gap) => {
                 let gap: Vec<_> = gap.iter().map(Formula::to_string).collect();
                 format!("Nothing is lifted. Missing: {}", gap.join(", "))
             }
+            Gap::Nothing(_) if self.clash(&rows) => {
+                "Nothing is lifted. What is known here is contradictory. First state `false`."
+                    .to_owned()
+            }
             Gap::Nothing(letters) => {
-                let first = match asked(&rows, question, letters) {
-                    Some(letter) => format!(
-                        "write `if {letter} {{ {question} by {letter} }} \
-                         else {{ {question} by not {letter} }}`"
-                    ),
+                let first = match asked(&self.forms, &rows, question, letters) {
+                    Some(letter) => {
+                        format!(
+                            "show {question} in both branches of `if {letter} {{ .. }} else {{ .. }}`"
+                        )
+                    }
                     None => "state an `or` that says so".to_owned(),
                 };
                 format!(
@@ -250,13 +272,14 @@ fn tired(what: &str) -> String {
 
 // A letter of the rows whose two answers each make the branches complete.
 fn asked<'a>(
+    forms: &Rc<Forms<'a>>,
     rows: &[&Formula<'a>],
     question: &Formula<'a>,
     letters: Vec<Formula<'a>>,
 ) -> Option<Formula<'a>> {
     let settles = |answer: &Formula<'a>| {
         let premises: Vec<_> = rows.iter().copied().chain([answer]).collect();
-        Core::follows(&premises, question, &mut LINE.clone()).unwrap_or(false)
+        Core::follows(forms, &premises, question, &mut LINE.clone()).unwrap_or(false)
     };
     let mut letters = letters.into_iter().take(32);
     letters.find(|letter| settles(letter) && settles(&Formula::Not(Box::new(letter.clone()))))

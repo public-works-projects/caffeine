@@ -329,7 +329,8 @@ proof t {
 }
 "#;
     let reply = expect(source, "checked");
-    assert_eq!(placements_of(&reply, "Q"), [2]);
+    // The inner `if P` covers everything under P, so it lifts Q.
+    assert_eq!(placements_of(&reply, "Q"), [2, 1]);
     assert!(placements_of(&reply, "not R").is_empty());
     assert_eq!(placements_of(&reply, "not (P iff Q)"), [3]);
 }

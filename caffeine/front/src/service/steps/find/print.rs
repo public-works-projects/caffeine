@@ -90,6 +90,14 @@ impl<'p, 'a> Printer<'p, 'a> {
         }
     }
 
+    /// The second half of `if A { .. } else { .. }`.
+    pub fn other(&mut self, arm: &Arm) {
+        self.next += 1;
+        self.frame(0, "else {");
+        self.print(&arm.rows, 1);
+        self.frame(0, "}");
+    }
+
     fn two(&mut self, block: &Block, depth: usize) {
         for (i, arm) in block.arms.iter().enumerate() {
             let head = match i {

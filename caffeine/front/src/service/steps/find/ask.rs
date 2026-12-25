@@ -16,6 +16,8 @@ pub(super) struct Answer {
     pub rows: Vec<Rc<Instance>>,
     /// Z3 found a way for the goal to fail.
     pub fails: bool,
+    /// Z3 gave up.
+    pub unknown: bool,
 }
 
 pub(in super::super) struct Asker<'q, 'a> {
@@ -106,8 +108,13 @@ impl<'q, 'a> Asker<'q, 'a> {
                 self.gaps.push(text);
             }
         }
-        let fails = page["solver_result"]["answer"] == "sat";
-        Ok(Answer { rows, fails })
+        let answer = &page["solver_result"]["answer"];
+        let (fails, unknown) = (answer == "sat", answer == "unknown");
+        Ok(Answer {
+            rows,
+            fails,
+            unknown,
+        })
     }
 
     fn observations(&self, events: &[String], page: &mut Value) {
@@ -117,8 +124,7 @@ impl<'q, 'a> Asker<'q, 'a> {
                 && let Some((id, args)) = self.names.binding(self.scope, event)
             {
                 let name = self.scope.rules[id].name;
-                let args = Some(args);
-                descriptions[i] = format!("{label} · {}", Term { name, args });
+                descriptions[i] = format!("{label} · {}", Term::call(name, args));
             }
         }
         page["event_kinds"] = json!(kinds);

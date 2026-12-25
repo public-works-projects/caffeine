@@ -39,8 +39,12 @@ pub(super) enum How {
     Equal {
         by: Vec<Key>,
     },
-    /// The arms of one block share it.
-    Joined(Rc<Join>),
+    /// The arms of one block share it. `needs` is what they take from
+    /// outside for it.
+    Joined {
+        join: Rc<Join>,
+        needs: Vec<Key>,
+    },
 }
 
 pub(super) struct Join {
@@ -61,6 +65,7 @@ impl Fact {
     fn inner(&self) -> &[Key] {
         match &self.how {
             How::Cover { rules, .. } | How::Refuted { rules, .. } => rules,
+            How::Joined { needs, .. } => needs,
             _ => &[],
         }
     }
@@ -99,6 +104,9 @@ impl Facts {
     }
     pub fn iter(&self) -> impl Iterator<Item = &(Key, Rc<Fact>)> {
         self.rows.iter()
+    }
+    pub fn count(&self) -> usize {
+        self.rows.len()
     }
     pub fn list(&self) -> Vec<(Key, Rc<Fact>)> {
         self.rows.clone()
@@ -171,12 +179,17 @@ pub(super) fn once(keys: impl IntoIterator<Item = Key>) -> Vec<Key> {
 }
 
 impl Search<'_, '_> {
+    // [Nederhof2003] §§3–4, Knuth's algorithm for the cheapest derivation: a
+    // cost never falls below that of its premises. Adapted: rounds instead of a
+    // queue, so a fact may be replaced by a cheaper one. `rests_on` stops
+    // circles. A premise used twice is paid twice. Local: what a block shares
+    // or covers has a flat cost, so there the least cost is not assured.
     /// Add a fact unless a better reason for it is known.
     pub fn add(&self, state: &mut State, mut fact: Fact) -> bool {
         fact.level = state.level;
         let (key, form, cost) = (self.forms.key(fact.form), fact.form, fact.cost);
         if key.abs() == 1 {
-            if key == -1 && state.clash.is_none() {
+            if key == -1 && state.clash.is_none() && !state.facts.has(key) {
                 state.clash = Some(key);
                 state.facts.put(key, fact);
             }

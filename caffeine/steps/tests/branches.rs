@@ -141,7 +141,7 @@ fn a_block_that_leaves_a_gap_lifts_nothing_and_says_so() {
     let pairs = "A and B { F by abf } B and C { F by bcf }";
     let open = format!("{three}cases {{ {pairs} }}");
     let doc = checks(&open);
-    let note = "Nothing is lifted. Missing: A, C, not B";
+    let note = "Nothing is lifted. Missing: not B";
     assert_eq!(blocks(&doc), [(vec![], Some(note))]);
     // The implications stay.
     checks(&format!(
@@ -155,10 +155,14 @@ fn a_block_that_leaves_a_gap_lifts_nothing_and_says_so() {
     );
     // The denial that `else` adds has to be covered too.
     let doc = checks("B or C by bc\ncases { B { F by bf } else A { F by af } }");
-    let note = "Nothing is lifted. Missing: C, not B, not A";
+    let note = "Nothing is lifted. Missing: not B, not A";
     assert_eq!(blocks(&doc), [(vec![], Some(note))]);
-    // Nothing shared, so there is nothing to say.
-    lifts("cases { A { F by af } B { G by bg } }", &[]);
+    // It says so too if the branches share nothing. An `if` without `else`
+    // leaves its gap on purpose.
+    let doc = checks("cases { A { F by af } C { F or C by C } }");
+    let note = "Nothing is lifted. Missing: not A, not C";
+    assert_eq!(blocks(&doc), [(vec![], Some(note))]);
+    lifts("if A { F by af }", &[]);
 }
 
 #[test]
@@ -317,9 +321,9 @@ fn a_cover_that_needs_a_question_says_which() {
     };
     let doc = ask("");
     let note = blocks(&doc)[0].1.unwrap();
-    let hint = note.split('`').nth(1).unwrap();
-    assert_eq!(hint, "if C { A or B by C } else { A or B by not C }");
-    let doc = ask(hint);
+    let hint = "First show A or B in both branches of `if C { .. } else { .. }`.";
+    assert!(note.ends_with(hint), "{note}");
+    let doc = ask("if C { A or B by C } else { A or B by not C }");
     assert_eq!(blocks(&doc), [(vec!["A or B"], None), (vec!["F"], None)]);
 }
 
@@ -336,4 +340,90 @@ fn a_parcel_that_always_arrives_makes_us_happy() {
         Happy by Arrives\nclose\n}";
     let doc: Value = serde_json::from_str(&check_source(source, source.len())).unwrap();
     assert_eq!(doc["checked"], true, "{}", doc["error"]);
+}
+
+#[test]
+fn spelling_does_not_decide_what_is_shared() {
+    let known = "A or B by ab\n";
+    // `not B` and then `else` is B, so it opens `B implies F` as B does.
+    let turned = "if not B { A by ab\nF by af } else { }";
+    lifts(&format!("B implies F by bf\n{known}{turned}"), &["F"]);
+    let contra = "not F implies not A by af\ncases { A { } B { F by bf } }";
+    lifts(&format!("{known}{contra}"), &["F"]);
+    let equal = "sort S predicate A predicate B\npostulate spec ab { A or B }\n\
+        postulate spec p(x: S, y: S) { A implies x = y }\n\
+        postulate spec q(x: S, y: S) { B implies y = x }\n\
+        spec t(a: S, b: S) { a = b }\nproof t {\nA or B by ab\n\
+        cases { A { a = b by p(a, b) } B { b = a by q(a, b) } }\nclose\n}\n";
+    let doc: Value = serde_json::from_str(&check_source(equal, equal.len())).unwrap();
+    assert_eq!(doc["checked"], true, "{}", doc["error"]);
+    assert!(record_source(equal).is_ok());
+}
+
+#[test]
+fn one_branch_that_covers_everything_lifts() {
+    let inner = "cases { A { F by af } B { F by bf } }";
+    let doc = checks(&format!(
+        "A or B by ab\ncases {{ A or B {{ {inner} }} }}\nF or G by F"
+    ));
+    assert_eq!(blocks(&doc), [(vec!["F"], None), (vec!["F"], None)]);
+}
+
+#[test]
+fn an_implication_that_both_branches_show_is_shared() {
+    let known = "A or B by ab\n";
+    let both = "cases { A { if X { F by af } } B { if X { F by bf } } }";
+    lifts(&format!("{known}{both}"), &["X implies F"]);
+    let one = "cases { A { if X { F by af } } B { if G { F by bf } } }";
+    lifts(&format!("{known}{one}"), &[]);
+}
+
+#[test]
+fn unrestrict_accepts_what_a_block_lifted() {
+    let known = "A or B by ab\ncases { A { F by af } B { F by bf } }\n";
+    for inner in ["F by f\nunrestrict F", "unrestrict F"] {
+        let doc = checks(&format!("{known}cases {{ B {{ {inner} }} else {{ }} }}"));
+        let row = rows(&doc).iter().find(|row| row["reading"] == "unrestrict");
+        assert_eq!(row.unwrap()["notices"][0]["code"], "already_in_scope");
+    }
+    refused("A or B by ab\ncases { B { unrestrict F\nF by bf } }");
+}
+
+#[test]
+fn many_shared_facts_and_many_blocks_all_lift() {
+    let names: Vec<_> = (0..100).map(|n| format!("P{n}")).collect();
+    let declare = |n: &String| {
+        format!(
+            "predicate {n}\npostulate spec a{n} {{ A implies {n} }}\npostulate spec b{n} {{ B implies {n} }}\n"
+        )
+    };
+    let rules: String = names.iter().map(declare).collect();
+    let lines = |side: &str| -> String {
+        names
+            .iter()
+            .map(|n| format!("{n} by {side}{n}\n"))
+            .collect()
+    };
+    let wide = format!("cases {{ A {{ {} }} B {{ {} }} }}", lines("a"), lines("b"));
+    let long = names[..50].iter();
+    let long = long.map(|n| format!("cases {{ A {{ {n} by a{n} }} B {{ {n} by b{n} }} }}\n"));
+    for (proof, wanted) in [(wide, 100), (long.collect(), 50)] {
+        let source = format!(
+            "predicate A predicate B\npostulate spec ab {{ A or B }}\n{rules}\
+             spec t {{ P49 }}\nproof t {{\nA or B by ab\n{proof}\nclose\n}}\n"
+        );
+        let at = source.rfind("close").unwrap();
+        let doc: Value = serde_json::from_str(&check_source(&source, at)).unwrap();
+        assert_eq!(doc["checked"], true, "{}", doc["error"]);
+        let lifted = rows(&doc).iter().filter(|row| row["reading"] == "lifted");
+        assert_eq!(lifted.count(), wanted);
+    }
+}
+
+#[test]
+fn a_note_names_only_the_gap() {
+    // The other rows have nothing to do with it.
+    let doc = checks("A or B by ab\ncases { X { G or not G by lem(G) } X and F { } }");
+    let note = "Nothing is lifted. Missing: not X";
+    assert_eq!(blocks(&doc), [(vec![], Some(note))]);
 }

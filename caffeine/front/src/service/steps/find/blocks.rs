@@ -1,6 +1,6 @@
 //! Write a split: what the arms share comes before the block, each arm
 //! ends at the common goal or in `false`, and the goal holds after it.
-use super::form::{F, FALSE, Node};
+use super::form::{F, FALSE, Forms, Node};
 use super::key::Key;
 use super::page::{Arm, Block, Cite, Kind, Line, Row, Word, only_cases, raised, walk};
 use super::plan::{End, Plan, Shape, Split};
@@ -31,7 +31,7 @@ impl Writer<'_, '_, '_> {
     pub fn split(&mut self, state: &State, arms: &[Plan], split: &Split, goal: F, page: &mut Page) {
         self.facts(state, &split.known, page);
         for arm in arms {
-            self.outer_of(state, arm, page);
+            self.outer_of(state, arm, arm.state.level, page);
         }
         let pages = self.arms(state, arms.len(), page, |writer, i, page| {
             writer.plan(&arms[i], page, false);
@@ -48,7 +48,11 @@ impl Writer<'_, '_, '_> {
     pub fn join(&mut self, state: &State, join: &Rc<Join>, page: &mut Page) {
         let forms = self.search.forms;
         let shared = self.used.joined(join).to_vec();
-        let goals: Vec<_> = shared.iter().map(|&key| state.facts[key].form).collect();
+        let mut goals: Vec<_> = shared.iter().map(|&key| state.facts[key].form).collect();
+        if let Some(whole) = self.search.goal {
+            let parts = forms.parts(whole);
+            goals.sort_by_key(|f| parts.iter().position(|g| g == f).unwrap_or(parts.len()));
+        }
         let goal = forms.all(&goals);
         self.facts(state, &join.split.known, page);
         let needs = |arm: &State| match arm.clash {
@@ -57,7 +61,7 @@ impl Writer<'_, '_, '_> {
         };
         let needs: Vec<_> = join.arms.iter().map(needs).collect();
         for (arm, keys) in join.arms.iter().zip(&needs) {
-            self.outer(state, arm, keys, page);
+            self.outer(state, arm, arm.level, keys, page);
         }
         let pages = self.arms(state, join.arms.len(), page, |writer, i, page| {
             let arm = &join.arms[i];
@@ -78,7 +82,7 @@ impl Writer<'_, '_, '_> {
 
     /// `if S { .. false by lnc(X) }`
     pub fn impossible(&mut self, state: &State, inside: &Rc<State>, page: &mut Page) {
-        self.outer(state, inside, &inside.clashing(), page);
+        self.outer(state, inside, inside.level, &inside.clashing(), page);
         let mut pages = self.arms(state, 1, page, |writer, _, page| {
             writer.contradiction(inside, page);
         });
@@ -90,21 +94,24 @@ impl Writer<'_, '_, '_> {
         page.rows.push(block(Shape::If, vec![dead.case()], None));
     }
 
-    fn outer_of(&mut self, state: &State, plan: &Plan, page: &mut Page) {
+    fn outer_of(&mut self, state: &State, plan: &Plan, level: usize, page: &mut Page) {
+        let arm = &plan.state;
         match &plan.end {
-            End::Known(keys) => self.outer(state, &plan.state, keys, page),
-            End::Clash => self.outer(state, &plan.state, &plan.state.clashing(), page),
+            End::Known(keys) => self.outer(state, arm, level, keys, page),
+            End::Clash => self.outer(state, arm, level, &arm.clashing(), page),
             End::Split(arms, split) => {
-                self.outer(state, &plan.state, &split.known, page);
+                self.outer(state, arm, level, &split.known, page);
                 for arm in arms {
-                    self.outer_of(state, arm, page);
+                    self.outer_of(state, arm, level, page);
                 }
             }
         }
     }
 
     /// Derived facts that do not depend on the case go before the block.
-    fn outer(&mut self, state: &State, arm: &State, keys: &[Key], page: &mut Page) {
+    /// What the case supposes has this level. The place of the block may be
+    /// deeper than the place where the arm was looked at.
+    fn outer(&mut self, state: &State, arm: &State, level: usize, keys: &[Key], page: &mut Page) {
         let mut open = keys.to_vec();
         let mut seen = BTreeSet::new();
         let plain =
@@ -117,7 +124,7 @@ impl Writer<'_, '_, '_> {
                 (How::Part, Some(whole)) => &arm.facts[whole],
                 _ => fact,
             };
-            if fact.level <= state.level && !plain(whole) {
+            if fact.level < level && !plain(whole) {
                 self.fact(state, key, page);
                 continue;
             }
@@ -154,7 +161,7 @@ impl Writer<'_, '_, '_> {
                     let key = match line.map(|line| (line.kind, &line.cites[0])) {
                         Some((Kind::Rule | Kind::Turned, _)) => line.map(|l| forms.key(l.form)),
                         Some((_, Cite::Rule(rule))) if first => {
-                            Some(forms.key(self.search.needed(rule.form)))
+                            Some(forms.key(forms.tidy(rule.form)))
                         }
                         _ => None,
                     };
@@ -254,29 +261,37 @@ impl Writer<'_, '_, '_> {
         }
         // Rows on the page that give the goal in each case need no block.
         let idle = |arm: &Heading| arm.page.silent && arm.page.rows.len() <= 1;
-        let lifts = self.search.style.lifts() && !arms.iter().all(idle);
+        // A case that is the goal itself has nothing to say. Without it the
+        // others are an `if` each, and the "or" closes them.
+        let empty = |arm: &Heading| arm.page.rows.is_empty() && !arm.impossible;
+        let lifts = self.search.style.lifts() && !arms.iter().any(empty);
+        let lifts = lifts && !arms.iter().all(idle);
         if lifts && !nothing_alive(&arms) {
             let arms = self.cases(arms, split, goal);
             return page.rows.push(block(split.shape, arms, Some(goal)));
         }
-        let silent = |arm: &Heading| arm.page.silent && arm.page.rows.is_empty();
+        let silent = |arm: &Heading| arm.page.rows.is_empty();
         let (any_silent, all_silent) = (arms.iter().any(silent), arms.iter().all(silent));
         if all_silent || arms.iter().all(idle) {
             return self.close(goal, vec![split.or], page);
         }
         let live: Vec<_> = arms.iter().filter(|arm| !arm.impossible).collect();
         let live: Vec<_> = live.into_iter().map(|arm| arm.guard).collect();
+        if nothing_alive(&arms) {
+            let dead = arms.pop().expect("an arm");
+            let gone = forms.implies(dead.guard, FALSE);
+            let said = forms.key(dead.guard) == -forms.key(goal);
+            page.rows.push(block(Shape::If, vec![dead.case()], None));
+            if !said {
+                self.close(goal, vec![gone, split.or], page);
+            }
+            return;
+        }
         if any_silent {
             for arm in arms.into_iter().filter(|arm| !silent(arm)) {
                 page.rows.push(block(Shape::If, vec![arm.case()], None));
             }
             return self.close(goal, vec![split.or], page);
-        }
-        if nothing_alive(&arms) {
-            let dead = arms.pop().expect("an arm");
-            let gone = forms.implies(dead.guard, FALSE);
-            page.rows.push(block(Shape::If, vec![dead.case()], None));
-            return self.close(goal, vec![gone, split.or], page);
         }
         let arms = arms.into_iter().map(Heading::case).collect();
         page.rows.push(block(split.shape, arms, None));
@@ -310,6 +325,21 @@ impl Writer<'_, '_, '_> {
         }
         arms
     }
+}
+
+/// `if S { .. }`, where `if A { if B { .. } }` is `if A and B { .. }`.
+pub(super) fn one_case(forms: &Forms, guard: F, mut rows: Vec<Row>) -> Row {
+    if let [Row::Block(inner)] = &mut rows[..]
+        && let [arm] = &mut inner.arms[..]
+    {
+        let (guard, rows) = (
+            forms.all(&[guard, arm.guard]),
+            std::mem::take(&mut arm.rows),
+        );
+        return one_case(forms, guard, rows);
+    }
+    let word = Word::Case;
+    block(Shape::If, vec![Arm { guard, word, rows }], None)
 }
 
 fn block(shape: Shape, arms: Vec<Arm>, gives: Option<F>) -> Row {

@@ -1,0 +1,28 @@
+// Forms carrying data. A parcel goes to a shop or to a house.
+sort Shop
+sort Street
+data Address {
+    Pickup(shop: Shop),
+    House(street: Street, floor: Shop)
+}
+predicate Staffed(Shop)
+predicate Served(Street)
+predicate Deliverable(Address)
+postulate spec shops(s: Shop) { Staffed(s) }
+postulate spec streets(r: Street) { Served(r) }
+postulate spec toShop(s: Shop) { Staffed(s) implies Deliverable(Pickup(s)) }
+postulate spec toHouse(r: Street, f: Shop) { Served(r) implies Deliverable(House(r, f)) }
+spec arrives(a: Address) { Deliverable(a) }
+proof arrives {
+    match a {
+        Pickup(s) {
+            Staffed(s) by shops(s)
+            Deliverable(a) by toShop(s)
+        }
+        House(r, f) {
+            Served(r) by streets(r)
+            Deliverable(a) by toHouse(r, f)
+        }
+    }
+    close
+}

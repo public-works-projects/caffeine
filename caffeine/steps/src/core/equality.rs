@@ -7,8 +7,10 @@ use super::Exhausted;
 use super::classes::{Classes, Node, Terms};
 use super::letters::{Letters, Lit, Owner};
 use super::state::{Level, NEVER, Slot, State, spend};
+use crate::forms::Forms;
 use crate::syntax::Atom;
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 /// The atoms as rows of terms. An equation is an atom named `=`.
 #[derive(Default)]
@@ -20,18 +22,28 @@ pub(super) struct Equality<'a> {
     active: bool,
     known: BTreeSet<Vec<Lit>>,
     classes: Classes<'a>,
+    forms: Rc<Forms<'a>>,
 }
 
 const EQUALS: &str = "=";
 
 impl<'a> Equality<'a> {
+    /// The part of a written form needs no equation to be known.
+    pub fn new(forms: Rc<Forms<'a>>) -> Self {
+        Self {
+            active: !forms.is_empty(),
+            forms,
+            ..Self::default()
+        }
+    }
+
     pub fn add(&mut self, lit: Lit, atom: &Atom<'a>) {
         self.active |= matches!(atom, Atom::Equal(..));
         self.waiting.push((lit, atom.clone()));
         if self.active {
             for (lit, atom) in std::mem::take(&mut self.waiting) {
                 let (name, args) = match &atom {
-                    Atom::Equal(left, right) => (EQUALS, vec![left, right]),
+                    Atom::Equal(left, right) | Atom::Is(left, right) => (EQUALS, vec![left, right]),
                     Atom::Predicate(term) => (term.name, term.args.iter().flatten().collect()),
                 };
                 let args = args.into_iter().map(|t| self.terms.add(t)).collect();
@@ -102,7 +114,7 @@ impl State {
             classes: if kept.fits(&equality.terms, &holding) {
                 kept
             } else {
-                Classes::new(&equality.terms, &holding)
+                Classes::new(&equality.terms, &holding, &equality.forms)
             },
             found: vec![],
         };
@@ -123,6 +135,7 @@ impl State {
                 closure.carry(rows, marks);
             }
         }
+        closure.clash(marks);
         closure.separate();
         spend(work, equality.atoms.len() + closure.classes.work)?;
         spend(work, closure.found.iter().map(Vec::len).sum())?;
@@ -265,6 +278,7 @@ impl Closure<'_, '_> {
         if wanted.is_empty() {
             return;
         }
+        self.differing(&wanted);
         for no in &db.equality.atoms {
             if self.state.level(!no.0) == NEVER {
                 continue;
@@ -335,5 +349,84 @@ impl Closure<'_, '_> {
             }
             self.conclude(premises, !row.0);
         }
+    }
+}
+
+// Two values of a data type are equal if and only if they have the same form
+// and equal parts. Local derivation. Every conclusion is again a clause that
+// is true by form, with the equations that led to it.
+impl Closure<'_, '_> {
+    // Equal values of two forms.
+    fn clash(&mut self, marks: bool) {
+        for (one, other) in self.classes.clashes.clone() {
+            let mut premises = BTreeSet::new();
+            self.classes.explain(one, other, &mut premises);
+            self.found.push(premises.into_iter().map(|l| !l).collect());
+            let mut premises = BTreeSet::new();
+            if marks && self.classes.explain_marked(one, other, &mut premises) {
+                self.found.push(premises.into_iter().map(|l| !l).collect());
+            }
+        }
+    }
+
+    // Written equations between values whose forms, or whose parts, differ.
+    fn differing(&mut self, wanted: &BTreeMap<Vec<usize>, Vec<Row>>) {
+        if self.db.forms.is_empty() {
+            return;
+        }
+        let mut denied = BTreeMap::new();
+        for row in self.db.equality.atoms.iter().filter(|row| row.1 == EQUALS) {
+            if self.state.level(!row.0) < NEVER {
+                let old = denied.entry(self.key(row).1).or_insert(row);
+                if self.state.level(!row.0) < self.state.level(!old.0) {
+                    *old = row;
+                }
+            }
+        }
+        for row in wanted.values().flatten() {
+            let (left, right) = (row.2[0], row.2[1]);
+            let mut premises = BTreeSet::new();
+            let mut seen = BTreeSet::new();
+            if self.differ((left, right), &denied, &mut seen, &mut premises) {
+                self.conclude(premises, !row.0);
+            }
+        }
+    }
+
+    // Look inside each pair of values once, so a value may contain itself.
+    fn differ(
+        &mut self,
+        (left, right): (Node, Node),
+        denied: &BTreeMap<Vec<usize>, Row>,
+        seen: &mut BTreeSet<Vec<usize>>,
+        premises: &mut BTreeSet<Lit>,
+    ) -> bool {
+        let mut key = vec![self.classes.class(left), self.classes.class(right)];
+        key.sort_unstable();
+        self.classes.work += 1;
+        if key[0] == key[1] || !seen.insert(key.clone()) {
+            return false;
+        }
+        if let Some(no) = denied.get(&key) {
+            premises.insert(!no.0);
+            let ends = (EQUALS, vec![left, right]);
+            for (a, b) in self.pairs(&(no.0, ends.0, ends.1), no) {
+                self.classes.explain(a, b, premises);
+            }
+            return true;
+        }
+        let forms = [left, right].map(|node| self.classes.form(node));
+        let [Some(one), Some(other)] = forms else {
+            return false;
+        };
+        let terms = std::rc::Rc::clone(&self.db.equality.terms.nodes);
+        let (a, b) = (&terms[one], &terms[other]);
+        let mut pairs = a.1.iter().copied().zip(b.1.iter().copied());
+        let differ = a.0 != b.0 || pairs.any(|pair| self.differ(pair, denied, seen, premises));
+        if differ {
+            self.classes.explain(left, one, premises);
+            self.classes.explain(right, other, premises);
+        }
+        differ
     }
 }

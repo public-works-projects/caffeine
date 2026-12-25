@@ -50,7 +50,13 @@ pub(in super::super) fn find(asker: &mut Asker) -> Result<Found, String> {
             let mut gaps = Gaps::new(asker, &work);
             (gaps.unwind, gaps.first) = (unwind, first);
             let found = gaps.document().map(|()| gaps.take());
+            let again = found.as_ref().is_ok_and(|found| gaps.asks_again(found));
             match found.and_then(|gaps| judge(asker, gaps, style)) {
+                Ok(found) if again => {
+                    let other = with_others(asker, &work, first);
+                    let shorter = other.filter(|other| other.lines.len() < found.lines.len());
+                    return Ok(shorter.unwrap_or(found));
+                }
                 Ok(found) => return Ok(found),
                 Err(halt) => keep(halt)?,
             }
@@ -72,6 +78,14 @@ pub(in super::super) fn find(asker: &mut Asker) -> Result<Found, String> {
     Err(why.unwrap_or_else(|| REFUSED.into()))
 }
 
+/// The same with an `else` for each lone `if` of the page that can have one.
+fn with_others(asker: &mut Asker, work: &Cell<usize>, first: usize) -> Option<Found> {
+    let mut gaps = Gaps::new(asker, work);
+    (gaps.others, gaps.first) = (true, first);
+    let found = gaps.document().map(|()| gaps.take());
+    found.and_then(|gaps| judge(asker, gaps, ORDER[first])).ok()
+}
+
 fn has_assume(body: &Body) -> bool {
     body.items.iter().any(|item| match item {
         Item::Assume { .. } => true,
@@ -80,6 +94,9 @@ fn has_assume(body: &Body) -> bool {
     })
 }
 
+// [BelovEtAl2012] §2, Algorithm 1, with the checker as the test. Adapted:
+// at most TRIMS replays, and a longer page is not always accepted where a
+// shorter one is, so the result need not be the smallest.
 /// Leave out the instances that the closing line does not need.
 fn trim(asker: &Asker, gaps: &mut Vec<Gap>) {
     let mut left = TRIMS;
@@ -101,6 +118,9 @@ fn trim(asker: &Asker, gaps: &mut Vec<Gap>) {
     }
 }
 
+// Compare [BlanchetteEtAl2016] §6.1, proof preplay: try a proof before it
+// is shown. There each step is tried on its own. Here the checker replays
+// the whole document, so context and `allow` are judged too.
 fn judge(asker: &Asker, mut gaps: Vec<Gap>, style: Style) -> Result<Found, Halt> {
     let source = asker.source;
     gaps.sort_by_key(|gap| gap.end);
@@ -124,16 +144,40 @@ fn judge(asker: &Asker, mut gaps: Vec<Gap>, style: Style) -> Result<Found, Halt>
         let judged = caffeine_steps::check_source(&proposal, edit.start);
         let judged: Value =
             serde_json::from_str(&judged).map_err(|error| Halt::Open(error.to_string()))?;
-        if judged["checked"] == true {
+        if finished(&judged, edit.start) {
             step.finish("checked", json!({"spec":asker.scope.target.name}));
             return Ok(accepted(asker, &gaps, edit, proposal, replay, style));
         }
         step.finish("rejected", json!({"status":judged["status"]}));
         if !retry(&mut gaps, &edit, &judged["error"]) {
-            break;
+            let line = blamed(&proposal, &edit, &judged["error"]);
+            return Err(Halt::Open(line.unwrap_or_else(|| REFUSED.into())));
         }
     }
     Err(Halt::Open(REFUSED.into()))
+}
+
+/// Whether the proof around the edit is closed and checked. What the author
+/// has yet to write below it is no fault of these lines.
+fn finished(judged: &Value, edit: usize) -> bool {
+    let starts = |proof: &&Value| {
+        let start = proof["span"]["start"].as_u64();
+        start.is_some_and(|start| start as usize <= edit)
+    };
+    let proofs = judged["proofs"].as_array();
+    let here = proofs.and_then(|proofs| proofs.iter().rfind(starts));
+    here.is_some_and(|proof| proof["checked"] == true)
+}
+
+/// What the author's own line still lacks with all new lines there.
+fn blamed(proposal: &str, edit: &Edit, error: &Value) -> Option<String> {
+    let at = error["span"]["start"].as_u64()? as usize;
+    let mut lines = edit.placed.iter();
+    let new = lines.any(|placed| placed.span.contains(&at));
+    let line = proposal[at..].lines().next()?.trim();
+    let told = error["message"].as_str()?.trim_end_matches('.');
+    let own = !new && !line.is_empty() && !line.starts_with(['}', '{']) && line != "close";
+    own.then(|| format!("Your line `{line}` still lacks something. {told}."))
 }
 
 /// Change the refused line. False when it has no other form.

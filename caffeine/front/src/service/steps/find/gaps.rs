@@ -18,6 +18,15 @@ use std::rc::Rc;
 pub(super) struct Gap {
     pub end: usize,
     pub rows: Vec<Row>,
+    /// The rows are the `else` of the lone `if` that ends here.
+    pub other: bool,
+}
+
+impl Gap {
+    pub fn new(end: usize, rows: Vec<Row>) -> Self {
+        let other = false;
+        Self { end, rows, other }
+    }
 }
 
 pub(super) enum Halt {
@@ -72,6 +81,8 @@ pub(super) struct Gaps<'g, 'q, 'a> {
     /// Which of the styles is tried first.
     pub first: usize,
     pub unwind: Unwind,
+    /// Give an `if` of the page its `else`.
+    pub others: bool,
     /// State every instance, then the goal, and explain nothing.
     pub bare: bool,
     pub(super) found: Vec<Gap>,
@@ -86,6 +97,7 @@ impl<'g, 'q, 'a> Gaps<'g, 'q, 'a> {
             work,
             first: 0,
             unwind: Unwind::No,
+            others: false,
             bare: false,
             found: vec![],
         }
@@ -116,10 +128,7 @@ impl<'g, 'q, 'a> Gaps<'g, 'q, 'a> {
                 ..Site::default()
             };
             let rows = self.solve(&site, None)?;
-            self.found.push(Gap {
-                end: body.end,
-                rows,
-            });
+            self.found.push(Gap::new(body.end, rows));
             return Ok(());
         }
         let said = self.arms_first(body, &[], &[], None)?;
@@ -176,10 +185,17 @@ impl<'g, 'q, 'a> Gaps<'g, 'q, 'a> {
         if let Some(found) = self.one_line(&rows, site)? {
             return Ok(found);
         }
-        if let Some(found) = self.search(&rows, site)? {
-            return Ok(found);
+        if first.fails {
+            return Err(Halt::Open(self.fails(site)));
         }
-        if here.is_some() && !first.fails {
+        match self.search(&rows, site) {
+            Ok(Some(found)) => return Ok(found),
+            Err(Halt::Open(_)) | Ok(None) if first.unknown => {
+                return Err(Halt::Open(self.unsettled(site)));
+            }
+            other => other?,
+        };
+        if here.is_some() {
             for row in self.ask_whole()?.rows {
                 if !rows.iter().any(|old| old.reason == row.reason) {
                     rows.push(row);
@@ -248,24 +264,6 @@ impl<'g, 'q, 'a> Gaps<'g, 'q, 'a> {
         }
         step.finish("open", serde_json::Value::Null);
         Ok(None)
-    }
-
-    fn why(&self, rows: &[Rc<Instance>], site: &Site) -> String {
-        let forms = &self.asker.forms;
-        let goal = forms.show(site.goal.expect("a goal"));
-        let mut text = format!("Still need {goal}. The available instances do not connect to it.");
-        let search = Search::new(forms, ORDER[0], rows, site, self.work);
-        if let Some(blocked) = search.blocked(rows, site) {
-            text += &format!(" {blocked}");
-        }
-        if !self.asker.scope.not_offered.is_empty() {
-            let names = self.asker.scope.not_offered.join(", ");
-            text += &format!(" Not offered: {names}.");
-        }
-        for gap in &self.asker.gaps {
-            text += &format!(" {gap}");
-        }
-        text
     }
 
     /// What a goal under `suppose` may use, and the same rows for Z3.

@@ -4,10 +4,12 @@
 //! share one signed group. The defining clauses never carry evidence.
 use super::RowId;
 use super::equality::Equality;
-use crate::syntax::{Atom, Formula};
+use crate::forms::Forms;
+use crate::syntax::{Atom, Formula, Term};
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Not;
+use std::rc::Rc;
 
 /// A signed letter: twice the letter, plus one if negated.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
@@ -55,6 +57,8 @@ pub(super) enum Owner {
     Letter(usize),
     // True by form of its terms.
     Equality,
+    // True of every value of a data type.
+    Data,
     Row {
         row: RowId,
         place: usize,
@@ -89,6 +93,11 @@ pub(super) struct Letters<'a> {
     // A number for each letter's form, whatever was written before it.
     order: Vec<u64>,
     pub(super) equality: Equality<'a>,
+    pub(super) forms: Rc<Forms<'a>>,
+    // The values that have been asked for their form.
+    pub(super) tested: BTreeSet<Term<'a>>,
+    // Facts that need no premise. Only data types have them.
+    pub(super) units: Vec<usize>,
 }
 
 // More letters than any reviewed proof needs. Past it no line is judged.
@@ -109,11 +118,22 @@ impl Default for Letters<'_> {
             work: 0,
             order: vec![0],
             equality: Equality::default(),
+            forms: Rc::default(),
+            tested: BTreeSet::new(),
+            units: vec![],
         }
     }
 }
 
 impl<'a> Letters<'a> {
+    pub fn new(forms: Rc<Forms<'a>>) -> Self {
+        Self {
+            equality: Equality::new(Rc::clone(&forms)),
+            forms,
+            ..Self::default()
+        }
+    }
+
     fn fresh(&mut self, shape: Shape, name: Option<&Atom<'a>>) -> Lit {
         let lit = Lit::at(2 * self.shapes.len());
         let mut form = DefaultHasher::new();
@@ -147,6 +167,9 @@ impl<'a> Letters<'a> {
     pub fn clause(&mut self, lits: Vec<Lit>, owner: Owner) {
         let id = self.clauses.len();
         self.work += lits.len();
+        if lits.len() == 1 && matches!(owner, Owner::Equality | Owner::Data) {
+            self.units.push(id);
+        }
         for &lit in &lits {
             self.falsifies[(!lit).index()].push(id);
         }
@@ -178,8 +201,9 @@ impl<'a> Letters<'a> {
     }
 
     // `t = t` is true. The sides of an equation have no order.
-    fn atom(&mut self, atom: &Atom<'a>) -> Lit {
+    pub(super) fn atom(&mut self, atom: &Atom<'a>) -> Lit {
         let turned = match atom {
+            Atom::Is(value, whole) => return self.is(value, whole),
             Atom::Equal(left, right) if left == right => return TRUE,
             Atom::Equal(left, right) if left > right => {
                 Some(Atom::Equal(right.clone(), left.clone()))
@@ -193,6 +217,9 @@ impl<'a> Letters<'a> {
         let lit = self.fresh(Shape::Atom, Some(atom));
         self.atoms.insert(atom.clone(), lit);
         self.equality.add(lit, atom);
+        if let Atom::Equal(left, right) = atom {
+            self.relate(lit, left, right);
+        }
         lit
     }
 

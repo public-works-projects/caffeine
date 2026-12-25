@@ -106,7 +106,7 @@ impl<'w, 's, 'a> Writer<'w, 's, 'a> {
                 self.done.insert(key);
                 return;
             }
-            How::Joined(join) => return self.join(state, join, page),
+            How::Joined { join, .. } => return self.join(state, join, page),
             How::Forwards if self.is_row(state, &fact) => {
                 self.rule_for(state, &fact, page);
                 self.done.insert(key);
@@ -115,14 +115,16 @@ impl<'w, 's, 'a> Writer<'w, 's, 'a> {
                 return;
             }
             How::Refuted { inside, .. } if self.search.style.impossible == Impossible::Block => {
+                // The block may say the same fact for itself.
+                self.impossible(state, inside, page);
                 self.done.insert(key);
-                return self.impossible(state, inside, page);
+                return;
             }
             _ => {}
         }
-        self.done.insert(key);
         let form = self.kept(state, key, fact.form);
         let (kind, mut cites) = self.reason(state, &fact, page);
+        self.done.insert(key);
         let rules = match &fact.how {
             How::Cover { rules, .. } | How::Refuted { rules, .. } => rules.as_slice(),
             _ => fact.rule.as_slice(),
@@ -203,10 +205,9 @@ impl<'w, 's, 'a> Writer<'w, 's, 'a> {
             return;
         }
         if let Some(fact) = state.facts.get(key).filter(|_| keys.contains(&key)) {
+            // An impossible case leaves its denial behind.
             if let How::Refuted { .. } = fact.how {
-                let gone = forms.implies(forms.denied(goal), FALSE);
-                let cites = vec![Cite::Fact(gone), Cite::Fact(goal)];
-                return self.put(page, state, Line::new(goal, cites, Kind::Close), &[]);
+                return;
             }
             let there = matches!(fact.how, How::Supposed | How::Part | How::Had { .. })
                 || self.silent.contains(&key);
@@ -262,6 +263,10 @@ impl<'w, 's, 'a> Writer<'w, 's, 'a> {
             End::Known(keys) => self.finish(state, plan.goal, keys, page, last),
             End::Clash if last || state.guard.is_none() => {
                 let keys = state.clashing();
+                let goal = self.search.forms.key(plan.goal);
+                if keys.contains(&goal) {
+                    return self.finish(state, plan.goal, &[goal], page, last);
+                }
                 self.facts(state, &keys, page);
                 let form = state.facts[keys[0]].form;
                 let on = match self.search.forms.node(form) {

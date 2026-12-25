@@ -247,6 +247,7 @@ impl<'a> Proof<'a> {
         }
         let mut fact = Fact {
             identity: key.lem_pivot().is_some(),
+            same: key.same(),
             key,
             directions,
             iff_views: iff::views(&formula),

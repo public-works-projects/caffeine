@@ -1,0 +1,5 @@
+sort Thing
+data Nat { Zero, Succ(prev: Nat) }
+data List { Empty, Cons(head: Thing, tail: List) }
+spec s(t: List) { t = Cons(head(t), tail(t)) }
+proof s { match t { Cons(x, r) { t = Cons(head(t), tail(t)) by t = Cons(x, r) } } close }

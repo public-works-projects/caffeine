@@ -28,6 +28,9 @@ pub(super) enum Node<'a> {
 /// `args` is none for a parameter, as in `Term`.
 type Call<'a> = (&'a str, Option<Rc<[T]>>);
 
+// [FilliatreConchon2006] §1, hash-consing: look a node up before making it,
+// so equal text has an equal number. Adapted: numbers in a table for one
+// request, not shared pointers. Nothing is ever collected.
 struct Table<K> {
     rows: Vec<K>,
     index: BTreeMap<K, u32>,
@@ -93,12 +96,15 @@ impl<'a> Forms<'a> {
     pub fn written(&self, t: T) -> Term<'a> {
         let (name, args) = self.call(t);
         let args = args.map(|args| args.iter().map(|&t| self.written(t)).collect());
-        Term { name, args }
+        let short = None;
+        Term { name, args, short }
     }
 
     pub fn read(&self, f: &Formula<'a>) -> F {
         match f {
-            Formula::Atomic(Atom::Equal(s, t)) => self.equal(self.term(s), self.term(t)),
+            Formula::Atomic(Atom::Equal(s, t) | Atom::Is(s, t)) => {
+                self.equal(self.term(s), self.term(t))
+            }
             Formula::Atomic(Atom::Predicate(t)) => {
                 let args = t.args.iter().flatten().map(|t| self.term(t)).collect();
                 self.put(Node::Atom(t.name, args))
@@ -120,8 +126,8 @@ impl<'a> Forms<'a> {
             Node::True => Formula::Not(Box::new(Formula::False)),
             Node::Not(TRUE) => Formula::False,
             Node::Atom(name, args) => {
-                let args = Some(args.iter().map(|&t| self.written(t)).collect());
-                Formula::Atomic(Atom::Predicate(Term { name, args }))
+                let args = args.iter().map(|&t| self.written(t)).collect();
+                Formula::Atomic(Atom::Predicate(Term::call(name, args)))
             }
             Node::Equal(s, t) => Formula::Atomic(Atom::Equal(self.written(s), self.written(t))),
             Node::Not(f) => Formula::Not(boxed(f)),
@@ -222,6 +228,56 @@ impl<'a> Forms<'a> {
             f = b;
         }
         (heads, f)
+    }
+
+    /// The same without the parts that are true or false by form, and with
+    /// each side once. The checker takes both for one formula.
+    pub fn tidy(&self, f: F) -> F {
+        if let Some(value) = self.fixed(f) {
+            return if value { TRUE } else { FALSE };
+        }
+        let each = |fs: &[F]| {
+            let mut kept: Vec<F> = vec![];
+            for f in fs.iter().map(|&f| self.tidy(f)) {
+                if !kept.iter().any(|&g| self.same(f, g)) {
+                    kept.push(f);
+                }
+            }
+            kept
+        };
+        let without = |fs: Vec<F>, idle| fs.into_iter().filter(|&f| f != idle).collect::<Vec<_>>();
+        match self.node(f) {
+            Node::True | Node::Atom(..) | Node::Equal(..) => f,
+            Node::Not(f) => self.not(self.tidy(f)),
+            Node::And(fs) => self.all(&without(each(&fs), TRUE)),
+            Node::Or(fs) => {
+                // `A` goes from `A or (not B implies A)`.
+                let mut kept = without(each(&fs), FALSE);
+                let mut i = 0;
+                while i < kept.len() {
+                    let more = |g: F| g != kept[i] && self.same(self.any(&[kept[i], g]), g);
+                    match kept.iter().any(|&g| more(g)) {
+                        true => drop(kept.remove(i)),
+                        false => i += 1,
+                    }
+                }
+                self.any(&kept)
+            }
+            Node::Implies(a, b) => {
+                let (head, tail) = (self.tidy(a), self.tidy(b));
+                match self.node(tail) {
+                    // `B implies not (B and C)` says its tail.
+                    _ if self.key(f) == self.key(tail) => tail,
+                    Node::Not(TRUE) if b != FALSE => self.denied(head),
+                    _ => self.implies(head, tail),
+                }
+            }
+            Node::Iff(a, b) => match (self.tidy(a), self.tidy(b)) {
+                (TRUE, f) | (f, TRUE) => f,
+                (FALSE, f) | (f, FALSE) => self.denied(f),
+                (a, b) => self.iff(a, b),
+            },
+        }
     }
 
     fn below(&self, f: F) -> Vec<F> {

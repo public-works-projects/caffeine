@@ -66,7 +66,7 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
             rows = arranged(rows, &ORDER[self.first]);
         }
         let end = body.end;
-        self.found.push(Gap { end, rows });
+        self.found.push(Gap::new(end, rows));
         Ok(())
     }
 

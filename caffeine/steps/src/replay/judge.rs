@@ -39,7 +39,7 @@ impl<'a> Proof<'a> {
 
     /// The judge as it stood after an earlier row, for display.
     pub(crate) fn core_at(&self, end: usize) -> Core<'a> {
-        let mut core = Core::default();
+        let mut core = Core::new(&self.forms);
         self.inform(&mut core, 0, end);
         core
     }
@@ -159,7 +159,7 @@ impl<'a> Proof<'a> {
     // A block can suppose again what holds outside it. Its rows then name
     // the inner supposition, but further out the outer one is what counts.
     fn repeated(&self, scope: usize, inner: &[usize]) -> Vec<usize> {
-        let parts = |a: usize| self.facts[a].key.conjuncts();
+        let parts = |a: usize| self.facts[a].same.conjuncts();
         let mut wanted: BTreeSet<_> = inner.iter().flat_map(|&a| parts(a)).collect();
         let mut path = self.suppositions(scope);
         path.retain(|&a| {
@@ -220,7 +220,7 @@ impl<'a> Proof<'a> {
     ) -> Result<Option<Approval>> {
         let mut work = LINE;
         let premises: Vec<_> = premises.iter().map(|&id| &self.facts[id].formula).collect();
-        let approval = Core::confirm(&premises, claim, &mut work).unwrap_or(None);
+        let approval = Core::confirm(&self.forms, &premises, claim, &mut work).unwrap_or(None);
         self.charge(LINE - work, span)?;
         Ok(approval)
     }

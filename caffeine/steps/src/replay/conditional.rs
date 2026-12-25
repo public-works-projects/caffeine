@@ -8,6 +8,14 @@ impl Fact<'_> {
     pub(crate) fn conditional(&self) -> bool {
         matches!(self.origin, Origin::Conditional { .. })
     }
+
+    /// A line that states something, not a supposition or what that opens.
+    pub(super) fn written(&self) -> bool {
+        matches!(
+            self.origin,
+            Origin::Selected { .. } | Origin::Application { .. } | Origin::Refl(_)
+        )
+    }
 }
 
 impl<'a> Proof<'a> {
@@ -22,6 +30,16 @@ impl<'a> Proof<'a> {
                 .map(|&a| self.facts[a].formula.clone())
                 .collect(),
         )
+    }
+
+    /// How many headings a row says before what a line says. A line itself
+    /// has none, and opening a row takes one away.
+    pub(super) fn headings(&self, id: usize) -> usize {
+        match self.facts[id].origin {
+            Origin::Conditional { body, .. } => 1 + self.headings(body),
+            Origin::Opened { source, .. } => self.headings(source).saturating_sub(1),
+            _ => 0,
+        }
     }
 
     // The end of an arm freezes its evidence *before* its implications

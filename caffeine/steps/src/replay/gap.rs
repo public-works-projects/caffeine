@@ -22,9 +22,12 @@ enum Node {
 }
 
 pub(super) struct Search<'a> {
+    forms: Rc<Forms<'a>>,
     letters: Vec<Atom<'a>>,
     // Each with the letters in it.
     wanted: Vec<(Node, Vec<usize>)>,
+    // Where the denied cases begin among them.
+    denied: usize,
     work: usize,
 }
 
@@ -33,15 +36,18 @@ const WORK: usize = 1_048_576;
 struct Tired;
 
 impl<'a> Search<'a> {
-    pub fn new(rows: &[&Formula<'a>], cases: &Formula<'a>) -> Self {
+    pub fn new(forms: &Rc<Forms<'a>>, rows: &[&Formula<'a>], cases: &Formula<'a>) -> Self {
         let mut search = Self {
+            forms: Rc::clone(forms),
             letters: vec![],
             wanted: vec![],
+            denied: 0,
             work: WORK,
         };
-        let mut keys: Vec<_> = rows.iter().map(|row| Key::of(row)).collect();
-        keys.push(Key::of(cases).negated());
+        let mut keys: Vec<_> = rows.iter().map(|row| Key::of(row).same()).collect();
+        keys.push(Key::of(cases).same().negated());
         for key in &keys {
+            search.denied = search.wanted.len();
             for part in key.conjuncts() {
                 let mut used = vec![];
                 let node = search.node(part, &mut used);
@@ -145,24 +151,29 @@ impl<'a> Search<'a> {
 
     // The letters know nothing of equality.
     fn possible(&self, now: &Situation) -> bool {
-        if !self.letters.iter().any(|l| matches!(l, Atom::Equal(..))) {
+        if !self
+            .letters
+            .iter()
+            .any(|l| matches!(l, Atom::Equal(..) | Atom::Is(..)))
+        {
             return true;
         }
         let known = now.iter().enumerate();
         let known = known.filter_map(|(id, value)| Some(self.literal(id, (*value)?)));
         let known: Vec<_> = known.collect();
         let known: Vec<_> = known.iter().collect();
-        !Core::follows(&known, &Formula::False, &mut WORK.clone()).unwrap_or(false)
+        !Core::follows(&self.forms, &known, &Formula::False, &mut WORK.clone()).unwrap_or(false)
     }
 
-    // Leave out each letter that nothing needs, first those that hold.
+    // Name only what rules the cases out. Leave out each letter that is not
+    // needed for that, first those that hold.
     fn shorten(&self, mut found: Situation) -> Situation {
         for sign in [true, false] {
             for id in 0..found.len() {
                 if found[id] == Some(sign) {
                     found[id] = None;
                     let enough = |w: &(Node, _)| w.0.value(&found) == Some(true);
-                    if !self.wanted.iter().all(enough) {
+                    if !self.wanted[self.denied..].iter().all(enough) {
                         found[id] = Some(sign);
                     }
                 }
