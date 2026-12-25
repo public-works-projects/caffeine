@@ -116,3 +116,15 @@ fn a_case_that_ends_in_an_earlier_one_is_finished() {
         "A or B by ab F by cases { A { F by a } B { A by ba } }"
     );
 }
+
+#[test]
+fn a_finished_split_inside_an_arm_is_closed_by_its_or() {
+    let rules = [
+        "a: (A and B) implies F",
+        "b: (A and not B) implies F",
+        "c: not A implies F",
+    ];
+    let new = proof(&rules, "if A {\nif B { F by a } else { }\n}\n");
+    let arm = "if A { if B { F by a } else { F by b } F by B or not B }";
+    assert!(new.starts_with(arm), "{new}");
+}

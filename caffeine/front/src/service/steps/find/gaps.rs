@@ -195,7 +195,9 @@ impl<'g, 'q, 'a> Gaps<'g, 'q, 'a> {
             arm: false,
         }));
         let found = self.search(rows, &site)?;
-        Ok(found.filter(|rows| rows.len() == 1))
+        // The denials of two cases may clash, which proves nothing here.
+        let says_goal = |rows: &Vec<Row>| matches!(rows.as_slice(), [Row::Line(line)] if Some(line.form) == site.goal);
+        Ok(found.filter(says_goal))
     }
 
     fn search(&mut self, rows: &[Rc<Instance>], site: &Site) -> Result<Option<Vec<Row>>> {
