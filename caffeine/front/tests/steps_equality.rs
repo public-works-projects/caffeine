@@ -218,3 +218,51 @@ fn missing_request_with_truncated_observations_is_inconclusive() {
             .contains("observations were cut short")
     );
 }
+
+const LETTERS: &str = "sort A function f(A) -> A function h(A, A) -> A
+    function a() -> A function b() -> A function c() -> A function d() -> A
+    function e() -> A function g() -> A function k() -> A predicate P(A, A)\n";
+
+/// The lines below the rules.
+fn argued(rules: &[&str], goal: &str) -> Vec<String> {
+    let mut source = LETTERS.to_owned();
+    let names: Vec<_> = (0..rules.len()).map(|i| format!("r{i}")).collect();
+    for (name, rule) in names.iter().zip(rules) {
+        source += &format!("postulate spec {name} {{ {rule} }}\n");
+    }
+    let names = names.join(", ");
+    source += &format!("spec goal {{ {goal} }}\nproof goal {{\nallow {names}\nclose\n}}\n");
+    let reply = run(&source, &[]);
+    assert_eq!(reply["explained"], true, "{reply}");
+    let lines = reply["cases"][0]["lines"].as_array().unwrap();
+    let lines = lines[rules.len()..].iter();
+    lines
+        .map(|line| line.as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn two_arguments_change_in_one_line() {
+    // `h(b, c)` is written nowhere.
+    let known = ["a = b", "c = d"];
+    let line = "h(a, c) = h(b, d) by a = b and c = d";
+    assert_eq!(argued(&known, "h(a, c) = h(b, d)"), [line]);
+    let line = "f(h(a, c)) = f(h(b, d)) by a = b and c = d";
+    assert_eq!(argued(&known, "f(h(a, c)) = f(h(b, d))"), [line]);
+    let line = "P(b, d) by a = b and c = d";
+    assert_eq!(argued(&["a = b", "c = d", "P(a, c)"], "P(b, d)"), [line]);
+}
+
+#[test]
+fn a_long_chain_is_cut_from_the_left() {
+    let known = ["a = b", "b = c", "c = d", "d = e", "e = g", "g = k"];
+    let lines = ["a = d by c = d", "a = g by a = d", "a = k by a = g"];
+    assert_eq!(argued(&known, "a = k"), lines);
+    let known = ["a = b", "b = e", "c = d", "d = g"];
+    let lines = [
+        "a = e by b = e",
+        "c = g by d = g",
+        "h(a, c) = h(e, g) by a = e and c = g",
+    ];
+    assert_eq!(argued(&known, "h(a, c) = h(e, g)"), lines);
+}

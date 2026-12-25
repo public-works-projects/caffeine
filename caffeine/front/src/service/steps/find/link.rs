@@ -95,8 +95,32 @@ impl<'a> Linker<'_, 'a> {
                 break;
             }
         }
+        self.unasked(&mut fuel, &mut seen, &mut links.rows);
         links.skipped |= !unnamed.is_empty() && !self.pairs(&unnamed, &mut fuel, &mut links.rows);
         links
+    }
+
+    /// A rule such as `not x = y` or `x = y or C` has nothing left to fill in
+    /// once `y` is taken for `x`, so Z3 never asks for it.
+    fn unasked(&self, fuel: &mut usize, seen: &mut BTreeSet<String>, rows: &mut Vec<Rc<Instance>>) {
+        for (offer, rule) in self.scope.rules.iter().enumerate() {
+            if rule.params.is_empty() {
+                continue;
+            }
+            for (_, gone) in self
+                .simplified(rule)
+                .iter()
+                .filter(|(left, _)| left.is_empty())
+            {
+                let args = self.restored(rule, &[], gone, &[]);
+                let row = args.and_then(|args| self.written(offer, args, Value::Null, fuel));
+                if let Some(row) = row
+                    && seen.insert(row.reason.clone())
+                {
+                    rows.push(Rc::new(row));
+                }
+            }
+        }
     }
 
     /// The rules `f(x) = f(y) implies x = y` for each two of these terms.
@@ -159,10 +183,21 @@ impl<'a> Linker<'_, 'a> {
     ) -> Option<Instance> {
         let rule = &self.scope.rules[offer];
         let args = self.arguments(rule, args)?;
-        let form = self.scope.instance(rule, &args, fuel)?;
-        let form = self.forms.read(&form);
         let shown: Vec<_> = args.iter().map(ToString::to_string).collect();
         let observed = json!({"event":index,"rule":rule.name,"arguments":shown});
+        self.written(offer, args, observed, fuel)
+    }
+
+    fn written(
+        &self,
+        offer: usize,
+        args: Vec<Term<'a>>,
+        observed: Value,
+        fuel: &mut usize,
+    ) -> Option<Instance> {
+        let rule = &self.scope.rules[offer];
+        let form = self.scope.instance(rule, &args, fuel)?;
+        let form = self.forms.read(&form);
         Some(Instance {
             form,
             reason: Term::call(rule.name, args).to_string(),
@@ -274,7 +309,7 @@ impl<'a> Linker<'_, 'a> {
     fn simplified(&self, rule: &Spec<'a>) -> Vec<(Vec<&'a str>, Map<'a>)> {
         let mut found = vec![];
         let form = self.forms.read(&rule.statement);
-        self.simplify(rule, Map::new(), form, &mut found);
+        self.simplify(rule, Map::new(), self.forms.tidy(form), &mut found);
         found
     }
 
@@ -318,7 +353,8 @@ impl<'a> Linker<'_, 'a> {
                 let replaced = |(&k, &t)| (k, forms.substitute(t, &map));
                 let mut gone: Map = gone.iter().map(replaced).collect();
                 gone.insert(name, term);
-                self.simplify(rule, gone, forms.instance(form, &map), found);
+                let form = forms.tidy(forms.instance(form, &map));
+                self.simplify(rule, gone, form, found);
             }
         }
     }

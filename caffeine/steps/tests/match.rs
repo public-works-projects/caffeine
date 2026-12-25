@@ -120,8 +120,6 @@ fn values_of_a_type_are_known_by_form_and_parts() {
     ] {
         checks(params, says, "");
     }
-    // No value is ever smaller than itself here: that is not known yet.
-    refused("t: List, x: Thing", "not t = Cons(x, t)", "", "Still need");
     refused("c: Color", "c = Red or c = Green", "", "Still need");
 }
 
@@ -238,4 +236,187 @@ fn the_words_stay_names_in_a_file_without_data() {
         proof s { assume is(data)\nclose }",
     );
     assert_eq!(doc["checked"], true, "{}", doc["error"]);
+}
+
+const TREES: &str = "sort Thing
+    data List { Empty, Cons(head: Thing, tail: List) }
+    data Tree { Leaf, Node(left: Tree, label: Thing, right: Tree) }
+    data Rose { Bud, Branch(kids: Roses) }
+    data Roses { None, More(first: Rose, rest: Roses) }
+    predicate P(List) predicate G()
+    function f(List) -> List
+    postulate spec g() { G() }
+";
+
+fn trees(params: &str, says: &str, body: &str) -> Value {
+    at_end(&format!(
+        "{TREES} spec goal({params}) {{ {says} }}\nproof goal {{\n{body}\nclose }}"
+    ))
+}
+
+#[test]
+fn no_value_is_a_part_of_itself() {
+    let params = "t: List, s: List, u: List, x: Thing, y: Thing, a: Tree, b: Tree,
+        r: Rose, k: Roses, l: Roses";
+    for says in [
+        "not t = Cons(x, t)",
+        "not Cons(x, t) = t",
+        "not t = Cons(x, Cons(y, Cons(x, t)))",
+        "not (t = Cons(x, s) and s = Cons(y, t))",
+        "not (s = Cons(y, t) and t = Cons(x, s))",
+        "not (t = Cons(x, s) and s = u and u = Cons(y, t))",
+        "not (t = u and f(u) = s and t = Cons(x, f(t)) and s = t)",
+        "not (t is Cons and tail(t) = t)",
+        "not (t is Cons and tail(t) is Cons and tail(tail(t)) = t)",
+        "tail(t) = t and t is Cons implies G()",
+        "t = Cons(x, s) implies not s = t",
+        "t = Cons(x, Cons(y, s)) implies not s = t",
+        "not a = Node(b, x, Node(Leaf, y, a))",
+        "not (a = Node(Leaf, x, b) and b = Node(a, y, Leaf))",
+        "not r = Branch(More(r, k))",
+        "not (r = Branch(k) and k = More(Bud, l) and l = More(r, None))",
+        "t = Cons(x, t) or G() implies G()",
+        "t is Cons implies not tail(t) = t or G()",
+    ] {
+        let doc = trees(params, says, "");
+        assert_eq!(doc["checked"], true, "{says}: {}", doc["error"]);
+    }
+    for says in [
+        "not t = Cons(x, s)",
+        "not (t = Cons(x, s) and s = Cons(y, u))",
+        "not (t = Cons(x, f(t)))",
+        "not (t = Cons(x, s) and P(t) and P(s))",
+        "not (a = Node(b, x, b) and not b = Leaf)",
+    ] {
+        assert_ne!(trees(params, says, "")["checked"], true, "{says}");
+    }
+}
+
+#[test]
+fn a_part_of_an_empty_list_may_be_anything() {
+    // A statement may not say this, but a proof line may.
+    let empty = "postulate spec same(t: List) { t = t }
+        function h(List) -> List
+        postulate spec end(t: List) { h(t) = t }";
+    for (body, open) in [
+        (
+            "cases { tail(t) = t { G() by tail(t) = t } else { G() by g() } }",
+            true,
+        ),
+        (
+            "cases { t is Cons and tail(t) = t { G() by t is Cons and tail(t) = t }
+            else { G() by g() } }",
+            false,
+        ),
+    ] {
+        let doc = at_end(&format!(
+            "{TREES} {empty} spec goal(t: List) {{ G() }}\nproof goal {{\n{body}\nclose }}"
+        ));
+        assert_eq!(doc["checked"] != true, open, "{body}: {}", doc["error"]);
+    }
+}
+
+#[test]
+fn a_circle_ends_with_its_branch() {
+    let params = "t: List, s: List, x: Thing";
+    let body = "cases {
+        t = Cons(x, s) and s = t { P(t) by t = Cons(x, s) and s = t }
+        else { P(t) by s = t }
+    }";
+    assert_ne!(trees(params, "P(t)", body)["checked"], true);
+    let body = "if s = t { if t = Cons(x, s) { P(t) by t = Cons(x, s) } }
+        P(t) by t = Cons(x, s)";
+    assert_ne!(
+        trees(params, "t = Cons(x, s) implies P(t)", body)["checked"],
+        true
+    );
+    // Each cited equation can close a circle of its own.
+    for cited in ["t = Cons(x, t)", "s = Cons(x, s)"] {
+        let body = format!("assume t = Cons(x, t) and s = Cons(x, s)\nP(t) by {cited}");
+        let says = "(t = Cons(x, t) and s = Cons(x, s)) implies P(t)";
+        let doc = trees(params, says, &body);
+        assert_eq!(doc["checked"], true, "{cited}: {}", doc["error"]);
+    }
+}
+
+#[test]
+fn a_message_says_why_no_value_fits() {
+    let doc = trees("t: List, x: Thing", "t = Cons(x, t)", "");
+    let error = doc["error"]["message"].as_str().unwrap();
+    assert!(
+        error.contains("A value cannot be a part of itself"),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_note_changes_nothing_for_the_lines_below() {
+    let src = |line: &str| {
+        format!(
+            "{TREES} postulate spec any(t: List) {{ G() }}
+            postulate spec whole(t: List) {{ P(Empty) and P(Cons(head(Cons(x, t)), t)) }}
+            spec goal(t: List) {{ P(t) }} proof goal {{ {line}\nclose }}"
+        )
+        .replace("whole(t: List)", "whole(x: Thing, t: List)")
+    };
+    // Asking for the note must not make `t` a tested value.
+    let doc = at_end(&src(
+        "G() by any(tail(t))\nP(Empty) by whole(head(t), tail(t))",
+    ));
+    assert_ne!(doc["checked"], true);
+}
+
+const TWO: &str = "sort D data K { A, B(p: D) } predicate P(K)
+    postulate spec r(k: K) { P(k) }
+    postulate spec all(k: K, x: D) { P(k) }
+";
+
+fn two(params: &str, says: &str, body: &str) -> Value {
+    at_end(&format!(
+        "{TWO} spec s({params}) {{ {says} }}\nproof s {{\n{body}\nclose }}"
+    ))
+}
+
+#[test]
+fn a_test_is_the_equation_that_it_is_short_for() {
+    for says in ["B(y) is B", "B(y) = B(p(B(y)))"] {
+        let doc = two(
+            "u: K, y: D",
+            &format!("{says} or P(u)"),
+            &format!("{says} or P(u) by r(u)"),
+        );
+        assert_eq!(doc["checked"], true, "{says}: {}", doc["error"]);
+    }
+    let body =
+        "cases { P(u) { B(y) is B or P(u) by P(u) } else { B(y) = B(p(B(y))) or P(u) by r(u) } }";
+    let doc = two("u: K, y: D", "B(y) is B", body);
+    assert_eq!(
+        doc["scope"]["tree"]["blocks"][0]["lifted"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn the_order_of_impossible_branches_does_not_matter() {
+    let b = "B(_) { not P(A) implies not A = B(x) by B(x) = B(p(B(x))) }";
+    let a = "A { match B(x) { B(_) { false by B(x) = A } } }";
+    for branches in [[a, b], [b, a]] {
+        let body = format!("match B(x) {{ {} }}", branches.join("\n"));
+        let doc = two("u: K, x: D", "x = x", &body);
+        assert_eq!(doc["checked"], true, "{body}: {}", doc["error"]);
+    }
+}
+
+#[test]
+fn a_note_reads_the_place_where_the_line_stands() {
+    let notes = |body: &str| {
+        let doc = two("k: K", "k is B implies P(k)", body);
+        assert_eq!(doc["checked"], true, "{}", doc["error"]);
+        doc.to_string().matches("part_not_known").count()
+    };
+    assert_eq!(notes("assume k is B\nP(k) by all(k, p(k))"), 0);
+    assert_eq!(notes("P(k) by all(k, p(k))"), 1);
 }

@@ -72,7 +72,7 @@ impl<'a> Core<'a> {
     }
 
     /// From the root to this place.
-    fn path(&self, mut place: usize) -> Vec<usize> {
+    pub(super) fn path(&self, mut place: usize) -> Vec<usize> {
         let mut path = vec![place];
         while let Some(parent) = self.places[place].parent {
             path.push(parent);
@@ -254,53 +254,7 @@ impl<'a> Core<'a> {
 }
 
 impl Core<'_> {
-    /// Keep one forced state per open path. Prefer an exact path, then the
-    /// state that shares most of it.
-    pub(super) fn align(&mut self, leaves: &[usize], work: &mut usize) -> Result<(), Exhausted> {
-        let paths: Vec<_> = leaves.iter().map(|&leaf| self.path(leaf)).collect();
-        let mut pool = std::mem::take(&mut self.states);
-        let mut found: Vec<Option<State>> = paths
-            .iter()
-            .map(|path| {
-                let at = pool.iter().position(|state| state.path == *path)?;
-                Some(pool.swap_remove(at))
-            })
-            .collect();
-        for (at, path) in paths.iter().enumerate() {
-            if found[at].is_none() {
-                let shared =
-                    |s: &State| s.path.iter().zip(path).take_while(|(a, b)| a == b).count();
-                let best = (0..pool.len()).max_by_key(|&i| shared(&pool[i]));
-                let twin = found.iter().flatten().max_by_key(|s| shared(s));
-                let spare = best.map_or(0, |i| shared(&pool[i]));
-                found[at] = Some(match (best, twin) {
-                    (_, Some(twin)) if shared(twin) > spare => {
-                        spend(work, twin.forced.len())?;
-                        twin.clone()
-                    }
-                    (Some(i), _) => pool.swap_remove(i),
-                    _ => State::default(),
-                });
-            }
-        }
-        for (state, path) in found.into_iter().flatten().zip(&paths) {
-            let state = self.enter(state, path, work)?;
-            self.states.push(state);
-        }
-        Ok(())
-    }
-
-    /// A copy for one question at a place. The open paths keep theirs.
-    pub(super) fn visit(&mut self, place: usize, work: &mut usize) -> Result<State, Exhausted> {
-        let path = self.path(place);
-        let shared = |s: &&State| s.path.iter().zip(&path).take_while(|(a, b)| a == b).count();
-        let state = self.states.iter().max_by_key(shared);
-        let state = state.cloned().unwrap_or_default();
-        spend(work, state.forced.len())?;
-        self.enter(state, &path, work)
-    }
-
-    /// The same, from one open path that has its rows already.
+    /// The same question at another place.
     pub(super) fn below(
         &mut self,
         state: &State,
@@ -322,6 +276,7 @@ impl Core<'_> {
         let mut shared = shared.take_while(|(a, b)| a == b).count();
         let moved = shared < state.path.len() || shared < path.len();
         if shared < state.path.len() {
+            // The place is in a finished block, so not always further in.
             spend(work, state.forced.len())?;
             state.leave(&self.db, shared);
             shared = state.path.len();
@@ -353,6 +308,12 @@ impl Core<'_> {
                 .collect();
             state.seen_rows = 0;
         }
+        self.list(&mut state, work)?;
+        Ok(state)
+    }
+
+    // The rows filed since this state was made.
+    fn list(&self, state: &mut State, work: &mut usize) -> Result<(), Exhausted> {
         for posted in &self.posted[state.seen_rows..] {
             let level = state.levels[posted.known.place];
             if level < NEVER {
@@ -367,7 +328,55 @@ impl Core<'_> {
         }
         spend(work, self.posted.len() - state.seen_rows)?;
         state.seen_rows = self.posted.len();
-        Ok(state)
+        Ok(())
+    }
+
+    /// R-STEPS-35. What a finished block shows is an implication further out,
+    /// as good as a line that says it. Write those that can settle one of
+    /// these parts, for writing all of them would cost more than the proof.
+    pub(super) fn recall(
+        &mut self,
+        state: &mut State,
+        parts: &[Lit],
+        work: &mut usize,
+    ) -> Result<(), Exhausted> {
+        let sides: Vec<_> = parts.iter().map(|&part| self.db.sides(part)).collect();
+        let atoms = |lit: &Lit| self.db.atoms(*lit);
+        let wanted: Vec<_> = sides.iter().flatten().map(atoms).collect();
+        let mut groups = vec![];
+        for export in self.exports.values().flatten() {
+            spend(work, 1)?;
+            if state.path.contains(&export.place) {
+                continue;
+            }
+            let path = self.path(export.place);
+            let shared = path.iter().rfind(|place| state.path.contains(place));
+            let outer = *shared.expect("the root is on every path");
+            let all = &self.places[outer].all;
+            let mut group: BTreeSet<_> = self.places[export.place].all.difference(all).collect();
+            group.extend(&export.denied);
+            spend(work, group.len())?;
+            let within: BTreeSet<_> = group.iter().flat_map(|lit| atoms(lit)).collect();
+            if wanted.iter().any(|side| side.is_subset(&within))
+                || sides
+                    .iter()
+                    .any(|sides| group.iter().all(|&&lit| sides.contains(&!lit)))
+            {
+                let group = group.into_iter().copied().collect();
+                groups.push((outer, group, export.row));
+            }
+        }
+        for (outer, group, row) in groups {
+            // It may come to less, as `not A implies A` is A.
+            let shown = !self.db.and(group);
+            for part in self.db.parts(shown) {
+                if part != TRUE {
+                    self.file(outer, part, row, true);
+                }
+            }
+        }
+        self.match_new();
+        self.list(state, work)
     }
 
     /// R-STEPS-33. `A implies B` is asked by supposing A. A row that needs

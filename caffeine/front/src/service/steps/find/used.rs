@@ -17,6 +17,8 @@ pub(super) struct Used {
     pub parts: BTreeMap<Key, BTreeSet<Key>>,
     /// Facts used as they stand.
     pub wholes: BTreeSet<Key>,
+    /// Some fact comes from a case that cannot be.
+    pub refuted: bool,
     joined: BTreeMap<*const Join, Vec<Key>>,
 }
 
@@ -53,6 +55,7 @@ impl Used {
             if !self.seen.insert((key, Rc::as_ptr(fact))) {
                 continue;
             }
+            self.refuted |= matches!(fact.how, How::Refuted { .. });
             match (&fact.how, fact.rule) {
                 (How::Part, Some(whole)) => {
                     self.parts.entry(whole).or_default().insert(key);

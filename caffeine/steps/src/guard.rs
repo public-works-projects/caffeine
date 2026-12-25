@@ -4,6 +4,12 @@
 //! true, and which if it is false. In `A and B` each side relies on the
 //! other being true, and in `A or B` on its being false. Then the truth of
 //! the whole never depends on a part that is not there.
+//! Compare [DarvasMehtaRudich2008] Á. Darvas, F. Mehta and A. Rudich,
+//! Efficient Well-Definedness Checking (2008), §3.1, transformers T and F.
+//! DOI 10.1007/978-3-540-71070-7_8. Both also read a formula once as true
+//! and once as false, in either order. Here sets of forms are kept instead
+//! of a condition to prove, and `v = A(..)` is false for another form of v
+//! even if a part in it is missing.
 use crate::check::Signature;
 use crate::forms::Forms;
 use crate::syntax::{Atom, Formula, Parameter, Term};

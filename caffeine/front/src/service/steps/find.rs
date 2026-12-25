@@ -93,9 +93,13 @@ struct Search<'s, 'a> {
     wanted: Vec<F>,
     /// The terms written there. Empty where nothing speaks of equality.
     terms: BTreeSet<T>,
+    /// The same terms for the checker's own closure under equations.
+    book: equal::Book<'a>,
     /// What the place is for. A rule that says just this is stated so.
     goal: Option<F>,
     banned: Cell<Key>,
+    /// Refute no case, only split.
+    direct: Cell<bool>,
     /// Places where no split helps: what is supposed there, how many facts
     /// there are and how deep the look went.
     hopeless: RefCell<BTreeSet<(Vec<Key>, usize, usize)>>,
@@ -116,8 +120,10 @@ impl<'s, 'a> Search<'s, 'a> {
             style,
             wanted: vec![],
             terms: BTreeSet::new(),
+            book: equal::Book::default(),
             goal: site.goal,
             banned: Cell::new(0),
+            direct: Cell::new(false),
             hopeless: RefCell::default(),
             work,
         };
@@ -141,6 +147,7 @@ impl<'s, 'a> Search<'s, 'a> {
                     forms.subterms(t, &mut search.terms);
                 }
             }
+            search.book = equal::Book::new(forms, &search.terms);
         }
         search
     }
@@ -224,7 +231,7 @@ impl<'s, 'a> Search<'s, 'a> {
         let rows = rows.unwrap_or_default();
         Ok(Some(match site.guard {
             Some(_) => rows,
-            None => arranged(rows, &self.style),
+            None => arranged(self.forms, rows, &self.style),
         }))
     }
 
@@ -296,7 +303,7 @@ impl<'s, 'a> Search<'s, 'a> {
 }
 
 /// Put the rules where the style wants them.
-fn arranged(mut rows: Vec<Row>, style: &Style) -> Vec<Row> {
+fn arranged(forms: &Forms, mut rows: Vec<Row>, style: &Style) -> Vec<Row> {
     let first = |rules| rules == Rules::First;
     if !first(style.rules) {
         return rows;
@@ -306,6 +313,15 @@ fn arranged(mut rows: Vec<Row>, style: &Style) -> Vec<Row> {
     page::rules_of(&mut rows, first(style.rules_of_one_case), &mut found);
     let mut seen = BTreeSet::new();
     found.retain(|row| row.line().is_some_and(|line| seen.insert(line.form)));
+    // In the order in which the argument takes them up.
+    // One that gives a fact without a line of its own is met by that fact.
+    let used = page::uses(forms, &rows);
+    found.sort_by_cached_key(|row| {
+        let says = row.line().map(|line| line.form);
+        let says = says.map(|f| [forms.key(f), forms.key(forms.conditions(f).1)]);
+        let met = |line: &Vec<Key>| says.is_some_and(|says| says.iter().any(|f| line.contains(f)));
+        used.iter().position(met).unwrap_or(used.len())
+    });
     if !found.is_empty() && !rows.is_empty() {
         found.push(Row::Blank);
     }

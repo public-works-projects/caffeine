@@ -83,12 +83,24 @@ pub(super) struct Gaps<'g, 'q, 'a> {
     pub unwind: Unwind,
     /// Give an `if` of the page its `else`.
     pub others: bool,
+    pub start: Start,
     /// State every instance, then the goal, and explain nothing.
     pub bare: bool,
     pub(super) found: Vec<Gap>,
 }
 
 pub(super) type Result<T> = std::result::Result<T, Halt>;
+
+/// What to make of the blocks that the page begins with.
+#[derive(Clone, PartialEq, Eq)]
+pub(super) enum Start {
+    /// Finish them where they stand.
+    Page,
+    /// The same, with these supposed right before the first one.
+    Under(Vec<F>),
+    /// Leave them as they are.
+    Aside,
+}
 
 impl<'g, 'q, 'a> Gaps<'g, 'q, 'a> {
     pub fn new(asker: &'g mut Asker<'q, 'a>, work: &'g Cell<usize>) -> Self {
@@ -98,6 +110,7 @@ impl<'g, 'q, 'a> Gaps<'g, 'q, 'a> {
             first: 0,
             unwind: Unwind::No,
             others: false,
+            start: Start::Page,
             bare: false,
             found: vec![],
         }
@@ -323,6 +336,34 @@ impl<'g, 'q, 'a> Gaps<'g, 'q, 'a> {
             super::Leaf::Chain { goal, .. } => (vec![], goal),
         });
         leaves.collect()
+    }
+
+    /// What the finder may suppose before the first block of the page. None
+    /// where an `assume` of the author comes first.
+    pub(super) fn starts(&self) -> Vec<Start> {
+        let items = &self.body().items;
+        let first = items
+            .iter()
+            .find(|item| matches!(item, Item::Assume { .. } | Item::Block { .. }));
+        let mut starts = vec![Start::Page];
+        if let Some(Item::Block { .. }) = first {
+            let heads = self.leaves().into_iter().map(|(heads, _)| heads);
+            starts.extend(heads.filter(|heads| !heads.is_empty()).map(Start::Under));
+        }
+        starts
+    }
+
+    /// The `assume` lines that the finder puts before the first block.
+    pub(super) fn before(&self) -> Vec<Supposed> {
+        let Start::Under(heads) = &self.start else {
+            return vec![];
+        };
+        let span = &self.asker.scope.target.conclusion_span;
+        let heads = heads.iter().map(|&form| Supposed {
+            form,
+            span: span.clone(),
+        });
+        heads.collect()
     }
 
     /// The open `assume` lines at one level.

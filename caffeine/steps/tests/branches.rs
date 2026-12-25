@@ -321,7 +321,7 @@ fn a_cover_that_needs_a_question_says_which() {
     };
     let doc = ask("");
     let note = blocks(&doc)[0].1.unwrap();
-    let hint = "First show A or B in both branches of `if C { .. } else { .. }`.";
+    let hint = "forcing does not show it without cases on C.";
     assert!(note.ends_with(hint), "{note}");
     let doc = ask("if C { A or B by C } else { A or B by not C }");
     assert_eq!(blocks(&doc), [(vec!["A or B"], None), (vec!["F"], None)]);
@@ -426,4 +426,87 @@ fn a_note_names_only_the_gap() {
     let doc = checks("A or B by ab\ncases { X { G or not G by lem(G) } X and F { } }");
     let note = "Nothing is lifted. Missing: not X";
     assert_eq!(blocks(&doc), [(vec![], Some(note))]);
+}
+
+#[test]
+fn a_plain_arrow_is_turned_by_a_line() {
+    let shared = |known: &str, line: &str, goal: &str| {
+        let source = format!(
+            "predicate P predicate Q predicate R\npostulate spec rp {{ {known} }}\n\
+             postulate spec qr {{ Q implies {goal} }}\npostulate spec qp {{ Q or not P }}\n\
+             spec t {{ {goal} }}\nproof t {{\nQ or not P by qp\n{known} by rp\n\
+             cases {{ Q {{ {goal} by qr }} not P {{ {line} }} }}\nclose\n}}\n"
+        );
+        let at = source.rfind("close").unwrap();
+        let doc: Value = serde_json::from_str(&check_source(&source, at)).unwrap();
+        assert_eq!(doc["checked"], true, "{line}\n{}", doc["error"]);
+        let lifted: Vec<_> = blocks(&doc)[0].0.iter().map(ToString::to_string).collect();
+        assert_eq!(
+            lifted,
+            if line.is_empty() {
+                vec![]
+            } else {
+                vec![goal.to_owned()]
+            }
+        );
+    };
+    for line in [
+        "",
+        "not R by not P",
+        "not R by not P implies not R",
+        "not R by R implies P",
+    ] {
+        shared("R implies P", line, "not R");
+    }
+    for line in ["", "R by not P", "R by not P implies R", "R by P or R"] {
+        shared("P or R", line, "R");
+    }
+    for line in ["", "R by not P", "R by not P implies R"] {
+        shared("not not P or R", line, "R");
+    }
+}
+
+#[test]
+fn a_block_opens_as_the_row_it_shows() {
+    let file = |known: &str, line: &str| {
+        let source = format!(
+            "predicate A predicate B predicate C predicate G\n\
+             postulate spec e {{ B implies G }}\npostulate spec nb {{ not B implies A }}\n\
+             spec t {{ not A implies G }}\nproof t {{\nB implies G by e\n{known}\n\
+             if not A {{ {line} }}\nclose\n}}\n"
+        );
+        let doc: Value = serde_json::from_str(&check_source(&source, 0)).unwrap();
+        doc["checked"] == true
+    };
+    for (line, checks) in [
+        ("G by B", true),
+        ("G or C by B or C", true),
+        ("G by C", false),
+    ] {
+        for known in ["not B implies A by nb", "if B { } else { A by nb }"] {
+            assert_eq!(file(known, line), checks, "{known}\n{line}");
+        }
+    }
+}
+
+// What the rows and their equations give anew is not paid for at each line.
+#[test]
+fn many_lines_after_many_equations() {
+    let terms: Vec<_> = (0..=70).map(|i| format!("x{i}: S")).collect();
+    let mut source = format!(
+        "sort S predicate G predicate Q(S, S)\npostulate spec eo(x: S, y: S) {{ x = y or G }}\n\
+         postulate spec q(x: S, y: S) {{ Q(x, y) }}\npostulate spec nq(x: S, y: S) {{ not Q(x, y) }}\n\
+         spec t({}) {{ G or not G }}\nproof t {{\n",
+        terms.join(", ")
+    );
+    for i in 1..=70 {
+        let j = 70 - i;
+        source += &format!(
+            "Q(x{i}, x0) by q(x{i}, x0)\nnot Q(x0, x{i}) by nq(x0, x{i})\nx{i} = x{j} or G by eo(x{i}, x{j})\n"
+        );
+    }
+    source += &"G or not G by lem(G)\n".repeat(40);
+    source += "close\n}\n";
+    let doc: Value = serde_json::from_str(&check_source(&source, 0)).unwrap();
+    assert_eq!(doc["checked"], true, "{}", doc["error"]);
 }

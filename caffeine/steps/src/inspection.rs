@@ -1,6 +1,7 @@
 //! Read-only projection at an unfinished proof's insertion point. Discovery
 //! cannot extend the book. Any proposed text must go through check_source.
 mod outline;
+pub use crate::core::explain::{Joined, Pair, Why, Written};
 pub use crate::syntax::{Atom, Formula, Parameter, Spec, Term};
 use crate::{check::Signature, program::Program};
 pub use outline::{Arm, Body, Item};

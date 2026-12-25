@@ -1,9 +1,11 @@
 //! What the author's page leaves out: whole cases of `cases { .. }`,
 //! and the other side of an `assume` that nothing discharges.
+use super::Site;
 use super::form::{F, FALSE, Forms};
-use super::gaps::{Gap, Gaps, Halt, Result, Said, Supposed, Target, forms_of};
+use super::gaps::{Gap, Gaps, Halt, Result, Said, Start, Supposed, Target, forms_of};
 use super::page::{Arm, Row, Word, raised, walk};
 use caffeine_steps::inspection::{Body, Formula, Item};
+use std::ops::Range;
 
 /// Cases with a name of their own. What is left then is one `else`.
 const NAMED: usize = 8;
@@ -14,6 +16,7 @@ pub(super) struct Lacking {
     /// Where its `else` goes, if it is to have one.
     pub other: Option<usize>,
     pub headings: Vec<F>,
+    pub span: Range<usize>,
     /// The denial of each condition above.
     pub failed: Vec<Supposed>,
     /// How many of the rows are from outside the block.
@@ -83,19 +86,23 @@ impl<'a> Gaps<'_, '_, 'a> {
         assumed: &[Supposed],
         aim: &Target,
     ) -> Result<Whole> {
-        if let Some(end) = block.other {
+        if let (Some(end), true) = (block.other, self.start != Start::Aside) {
             return self.add_other(end, &block, said, assumed, aim);
         }
         let (had, _) = self.visible(&said[..block.outer], &forms_of(assumed));
         let mut known = forms_of(assumed);
         known.extend(had.iter().map(|had| had.form));
-        let Some(slot) = block.slot else {
+        let slot = block.slot.filter(|_| self.start != Start::Aside);
+        let Some(slot) = slot else {
             let whole = self.left_out(&known, &block.headings).is_none();
             return Ok(match whole && block.headings.len() > 1 {
                 true => Whole::Written,
                 false => Whole::No,
             });
         };
+        if self.states_or(&block, said, assumed)? {
+            return Ok(Whole::Written);
+        }
         let mut rows = vec![];
         while let Some(mut there) = self.left_out(&known, &block.headings) {
             there.retain(|&f| !self.asker.forms.same(f, aim.form));
@@ -139,6 +146,45 @@ impl<'a> Gaps<'_, '_, 'a> {
             true => Whole::Written,
             false => Whole::No,
         })
+    }
+
+    /// The cases may be all there are, by an "or" that the page has yet to
+    /// say. Then it goes before them.
+    fn states_or(
+        &mut self,
+        block: &Lacking,
+        said: &[Said<'a>],
+        assumed: &[Supposed],
+    ) -> Result<bool> {
+        let forms = &self.asker.forms;
+        let or = forms.any(&block.headings);
+        let (had, known) = self.visible(&said[..block.outer], &forms_of(assumed));
+        let there = [forms_of(assumed), had.iter().map(|had| had.form).collect()].concat();
+        if block.headings.len() < 2 || forms.counter(&there, or).is_none() {
+            return Ok(false);
+        }
+        let site = Site {
+            goal: Some(or),
+            had,
+            assumed: forms_of(assumed),
+            suppose: Some(vec![]),
+            unsplit: true,
+            ..Site::default()
+        };
+        let known = self.known(assumed, known);
+        let target = Target {
+            form: or,
+            span: block.span.clone(),
+        };
+        let rows = match self.solve(&site, Some((&known, &target))) {
+            Err(Halt::Open(_)) => return Ok(false),
+            rows => rows?,
+        };
+        let plain = rows.iter().all(|row| row.line().is_some());
+        if plain {
+            self.found.push(Gap::new(block.span.start, rows));
+        }
+        Ok(plain)
     }
 
     fn add_other(

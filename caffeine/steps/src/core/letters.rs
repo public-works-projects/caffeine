@@ -79,9 +79,11 @@ impl Clause {
 
 pub(super) struct Letters<'a> {
     pub shapes: Vec<Shape>,
-    atoms: BTreeMap<Atom<'a>, Lit>,
-    groups: BTreeMap<Vec<Lit>, Lit>,
-    iffs: BTreeMap<(Lit, Lit), Lit>,
+    pub(super) atoms: BTreeMap<Atom<'a>, Lit>,
+    // The atoms in order of creation.
+    pub(super) names: Vec<Atom<'a>>,
+    pub(super) groups: BTreeMap<Vec<Lit>, Lit>,
+    pub(super) iffs: BTreeMap<(Lit, Lit), Lit>,
     pub clauses: Vec<Clause>,
     // Clauses that lose a member when this literal is forced.
     pub falsifies: Vec<Vec<usize>>,
@@ -91,11 +93,13 @@ pub(super) struct Letters<'a> {
     pub(super) by_first: BTreeMap<Lit, Vec<Lit>>,
     pub work: usize,
     // A number for each letter's form, whatever was written before it.
-    order: Vec<u64>,
+    pub(super) order: Vec<u64>,
     pub(super) equality: Equality<'a>,
     pub(super) forms: Rc<Forms<'a>>,
     // The values that have been asked for their form.
     pub(super) tested: BTreeSet<Term<'a>>,
+    // The same in order of creation.
+    pub(super) asked: Vec<Term<'a>>,
     // Facts that need no premise. Only data types have them.
     pub(super) units: Vec<usize>,
 }
@@ -108,6 +112,7 @@ impl Default for Letters<'_> {
         Self {
             shapes: vec![Shape::And(vec![])],
             atoms: BTreeMap::new(),
+            names: vec![],
             groups: BTreeMap::new(),
             iffs: BTreeMap::new(),
             clauses: vec![],
@@ -120,6 +125,7 @@ impl Default for Letters<'_> {
             equality: Equality::default(),
             forms: Rc::default(),
             tested: BTreeSet::new(),
+            asked: vec![],
             units: vec![],
         }
     }
@@ -203,7 +209,10 @@ impl<'a> Letters<'a> {
     // `t = t` is true. The sides of an equation have no order.
     pub(super) fn atom(&mut self, atom: &Atom<'a>) -> Lit {
         let turned = match atom {
-            Atom::Is(value, whole) => return self.is(value, whole),
+            // The same letter as the equation that it is short for.
+            Atom::Is(value, whole) => {
+                return self.atom(&Atom::Equal(value.clone(), whole.clone()));
+            }
             Atom::Equal(left, right) if left == right => return TRUE,
             Atom::Equal(left, right) if left > right => {
                 Some(Atom::Equal(right.clone(), left.clone()))
@@ -216,6 +225,7 @@ impl<'a> Letters<'a> {
         }
         let lit = self.fresh(Shape::Atom, Some(atom));
         self.atoms.insert(atom.clone(), lit);
+        self.names.push(atom.clone());
         self.equality.add(lit, atom);
         if let Atom::Equal(left, right) = atom {
             self.relate(lit, left, right);

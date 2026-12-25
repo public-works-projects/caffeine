@@ -11,7 +11,7 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
     /// The level of the proof itself: every leaf of the statement that is
     /// not there yet, first those whose suppositions are open.
     pub(super) fn outermost(&mut self, body: &'q Body<'a>, mut said: Vec<Said<'a>>) -> Result<()> {
-        let mut flat = self.opened(body);
+        let mut flat = [self.before(), self.opened(body)].concat();
         let forms = &self.asker.forms;
         let mut leaves = self.leaves();
         let open = |f: F, flat: &[Supposed]| flat.iter().any(|s| forms.same(s.form, f));
@@ -63,7 +63,7 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
             }));
         }
         if self.unwind == Unwind::No && !self.bare {
-            rows = arranged(rows, &ORDER[self.first]);
+            rows = arranged(&self.asker.forms, rows, &ORDER[self.first]);
         }
         let end = body.end;
         self.found.push(Gap::new(end, rows));

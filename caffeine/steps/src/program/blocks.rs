@@ -135,10 +135,14 @@ impl<'a> Headings<'a> {
         if !rest && self.form == "match" {
             let found = book.heading(p, proof.name, &self.cases.values)?;
             let Some(test) = found.test else {
+                let advice = match self.failed.is_empty() {
+                    true => "Name a form, or leave out this `match`",
+                    false => "Write `else { .. }` as the last branch",
+                };
                 return fail(
                     "invalid",
                     p.through(start),
-                    "This heading names no form, so it says nothing. Write `else { .. }`",
+                    format!("This heading names no form, so it says nothing. {advice}"),
                 );
             };
             if otherwise {

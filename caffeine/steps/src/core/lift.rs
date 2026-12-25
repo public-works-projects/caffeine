@@ -5,10 +5,15 @@
 use super::cover::{ArmEvidence, Cover};
 use super::letters::{FALSE, Lit};
 use super::seeds::{Need, Source};
-use super::state::{Level, NEVER, State};
+use super::state::{Level, NEVER, State, spend};
 use super::sweep::{Question, Trial};
 use super::{Approval, Cases, Core, Exhausted, RowId, Usable};
 use crate::syntax::Formula;
+use std::collections::BTreeSet;
+
+// What an arm must give, its forced state if one was needed, its row, its
+// place, and whether rows of that place state the claim.
+type Arm<'s> = (Lit, &'s mut Option<State>, RowId, (usize, bool));
 
 /// What every branch has, with its row in each of them.
 pub(crate) struct Shared<'a> {
@@ -35,6 +40,17 @@ pub(crate) enum Finish {
 impl<'a> Core<'a> {
     pub fn finish(
         &mut self,
+        places: (usize, usize, usize),
+        question: (&Formula<'a>, Option<&Cases<'a>>),
+        shared: &[Shared<'a>],
+        usable: Usable,
+        work: &mut usize,
+    ) -> Result<Finish, Exhausted> {
+        self.ask(|core| core.finished(places, question, shared, usable, work))
+    }
+
+    fn finished(
+        &mut self,
         (floor, parent, block): (usize, usize, usize),
         (question, cases): (&Formula<'a>, Option<&Cases<'a>>),
         shared: &[Shared<'a>],
@@ -42,7 +58,7 @@ impl<'a> Core<'a> {
         work: &mut usize,
     ) -> Result<Finish, Exhausted> {
         self.db.formula(question);
-        let mut state = self.visit(parent, work)?;
+        let mut state = self.visit(parent)?;
         // No answer lies outside the innermost brace.
         let floor = state.path.iter().position(|&p| p == floor);
         let floor = floor.expect("the brace is on the path");
@@ -50,6 +66,9 @@ impl<'a> Core<'a> {
         if !shared.is_empty() {
             super::deaf::step("cover");
         }
+        // [CruzFilipeEtAl2017] §2, asymmetric tautology: deny every case and force.
+        // A clash says that the cases are all. Adapted: only the alternatives of
+        // the question itself are split, and nothing else is tried.
         let within = (floor, usable);
         let source = match cases {
             Some(cases) => match self.cover_forms(&mut state, cases, within, work)? {
@@ -83,16 +102,25 @@ impl<'a> Core<'a> {
         self.charge(work)?;
         let path = state.path.clone();
         let state = self.enter(state, &path, work)?;
-        let mut inner = vec![];
-        for &(place, _) in &places {
-            inner.push(self.below(&state, place, work)?);
-        }
+        // Only an arm whose rows do not state the claim is forced.
+        let mut inner: Vec<_> = places.iter().map(|_| None).collect();
+        spend(work, self.posted.len())?;
+        let stated = self.posted.iter().filter(|posted| !posted.known.shown);
+        let stated: BTreeSet<_> = stated.map(|p| (p.known.place, p.part)).collect();
         let mut answers = vec![];
         for (one, (claim, needed)) in shared.iter().zip(claims) {
             #[cfg(test)]
             super::deaf::step("lift");
             let arms = needed.into_iter().zip(&mut inner).zip(&one.rows);
             let arms = arms.zip(&places).map(|(((n, i), &r), p)| (n, i, r, p.0));
+            let said = |place| {
+                let parts = self.db.parts(claim).into_iter();
+                parts
+                    .map(|part| (place, part))
+                    .all(|part| stated.contains(&part))
+            };
+            let arms = arms.map(|(n, i, r, place)| (n, i, r, (place, said(place))));
+            let arms: Vec<_> = arms.collect();
             match self.lifted(&state, claim, (&source, floor), arms, usable, work) {
                 Ok(answer) => answers.push(answer),
                 Err(Exhausted) => break,
@@ -101,12 +129,12 @@ impl<'a> Core<'a> {
         Ok(Finish::Covered(answers))
     }
 
-    fn lifted<'s>(
+    fn lifted(
         &mut self,
         state: &State,
         claim: Lit,
         (source, floor): (&Source, Level),
-        arms: impl Iterator<Item = (Lit, &'s mut State, RowId, usize)>,
+        arms: Vec<Arm<'_>>,
         usable: Usable,
         work: &mut usize,
     ) -> Result<Option<Lifted>, Exhausted> {
@@ -120,7 +148,8 @@ impl<'a> Core<'a> {
             usable,
         };
         let mut found = vec![];
-        for (needed, inner, row, place) in arms {
+        for (needed, inner, row, (place, stated)) in arms {
+            spend(work, 1)?;
             let rows = Self::stated(&self.db, state, needed, home);
             let outer = self.db.parts(needed).into_iter();
             let outer = outer.filter_map(|part| state.rows.get(&part)).max();
@@ -131,8 +160,16 @@ impl<'a> Core<'a> {
             }
             // As a rule a row says so. Only an implication that a deeper
             // row shows has to be asked.
-            let said = [claim, FALSE].iter().any(|&lit| inner.level(lit) < NEVER);
-            if !said {
+            if !stated {
+                let inner = match inner {
+                    Some(inner) => inner,
+                    None => inner.insert(self.below(state, place, work)?),
+                };
+                if [claim, FALSE].iter().any(|&lit| inner.level(lit) < NEVER) {
+                    level = home;
+                    found.push(ArmEvidence::Place(place, vec![row]));
+                    continue;
+                }
                 let proof = Trial::new(inner, &ask, work).prove(&mut self.db, claim)?;
                 if proof.plain == NEVER {
                     return Ok(None);

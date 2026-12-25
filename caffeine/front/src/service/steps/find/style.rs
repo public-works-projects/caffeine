@@ -153,6 +153,7 @@ pub(super) mod price {
     pub const UNCLEAR_CASES: f64 = 6.0;
 }
 
-/// How deep blocks may nest, and how many equations one line may use.
+/// How deep blocks may nest, and how many equations of a chain one line
+/// may use. Equal arguments of one term are one step, however many.
 pub(super) const DEPTH: usize = 4;
-pub(super) const SWAPS: usize = 3;
+pub(super) const LINKS: usize = 3;
