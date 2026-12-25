@@ -1,5 +1,5 @@
 //! Turn rows into lines of text, and remember which row a line came from.
-use super::form::Forms;
+use super::form::{F, Forms};
 use super::page::{Arm, Block, Cite, Line, Row, Word};
 use super::plan::Shape;
 use super::style::Style;
@@ -71,6 +71,10 @@ impl<'p, 'a> Printer<'p, 'a> {
                     self.put(depth, format!("assume {}", self.forms.show(*form)));
                 }
                 Row::Line(line) => self.put(depth, self.line(line)),
+                Row::Case { arm, goal } => {
+                    self.next += 1;
+                    self.case(arm, *goal, depth);
+                }
                 Row::Block(block) => {
                     self.next += 1;
                     if block.claimed {
@@ -111,14 +115,14 @@ impl<'p, 'a> Printer<'p, 'a> {
         let head = self.lines.len();
         self.frame(depth, format!("{} {{", self.line(line)));
         for arm in &block.arms {
-            self.case(arm, line, depth + 1);
+            self.case(arm, line.form, depth + 1);
         }
         self.frame(depth, "}");
         self.lines[head].row = Some(self.next);
         self.next += 1;
     }
 
-    fn case(&mut self, arm: &Arm, claim: &Line, depth: usize) {
+    fn case(&mut self, arm: &Arm, goal: F, depth: usize) {
         let guard = self.forms.show(arm.guard);
         let head = match arm.word {
             Word::Case | Word::Below => guard,
@@ -141,12 +145,12 @@ impl<'p, 'a> Printer<'p, 'a> {
             [first @ .., Row::Block(block), Row::Line(line)]
                 if self.style.short_nested_cases
                     && block.claimed
-                    && self.forms.same(line.form, claim.form) =>
+                    && self.forms.same(line.form, goal) =>
             {
                 self.print(first, depth + 1);
                 self.next += 1;
                 for arm in &block.arms {
-                    self.case(arm, claim, depth + 1);
+                    self.case(arm, goal, depth + 1);
                 }
                 self.next += 1;
             }

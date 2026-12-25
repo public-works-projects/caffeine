@@ -1,7 +1,7 @@
 //! The end of a half-written proof: each part of the goal that the page
 //! does not reach yet.
 use super::form::{F, FALSE};
-use super::gaps::{Gap, Gaps, Result, Said, Supposed, Target, forms_of};
+use super::gaps::{Gap, Gaps, Result, Said, Supposed, Target, Unwind, forms_of};
 use super::page::{Kind, Row};
 use super::style::ORDER;
 use super::{Had, Site, arranged};
@@ -40,7 +40,7 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
                 span: self.asker.scope.target.conclusion_span.clone(),
                 early: false,
             };
-            if self.unwind && rest.is_empty() && !foreign.is_empty() {
+            if self.unwind != Unwind::No && rest.is_empty() && !foreign.is_empty() {
                 rows.extend(self.unwound(&said, &flat, &heads, goal)?);
                 continue;
             }
@@ -63,7 +63,7 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
                 span: span.clone(),
             }));
         }
-        if !(self.unwind || self.bare) {
+        if self.unwind == Unwind::No && !self.bare {
             rows = arranged(rows, &ORDER[self.first]);
         }
         let end = body.end;
@@ -89,12 +89,23 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
                 continue;
             }
             let here = &flat[..depth];
-            let against = here.iter().any(|s| forms.key(s.form) == -forms.key(goal));
+            let denial = |s: &&Supposed| forms.key(s.form) == -forms.key(goal);
+            let against = here.iter().any(|s| denial(&s));
+            if against && self.unwind == Unwind::Past && depth < flat.len() {
+                continue;
+            }
             let aim = if against { FALSE } else { goal };
-            let (mut had, known) = self.visible(said, &[heads, &forms_of(here)].concat());
-            had.extend(gives.iter().cloned());
+            let (page, known) = self.visible(said, &[heads, &forms_of(here)].concat());
+            // Of two spellings of one fact the first is kept. What a page
+            // says as `S implies false` is wanted here as a rule for F.
+            let had = match self.unwind {
+                Unwind::Past => [gives.as_slice(), &page].concat(),
+                _ => [page.as_slice(), &gives].concat(),
+            };
             let foreign = here.iter().filter(|s| !is_head(s));
             let foreign: Vec<_> = foreign.map(|s| s.form).collect();
+            let others = here.iter().filter(|s| !is_head(s) && !denial(s));
+            let others: Vec<_> = others.map(|s| s.form).collect();
             let case = (!foreign.is_empty()).then(|| forms.all(&foreign));
             let reached = |had: &Had| had.form == FALSE || forms.same(had.form, aim);
             let mut new = vec![];
@@ -122,6 +133,17 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
             }
             if let Some(case) = case {
                 gives = self.given_by(case, aim, &new);
+                if self.unwind == Unwind::Past && !others.is_empty() {
+                    let form = self
+                        .asker
+                        .forms
+                        .implies(self.asker.forms.all(&others), goal);
+                    gives[0] = Had {
+                        form,
+                        whole: false,
+                        arm: true,
+                    };
+                }
             }
             rows.extend(new);
         }
