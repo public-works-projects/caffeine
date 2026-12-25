@@ -8,7 +8,7 @@ use super::link::{Instance, Linker, Links};
 use crate::events;
 use crate::solver::{Solver, call_solver};
 use crate::trace::Trace;
-use caffeine_steps::inspection::{Prefix, Term};
+use caffeine_view::inspection::{Prefix, Term};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::rc::Rc;

@@ -8,7 +8,7 @@ use super::key::Key;
 use super::state::{Fact, How, State, once};
 use super::style::LINKS;
 use super::{Search, Stop};
-use caffeine_steps::inspection::{Joined, Pair, Why, Written};
+use caffeine_view::inspection::{Joined, Pair, Why, Written};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;

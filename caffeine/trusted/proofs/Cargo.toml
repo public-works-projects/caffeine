@@ -1,0 +1,16 @@
+[package]
+name = "caffeine-proofs"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+caffeine-language = { path = "../language" }
+caffeine-propagator = { path = "../propagator" }
+
+[dev-dependencies]
+caffeine-propagator = { path = "../propagator", features = ["deaf"] }
+
+[features]
+# Only for tests: the propagator refuses at one step.
+deaf = ["caffeine-propagator/deaf"]

@@ -5,7 +5,7 @@ mod query;
 
 use crate::Observation;
 use crate::trace::Trace;
-use caffeine_steps::inspection::{self, Formula, Prefix};
+use caffeine_view::inspection::{self, Formula, Prefix};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::ops::Range;

@@ -6,7 +6,7 @@
 //! The other rules are those of the checker's own closure.
 use super::form::{F, Forms, Node, T};
 use super::link::Instance;
-use caffeine_steps::inspection::{Prefix, Written};
+use caffeine_view::inspection::{Prefix, Written};
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;

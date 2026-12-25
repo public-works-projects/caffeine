@@ -1,6 +1,6 @@
 //! Formulas as small numbers. Equal text has an equal number, "and" and
 //! "or" are flat, and `false` is the denial of `True`.
-use caffeine_steps::inspection::{Atom, Formula, Term};
+use caffeine_view::inspection::{Atom, Formula, Term};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;

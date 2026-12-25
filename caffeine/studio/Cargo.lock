@@ -778,19 +778,39 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
+name = "caffeine-closure"
+version = "0.1.0"
+dependencies = [
+ "caffeine-language",
+]
+
+[[package]]
 name = "caffeine-harness"
 version = "0.1.0"
 dependencies = [
- "caffeine-steps",
+ "caffeine-view",
  "serde",
  "serde_json",
 ]
 
 [[package]]
-name = "caffeine-steps"
+name = "caffeine-language"
+version = "0.1.0"
+
+[[package]]
+name = "caffeine-proofs"
 version = "0.1.0"
 dependencies = [
- "serde_json",
+ "caffeine-language",
+ "caffeine-propagator",
+]
+
+[[package]]
+name = "caffeine-propagator"
+version = "0.1.0"
+dependencies = [
+ "caffeine-closure",
+ "caffeine-language",
 ]
 
 [[package]]
@@ -813,9 +833,20 @@ dependencies = [
 name = "caffeine-studio-worker"
 version = "0.1.0"
 dependencies = [
- "caffeine-steps",
+ "caffeine-view",
  "caffeine-worker",
  "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "caffeine-view"
+version = "0.1.0"
+dependencies = [
+ "caffeine-closure",
+ "caffeine-language",
+ "caffeine-proofs",
+ "caffeine-propagator",
  "serde_json",
 ]
 

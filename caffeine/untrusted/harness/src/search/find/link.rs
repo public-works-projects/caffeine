@@ -8,7 +8,7 @@
 use super::super::query::{INVENTED, Names};
 use super::form::{F, Forms, Node, T};
 use crate::trace::Trace;
-use caffeine_steps::inspection::{Prefix, Spec, Term};
+use caffeine_view::inspection::{Prefix, Spec, Term};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;

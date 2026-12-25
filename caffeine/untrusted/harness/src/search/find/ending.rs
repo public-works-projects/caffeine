@@ -5,7 +5,7 @@ use super::gaps::{Gaps, Result, Said, Supposed, Target, Unwind, forms_of};
 use super::page::{Kind, Row};
 use super::style::ORDER;
 use super::{Had, Site, arranged};
-use caffeine_steps::inspection::Body;
+use caffeine_view::inspection::Body;
 
 impl<'q, 'a> Gaps<'_, 'q, 'a> {
     /// The level of the proof itself: every leaf of the statement that is

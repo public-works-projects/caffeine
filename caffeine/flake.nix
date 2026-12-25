@@ -10,9 +10,9 @@
         version = "0.1.0";
         src = pkgs.lib.cleanSource ./.;
         cargoLock.lockFile = ./Cargo.lock;
-        cargoBuildFlags = [ "-p" "caffeine-steps" ];
+        cargoBuildFlags = [ "-p" "caffeine-view" ];
         cargoTestFlags = [ ];
-        meta.mainProgram = "caffeine-steps";
+        meta.mainProgram = "caffeine";
       };
     in {
       devShells.${system} = {
@@ -35,7 +35,7 @@
       apps.${system}.default = {
         type = "app";
         meta.description = "Check Caffeine proofs independently";
-        program = "${checker}/bin/caffeine-steps";
+        program = "${checker}/bin/caffeine";
       };
     };
 }

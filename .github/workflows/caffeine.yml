@@ -39,6 +39,7 @@ jobs:
       - name: Format and lint
         run: |
           cargo fetch --locked
+          bash tools/borders.sh
           cargo fmt --all -- --check
           cargo clippy --all-targets --offline --locked -- -D warnings
       - name: Build and replay without Z3 or C++ on PATH
@@ -53,7 +54,7 @@ jobs:
           export CARGO_TARGET_DIR="$RUNNER_TEMP/independent"
           export PATH="$tools"
           cargo test --offline --locked
-          cargo run --offline --locked -p caffeine-steps -- examples/twice.caf
+          cargo run --offline --locked -p caffeine-view -- examples/twice.caf
 
   discovery:
     runs-on: ubuntu-latest

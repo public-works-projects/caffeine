@@ -8,7 +8,7 @@ use super::link::Instance;
 use super::page::{Cite, Kind, Line, Row};
 use super::style::{Impossible, ORDER, Rules, Style};
 use super::{Had, Search, Site, Stop};
-use caffeine_steps::inspection::{Body, Formula, Item};
+use caffeine_view::inspection::{Body, Formula, Item};
 use std::cell::Cell;
 use std::ops::Range;
 use std::rc::Rc;

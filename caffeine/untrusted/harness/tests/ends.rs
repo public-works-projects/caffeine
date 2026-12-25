@@ -3,7 +3,7 @@
 //! blocks that rest on blocks, files with more than one open proof.
 use caffeine_harness::Observation;
 use caffeine_harness::suggest_steps_source;
-use caffeine_steps::check_source;
+use caffeine_view::check_source;
 use serde_json::Value;
 
 fn reply(source: &str) -> Value {

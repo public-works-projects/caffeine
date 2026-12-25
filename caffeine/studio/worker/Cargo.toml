@@ -15,7 +15,7 @@ name = "solver"
 path = "src/solver.rs"
 
 [dependencies]
-caffeine-steps = { path = "../../steps" }
+caffeine-view = { path = "../../untrusted/view" }
 serde_json = "1"
 
 [dev-dependencies]

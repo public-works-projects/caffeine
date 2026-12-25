@@ -29,7 +29,7 @@ fn plain(tree: &steps::Tree) -> Vec<Row<'_>> {
 }
 
 fn read(source: &str, offset: usize) -> Reply {
-    Reply::parse(&caffeine_steps::check_source(source, offset)).unwrap()
+    Reply::parse(&caffeine_view::check_source(source, offset)).unwrap()
 }
 
 /// The reply with the cursor at the end of the first occurrence of `line`.
@@ -135,7 +135,7 @@ fn a_broken_proof_says_what_is_wrong_and_where() {
 
 #[test]
 fn what_steps_does_not_read_is_not_a_rejection() {
-    let old = include_str!("../../../steps/tests/older.caf");
+    let old = include_str!("../../../untrusted/view/tests/older.caf");
     let reply = read(old, 0);
     assert_eq!(reply.status(), Status::Unsupported);
     assert_eq!(
@@ -397,7 +397,7 @@ fn an_allow_is_listed_where_it_is_in_force() {
 fn the_words_of_a_steps_proof_are_keywords_in_its_own_tokens() {
     let keywords = |source: &str| -> Vec<String> {
         let reply: serde_json::Value =
-            serde_json::from_str(&caffeine_steps::tokens_json(source)).unwrap();
+            serde_json::from_str(&caffeine_view::tokens_json(source)).unwrap();
         let tokens = reply["tokens"].as_array().unwrap().iter();
         tokens
             .filter(|token| token["kind"] == "keyword")
@@ -584,7 +584,7 @@ fn a_bare_name_is_coloured_and_cited_as_its_other_spelling_is() {
                   postulate spec pq { P() implies Q }\nspec t { Q() }\nproof t {\n \
                   P by seed\n P implies Q() by pq()\n Q by P()\n close\n}\n";
     let reply: serde_json::Value =
-        serde_json::from_str(&caffeine_steps::tokens_json(source)).unwrap();
+        serde_json::from_str(&caffeine_view::tokens_json(source)).unwrap();
     assert_eq!(reply["resolved"], true);
     let kinds = |word: &str| -> Vec<String> {
         let tokens = reply["tokens"].as_array().unwrap().iter();
@@ -728,7 +728,7 @@ fn a_fact_in_an_arm_is_held_and_an_arm_that_adds_nothing_is_gray() {
 
     let source = format!("{THREE}{source}");
     let reply: serde_json::Value =
-        serde_json::from_str(&caffeine_steps::tokens_json(&source)).unwrap();
+        serde_json::from_str(&caffeine_view::tokens_json(&source)).unwrap();
     let keywords: Vec<String> = (reply["tokens"].as_array().unwrap().iter())
         .filter(|token| token["kind"] == "keyword")
         .map(|token| {

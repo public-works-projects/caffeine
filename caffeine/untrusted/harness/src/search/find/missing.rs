@@ -4,7 +4,7 @@ use super::Site;
 use super::form::{F, FALSE, Forms, T};
 use super::gaps::{Gap, Gaps, Halt, Result, Said, Supposed, Target, forms_of};
 use super::page::{Arm, Row, Word, raised, walk};
-use caffeine_steps::inspection::{Body, Formula, Item};
+use caffeine_view::inspection::{Body, Formula, Item};
 use std::ops::Range;
 
 /// Cases with a name of their own. What is left then is one `else`.

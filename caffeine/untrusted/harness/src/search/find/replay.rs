@@ -7,7 +7,7 @@ use super::page::{Cite, Kind, Line, Row, deny_above, find as row_at, open_single
 use super::print::Printer;
 use super::style::{ORDER, Style};
 use super::{WORK, form::Forms};
-use caffeine_steps::inspection::{Body, Item};
+use caffeine_view::inspection::{Body, Item};
 use serde_json::{Value, json};
 use std::cell::Cell;
 use std::collections::BTreeSet;
@@ -209,7 +209,7 @@ fn judge(asker: &Asker, mut gaps: Vec<Gap>, style: Style) -> Result<Found, Halt>
     };
     for _ in 0..STEPS {
         let edit = layout.edit(&gaps);
-        if source.len() + edit.text.len() > caffeine_steps::MAX_SOURCE_BYTES {
+        if source.len() + edit.text.len() > caffeine_view::MAX_SOURCE_BYTES {
             let text = "Proposed proof exceeds the Steps source limit";
             return Err(Halt::Open(text.into()));
         }
@@ -218,7 +218,7 @@ fn judge(asker: &Asker, mut gaps: Vec<Gap>, style: Style) -> Result<Found, Halt>
         let bytes = json!({"bytes":proposal.len()});
         let step = asker.trace.start("steps_replay", bytes);
         let replay = step.id();
-        let judged = caffeine_steps::check_source(&proposal, edit.start);
+        let judged = caffeine_view::check_source(&proposal, edit.start);
         let judged: Value =
             serde_json::from_str(&judged).map_err(|error| Halt::Open(error.to_string()))?;
         if finished(&judged, edit.start) {
@@ -248,7 +248,7 @@ fn finished(judged: &Value, edit: usize) -> bool {
 
 /// The line of the page that the checker refuses as it stands.
 fn own_error(source: &str, end: usize) -> Option<String> {
-    let judged: Value = serde_json::from_str(&caffeine_steps::check_source(source, end)).ok()?;
+    let judged: Value = serde_json::from_str(&caffeine_view::check_source(source, end)).ok()?;
     let edit = Edit {
         start: end,
         end,

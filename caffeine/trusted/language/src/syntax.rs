@@ -1,0 +1,328 @@
+use crate::Span;
+use std::fmt::{self, Display};
+
+pub struct Parameter<'a> {
+    pub name: &'a str,
+    pub sort: &'a str,
+    pub span: Span,
+}
+
+impl<'a> Parameter<'a> {
+    pub fn local(&self) -> Term<'a> {
+        Term {
+            name: self.name,
+            args: None,
+            short: None,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct Term<'a> {
+    pub name: &'a str,
+    // None is a local. Even a nullary symbol has an argument list.
+    pub args: Option<Vec<Self>>,
+    /// The name that a heading gave this part. For display alone: the term
+    /// itself says what it stands for.
+    pub short: Option<&'a str>,
+}
+
+impl PartialEq for Term<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name && self.args == other.args
+    }
+}
+
+impl Eq for Term<'_> {}
+
+impl PartialOrd for Term<'_> {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Term<'_> {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        let names = self.name.cmp(other.name);
+        names.then_with(|| self.args.cmp(&other.args))
+    }
+}
+
+impl<'a> Term<'a> {
+    pub fn call(name: &'a str, args: Vec<Self>) -> Self {
+        Self {
+            name,
+            args: Some(args),
+            short: None,
+        }
+    }
+
+    pub fn part(&self, name: &'a str) -> Self {
+        Self::call(name, vec![self.clone()])
+    }
+
+    /// This term and all in it. What a short name stands for is left out.
+    pub fn terms<'b>(&'b self, out: &mut Vec<&'b Self>) {
+        if self.short.is_none() {
+            out.push(self);
+            self.args.iter().flatten().for_each(|arg| arg.terms(out));
+        }
+    }
+
+    pub fn size(&self) -> usize {
+        1 + self.args.iter().flatten().map(Self::size).sum::<usize>()
+    }
+
+    /// The same term with only those short names that mean something.
+    pub fn long(&self, keep: &impl Fn(&str) -> bool) -> Self {
+        if self.short.is_some_and(keep) {
+            return self.clone();
+        }
+        let args = self.args.as_ref();
+        Self {
+            name: self.name,
+            args: args.map(|args| args.iter().map(|arg| arg.long(keep)).collect()),
+            short: None,
+        }
+    }
+}
+
+impl Display for Term<'_> {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Some(short) = self.short {
+            return out.write_str(short);
+        }
+        out.write_str(self.name)?;
+        if let Some(args) = &self.args
+            && !args.is_empty()
+        {
+            out.write_str("(")?;
+            for (i, arg) in args.iter().enumerate() {
+                if i > 0 {
+                    out.write_str(", ")?;
+                }
+                write!(out, "{arg}")?;
+            }
+            out.write_str(")")?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Eq, PartialEq, Ord, PartialOrd)]
+pub enum Atom<'a> {
+    Predicate(Term<'a>),
+    Equal(Term<'a>, Term<'a>),
+    /// `v is A`, with the term `A(p(v), ..)` that v then equals.
+    Is(Term<'a>, Term<'a>),
+}
+
+impl Display for Atom<'_> {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Predicate(term) => write!(out, "{term}"),
+            Self::Equal(left, right) => write!(out, "{left} = {right}"),
+            Self::Is(value, whole) => write!(out, "{value} is {}", whole.name),
+        }
+    }
+}
+
+#[derive(Clone, Eq)]
+pub enum Formula<'a> {
+    Atomic(Atom<'a>),
+    False,
+    Not(Box<Self>),
+    And(Vec<Self>),
+    Or(Vec<Self>),
+    Implies(Box<Self>, Box<Self>),
+    Iff(Box<Self>, Box<Self>),
+}
+
+// Conjunction support ignores parenthesization while replacement walks
+// actual grouped subtrees. No other connective is flattened.
+impl PartialEq for Formula<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Atomic(a), Self::Atomic(b)) => a == b,
+            (Self::False, Self::False) => true,
+            (Self::Not(a), Self::Not(b)) => a == b,
+            (Self::And(_), Self::And(_)) => self.parts() == other.parts(),
+            (Self::Or(a), Self::Or(b)) => a == b,
+            (Self::Iff(a, b), Self::Iff(c, d)) | (Self::Implies(a, b), Self::Implies(c, d)) => {
+                a == c && b == d
+            }
+            _ => false,
+        }
+    }
+}
+
+impl<'a> Formula<'a> {
+    // R-STEPS-06. [Gentzen1935I] Untersuchungen über das logische
+    // Schließen I, §II.2.21. Flatten conjunction only at the current
+    // boundary. In particular, never expose an implication's conclusion.
+    pub fn parts(&self) -> Vec<&Self> {
+        let mut parts = vec![];
+        self.collect_parts(&mut parts);
+        parts
+    }
+
+    fn collect_parts<'b>(&'b self, out: &mut Vec<&'b Self>) {
+        if let Self::And(parts) = self {
+            for part in parts {
+                part.collect_parts(out);
+            }
+        } else {
+            out.push(self);
+        }
+    }
+
+    pub fn predicates<'b>(&'b self, out: &mut Vec<&'b Term<'a>>) {
+        match self {
+            Self::Atomic(Atom::Predicate(term)) => out.push(term),
+            Self::Atomic(_) | Self::False => (),
+            Self::Not(inner) => inner.predicates(out),
+            Self::And(parts) | Self::Or(parts) => {
+                parts.iter().for_each(|part| part.predicates(out));
+            }
+            Self::Implies(left, right) | Self::Iff(left, right) => {
+                left.predicates(out);
+                right.predicates(out);
+            }
+        }
+    }
+
+    /// All terms, and the predicates with their inputs.
+    pub fn terms<'b>(&'b self, out: &mut Vec<&'b Term<'a>>) {
+        match self {
+            Self::Atomic(Atom::Predicate(term)) => term.terms(out),
+            Self::Atomic(Atom::Equal(left, right) | Atom::Is(left, right)) => {
+                left.terms(out);
+                right.terms(out);
+            }
+            Self::False => (),
+            Self::Not(inner) => inner.terms(out),
+            Self::And(parts) | Self::Or(parts) => parts.iter().for_each(|part| part.terms(out)),
+            Self::Implies(left, right) | Self::Iff(left, right) => {
+                left.terms(out);
+                right.terms(out);
+            }
+        }
+    }
+
+    pub fn atom(&self) -> Option<&Atom<'a>> {
+        match self {
+            Self::Atomic(atom) => Some(atom),
+            _ => None,
+        }
+    }
+
+    /// The same formula with only those short names that mean something.
+    pub fn long(&self, keep: &impl Fn(&str) -> bool) -> Self {
+        let all = |parts: &[Self]| parts.iter().map(|part| part.long(keep)).collect();
+        let one = |part: &Self| Box::new(part.long(keep));
+        match self {
+            Self::Atomic(atom) => Self::Atomic(match atom {
+                Atom::Predicate(term) => Atom::Predicate(term.long(keep)),
+                Atom::Equal(left, right) => Atom::Equal(left.long(keep), right.long(keep)),
+                Atom::Is(value, whole) => Atom::Is(value.long(keep), whole.long(keep)),
+            }),
+            Self::False => Self::False,
+            Self::Not(inner) => Self::Not(one(inner)),
+            Self::And(parts) => Self::And(all(parts)),
+            Self::Or(parts) => Self::Or(all(parts)),
+            Self::Implies(head, tail) => Self::Implies(one(head), one(tail)),
+            Self::Iff(left, right) => Self::Iff(one(left), one(right)),
+        }
+    }
+
+    fn relation_operand(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Implies(..) | Self::Iff(..) => write!(out, "({self})"),
+            _ => write!(out, "{self}"),
+        }
+    }
+}
+
+impl Display for Formula<'_> {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Atomic(atom) => write!(out, "{atom}"),
+            Self::False => out.write_str("false"),
+            Self::Not(inner) => match inner.as_ref() {
+                Self::Atomic(_) | Self::False | Self::Not(_) => write!(out, "not {inner}"),
+                _ => write!(out, "not ({inner})"),
+            },
+            Self::And(parts) | Self::Or(parts) => {
+                let sep = if matches!(self, Self::And(_)) {
+                    " and "
+                } else {
+                    " or "
+                };
+                for (i, part) in parts.iter().enumerate() {
+                    if i > 0 {
+                        out.write_str(sep)?;
+                    }
+                    if matches!(part, Self::Or(_))
+                        || matches!((self, part), (Self::And(_), Self::And(_)))
+                    {
+                        write!(out, "({part})")?;
+                    } else {
+                        part.relation_operand(out)?;
+                    }
+                }
+                Ok(())
+            }
+            Self::Implies(h, tail) => {
+                h.relation_operand(out)?;
+                if matches!(tail.as_ref(), Self::Atomic(_) | Self::False | Self::Not(_)) {
+                    write!(out, " implies {tail}")
+                } else {
+                    write!(out, " implies ({tail})")
+                }
+            }
+            Self::Iff(left, right) => {
+                left.relation_operand(out)?;
+                out.write_str(" iff ")?;
+                right.relation_operand(out)
+            }
+        }
+    }
+}
+
+pub struct Spec<'a> {
+    pub name: &'a str,
+    pub params: Vec<Parameter<'a>>,
+    pub statement: Formula<'a>,
+    pub span: Span,
+    pub head_span: Span,
+    pub statement_span: Span,
+    pub conclusion_span: Span,
+}
+
+impl<'a> Spec<'a> {
+    // The finder leaves identity goals whole. They close by themselves.
+    pub fn goal(&self) -> &Formula<'a> {
+        match &self.statement {
+            Formula::Implies(_, tail) if self.statement.lem_pivot().is_none() => tail,
+            _ => &self.statement,
+        }
+    }
+}
+
+pub enum Line<'a> {
+    Assume(Formula<'a>),
+    Unrestrict(Formula<'a>),
+    Unpack(Formula<'a>),
+    By(Formula<'a>, Formula<'a>, Span),
+    Close,
+}
+
+impl Line<'_> {
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Assume(_) => "assume",
+            Self::Close => "close",
+            _ => "line",
+        }
+    }
+}

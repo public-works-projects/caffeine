@@ -2,7 +2,7 @@
 //! Goals about data types: when a proof needs a `match`, and how it reads.
 use caffeine_harness::Observation;
 use caffeine_harness::suggest_steps_source;
-use caffeine_steps::check_source;
+use caffeine_view::check_source;
 use serde_json::Value;
 
 const OUTCOME: &str = "sort Int

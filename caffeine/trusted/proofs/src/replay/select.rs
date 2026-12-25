@@ -1,0 +1,371 @@
+//! R-STEPS-28. Put one written line to the judge and record its answer. The
+//! judge alone accepts it. This layer names the evidence with its actual
+//! binders and explains a refusal.
+mod cover;
+use super::judge::LINE;
+use super::*;
+use caffeine_language::key::Key;
+use caffeine_propagator::{Answer, Core, Cover, Reason, Verdict};
+
+const LIMIT: &str =
+    "Too much work for one step. State an intermediate result or divide the formula.";
+
+pub(super) enum Citation<'a> {
+    Rule(Term<'a>),
+    /// What is defined, at these values.
+    Definition(Term<'a>),
+    /// The statement itself at smaller values, and what it says there.
+    Own(Term<'a>, Formula<'a>),
+    Local,
+}
+
+type Placed<'a> = (usize, Origin<'a>, Vec<Notice>);
+
+struct LineCheck<'p, 'a> {
+    target: &'p Formula<'a>,
+    reason: &'p Formula<'a>,
+    // What the definitions of its predicates say.
+    says: Option<&'p Formula<'a>>,
+    citation: Citation<'a>,
+    span: &'p Span,
+}
+
+impl<'a> Proof<'a> {
+    pub(super) fn select(
+        &mut self,
+        target: Formula<'a>,
+        reason: Formula<'a>,
+        says: Option<Formula<'a>>,
+        citation: Citation<'a>,
+        span: &Span,
+    ) -> Result<()> {
+        let source = match (&citation, &says) {
+            (_, Some(says)) => Reason::Defined {
+                says,
+                written: &reason,
+                known: matches!(citation, Citation::Local),
+            },
+            (Citation::Local, None) => Reason::Local(&reason),
+            _ => Reason::Rule(&reason),
+        };
+        let leaves = self.leaves();
+        let mut work = LINE;
+        let Ok(answers) = self.judge(&leaves, &target, source, &mut work) else {
+            return fail("unsupported", span.clone(), Self::limit(&self.core, LIMIT));
+        };
+        self.charge(LINE - work, span)?;
+        let line = LineCheck {
+            target: &target,
+            reason: &reason,
+            says: says.as_ref(),
+            citation,
+            span,
+        };
+        let plans = self.placements(&line, &leaves, &answers)?;
+        if plans.is_empty() {
+            let message = line.refusal(self, &leaves, &answers)?;
+            return fail("open", span.clone(), message);
+        }
+        let rule = match (&line.citation, line.says) {
+            (_, Some(says)) => Some(says.clone()),
+            (Citation::Local, None) => None,
+            _ => Some(reason.clone()),
+        };
+        self.publish(&line, rule.as_ref(), plans)
+    }
+
+    // The outermost scope on each path that takes the line.
+    fn placements(
+        &mut self,
+        line: &LineCheck<'_, 'a>,
+        leaves: &[usize],
+        answers: &[Answer],
+    ) -> Result<Vec<Placed<'a>>> {
+        let mut covered = vec![false; self.scopes.len()];
+        let mut plans = vec![];
+        for scope in 0..self.scopes.len() {
+            if self.scopes[scope].frame != self.active {
+                continue;
+            }
+            if self.scopes[scope].parent.is_some_and(|p| covered[p]) {
+                covered[scope] = true;
+                continue;
+            }
+            let mut taken = leaves.iter().zip(answers);
+            let taken = taken.find(|(leaf, answer)| {
+                self.ancestor(scope, **leaf)
+                    && matches!(answer.verdict, Verdict::Proven { place, .. } if place == scope)
+            });
+            if let Some((_, answer)) = taken {
+                covered[scope] = true;
+                plans.push(line.placed(self, scope, answer)?);
+            }
+        }
+        Ok(plans)
+    }
+
+    // Commit only after every incomparable placement has been checked.
+    fn publish(
+        &mut self,
+        line: &LineCheck<'_, 'a>,
+        rule: Option<&Formula<'a>>,
+        plans: Vec<Placed<'a>>,
+    ) -> Result<()> {
+        for placed in plans {
+            let said = self.said(line, &placed);
+            let (scope, origin, notices) = placed;
+            let before = self.facts.len();
+            self.record(scope, line.target.clone(), origin, line.span)?;
+            if let Some(row) = self.facts.get_mut(before) {
+                row.notices = notices;
+                row.rule = rule.cloned();
+                row.said = said;
+            }
+        }
+        Ok(())
+    }
+
+    // A reason true by its form needs no row, so the judge names none. The
+    // reader still wants to see the line or the block that says it.
+    fn said(&mut self, line: &LineCheck<'_, 'a>, placed: &Placed<'a>) -> Option<usize> {
+        let (
+            scope,
+            Origin::Selected {
+                cited, partners, ..
+            },
+            _,
+        ) = placed
+        else {
+            return None;
+        };
+        if !cited.is_empty() || !partners.is_empty() {
+            return None;
+        }
+        // For display, so it costs the proof nothing and cannot stop it.
+        let work = self.work;
+        let said = self.row_for(*scope, &Key::of(line.reason), line.span);
+        self.work = work;
+        said.ok().flatten()
+    }
+
+    pub(super) fn prior_notice(
+        &mut self,
+        scope: usize,
+        key: &Key<'a>,
+        span: &Span,
+    ) -> Result<Vec<Notice>> {
+        if let Some(id) = self.row_for(scope, key, span)? {
+            return Ok(vec![Notice::Already(vec![id])]);
+        }
+        let Key::And(parts) = key else {
+            return Ok(vec![]);
+        };
+        let mut ids = BTreeSet::new();
+        for part in parts {
+            let Some(id) = self.row_for(scope, part, span)? else {
+                return Ok(vec![]);
+            };
+            ids.insert(id);
+        }
+        if ids.is_empty() {
+            return Ok(vec![]);
+        }
+        Ok(vec![Notice::Already(ids.into_iter().collect())])
+    }
+
+    pub(super) fn visible_ids(&mut self, scope: usize, span: &Span) -> Result<Vec<usize>> {
+        self.charge(self.facts.len(), span)?;
+        let mut visible = vec![];
+        for (id, f) in self.facts.iter().enumerate() {
+            let mut work = self.work;
+            let Some(ok) = self.visible(f, scope, &mut work) else {
+                return fail("unsupported", span.clone(), TOO_MUCH);
+            };
+            self.work = work;
+            if ok {
+                visible.push(id)
+            }
+        }
+        visible.sort_by_key(|&id| {
+            let src = self.facts[id].scope;
+            (
+                self.facts[id].conditional(),
+                !self.ancestor(src, scope),
+                src,
+            )
+        });
+        Ok(visible)
+    }
+}
+
+impl<'a> LineCheck<'_, 'a> {
+    fn placed(&self, proof: &mut Proof<'a>, scope: usize, answer: &Answer) -> Result<Placed<'a>> {
+        proof.charge(1 + self.target.to_string().len(), self.span)?;
+        let mut notices = proof.prior_notice(scope, &Key::of(self.target), self.span)?;
+        if notices.is_empty() && !answer.prior.is_empty() {
+            let prior = proof.witnesses(scope, &answer.prior);
+            notices.push(Notice::Already(ids(&prior)));
+        }
+        let Verdict::Proven {
+            cited,
+            partners,
+            approval,
+            ..
+        } = &answer.verdict
+        else {
+            unreachable!("only a proven line is placed");
+        };
+        let cited = proof.witnesses(scope, cited);
+        if let Some(cover) = &answer.cover {
+            let partners = proof.arms(scope, cover);
+            notices.extend(self.idle_split(proof, cover, &partners, !notices.is_empty())?);
+            return Ok((
+                scope,
+                self.origin("cover", (cited, partners), *approval),
+                notices,
+            ));
+        }
+        let partners = proof.witnesses(scope, partners).into_iter();
+        let partners = partners.map(|w| vec![w]).collect();
+        Ok((
+            scope,
+            self.origin("wide", (cited, partners), *approval),
+            notices,
+        ))
+    }
+
+    // Why no open path took the line.
+    fn refusal(
+        &self,
+        proof: &mut Proof<'a>,
+        leaves: &[usize],
+        answers: &[Answer],
+    ) -> Result<String> {
+        let mut failure = None;
+        for (&leaf, answer) in leaves.iter().zip(answers) {
+            if let Verdict::Idle { place } = answer.verdict {
+                return self.idle(proof, place);
+            }
+            let split = matches!(
+                (&self.citation, self.reason),
+                (Citation::Local, Formula::Or(_))
+            );
+            if let Some(cover) = &answer.cover {
+                failure = Some(self.missing_case(proof, leaf, cover));
+            } else if answer.verdict == Verdict::Stalled {
+                let visible = proof.visible_ids(leaf, self.span)?;
+                failure = Some(self.diagnose(proof, &visible));
+            } else if split && failure.is_none() {
+                failure = Some(format!(
+                    "Could not establish that {} covers every case here. \
+                     Prove the disjunction first or split the proof explicitly.",
+                    self.label()
+                ));
+            }
+        }
+        Ok(failure.unwrap_or_else(|| format!("Still need {} before using it", self.reason)))
+    }
+
+    fn idle(&self, proof: &mut Proof<'a>, scope: usize) -> Result<String> {
+        let rows = proof.rows_with(scope, &Key::of(self.target), self.span)?;
+        let mut rows = rows.iter().map(|&id| &proof.facts[id]);
+        let known = rows.any(|f| !f.conditional() && f.formula == *self.target);
+        let (label, target) = (self.label(), self.target);
+        Ok(match known {
+            true => {
+                format!("{target} is already in scope. {label} plays no part in reaching it.")
+            }
+            false => format!("{label} plays no part in reaching {target}."),
+        })
+    }
+
+    fn origin(
+        &self,
+        reading: &'static str,
+        (cited, partners): (Vec<Witness>, Vec<Vec<Witness>>),
+        approval: Approval,
+    ) -> Origin<'a> {
+        match &self.citation {
+            Citation::Rule(reason) | Citation::Definition(reason) | Citation::Own(reason, _) => {
+                let known = cited.into_iter().map(|row| vec![row]);
+                Origin::Application {
+                    reason: reason.clone(),
+                    partners: known.chain(partners).collect(),
+                    approval,
+                }
+            }
+            Citation::Local => Origin::Selected {
+                reading,
+                citation: self.label(),
+                cited,
+                partners,
+                approval,
+            },
+        }
+    }
+
+    fn label(&self) -> String {
+        match &self.citation {
+            Citation::Rule(rule) | Citation::Definition(rule) | Citation::Own(rule, _) => {
+                rule.to_string()
+            }
+            Citation::Local => self.reason.to_string(),
+        }
+    }
+
+    // Explain a failed direct application only after forcing has stalled.
+    // This diagnostic never supplies evidence or chooses a placement.
+    fn diagnose(&self, proof: &Proof<'a>, visible: &[usize]) -> String {
+        let formulas: Vec<_> = visible
+            .iter()
+            .flat_map(|&id| proof.facts[id].views())
+            .collect();
+        let label = self.label();
+        if let Citation::Definition(_) = self.citation {
+            let known = formulas.iter().any(|f| f.same_key(self.reason));
+            let (target, hint) = (self.target, proof.forms.hint(self.target));
+            return match (self.says, known) {
+                (None, _) => {
+                    format!("The definition alone does not give {target} by `{label}`{hint}")
+                }
+                (Some(_), true) => {
+                    format!("`{label}` and its definition do not give {target}{hint}")
+                }
+                (Some(_), false) => format!(
+                    "`{label}` is not known here, and its definition alone does not give {target}{hint}"
+                ),
+            };
+        }
+        let mut tail = match &self.citation {
+            Citation::Own(_, says) => says,
+            _ => self.reason,
+        };
+        let mut missing = None;
+        while let Formula::Implies(head, body) = tail {
+            for part in head.parts() {
+                if missing.is_none() && !formulas.iter().any(|f| f.same_key(part)) {
+                    missing = Some(part);
+                }
+            }
+            tail = body;
+            if self.target.same_key(tail)
+                && let Some(f) = missing
+            {
+                return format!("{label} needs {f}");
+            }
+        }
+        let rule = matches!(self.citation, Citation::Rule(_) | Citation::Own(..));
+        if rule && !tail.same_key(self.target) {
+            return format!(
+                "{label} concludes {tail}. The available facts do not establish {} here.{}",
+                self.target,
+                proof.forms.hint(self.target).trim_start_matches('.')
+            );
+        }
+        format!(
+            "The available facts do not establish {} by {label} here.{}",
+            self.target,
+            proof.forms.hint(self.target).trim_start_matches('.')
+        )
+    }
+}

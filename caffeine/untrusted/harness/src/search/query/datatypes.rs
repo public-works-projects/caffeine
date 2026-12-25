@@ -2,7 +2,7 @@
 //! has one name in Steps. Z3 has one for each form, so a function stands for
 //! all of them, with one equation for each form.
 use super::{Names, Query};
-use caffeine_steps::inspection::{Prefix, Shape};
+use caffeine_view::inspection::{Prefix, Shape};
 use std::collections::BTreeMap;
 
 pub(super) struct Datatypes<'a> {

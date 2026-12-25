@@ -1,0 +1,20 @@
+[package]
+name = "caffeine-view"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+caffeine-closure = { path = "../../trusted/closure" }
+caffeine-language = { path = "../../trusted/language" }
+caffeine-proofs = { path = "../../trusted/proofs" }
+caffeine-propagator = { path = "../../trusted/propagator" }
+serde_json = "1"
+
+[dev-dependencies]
+caffeine-proofs = { path = "../../trusted/proofs", features = ["deaf"] }
+caffeine-propagator = { path = "../../trusted/propagator", features = ["deaf"] }
+
+[[bin]]
+name = "caffeine"
+path = "src/main.rs"

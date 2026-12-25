@@ -1,0 +1,13 @@
+[package]
+name = "caffeine-propagator"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+caffeine-closure = { path = "../closure" }
+caffeine-language = { path = "../language" }
+
+[features]
+# Only for tests: it refuses at one step.
+deaf = []

@@ -1,0 +1,125 @@
+#![forbid(unsafe_code)]
+
+use caffeine_view::MAX_SOURCE_BYTES;
+use serde_json::Value;
+use std::{
+    env,
+    fs::File,
+    io::{self, Read},
+    path::Path,
+    process::ExitCode,
+};
+
+fn read(path: &Path) -> io::Result<String> {
+    let mut bytes = Vec::new();
+    File::open(path)?
+        .take(MAX_SOURCE_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > MAX_SOURCE_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("Steps accepts at most {MAX_SOURCE_BYTES} bytes"),
+        ));
+    }
+    String::from_utf8(bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+}
+
+fn main() -> ExitCode {
+    let args = env::args_os().skip(1).collect::<Vec<_>>();
+    let (path, cursor) = match args.as_slice() {
+        [path] => (path, None),
+        [flag, path] if flag == "--record" => return record(Path::new(path)),
+        [flag, offset, path] if flag == "--cursor" => {
+            let Some(byte) = offset.to_str().and_then(|s| s.parse::<usize>().ok()) else {
+                return usage();
+            };
+            (path, Some(byte))
+        }
+        _ => return usage(),
+    };
+    let source = match read(Path::new(path)) {
+        Ok(source) => source,
+        Err(e) => {
+            eprintln!("{}: {e}", path.to_string_lossy());
+            return ExitCode::from(2);
+        }
+    };
+    let json = caffeine_view::check_source(&source, cursor.unwrap_or(source.len()));
+    let reply: Value = serde_json::from_str(&json).expect("Steps reply");
+    if cursor.is_some() {
+        println!("{json}");
+    } else {
+        display(&path.to_string_lossy(), &source, &reply);
+    }
+    if reply["checked"] == true {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn record(path: &Path) -> ExitCode {
+    let record = read(path)
+        .map_err(|e| e.to_string())
+        .and_then(|source| caffeine_view::record_source(&source));
+    match record {
+        Ok(record) => {
+            print!("{record}");
+            ExitCode::SUCCESS
+        }
+        Err(why) => {
+            eprintln!("{}: {why}", path.to_string_lossy());
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn usage() -> ExitCode {
+    eprintln!("Usage: caffeine [--cursor BYTE | --record] FILE");
+    ExitCode::from(2)
+}
+
+fn display(path: &str, source: &str, reply: &Value) {
+    if let Some(message) = reply["error"]["message"].as_str() {
+        let offset = reply["error"]["span"]["start"].as_u64().unwrap() as usize;
+        let prefix = source[..offset].replace("\r\n", "\n").replace('\r', "\n");
+        let line = prefix.matches('\n').count() + 1;
+        let col = prefix.rsplit('\n').next().unwrap().chars().count() + 1;
+        eprintln!(
+            "{path}:{line}:{col}: Steps {}: {message}",
+            reply["status"].as_str().unwrap()
+        );
+        for proof in reply["proofs"].as_array().unwrap() {
+            if let Some(waits) = proof["waits"].as_array() {
+                let waits: Vec<_> = waits.iter().filter_map(Value::as_str).collect();
+                let name = proof["spec"].as_str().unwrap();
+                let verb = if waits.len() == 1 { "is" } else { "are" };
+                eprintln!(
+                    "{name}: all lines hold; waits for {}, which {verb} not proved",
+                    waits.join(", ")
+                );
+            }
+        }
+        return;
+    }
+    if let Some(names) = reply["definitions"].as_array() {
+        let names: Vec<_> = names.iter().filter_map(Value::as_str).collect();
+        println!("Definitions checked: {}", names.join(", "));
+    }
+    for spec in reply["specs"].as_array().unwrap() {
+        println!(
+            "Steps checked {}  {}",
+            spec["name"].as_str().unwrap(),
+            spec["statement"].as_str().unwrap()
+        );
+        let names = spec["postulates"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s.as_str().unwrap())
+            .collect::<Vec<_>>();
+        if !names.is_empty() {
+            println!("  Assumes {}", names.join(", "));
+        }
+    }
+}

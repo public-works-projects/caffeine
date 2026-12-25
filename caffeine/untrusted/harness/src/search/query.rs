@@ -4,7 +4,7 @@ mod datatypes;
 
 use super::{Known, Task};
 use crate::SExpr;
-use caffeine_steps::inspection::{Atom, Formula, Parameter, Prefix, Spec, Term, bare_calls};
+use caffeine_view::inspection::{Atom, Formula, Parameter, Prefix, Spec, Term, bare_calls};
 use datatypes::Datatypes;
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, ops::Range};

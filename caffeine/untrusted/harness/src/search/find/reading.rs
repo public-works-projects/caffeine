@@ -5,7 +5,7 @@ use super::gaps::{Gaps, Halt, Result, Said, Supposed, Target, forms_of};
 use super::missing::{Common, Lacking, Place, Whole};
 use super::page::{Kind, Row};
 use super::{Had, Site, key::Key};
-use caffeine_steps::inspection::{Arm, Body, Formula, Item};
+use caffeine_view::inspection::{Arm, Body, Formula, Item};
 use std::ops::Range;
 
 type Aim = (Target, bool);

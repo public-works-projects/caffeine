@@ -2,7 +2,7 @@
 
 use caffeine_harness::Observation;
 use caffeine_harness::suggest_steps_source;
-use caffeine_steps::check_source;
+use caffeine_view::check_source;
 use serde_json::{Value, json};
 
 // The rows written so far already force the goal. No request is made.

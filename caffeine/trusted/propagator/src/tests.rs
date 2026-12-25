@@ -1,0 +1,197 @@
+use super::*;
+use caffeine_language::syntax::{Atom, Formula as F, Term};
+
+const NAMES: [&str; 4] = ["A", "B", "C", "D"];
+
+struct Random(u64);
+
+impl Random {
+    fn below(&mut self, n: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        usize::try_from(self.0 >> 33).unwrap() % n
+    }
+
+    fn formula(&mut self, depth: usize) -> F<'static> {
+        let inner = |r: &mut Self| Box::new(r.formula(depth - 1));
+        match self.below(if depth == 0 { 2 } else { 9 }) {
+            0 | 1 => atom(self.below(4)),
+            2 => F::Not(inner(self)),
+            3 | 4 => F::Implies(inner(self), inner(self)),
+            5 => F::Iff(inner(self), inner(self)),
+            6 | 7 => F::Or(vec![*inner(self), *inner(self)]),
+            _ => F::And(vec![*inner(self), *inner(self)]),
+        }
+    }
+}
+
+fn atom(id: usize) -> F<'static> {
+    F::Atomic(Atom::Predicate(Term {
+        name: NAMES[id],
+        args: Some(vec![]),
+        short: None,
+    }))
+}
+
+fn truth(f: &F, row: usize) -> bool {
+    match f {
+        F::Atomic(Atom::Predicate(term)) => {
+            row >> NAMES.iter().position(|n| *n == term.name).unwrap() & 1 == 1
+        }
+        F::Atomic(Atom::Equal(..) | Atom::Is(..)) => unreachable!(),
+        F::False => false,
+        F::Not(f) => !truth(f, row),
+        F::And(fs) => fs.iter().all(|f| truth(f, row)),
+        F::Or(fs) => fs.iter().any(|f| truth(f, row)),
+        F::Implies(a, b) => !truth(a, row) || truth(b, row),
+        F::Iff(a, b) => truth(a, row) == truth(b, row),
+    }
+}
+
+// A nested path H0 > H1 > H2 beside a second branch K.
+struct World {
+    core: Core<'static>,
+    above: Vec<Vec<usize>>,
+    // Each row with the suppositions of its place.
+    rows: Vec<(usize, F<'static>)>,
+}
+
+impl World {
+    fn new(random: &mut Random) -> Self {
+        let mut world = Self {
+            core: Core::default(),
+            above: vec![vec![], vec![0], vec![0, 1], vec![0]],
+            rows: vec![],
+        };
+        for place in 0..4 {
+            let parent = world.above[place].last().copied();
+            if parent.is_none() {
+                world.core.place((None, None), &[]);
+                continue;
+            }
+            let f = random.formula(1);
+            world.core.place((parent, None), &[(&f, world.rows.len())]);
+            world.rows.push((place, f));
+        }
+        for _ in 0..2 + random.below(4) {
+            let (place, f) = (random.below(4), random.formula(2));
+            world.core.post(place, &f, world.rows.len());
+            world.rows.push((place, f));
+        }
+        world
+    }
+
+    // None if the work ran out, else the place if the line is proven.
+    fn ask(
+        &mut self,
+        leaf: usize,
+        rule: &F<'static>,
+        claim: &F<'static>,
+        work: &mut usize,
+    ) -> Option<Option<usize>> {
+        let above = &self.above;
+        let own: Vec<_> = self.rows.iter().map(|r| r.0).collect();
+        let line = Line {
+            claim,
+            reason: Reason::Rule(rule),
+            floor: 0,
+            usable: &|row, at| own[row] == at || above[at].contains(&own[row]),
+        };
+        let answer = self.core.judge(&[leaf], line, work).ok()?.remove(0);
+        Some(match answer.verdict {
+            Verdict::Proven { place, .. } => Some(place),
+            _ => None,
+        })
+    }
+
+    fn suppositions(&self, place: usize) -> impl Iterator<Item = &F<'static>> {
+        self.rows[..3]
+            .iter()
+            .filter(move |(at, _)| *at == place || self.above[place].contains(at))
+            .map(|(_, f)| f)
+    }
+
+    // One row as it can be used anywhere.
+    fn conditional(&self, id: usize, row: usize) -> bool {
+        let (place, f) = &self.rows[id];
+        id < 3 || self.suppositions(*place).any(|h| !truth(h, row)) || truth(f, row)
+    }
+
+    fn entails(&self, place: usize, used: &[usize], rule: Option<&F>, claim: &F) -> bool {
+        (0..16).all(|row| {
+            self.suppositions(place).any(|h| !truth(h, row))
+                || used.iter().any(|&id| !self.conditional(id, row))
+                || rule.is_some_and(|f| !truth(f, row))
+                || truth(claim, row)
+        })
+    }
+}
+
+#[test]
+fn every_proven_line_is_true_at_its_place_from_the_listed_rows_alone() {
+    let mut random = Random(0x9e37_79b9_7f4a_7c15);
+    let mut proven = 0;
+    for _ in 0..4000 {
+        let mut world = World::new(&mut random);
+        let claim = random.formula(2);
+        let (named, written) = (random.formula(2), random.below(world.rows.len()));
+        let written = world.rows[written].1.clone();
+        for (rule, reason) in [
+            (Some(&named), Reason::Rule(&named)),
+            (None, Reason::Local(&written)),
+        ] {
+            let above = world.above.clone();
+            let own: Vec<_> = world.rows.iter().map(|r| r.0).collect();
+            let line = Line {
+                claim: &claim,
+                reason,
+                floor: 0,
+                usable: &|row, at| own[row] == at || above[at].contains(&own[row]),
+            };
+            let answers = world.core.judge(&[2, 3], line, &mut 1_000_000).unwrap();
+            for answer in answers {
+                if let Verdict::Proven {
+                    place,
+                    mut cited,
+                    partners,
+                    ..
+                } = answer.verdict
+                {
+                    proven += 1;
+                    cited.extend(partners);
+                    assert!(world.entails(place, &cited, rule, &claim), "{claim}");
+                }
+            }
+        }
+    }
+    assert!(proven > 1000, "{proven}");
+}
+
+// Work queued by one line must not land in the next block, which can sit
+// at the same depth. Ask at changing places, sometimes with too little
+// work to finish, and compare with a judge that never saw those lines.
+#[test]
+fn a_refused_or_unfinished_line_changes_nothing() {
+    let mut random = Random(0x5851_f42d_4c95_7f2d);
+    let (mut proven, mut starved) = (0, 0);
+    for _ in 0..3000 {
+        let seed = random.0;
+        let mut world = World::new(&mut random);
+        for _ in 0..3 {
+            let (claim, rule) = (random.formula(2), random.formula(2));
+            let leaf = 2 + random.below(2);
+            let mut small = random.below(400);
+            let lost = world.ask(leaf, &rule, &claim, &mut small);
+            starved += usize::from(lost.is_none());
+        }
+        let (claim, rule) = (random.formula(2), random.formula(2));
+        let leaf = 2 + random.below(2);
+        let used = world.ask(leaf, &rule, &claim, &mut 1_000_000).unwrap();
+        let mut fresh = World::new(&mut Random(seed));
+        let clean = fresh.ask(leaf, &rule, &claim, &mut 1_000_000).unwrap();
+        assert_eq!(used, clean, "{claim} by {rule}");
+        proven += usize::from(used.is_some());
+    }
+    assert!(proven > 100 && starved > 1000, "{proven} {starved}");
+}

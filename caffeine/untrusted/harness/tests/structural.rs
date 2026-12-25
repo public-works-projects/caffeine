@@ -22,7 +22,7 @@ fn run(src: &str, events: &[&str]) -> Value {
     });
     let r: Value = serde_json::from_str(&raw).unwrap();
     if let Some(text) = r["proposal"].as_str() {
-        let checked: Value = serde_json::from_str(&caffeine_steps::check_source(text, 0)).unwrap();
+        let checked: Value = serde_json::from_str(&caffeine_view::check_source(text, 0)).unwrap();
         assert_eq!(checked["checked"], true, "{r}");
         assert!(
             r["lines"]
