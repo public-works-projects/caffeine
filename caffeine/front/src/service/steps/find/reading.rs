@@ -85,8 +85,8 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
         let done: Vec<_> = arms.iter().map(lines).collect();
         if let Some(next) = self.next_use(body, at, arms) {
             let empty = done.iter().all(Vec::is_empty);
-            let named = |t: &Target| forms.same(t.form, next.form);
-            if empty || done.iter().flatten().any(named) {
+            let named = |lines: &Vec<Target>| self.covers(lines.iter().map(|t| t.form), next.form);
+            if empty || done.iter().any(named) {
                 return (next, true);
             }
         }
@@ -100,9 +100,7 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
             .unwrap_or_else(|| self.under(&forms_of(flat)));
         let reached = done
             .iter()
-            .copied()
-            .flatten()
-            .any(|t| forms.same(t.form, goal.form));
+            .any(|lines| self.covers(lines.iter().map(|t| t.form), goal.form));
         let last = done.first().and_then(|lines| lines.last());
         if let Some(last) = last.filter(|_| arms.len() > 1 && !reached) {
             return (last.clone(), true);
@@ -137,6 +135,14 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
             },
             span: span.clone(),
         })
+    }
+
+    /// Whether these lines say a goal, as one or part by part.
+    fn covers(&self, said: impl Iterator<Item = F>, goal: F) -> bool {
+        let said = self.parts_of(&said.collect::<Vec<_>>());
+        let forms = &self.asker.forms;
+        let there = |&f: &F| said.contains(&forms.key(f));
+        there(&goal) || forms.parts(goal).iter().all(there)
     }
 
     /// The first leaf of the statement that these suppositions open.
@@ -279,9 +285,8 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
     ) -> Result<Vec<Said<'a>>> {
         let said = self.arms_first(body, outer, assumed, Some(goal))?;
         let mut own = said[outer.len()..].to_vec();
-        let forms = &self.asker.forms;
-        let reached = |row: &Said| row.form == FALSE || forms.same(row.form, goal.form);
-        if own.iter().any(reached) {
+        let said_so = self.covers(own.iter().map(|row| row.form), goal.form);
+        if said_so || own.iter().any(|row| row.form == FALSE) {
             return Ok(own);
         }
         let assumed = [assumed, &self.opened(body)].concat();
