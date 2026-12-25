@@ -29,6 +29,8 @@ pub(super) struct Book<'a> {
 struct Page<'a> {
     keys: Vec<Key>,
     joined: RefCell<Joined<'a>>,
+    /// What `keys_of` has answered.
+    asked: RefCell<BTreeMap<Vec<Pair>, Vec<Key>>>,
 }
 
 impl<'a> Book<'a> {
@@ -45,8 +47,18 @@ impl<'a> Book<'a> {
 
 impl<'a> Page<'a> {
     fn keys_of(&self, pairs: &[Pair]) -> Vec<Key> {
+        if let Some(known) = self.asked.borrow().get(pairs) {
+            return known.clone();
+        }
         let found = self.joined.borrow_mut().equations(pairs);
-        found.into_iter().map(|i| self.keys[i]).collect()
+        let keys: Vec<_> = found.into_iter().map(|i| self.keys[i]).collect();
+        self.asked.borrow_mut().insert(pairs.to_vec(), keys.clone());
+        keys
+    }
+
+    /// The work done since it stood at `before`.
+    fn since(&self, before: usize) -> usize {
+        self.joined.borrow().work() - before
     }
 }
 
@@ -71,9 +83,14 @@ impl<'a> Search<'_, 'a> {
             return Ok(last.clone());
         }
         let joined = Joined::new(&self.book.written, &sides);
-        self.spend(1 + joined.work() / 4)?;
+        self.spend(1 + joined.work())?;
         let joined = RefCell::new(joined);
-        let page = Rc::new(Page { keys, joined });
+        let asked = RefCell::default();
+        let page = Rc::new(Page {
+            keys,
+            joined,
+            asked,
+        });
         if more.is_none() {
             *self.book.last.borrow_mut() = Some(page.clone());
         }
@@ -189,9 +206,14 @@ impl<'a> Search<'_, 'a> {
         let mut changed = false;
         let atoms = self.wanted.iter().copied();
         let atoms: Vec<_> = atoms.filter(|&f| self.forms.is_atom(f)).collect();
+        let mut page = self.page(state, None)?;
         for &atom in &atoms {
-            if !state.facts.has(self.forms.key(atom)) {
-                changed |= self.carry(state, atom)?;
+            if !page.keys.is_empty()
+                && !state.facts.has(self.forms.key(atom))
+                && self.carry(state, atom, &page)?
+            {
+                changed = true;
+                page = self.page(state, None)?;
             }
         }
         let apart = self.apart(state);
@@ -249,34 +271,38 @@ impl<'a> Search<'_, 'a> {
     }
 
     /// The atom, or its denial, from the same atom about equal terms.
-    fn carry(&self, state: &mut State, atom: F) -> Result<bool, Stop> {
-        let page = self.page(state, None)?;
-        if page.keys.is_empty() {
-            return Ok(false);
-        }
-        self.spend(1)?;
+    fn carry(&self, state: &mut State, atom: F, page: &Page) -> Result<bool, Stop> {
         if let Some((s, t)) = self.forms.sides(atom) {
-            let Some(pairs) = self.pairs(&page, &[s], &[t]) else {
+            self.spend(1)?;
+            let Some(pairs) = self.pairs(page, &[s], &[t]) else {
                 return Ok(false);
             };
-            let by = self.because(state, &page, &pairs);
+            let by = self.because(state, page, &pairs);
             return Ok(self.swapped(state, atom, by, &[]));
         }
+        self.spend(1 + state.facts.count() / 8)?;
+        let before = page.since(0);
         let mut changed = false;
-        for (key, fact) in state.facts.list() {
+        // From the cheapest fact, as long as it can give a better reason.
+        let mut rows = state.facts.list();
+        rows.sort_by(|a, b| a.1.cost.total_cmp(&b.1.cost));
+        for (key, fact) in rows {
             let (form, other) = match self.forms.node(fact.form) {
                 Node::Not(inner) => (self.forms.not(atom), inner),
                 _ => (atom, fact.form),
             };
+            let old = state.facts.get(self.forms.key(form));
             if self.alike(other, atom)
+                && old.is_none_or(|old| fact.cost + 1.0 < old.cost)
                 && let (a, b) = (self.forms.operands(other), self.forms.operands(atom))
-                && let Some(pairs) = self.pairs(&page, &a, &b)
+                && let Some(pairs) = self.pairs(page, &a, &b)
                 && !pairs.is_empty()
             {
-                let by = self.because(state, &page, &pairs);
+                let by = self.because(state, page, &pairs);
                 changed |= self.swapped(state, form, by, &[key]);
             }
         }
+        self.spend(page.since(before))?;
         Ok(changed)
     }
 
@@ -298,6 +324,7 @@ impl<'a> Search<'_, 'a> {
                 }
             }
         }
+        found.sort_by(|a, b| state.cost(&a.2).total_cmp(&state.cost(&b.2)));
         found
     }
 
@@ -311,17 +338,24 @@ impl<'a> Search<'_, 'a> {
     ) -> Result<bool, Stop> {
         let page = self.page(state, Some(sides))?;
         self.spend(1 + apart.len() / 4)?;
+        let before = page.since(0);
         let mut changed = false;
+        let form = self.forms.not(atom);
         for (a, b, facts) in apart {
+            let old = state.facts.get(self.forms.key(form));
+            if old.is_some_and(|old| old.cost <= state.cost(facts) + 1.0) {
+                continue;
+            }
             let Some(pairs) = self.pairs(&page, a, b) else {
                 continue;
             };
             let by = page.keys_of(&pairs);
             if by.contains(&TRIAL) {
                 let by = by.into_iter().filter(|&key| key != TRIAL).collect();
-                changed |= self.swapped(state, self.forms.not(atom), by, facts);
+                changed |= self.swapped(state, form, by, facts);
             }
         }
+        self.spend(page.since(before))?;
         Ok(changed)
     }
 }
