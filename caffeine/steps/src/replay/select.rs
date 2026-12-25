@@ -297,6 +297,11 @@ impl<'a> LineCheck<'_, 'a> {
         {
             return Ok(Some((origin, notices)));
         }
+        // Name the proof of each case if the author wrote them all.
+        let split = self.answers.iter().any(|answer| answer.split);
+        if split && let Some(origin) = self.cases(proof, scope, evidence)? {
+            return Ok(Some((origin, notices)));
+        }
         // A real discharge above has priority over an indirect proof.
         let origin = match self.forced(proof, scope, &mut notices)? {
             Some(origin) => Some(origin),

@@ -5,6 +5,7 @@
 mod carry;
 mod classes;
 mod cover;
+mod either;
 mod equality;
 mod groups;
 mod history;
@@ -59,6 +60,8 @@ pub(crate) struct Answer {
     pub verdict: Verdict,
     /// Rows that already state every part of the claim at that place.
     pub prior: Vec<RowId>,
+    /// Only the sides of the cited `or`, one by one, give the claim.
+    pub split: bool,
 }
 
 /// Whether a row can be used at a place under that place's own binders.
@@ -138,6 +141,7 @@ impl<'a> Core<'a> {
             return Ok(Answer {
                 verdict,
                 prior: vec![],
+                split: false,
             });
         }
         let need = match line.reason {
@@ -148,6 +152,7 @@ impl<'a> Core<'a> {
             return Ok(Answer {
                 verdict: Verdict::Absent,
                 prior: vec![],
+                split: false,
             });
         };
         let ask = Question {
@@ -156,7 +161,20 @@ impl<'a> Core<'a> {
             mark_denial: false,
             usable: line.usable,
         };
-        let proof = Trial::new(state, &ask, work).prove(&mut self.db, claim)?;
+        // The author may repeat in one part what another already says.
+        let mut parts = self.db.parts(claim);
+        parts.extend(self.absorbed(line.claim, claim));
+        let proof = Trial::new(state, &ask, work).prove_all(&mut self.db, parts)?;
+        // Each side of a cited split may give the claim by itself.
+        let sides = match proof.level {
+            NEVER if proof.plain == NEVER => {
+                self.either_row(state, claim, (line, floor), &source, work)?
+            }
+            NEVER => self.either_way(state, claim, (line, floor), &source, work)?,
+            _ => None,
+        };
+        let split = sides.is_some() && proof.plain == NEVER;
+        let proof = sides.unwrap_or(proof);
         if proof.level == NEVER {
             let verdict = if proof.plain == NEVER {
                 Verdict::Stalled
@@ -168,6 +186,7 @@ impl<'a> Core<'a> {
             return Ok(Answer {
                 verdict,
                 prior: vec![],
+                split: false,
             });
         }
         let level = proof.level.max(floor);
@@ -182,6 +201,7 @@ impl<'a> Core<'a> {
                 partners: partners.into_iter().collect(),
             },
             prior: Self::stated(&self.db, state, claim, level),
+            split,
         })
     }
 

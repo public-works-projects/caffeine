@@ -13,6 +13,8 @@ pub(super) struct Place {
     parent: Option<usize>,
     // Each part of a supposition, with the row that states it.
     own: Vec<(Lit, RowId)>,
+    // Parts that the others make redundant.
+    loose: Vec<(Lit, RowId)>,
     // The part of every supposition on the path.
     all: BTreeSet<Lit>,
     whole: Lit,
@@ -35,9 +37,12 @@ impl<'a> Core<'a> {
     /// Open the next place. The caller numbers places consecutively.
     pub fn place(&mut self, parent: Option<usize>, suppositions: &[(&Formula<'a>, RowId)]) {
         let mut own = vec![];
+        let mut loose = vec![];
         for (formula, row) in suppositions {
             let lit = self.db.formula(formula);
             self.keep_truths(self.places.len(), formula, *row);
+            let absorbed = self.absorbed(formula, lit).into_iter();
+            loose.extend(absorbed.map(|part| (part, *row)));
             own.extend(self.db.parts(lit).into_iter().map(|part| (part, *row)));
         }
         let mut all = parent.map_or_else(BTreeSet::new, |p| self.places[p].all.clone());
@@ -46,9 +51,13 @@ impl<'a> Core<'a> {
         self.places.push(Place {
             parent,
             own,
+            loose,
             all,
             whole,
         });
+        for (formula, row) in suppositions {
+            self.keep_sides(self.places.len() - 1, formula, *row);
+        }
     }
 
     pub fn places(&self) -> usize {
@@ -66,6 +75,53 @@ impl<'a> Core<'a> {
         path
     }
 
+    // `(A implies B) and B` is just B, but the author wrote both parts and
+    // may use either.
+    pub(super) fn absorbed(&mut self, formula: &Formula<'a>, whole: Lit) -> Vec<Lit> {
+        let written = formula.parts();
+        if written.len() < 2 {
+            return vec![];
+        }
+        let kept: BTreeSet<_> = self.db.parts(whole).into_iter().collect();
+        let written = written.into_iter().map(|part| self.db.formula(part));
+        let written: BTreeSet<_> = written.collect();
+        let split: Vec<_> = written.iter().flat_map(|&lit| self.db.parts(lit)).collect();
+        let lost = split
+            .into_iter()
+            .filter(|l| *l != TRUE && !kept.contains(l));
+        lost.collect()
+    }
+
+    // `(A and B) or A` is just A. The author may still rule out the first
+    // side, or use `F implies C` where F itself mentions C.
+    fn keep_sides(&mut self, place: usize, formula: &Formula<'a>, row: RowId) {
+        for part in formula.parts() {
+            let mut sides = BTreeSet::new();
+            self.written_sides(part, true, &mut sides);
+            let whole = self.db.formula(part);
+            let simple = self.db.sides(whole) == sides;
+            if !simple && !sides.iter().any(|&l| l == TRUE || sides.contains(&!l)) {
+                self.clause(place, sides, row);
+            }
+        }
+    }
+
+    fn written_sides(&mut self, formula: &Formula<'a>, positive: bool, out: &mut BTreeSet<Lit>) {
+        match (formula, positive) {
+            (Formula::Not(inner), _) => self.written_sides(inner, !positive, out),
+            (Formula::Or(parts), true) | (Formula::And(parts), false) => {
+                for part in parts {
+                    self.written_sides(part, positive, out);
+                }
+            }
+            (Formula::Implies(head, tail), true) => {
+                self.written_sides(head, false, out);
+                self.written_sides(tail, true, out);
+            }
+            _ => _ = out.insert(self.db.formula(formula).signed(!positive)),
+        }
+    }
+
     // The parts of a row that are true by form.
     fn keep_truths(&mut self, place: usize, formula: &Formula<'a>, row: RowId) {
         for part in formula.parts() {
@@ -79,11 +135,12 @@ impl<'a> Core<'a> {
         let lit = self.db.formula(formula);
         let parts = self.db.parts(lit);
         self.keep_truths(place, formula, row);
+        self.keep_sides(place, formula, row);
         if parts.len() > 1 {
             // `(A or B) implies (C and D)` has no single division.
             self.export(place, lit, row);
         }
-        for part in parts {
+        for part in parts.into_iter().chain(self.absorbed(formula, lit)) {
             if part != TRUE {
                 self.file(place, part, row, false);
                 self.export(place, part, row);
@@ -92,13 +149,17 @@ impl<'a> Core<'a> {
         self.match_new();
     }
 
-    fn file(&mut self, place: usize, part: Lit, row: RowId, shown: bool) {
+    fn clause(&mut self, place: usize, sides: impl IntoIterator<Item = Lit>, row: RowId) {
         let path = self.path(place);
         let whole = path.iter().map(|&p| self.places[p].whole);
         let mut lits: Vec<_> = whole.filter(|&h| h != TRUE).map(|h| !h).collect();
         let guards = lits.len();
-        lits.push(part);
+        lits.extend(sides);
         self.db.clause(lits, Owner::Row { row, place, guards });
+    }
+
+    fn file(&mut self, place: usize, part: Lit, row: RowId, shown: bool) {
+        self.clause(place, [part], row);
         let known = Known {
             level: NEVER,
             shown,
@@ -249,7 +310,8 @@ impl Core<'_> {
         state.catch_up(&mut self.db, work)?;
         for (level, &place) in path.iter().enumerate().skip(shared) {
             state.path.push(place);
-            for &(part, row) in &self.places[place].own {
+            let here = &self.places[place];
+            for &(part, row) in here.own.iter().chain(&here.loose) {
                 state.put(part, level, Why::Row(row), Slot::Given);
                 let known = Known {
                     level,

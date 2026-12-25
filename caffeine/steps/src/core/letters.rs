@@ -29,7 +29,7 @@ impl Lit {
     pub fn at(index: usize) -> Self {
         Self(u32::try_from(index).expect("bounded source"))
     }
-    fn signed(self, negate: bool) -> Self {
+    pub(super) fn signed(self, negate: bool) -> Self {
         if negate { !self } else { self }
     }
 }
@@ -286,6 +286,14 @@ impl<'a> Letters<'a> {
     /// The conjuncts of a claim or a row.
     pub fn parts(&self, lit: Lit) -> Vec<Lit> {
         self.parts_of_group(lit).unwrap_or_else(|| vec![lit])
+    }
+
+    /// The alternatives of an `or`.
+    pub fn sides(&self, lit: Lit) -> BTreeSet<Lit> {
+        match self.shape(lit) {
+            Shape::And(parts) if lit.negative() => parts.iter().map(|&p| !p).collect(),
+            _ => BTreeSet::from([lit]),
+        }
     }
 
     /// The atoms below a letter.

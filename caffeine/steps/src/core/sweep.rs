@@ -99,9 +99,15 @@ impl<'t, 'q> Trial<'t, 'q> {
         }
     }
 
-    pub fn prove(mut self, db: &mut Letters, claim: Lit) -> Result<Proof, Exhausted> {
+    pub fn prove(self, db: &mut Letters, claim: Lit) -> Result<Proof, Exhausted> {
+        let parts = db.parts(claim);
+        self.prove_all(db, parts)
+    }
+
+    /// Every part must follow, and the citation must serve one of them.
+    pub fn prove_all(mut self, db: &mut Letters, parts: Vec<Lit>) -> Result<Proof, Exhausted> {
         let mut cuts = vec![];
-        for part in db.parts(claim) {
+        for part in parts {
             match db.directions(part) {
                 Some(both) if self.copied(part).is_none() => cuts.extend(both),
                 _ => cuts.push(part),
