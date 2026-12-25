@@ -5,6 +5,15 @@ use super::judge::LINE;
 use super::*;
 use crate::core::{Core, Line, Reason};
 
+/// A block as written, for display. Its cases carry the same number.
+pub(crate) struct Written<'a> {
+    pub id: usize,
+    pub form: &'static str,
+    /// What each case must show, in `F by cases { .. }`.
+    pub claim: Option<(Formula<'a>, Span)>,
+    pub end: Option<usize>,
+}
+
 pub(crate) struct Arm {
     pub block_id: usize,
     pub form: &'static str,

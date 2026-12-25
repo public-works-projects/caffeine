@@ -3,7 +3,7 @@
 //! implication, also for the blocks below. `F by cases { .. }` means those
 //! blocks and then `F by` the `or` of their headings.
 use super::*;
-use crate::replay::Arm;
+use crate::replay::{Arm, Written};
 use crate::syntax::{Formula, Line};
 
 pub(super) fn statement<'a>(
@@ -35,7 +35,7 @@ pub(super) fn statement<'a>(
                 Line::ByCases(claim, span) => {
                     let params = &book.specs[proof.name].params;
                     book.signature.formula(&claim, params, &span)?;
-                    let mut block = Block::new(p, proof, Some(&claim), depth)?;
+                    let mut block = Block::new(p, proof, Some((&claim, &span)), depth)?;
                     let word = p.here();
                     block.read(p, book, proof, fuel)?;
                     p.end_line()?;
@@ -53,7 +53,7 @@ struct Block<'c, 'a> {
     form: &'static str,
     depth: usize,
     // What every case must give, if the block is a reason.
-    claim: Option<&'c Formula<'a>>,
+    claim: Option<(&'c Formula<'a>, &'c Span)>,
     failed: Vec<Formula<'a>>,
     arms: Vec<usize>,
 }
@@ -62,7 +62,7 @@ impl<'c, 'a> Block<'c, 'a> {
     fn new(
         p: &Reader<'a>,
         proof: &mut Proof<'a>,
-        claim: Option<&'c Formula<'a>>,
+        claim: Option<(&'c Formula<'a>, &'c Span)>,
         depth: usize,
     ) -> Result<Self> {
         if depth >= 32 {
@@ -72,10 +72,19 @@ impl<'c, 'a> Block<'c, 'a> {
                 "Steps block nesting limit exceeded",
             );
         }
+        let block_id = p.here().start;
+        let form = if p.current() == "if" { "if" } else { "cases" };
+        let parent = proof.block_parent(&p.here())?;
+        proof.blocks.push(Written {
+            id: block_id,
+            form,
+            claim: claim.map(|(claim, span)| (claim.clone(), span.clone())),
+            end: None,
+        });
         Ok(Self {
-            block_id: p.here().start,
-            parent: proof.block_parent(&p.here())?,
-            form: if p.current() == "if" { "if" } else { "cases" },
+            block_id,
+            parent,
+            form,
             depth,
             claim,
             failed: vec![],
@@ -95,12 +104,21 @@ impl<'c, 'a> Block<'c, 'a> {
             if p.current() == "else" {
                 self.arm(p, book, proof, fuel)?;
             }
-            return Ok(());
+        } else {
+            p.expect("cases")?;
+            p.expect("{")?;
+            self.list(p, book, proof, fuel)?;
+            p.expect("}")?;
         }
-        p.expect("cases")?;
-        p.expect("{")?;
-        self.list(p, book, proof, fuel)?;
-        p.expect("}")
+        self.finish(p, proof);
+        Ok(())
+    }
+
+    fn finish(&self, p: &Reader<'a>, proof: &mut Proof<'a>) {
+        let mut blocks = proof.blocks.iter_mut().rev();
+        if let Some(block) = blocks.find(|block| block.id == self.block_id) {
+            block.end = Some(p.through(self.block_id).end);
+        }
     }
 
     fn list(
@@ -178,7 +196,7 @@ impl<'c, 'a> Block<'c, 'a> {
         }
         let end = p.here();
         p.expect("}")?;
-        if let Some(claim) = self.claim {
+        if let Some((claim, _)) = self.claim {
             proof.end_case(claim, &end)?;
         }
         proof.seal(end)?;
@@ -196,6 +214,7 @@ impl<'c, 'a> Block<'c, 'a> {
         let word = p.here();
         let mut block = Block::new(p, proof, self.claim, self.depth + 1)?;
         block.list(p, book, proof, fuel)?;
+        block.finish(p, proof);
         block.conclude(p, book, proof, fuel, (word.start, word))
     }
 
@@ -208,7 +227,7 @@ impl<'c, 'a> Block<'c, 'a> {
         fuel: &mut usize,
         (at, word): (usize, Span),
     ) -> Result<()> {
-        let claim = self.claim.expect("a claim").clone();
+        let claim = self.claim.expect("a claim").0.clone();
         let mut cases: Vec<_> = self.arms.iter().map(|&arm| proof.path(arm)).collect();
         let cases = match cases.len() {
             1 => cases.remove(0),

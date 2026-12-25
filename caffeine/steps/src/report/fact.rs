@@ -20,7 +20,7 @@ impl Program<'_> {
             } => (
                 *reading,
                 citation.clone(),
-                fact.sources()
+                fact.shown_sources()
                     .into_iter()
                     .map(|id| input("premise", &proof.facts[id].span))
                     .collect(),
@@ -108,6 +108,9 @@ pub(super) fn evidence(row: &mut Value, fact: &Fact, public: &Occurrences, proof
             ..
         } => {
             cited = ids(uses);
+            if groups.is_empty() && cited.is_empty() {
+                cited.extend(fact.said);
+            }
             partners.extend(groups.iter().map(|g| ids(g)));
         }
         Application {
