@@ -11,6 +11,8 @@ mod iff;
 mod index;
 mod judge;
 mod select;
+#[cfg(test)]
+mod tests;
 mod tree;
 use crate::check::{Signature, arity};
 use crate::core::Approval;
@@ -291,6 +293,8 @@ impl<'a> Proof<'a> {
         fuel: &mut usize,
     ) -> Result<()> {
         let spec = &book.specs[self.name];
+        #[cfg(test)]
+        crate::core::deaf::step(line.kind());
         match line {
             Line::Unpack(formula) => self.unpack(book, formula, span),
             Line::Unrestrict(formula) => {

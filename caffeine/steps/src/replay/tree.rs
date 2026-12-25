@@ -169,6 +169,8 @@ impl<'a> Proof<'a> {
 
     fn meet_goals(&self, core: &mut Core<'a>, span: &Span, work: &mut usize) -> Result<()> {
         for goal in self.goals.iter().filter(|g| g.opened.is_none()) {
+            #[cfg(test)]
+            crate::core::deaf::step("goal");
             let wanted = (goal.scope, &goal.formula);
             let found = self.goal_support(core, wanted, self.facts.len(), work);
             let Some(ids) = found.map_err(|mut e| {

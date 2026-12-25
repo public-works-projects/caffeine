@@ -21,6 +21,8 @@ mod trace;
 use crate::key::Key;
 use crate::syntax::Formula;
 pub(crate) use approval::Approval;
+#[cfg(test)]
+pub(crate) use approval::deaf;
 pub(crate) use cover::{ArmEvidence, Cover};
 use letters::{Letters, Lit, TRUE};
 use places::{Export, Place, Posted};

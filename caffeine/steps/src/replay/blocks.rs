@@ -47,6 +47,8 @@ impl<'a> Proof<'a> {
         guards: Vec<Formula<'a>>,
         span: Span,
     ) -> Result<()> {
+        #[cfg(test)]
+        crate::core::deaf::step("heading");
         self.atomic(&span, |proof| {
             let frame = proof.scopes.len();
             let first = proof.facts.len();

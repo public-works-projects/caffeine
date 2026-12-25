@@ -10,6 +10,8 @@ impl<'a> Proof<'a> {
     /// At the brace of a case its claim must follow from the rows there, as
     /// a goal must at `close`. A row says so if no line did.
     pub(crate) fn end_case(&mut self, claim: &Formula<'a>, brace: &Span) -> Result<()> {
+        #[cfg(test)]
+        crate::core::deaf::step("case");
         let scope = self.active;
         let mut work = LINE;
         let end = self.facts.len();
