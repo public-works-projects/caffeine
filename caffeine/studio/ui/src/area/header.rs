@@ -22,6 +22,7 @@ use crate::document::Document;
 use crate::editor::{Control, EditorTypes};
 use crate::examples;
 use crate::icons::{self, Kind};
+use crate::storage;
 
 /// Where the built site keeps the credits of the bundled icons.
 const CREDITS: &str = "./icon-credits.txt";
@@ -100,6 +101,16 @@ fn example_items(menu: PopupMenu, document: &Entity<Document>) -> PopupMenu {
             let item = PopupMenuItem::element(move |_, _| example_label(name));
             menu.item(item.on_click(move |_, _, cx| examples::load(&document, index, cx)))
         })
+}
+
+/// The text an example or another text last replaced, if one is kept.
+fn replaced_item(menu: PopupMenu, document: &Entity<Document>) -> PopupMenu {
+    let Some((_, name)) = storage::replaced() else {
+        return menu;
+    };
+    let document = document.clone();
+    let item = PopupMenuItem::new(format!("Bring back replaced text: {name}"));
+    menu.item(item.on_click(move |_, _, cx| examples::bring_back(&document, cx)))
 }
 
 impl Area {
@@ -213,6 +224,7 @@ impl Area {
                 // a window of ordinary height; theirs scrolls.
                 let share = window.viewport_size().height * MENU_SHARE;
                 let (examples_target, document) = (target.clone(), document.clone());
+                let menu = replaced_item(menu, &document);
                 let menu = menu.submenu("Examples", window, cx, move |menu, _, _| {
                     let menu = (menu.max_h(share).scrollable(true))
                         .action_context(examples_target.clone());

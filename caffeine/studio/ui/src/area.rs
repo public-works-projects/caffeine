@@ -30,6 +30,10 @@ pub struct AreaEnv {
 pub struct Area {
     env: AreaEnv,
     editor: AnyEditor,
+    /// The editors shown here before, one of each type. A type shown again
+    /// is the same view, so a Source view comes back with its undo
+    /// history, cursor and scroll position.
+    shelved: Vec<AnyEditor>,
     /// Contains the editor's focus, so it tells whether this area is active.
     focus: FocusHandle,
     bounds: Rc<Cell<Bounds<Pixels>>>,
@@ -57,6 +61,7 @@ impl Area {
         Self {
             env,
             editor,
+            shelved: Vec::new(),
             focus,
             bounds: Rc::default(),
             maximised: false,
@@ -112,11 +117,14 @@ impl Area {
         if kind == self.kind() {
             return;
         }
-        self.editor = self
-            .env
-            .types
-            .get(kind)
-            .build(&self.env.ctx, &Value::Null, window, cx);
+        let shelved = self.shelved.iter().position(|editor| editor.kind() == kind);
+        let shown = match shelved {
+            Some(at) => self.shelved.swap_remove(at),
+            None => (self.env.types.get(kind)).build(&self.env.ctx, &Value::Null, window, cx),
+        };
+        let left = std::mem::replace(&mut self.editor, shown);
+        self.shelved.retain(|editor| editor.kind() != left.kind());
+        self.shelved.push(left);
         // Deferred: a menu that asked for this hands focus back as it closes.
         let editor = self.editor.focus_handle(cx);
         window.defer(cx, move |window, cx| editor.focus(window, cx));
