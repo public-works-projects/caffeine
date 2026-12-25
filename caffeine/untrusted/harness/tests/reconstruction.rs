@@ -121,7 +121,7 @@ fn from_scratch(example: &str, offers: &str) -> String {
 
 #[test]
 fn each_arm_must_establish_its_own_input_even_for_a_shared_line() {
-    let src = from_scratch(include_str!("../../examples/branches.caf"), "finish");
+    let src = from_scratch(include_str!("../../../examples/branches.caf"), "finish");
     let events = ["requested (r0 v0)"];
     let r = run(&src, &events);
     assert_eq!(
@@ -142,7 +142,10 @@ fn each_arm_must_establish_its_own_input_even_for_a_shared_line() {
 
 #[test]
 fn two_directions_require_separate_derivations() {
-    let src = from_scratch(include_str!("../../examples/iff.caf"), "forward, backward");
+    let src = from_scratch(
+        include_str!("../../../examples/iff.caf"),
+        "forward, backward",
+    );
     let r = run(&src, &[]);
     assert_eq!(
         r["cases"][0]["lines"],
@@ -156,7 +159,7 @@ fn two_directions_require_separate_derivations() {
 
 #[test]
 fn nested_goals_share_applications_only_after_both_paths_open() {
-    let src = from_scratch(include_str!("../../examples/chains.caf"), "px, fin");
+    let src = from_scratch(include_str!("../../../examples/chains.caf"), "px, fin");
     let events = ["requested (r0 v0)", "requested (r1 v0)"];
     let r = run(&src, &events);
     assert_eq!(
@@ -211,7 +214,7 @@ fn a_repeated_goal_without_an_instance_stays_open() {
 #[test]
 fn no_case_join_without_both_arms_and_the_disjunction() {
     let src = from_scratch(
-        include_str!("../../examples/cover.caf"),
+        include_str!("../../../examples/cover.caf"),
         "either, left, right",
     );
     let r = run(&src, &[]);
@@ -253,7 +256,7 @@ fn a_shared_alternative_uses_the_observed_disjunction_in_either_order() {
 #[test]
 fn refutation_needs_both_signs_before_eliminating_an_alternative() {
     let src = from_scratch(
-        include_str!("../../examples/dead.caf"),
+        include_str!("../../../examples/dead.caf"),
         "either, ax, anx, right",
     );
     let events = [
@@ -288,7 +291,7 @@ fn refutation_needs_both_signs_before_eliminating_an_alternative() {
 #[test]
 fn complementary_cases_use_the_ground_pivot_and_both_observations() {
     let src = from_scratch(
-        include_str!("../../examples/routing.caf"),
+        include_str!("../../../examples/routing.caf"),
         "expedite, archive",
     );
     let events = ["requested (r0 v0)", "requested (r1 v0)"];

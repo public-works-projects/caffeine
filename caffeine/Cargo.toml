@@ -1,6 +1,6 @@
 [workspace]
-members = ["limbs", "ordered", "steps", "harness", "z3", "worker"]
-default-members = ["limbs", "ordered", "steps", "harness"]
+members = ["trusted/limbs", "trusted/ordered", "steps", "untrusted/harness", "untrusted/z3", "untrusted/worker"]
+default-members = ["trusted/limbs", "trusted/ordered", "steps", "untrusted/harness"]
 resolver = "3"
 
 [workspace.package]

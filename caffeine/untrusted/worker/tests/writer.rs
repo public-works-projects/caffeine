@@ -50,7 +50,7 @@ fn steps_writer_uses_fresh_processes_and_keeps_observed_argument_order() {
         });
         serde_json::from_str(&raw).unwrap()
     };
-    let control = run(include_str!("../../examples/twice-unoffered.open.caf"));
+    let control = run(include_str!("../../../examples/twice-unoffered.open.caf"));
     assert!(control["proposal"].is_null(), "{control}");
     assert_eq!(control["cases"][0]["not_offered"], json!(["step"]));
     assert!(
@@ -65,7 +65,7 @@ fn steps_writer_uses_fresh_processes_and_keeps_observed_argument_order() {
             .unwrap()
             .contains("Not offered: step")
     );
-    let open = include_str!("../../examples/twice.open.caf");
+    let open = include_str!("../../../examples/twice.open.caf");
     let reply = run(open);
     assert_eq!(
         reply["cases"][0]["lines"],
@@ -96,7 +96,7 @@ fn steps_writer_uses_fresh_processes_and_keeps_observed_argument_order() {
         json!(["a", "b"]),
         "{reply}"
     );
-    let both = include_str!("../../examples/both.caf");
+    let both = include_str!("../../../examples/both.caf");
     let empty = format!(
         "{}proof trial {{ allow both, supply\n}}",
         both.split_once("proof trial").unwrap().0
@@ -119,8 +119,8 @@ fn steps_writer_uses_fresh_processes_and_keeps_observed_argument_order() {
 #[ignore = "requires native discovery build ID"]
 fn steps_equality_keeps_congruence_out_of_replay() {
     for (source, count) in [
-        (include_str!("../../examples/oneToOne.open.caf"), 3),
-        (include_str!("../../examples/transport.open.caf"), 5),
+        (include_str!("../../../examples/oneToOne.open.caf"), 3),
+        (include_str!("../../../examples/transport.open.caf"), 5),
     ] {
         let raw = caffeine_harness::suggest_steps_source(source, |script| {
             Ok(observe(script.strip_prefix("; caffeine-close\n").unwrap()))
@@ -135,7 +135,7 @@ fn steps_equality_keeps_congruence_out_of_replay() {
 #[test]
 #[ignore = "requires native discovery build ID"]
 fn steps_splits_conjunctive_outputs_without_new_reasons() {
-    let source = include_str!("../../examples/parts.open.caf");
+    let source = include_str!("../../../examples/parts.open.caf");
     let raw = caffeine_harness::suggest_steps_source(source, |script| {
         Ok(observe(script.strip_prefix("; caffeine-close\n").unwrap()))
     });
@@ -154,7 +154,7 @@ fn steps_splits_conjunctive_outputs_without_new_reasons() {
 #[test]
 #[ignore = "requires native discovery build ID"]
 fn steps_exclusion_uses_one_fork_instance_and_no_synthetic_assumptions() {
-    let source = include_str!("../../examples/clauses.caf");
+    let source = include_str!("../../../examples/clauses.caf");
     let proof = source.split_once("spec backwards").unwrap().0;
     let line = "not (P(a) and Q(a)) by excl(a)";
     let open = proof.replace(&format!("    {line}\n"), "");

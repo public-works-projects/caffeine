@@ -4,8 +4,8 @@ use caffeine_harness::suggest_steps_source;
 use caffeine_steps::check_source;
 use serde_json::{Value, json};
 
-const NONE: &str = include_str!("../../examples/twice-unoffered.open.caf");
-const TWICE: &str = include_str!("../../examples/twice.caf");
+const NONE: &str = include_str!("../../../examples/twice-unoffered.open.caf");
+const TWICE: &str = include_str!("../../../examples/twice.caf");
 const BASE: &str = "predicate P() predicate Q()
 postulate spec px { P() }
 postulate spec fin { P() implies Q() }

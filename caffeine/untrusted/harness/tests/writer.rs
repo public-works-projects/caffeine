@@ -4,9 +4,9 @@ use caffeine_harness::suggest_steps_source;
 use caffeine_steps::check_source;
 use serde_json::{Value, json};
 
-const OPEN: &str = include_str!("../../examples/twice.open.caf");
-const TWICE: &str = include_str!("../../examples/twice.caf");
-const BOTH: &str = include_str!("../../examples/both.caf");
+const OPEN: &str = include_str!("../../../examples/twice.open.caf");
+const TWICE: &str = include_str!("../../../examples/twice.caf");
+const BOTH: &str = include_str!("../../../examples/both.caf");
 // The finder states the rules it uses, then argues from them. The example
 // file cites the rule at each step.
 fn twice() -> String {

@@ -28,10 +28,10 @@ fn track_inputs() {
     for path in [
         "src/lib.rs",
         "native",
-        "../../CMakeLists.txt",
-        "../../cmake",
-        "../../src",
-        "../../scripts",
+        "../../../CMakeLists.txt",
+        "../../../cmake",
+        "../../../src",
+        "../../../scripts",
     ] {
         println!("cargo:rerun-if-changed={path}");
     }
@@ -104,7 +104,7 @@ fn wasm_config(root: &std::path::Path) -> Command {
     let mut configure = Command::new("emcmake");
     configure
         .args(["cmake", "-S"])
-        .arg(root.join("../.."))
+        .arg(root.join("../../.."))
         .arg(format!(
             "-DCMAKE_PROJECT_Z3_INCLUDE={}",
             root.join("native/wasm.cmake").display()
