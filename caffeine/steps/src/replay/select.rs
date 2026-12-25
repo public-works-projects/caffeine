@@ -1,10 +1,13 @@
 //! R-STEPS-28. Check every destination against one frozen prefix.
 //! Only the placement layer interprets evidence IDs as actual binders.
+mod blocks;
 mod cover;
+mod views;
 use super::special::Site;
 use super::*;
 use crate::key::Key;
 use crate::wide::{self, Budget, Verdict};
+use views::{Views, source_ids};
 
 const LIMIT: &str =
     "Too much work for one step. State an intermediate result or divide the formula.";
@@ -79,6 +82,9 @@ impl<'a> Proof<'a> {
         let mut covered = vec![false; self.scopes.len()];
         let mut plans = vec![];
         for (scope, evidence) in ids.iter().enumerate() {
+            if self.scopes[scope].frame != self.active {
+                continue;
+            }
             if self.scopes[scope].parent.is_some_and(|p| covered[p]) {
                 covered[scope] = true;
                 continue;
@@ -173,7 +179,7 @@ impl<'a> Proof<'a> {
         Ok(vec![Notice::Already(ids.into_iter().collect())])
     }
 
-    fn visible_ids(&mut self, scope: usize, span: &Span) -> Result<Vec<usize>> {
+    pub(super) fn visible_ids(&mut self, scope: usize, span: &Span) -> Result<Vec<usize>> {
         self.charge(self.facts.len(), span)?;
         let mut visible = vec![];
         for (id, f) in self.facts.iter().enumerate() {
@@ -226,6 +232,9 @@ impl<'a> LineCheck<'_, 'a> {
             None
         };
         let evidence = evidence.or(direct.as_deref());
+        if let Some(origin) = self.block_exit(proof, scope, &visible, evidence)? {
+            return Ok(Some((origin, notices)));
+        }
         let mut site = Site {
             proof,
             scope,
@@ -275,7 +284,7 @@ impl<'a> LineCheck<'_, 'a> {
             proof.explicit_discharges(scope, self.reason, self.span)?
         };
         let additional: Vec<_> = extra.iter().map(|(f, _)| f).collect();
-        let formulas: Vec<_> = visible.iter().map(|&i| &proof.facts[i].formula).collect();
+        let Views { formulas, sources } = Views::new(proof, visible);
         let Some(report) = wide::check(
             &formulas,
             &additional,
@@ -288,16 +297,14 @@ impl<'a> LineCheck<'_, 'a> {
         };
 
         if notices.is_empty() && !report.prior.is_empty() {
-            notices.push(Notice::Already(
-                report.prior.into_iter().map(|i| visible[i]).collect(),
-            ));
+            notices.push(Notice::Already(source_ids(&sources, report.prior)));
         }
         if matches!(report.verdict, Verdict::Stalled) {
             self.failure = Some(self.diagnose(&formulas));
         }
         // A completed marked proof is final. A second pass just to
         // prefer another display could exhaust the proof's work limit.
-        let origin = self.read(report.verdict, visible, discharge, &extra);
+        let origin = self.read(report.verdict, &sources, discharge, &extra);
         Ok(origin)
     }
 
@@ -338,7 +345,7 @@ impl<'a> LineCheck<'_, 'a> {
     fn read(
         &mut self,
         result: Verdict,
-        visible: &[usize],
+        sources: &[usize],
         discharge: Option<&[Witness]>,
         extra: &[(Formula, Vec<Witness>)],
     ) -> Option<Origin<'a>> {
@@ -355,20 +362,23 @@ impl<'a> LineCheck<'_, 'a> {
             }
             Verdict::Stalled => None,
             Verdict::Proven { cited, partners } => {
+                let cited = discharge
+                    .map_or_else(|| rows(&source_ids(sources, cited)), <[Witness]>::to_vec);
+                let mut seen = cited
+                    .iter()
+                    .filter(|w| w.under.is_empty())
+                    .map(|w| w.id)
+                    .collect::<BTreeSet<_>>();
                 let partners = partners
                     .into_iter()
-                    .map(|i| {
-                        if i < visible.len() {
-                            rows(&[visible[i]])
+                    .filter_map(|i| {
+                        if let Some(&id) = sources.get(i) {
+                            seen.insert(id).then(|| rows(&[id]))
                         } else {
-                            extra[i - visible.len()].1.clone()
+                            Some(extra[i - sources.len()].1.clone())
                         }
                     })
                     .collect();
-                let cited = discharge.map_or_else(
-                    || rows(&cited.iter().map(|&i| visible[i]).collect::<Vec<_>>()),
-                    <[Witness]>::to_vec,
-                );
                 Some(match &self.citation {
                     Citation::Rule(reason) => Origin::Application {
                         reason: reason.clone(),

@@ -13,6 +13,7 @@ struct Prefix {
     scopes: usize,
     goals: Vec<usize>,
     common: usize,
+    arm: Option<usize>,
 }
 
 impl Prefix {
@@ -31,7 +32,14 @@ impl Prefix {
             .map(|&id| proof.goals[id].scope)
             .reduce(|a, b| common_ancestor(proof, a, b))
             .unwrap_or(0);
+        let arm = (1..scopes).rev().find(|&id| {
+            proof.scopes[id]
+                .arm
+                .as_ref()
+                .is_some_and(|a| a.end.is_none() || offset < a.body_span.end)
+        });
         Self {
+            arm,
             facts,
             scopes,
             goals,
@@ -41,7 +49,7 @@ impl Prefix {
 
     fn path(&self, proof: &Proof) -> Vec<bool> {
         let mut path = vec![false; self.scopes];
-        let mut scope = Some(self.common);
+        let mut scope = Some(self.arm.unwrap_or(self.common));
         while let Some(id) = scope {
             path[id] = true;
             scope = proof.scopes[id].parent;
@@ -111,10 +119,34 @@ pub(super) fn scope(
 }
 
 fn scopes(proof: &Proof, prefix: &Prefix) -> Vec<Value> {
+    let mut budget = crate::wide::Budget::default();
+    let mut gray = vec![true; prefix.scopes];
+    for fact in &proof.facts[..prefix.facts] {
+        let id = fact.scope;
+        if gray[id]
+            && !matches!(fact.origin, Origin::Assume)
+            && let Some(arm) = &proof.scopes[id].arm
+        {
+            let guards = arm
+                .guards
+                .iter()
+                .map(|&a| &proof.facts[a].formula)
+                .collect::<Vec<_>>();
+            gray[id] = crate::wide::trivial(&guards, &fact.formula, &mut budget).unwrap_or(false);
+        }
+    }
     proof.scopes[..prefix.scopes]
         .iter()
         .enumerate()
         .map(|(id, scope)| {
+            if let Some(arm) = &scope.arm {
+                return json!({
+                    "id":id, "parent":scope.parent,"assumption":scope.assumption,"span":range(&scope.span),"folded":false,
+                    "kind":"arm","form":arm.form,"block_id":arm.block_id,"heading":arm.heading,
+                    "heading_span":range(&arm.heading_span),"body_span":range(&arm.body_span),
+                    "assumptions":arm.guards,"gray":gray[id]
+                });
+            }
             json!({
                 "id": id, "parent": scope.parent, "assumption": scope.assumption,
                 "span": range(&scope.span), "folded": false,
@@ -146,13 +178,12 @@ impl Facts {
     fn render(program: &Program, proof: &Proof, prefix: &Prefix) -> Self {
         let mut rows = Self::default();
         let path = prefix.path(proof);
+        let mut work = 1_048_576;
         let mut automatic = Vec::with_capacity(prefix.facts);
         for (id, fact) in proof.facts[..prefix.facts].iter().enumerate() {
             let opened = match &fact.origin {
                 Origin::Opened { .. } => true,
-                Origin::Part { source, .. } | Origin::IffDirection { source, .. } => {
-                    automatic[*source]
-                }
+                Origin::Part { source, .. } => automatic[*source],
                 _ => false,
             };
             automatic.push(opened);
@@ -168,17 +199,16 @@ impl Facts {
                 };
                 table.push(row.clone());
             }
-            if !matches!(
-                fact.origin,
-                Origin::Opened { .. } | Origin::Part { .. } | Origin::IffDirection { .. }
-            ) {
+            if !matches!(fact.origin, Origin::Opened { .. } | Origin::Part { .. }) {
                 rows.place(&fact.span, id);
             }
             if let Origin::Opened { source, assumption } = fact.origin {
                 // Keep earlier evidence addressable. Only a direct opening
                 // represents the parent fact without extra assumptions.
                 let base = proof.facts[source].scope;
-                if base == fact.scope || proof.scopes[fact.scope].parent == Some(base) {
+                if !matches!(proof.facts[source].formula, Formula::Iff(..))
+                    && (base == fact.scope || proof.scopes[fact.scope].parent == Some(base))
+                {
                     let folded = &mut rows.tree[source]["folded_into"];
                     if folded.is_null() {
                         *folded = json!([]);
@@ -195,6 +225,14 @@ impl Facts {
             row["bindings"] = json!(fact.bindings);
             row["discharged"] = json!(fact.discharged);
             row["sources"] = json!(fact.sources());
+            if proof.scopes[fact.scope].frame != 0 {
+                let frame = proof.scopes[fact.scope].frame;
+                let arm = proof.scopes[frame].arm.as_ref().unwrap();
+                let end = arm.end.unwrap_or(prefix.facts).min(prefix.facts);
+                let can = prefix.arm == Some(frame)
+                    && proof.destination(id, end, &mut work).flatten().is_some();
+                row["can_unrestrict"] = Value::Bool(can);
+            }
             rows.tree.push(row);
         }
         rows

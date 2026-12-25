@@ -17,7 +17,7 @@ impl<'a> LineCheck<'_, 'a> {
             Citation::Rule(_) => return Ok(None),
             Citation::Local => self.reason.to_string(),
         };
-        let formulas: Vec<_> = visible.iter().map(|&i| &proof.facts[i].formula).collect();
+        let Views { formulas, sources } = Views::new(proof, visible);
         let supplied = evidence.is_some();
         let Some(result) = wide::coverage(
             &formulas,
@@ -37,10 +37,8 @@ impl<'a> LineCheck<'_, 'a> {
             });
             return Ok(None);
         };
-        let witnesses = evidence.map_or_else(
-            || rows(&cited.iter().map(|&i| visible[i]).collect::<Vec<_>>()),
-            <[Witness]>::to_vec,
-        );
+        let witnesses =
+            evidence.map_or_else(|| rows(&source_ids(&sources, cited)), <[Witness]>::to_vec);
         let mut site = Site {
             proof,
             scope,
@@ -53,7 +51,7 @@ impl<'a> LineCheck<'_, 'a> {
         };
         let mut groups = vec![];
         for (part, arm) in parts.iter().zip(arms) {
-            if let Some(group) = site.arm(part, arm, visible)? {
+            if let Some(group) = site.arm(part, arm, &sources)? {
                 groups.push(group);
             } else {
                 let mut message = format!(
@@ -78,12 +76,10 @@ impl<'a> Site<'_, 'a> {
         &mut self,
         part: &Formula<'a>,
         cells: Option<Vec<usize>>,
-        visible: &[usize],
+        sources: &[usize],
     ) -> Result<Option<Vec<Witness>>> {
         if let Some(ids) = cells {
-            return Ok(Some(rows(
-                &ids.into_iter().map(|i| visible[i]).collect::<Vec<_>>(),
-            )));
+            return Ok(Some(rows(&source_ids(sources, ids))));
         }
         // R-STEPS-30. [Pfenning2023NaturalDeduction] Negation is
         // implication to false. Demand the whole refutation here, e.g.

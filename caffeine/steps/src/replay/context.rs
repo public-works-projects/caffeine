@@ -49,18 +49,23 @@ impl<'a> Proof<'a> {
         let key = Key::of(head);
         self.scopes
             .iter()
+            .filter(|s| s.arm.is_none() && s.frame == self.active)
             .filter_map(|s| s.assumption)
             .find(|&a| self.facts[a].key == key)
             .unwrap_or(self.facts.len())
     }
 
     pub(super) fn label(&self, a: usize) -> usize {
-        self.scopes[self.facts[a].scope].label
+        let s = &self.scopes[self.facts[a].scope];
+        if s.arm.is_some() { a } else { s.label }
     }
 
     pub(super) fn visible(&self, fact: &Fact, scope: usize, work: &mut usize) -> Option<bool> {
         if self.ancestor(fact.scope, scope) {
             return Some(true);
+        }
+        if !self.ancestor(self.scopes[fact.scope].frame, scope) {
+            return Some(false);
         }
         *work = work.checked_sub(fact.support.len())?;
         Some(
@@ -129,9 +134,7 @@ impl<'a> Proof<'a> {
                     cursor = cursor.max(self.facts[b].scope);
                     f = &self.facts[source];
                 }
-                Origin::Part { source, .. } | Origin::IffDirection { source, .. } => {
-                    f = &self.facts[source]
-                }
+                Origin::Part { source, .. } => f = &self.facts[source],
                 _ => return None,
             }
         }

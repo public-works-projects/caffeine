@@ -328,3 +328,19 @@ impl Database {
         None
     }
 }
+
+// R-STEPS-33. A bounded, display-only test. No marked sources, ambient
+// premises, current goals or previously derived arm rows enter the database.
+pub(crate) fn trivial<'a>(
+    guards: &[&Formula<'a>],
+    row: &Formula<'a>,
+    budget: &mut Budget,
+) -> Option<bool> {
+    let mut compiler = Compiler::default();
+    let mut data = Database::default();
+    if data.load(guards, &mut compiler, budget)?.len() != guards.len() {
+        return None;
+    }
+    let cuts = compiler.compile(row, true, budget)?;
+    Some(matches!(data.prove(&cuts, budget)?, Verdict::Idle))
+}

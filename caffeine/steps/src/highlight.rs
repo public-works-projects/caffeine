@@ -10,17 +10,28 @@ struct Names<'a> {
     parameters: BTreeMap<&'a str, BTreeSet<&'a str>>,
     scope: Option<&'a str>,
     header: bool,
+    depth: usize,
 }
 
 impl<'a> Names<'a> {
     fn kind(&mut self, prev: &str, text: &'a str, next: &str) -> Option<&'static str> {
         match text {
             "}" => {
-                self.scope = None;
+                self.depth = self.depth.saturating_sub(1);
+                if self.depth == 0 {
+                    self.scope = None;
+                }
                 self.header = false;
                 return None;
             }
+            "cases" if next == "{" && self.depth > 0 => return Some("keyword"),
+            "unrestrict"
+                if self.depth > 0 && lex::lift_keyword(next, self.globals.contains_key(text)) =>
+            {
+                return Some("keyword");
+            }
             "{" => {
+                self.depth += 1;
                 self.header = false;
                 return None;
             }

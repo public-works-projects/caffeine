@@ -70,7 +70,7 @@ fn signed_equivalences_can_share_atoms_without_dropping_a_condition() {
     let rows = ["C()", "A() iff (B() iff D())", nested];
     let doc = run(&rows, "F()", "F() by C()");
     assert_eq!(doc["checked"], true, "{doc}");
-    assert_eq!(last(&doc)["partners"], json!([[1], [4]]));
+    assert_eq!(last(&doc)["partners"], json!([[1], [2]]));
 }
 
 #[test]

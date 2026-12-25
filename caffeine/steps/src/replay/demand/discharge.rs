@@ -25,7 +25,7 @@ impl Proof<'_> {
     ) -> Result<()> {
         let mut work = self.work;
         for (scope, hit) in hits.iter_mut().enumerate() {
-            if hit.is_none() {
+            if hit.is_none() && self.scopes[scope].frame == self.active {
                 *hit = self
                     .discharge(scope, self.facts.len(), target, 0, &mut work)
                     .ok_or_else(|| {
@@ -57,7 +57,10 @@ impl Proof<'_> {
                 break;
             }
             *work = work.checked_sub(1)?;
-            if !self.ancestor(edge.parent?, scope) {
+            if edge.arm.is_some()
+                || edge.frame != self.scopes[scope].frame
+                || !self.ancestor(edge.parent?, scope)
+            {
                 continue;
             }
             let head = &self.facts[a];
@@ -103,6 +106,9 @@ impl Proof<'_> {
         *work = work.checked_sub(end)?;
         for (id, fact) in self.facts[..end].iter().enumerate() {
             *work = work.checked_sub(fact.support.len())?;
+            if self.scopes[fact.scope].frame != self.scopes[scope].frame {
+                continue;
+            }
             let mut absent = fact
                 .support
                 .iter()

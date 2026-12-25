@@ -219,6 +219,10 @@ impl<'a> Proof<'a> {
         let mut results = vec![];
         let hits: Vec<_> = self.facts.iter().map(lookup).collect();
         for scope in 0..self.scopes.len() {
+            if self.scopes[scope].frame != self.active {
+                results.push(None);
+                continue;
+            }
             let Some(ids) = self
                 .demand(scope, self.facts.len(), 0, &mut work)
                 .exact(&|id| hits[id])
