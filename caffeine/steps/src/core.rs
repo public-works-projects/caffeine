@@ -2,6 +2,7 @@
 //! follows with the cited reason, and the outermost place where it does.
 //! It knows places, rows and formulas. Messages, spans and binders stay
 //! with the caller. Nothing here searches for a citation or a case split.
+mod carry;
 mod cover;
 mod groups;
 mod history;
@@ -11,6 +12,7 @@ mod seeds;
 mod state;
 mod sweep;
 mod table;
+mod trace;
 
 use crate::syntax::Formula;
 pub(crate) use cover::{ArmEvidence, Cover};

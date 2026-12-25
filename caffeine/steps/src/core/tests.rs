@@ -1,6 +1,5 @@
 use super::*;
 use crate::syntax::{Atom, Formula as F, Term};
-use crate::wide;
 
 const NAMES: [&str; 4] = ["A", "B", "C", "D"];
 
@@ -82,6 +81,29 @@ impl World {
         world
     }
 
+    // None if the work ran out, else the place if the line is proven.
+    fn ask(
+        &mut self,
+        leaf: usize,
+        rule: &F<'static>,
+        claim: &F<'static>,
+        work: &mut usize,
+    ) -> Option<Option<usize>> {
+        let above = &self.above;
+        let own: Vec<_> = self.rows.iter().map(|r| r.0).collect();
+        let line = Line {
+            claim,
+            reason: Reason::Rule(rule),
+            floor: 0,
+            usable: &|row, at| own[row] == at || above[at].contains(&own[row]),
+        };
+        let answer = self.core.judge(&[leaf], line, work).ok()?.remove(0);
+        Some(match answer.verdict {
+            Verdict::Proven { place, .. } => Some(place),
+            _ => None,
+        })
+    }
+
     fn suppositions(&self, place: usize) -> impl Iterator<Item = &F<'static>> {
         self.rows[..3]
             .iter()
@@ -144,62 +166,30 @@ fn every_proven_line_is_true_at_its_place_from_the_listed_rows_alone() {
     assert!(proven > 1000, "{proven}");
 }
 
-// The earlier judge distributes clauses. On one flat context it is an
-// independent account of the same question.
+// Work queued by one line must not land in the next block, which can sit
+// at the same depth. Ask at changing places, sometimes with too little
+// work to finish, and compare with a judge that never saw those lines.
 #[test]
-fn the_earlier_judge_agrees_except_on_idle_citations() {
-    let mut random = Random(0x2545_f491_4f6c_dd1d);
-    let mut lost = vec![];
-    let (mut agreed, mut idle) = (0, 0);
-    for _ in 0..4000 {
-        let rows: Vec<_> = (0..1 + random.below(4))
-            .map(|_| random.formula(2))
-            .collect();
-        let claim = random.formula(2);
-        let reason = rows[random.below(rows.len())].clone();
-        let mut core = Core::default();
-        core.place(None, &[]);
-        for (id, row) in rows.iter().enumerate() {
-            core.post(0, row, id);
+fn a_refused_or_unfinished_line_changes_nothing() {
+    let mut random = Random(0x5851_f42d_4c95_7f2d);
+    let (mut proven, mut starved) = (0, 0);
+    for _ in 0..3000 {
+        let seed = random.0;
+        let mut world = World::new(&mut random);
+        for _ in 0..3 {
+            let (claim, rule) = (random.formula(2), random.formula(2));
+            let leaf = 2 + random.below(2);
+            let mut small = random.below(400);
+            let lost = world.ask(leaf, &rule, &claim, &mut small);
+            starved += usize::from(lost.is_none());
         }
-        let line = Line {
-            claim: &claim,
-            reason: Reason::Local(&reason),
-            floor: 0,
-            usable: &|_, _| true,
-        };
-        let new = core
-            .judge(&[0], line, &mut 1_000_000)
-            .unwrap()
-            .remove(0)
-            .verdict;
-        let refs: Vec<_> = rows.iter().collect();
-        let ids: Vec<_> = (0..rows.len()).collect();
-        let prefixes = std::cell::RefCell::new(wide::Prefixes::default());
-        let input = wide::Input {
-            prefixes: &prefixes,
-            scope: 0,
-            ids: &ids,
-            rows: &refs,
-        };
-        let mut budget = wide::Budget::default();
-        let old = wide::check(input, &[], &claim, &reason, false, &mut budget);
-        let old = old.unwrap().verdict;
-        match (&old, &new) {
-            (wide::Verdict::Proven { .. }, Verdict::Proven { .. }) => agreed += 1,
-            (wide::Verdict::Proven { .. }, Verdict::Idle { .. }) => idle += 1,
-            (wide::Verdict::Proven { .. }, _) => {
-                let rows: Vec<_> = rows.iter().map(|f| format!("[{f}]")).collect();
-                lost.push(format!(
-                    "{} |- {claim} by {reason}: {new:?}",
-                    rows.join(" ")
-                ));
-            }
-            _ => {}
-        }
+        let (claim, rule) = (random.formula(2), random.formula(2));
+        let leaf = 2 + random.below(2);
+        let used = world.ask(leaf, &rule, &claim, &mut 1_000_000).unwrap();
+        let mut fresh = World::new(&mut Random(seed));
+        let clean = fresh.ask(leaf, &rule, &claim, &mut 1_000_000).unwrap();
+        assert_eq!(used, clean, "{claim} by {rule}");
+        proven += usize::from(used.is_some());
     }
-    assert!(agreed > 300, "{agreed}");
-    assert!(idle < 40, "{idle}");
-    // `(A iff C) iff (C and D)`: only distribution merges the two copies of C.
-    assert!(lost.len() <= 1, "{lost:#?}");
+    assert!(proven > 100 && starved > 1000, "{proven} {starved}");
 }

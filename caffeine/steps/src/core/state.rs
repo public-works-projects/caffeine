@@ -4,7 +4,7 @@
 //! A mark follows what is forced from the citation. A letter put together
 //! from its own parts is never taken apart again. That keeps the marks of
 //! an idle citation away from the claim.
-use super::letters::{Letters, Lit, Owner, TRUE};
+use super::letters::{Letters, Lit, TRUE};
 use super::{Exhausted, RowId};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap};
@@ -75,9 +75,9 @@ pub(super) enum Undo {
 // The two largest levels among the other members of a clause.
 #[derive(Clone, Copy)]
 pub(super) struct Peak {
-    first: Level,
-    at: usize,
-    second: Level,
+    pub first: Level,
+    pub at: usize,
+    pub second: Level,
 }
 
 #[derive(Clone, Copy)]
@@ -118,7 +118,7 @@ pub(super) struct State {
     pub levels: Vec<Level>,
 }
 
-type Outcome = Result<(), Exhausted>;
+pub(super) type Outcome = Result<(), Exhausted>;
 
 impl State {
     pub fn level(&self, lit: Lit) -> Level {
@@ -201,7 +201,12 @@ impl State {
         }
     }
 
-    fn peak(&mut self, db: &Letters, id: usize, work: &mut usize) -> Result<Peak, Exhausted> {
+    pub(super) fn peak(
+        &mut self,
+        db: &Letters,
+        id: usize,
+        work: &mut usize,
+    ) -> Result<Peak, Exhausted> {
         if let Some(peak) = self.peaks[id] {
             return Ok(peak);
         }
@@ -224,91 +229,6 @@ impl State {
         }
         self.peaks[id] = Some(peak);
         Ok(peak)
-    }
-
-    // The members that can follow, each with its place.
-    fn targets(peak: Peak, lits: &[Lit]) -> impl Iterator<Item = (usize, Lit, Level)> {
-        let single = peak.first == NEVER;
-        let (start, end) = if single {
-            (peak.at, peak.at + 1)
-        } else {
-            (0, lits.len())
-        };
-        (start..end)
-            .map(move |at| {
-                let level = if at == peak.at {
-                    peak.second
-                } else {
-                    peak.first
-                };
-                (at, lits[at], level)
-            })
-            .filter(|t| t.2 < NEVER)
-    }
-
-    fn fire(&mut self, db: &Letters, id: usize, work: &mut usize) -> Outcome {
-        let clause = &db.clauses[id];
-        if self.definitions_only && !matches!(clause.owner, Owner::Letter(_)) {
-            return Ok(());
-        }
-        let peak = self.peak(db, id, work)?;
-        for (_, lit, level) in Self::targets(peak, &clause.lits) {
-            let slot = if clause.owns(lit) {
-                Slot::Built
-            } else {
-                Slot::Given
-            };
-            self.put(lit, level, Why::Clause(id), slot);
-        }
-        if self.marking {
-            spend(work, clause.lits.len())?;
-            for &lit in &clause.lits {
-                for slot in [Slot::Given, Slot::Built] {
-                    let level = self.mark_of(!lit, slot).level;
-                    if level < NEVER {
-                        self.carry(db, id, !lit, slot, level, work)?;
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-
-    // Move one mark through one clause.
-    fn carry(
-        &mut self,
-        db: &Letters,
-        id: usize,
-        premise: Lit,
-        slot: Slot,
-        marked: Level,
-        work: &mut usize,
-    ) -> Outcome {
-        let clause = &db.clauses[id];
-        if (clause.owns(premise) && slot == Slot::Built)
-            || (self.definitions_only && !matches!(clause.owner, Owner::Letter(_)))
-        {
-            return Ok(());
-        }
-        let peak = self.peak(db, id, work)?;
-        spend(work, 1)?;
-        for (_, lit, level) in Self::targets(peak, &clause.lits) {
-            if lit == !premise {
-                continue;
-            }
-            let built = if clause.owns(lit) {
-                Slot::Built
-            } else {
-                Slot::Given
-            };
-            let why = Why::Marked {
-                clause: id,
-                premise,
-                slot,
-            };
-            self.mark(lit, level.max(marked), why, built);
-        }
-        Ok(())
     }
 
     pub(super) fn settled(&self) -> bool {

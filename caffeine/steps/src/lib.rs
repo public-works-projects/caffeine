@@ -15,7 +15,6 @@ mod replace;
 mod replay;
 mod report;
 mod syntax;
-mod wide;
 
 pub use highlight::tokens_json;
 
