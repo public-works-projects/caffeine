@@ -209,7 +209,10 @@ impl<'a> Letters<'a> {
     // `t = t` is true. The sides of an equation have no order.
     pub(super) fn atom(&mut self, atom: &Atom<'a>) -> Lit {
         let turned = match atom {
-            Atom::Is(value, whole) => return self.is(value, whole),
+            // The same letter as the equation that it is short for.
+            Atom::Is(value, whole) => {
+                return self.atom(&Atom::Equal(value.clone(), whole.clone()));
+            }
             Atom::Equal(left, right) if left == right => return TRUE,
             Atom::Equal(left, right) if left > right => {
                 Some(Atom::Equal(right.clone(), left.clone()))

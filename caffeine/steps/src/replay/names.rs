@@ -45,21 +45,26 @@ impl<'a> Proof<'a> {
         needs
     }
 
-    /// Ask the rows whether those parts are there.
+    /// Ask the rows whether those parts are there, where the line is written
+    /// and not where its fact ends up.
     pub(super) fn note_unsure(&mut self, needs: Vec<Need<'a>>, first: usize) {
+        let mut rows = first..self.facts.len();
+        let Some(row) = rows.find(|&row| self.facts[row].written()) else {
+            return;
+        };
+        let leaves = self.leaves();
+        let mut asked = BTreeSet::new();
         for need in needs {
+            if !asked.insert((need.part, need.value.clone())) {
+                continue;
+            }
             let has = need.has.iter().filter_map(|form| self.forms.named(form));
             let mut has: Vec<_> = has.map(|form| Forms::test(form, &need.value)).collect();
             let claim = match has.len() {
                 1 => has.remove(0),
                 _ => Formula::Or(has),
             };
-            for row in first..self.facts.len() {
-                let fact = &self.facts[row];
-                if !fact.written() {
-                    continue;
-                }
-                let scope = fact.scope;
+            for &scope in &leaves {
                 // The note spends work of its own, never that of the lines.
                 let before = self.lifting.min(judge::LINE);
                 let mut work = before;
@@ -80,6 +85,7 @@ impl<'a> Proof<'a> {
                         need.tests()
                     );
                     self.facts[row].notices.push(Notice::Unsure(message));
+                    break;
                 }
             }
         }

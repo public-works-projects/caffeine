@@ -16,10 +16,7 @@ impl<'a> Key<'a> {
             }
             // `v is A` is short for `v = A(p(v), ..)`.
             Self::Atom(sign, Atom::Is(value, whole)) => {
-                match value.args.is_some() && value.name == whole.name {
-                    true => Self::constant(*sign),
-                    false => Self::Atom(*sign, Atom::Equal(value.clone(), whole.clone())).same(),
-                }
+                Self::Atom(*sign, Atom::Equal(value.clone(), whole.clone())).same()
             }
             Self::Atom(..) => self.clone(),
             Self::And(parts) => Self::group(true, parts.iter().map(Self::same)),

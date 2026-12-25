@@ -365,3 +365,58 @@ fn a_note_changes_nothing_for_the_lines_below() {
     ));
     assert_ne!(doc["checked"], true);
 }
+
+const TWO: &str = "sort D data K { A, B(p: D) } predicate P(K)
+    postulate spec r(k: K) { P(k) }
+    postulate spec all(k: K, x: D) { P(k) }
+";
+
+fn two(params: &str, says: &str, body: &str) -> Value {
+    at_end(&format!(
+        "{TWO} spec s({params}) {{ {says} }}\nproof s {{\n{body}\nclose }}"
+    ))
+}
+
+#[test]
+fn a_test_is_the_equation_that_it_is_short_for() {
+    for says in ["B(y) is B", "B(y) = B(p(B(y)))"] {
+        let doc = two(
+            "u: K, y: D",
+            &format!("{says} or P(u)"),
+            &format!("{says} or P(u) by r(u)"),
+        );
+        assert_eq!(doc["checked"], true, "{says}: {}", doc["error"]);
+    }
+    let body =
+        "cases { P(u) { B(y) is B or P(u) by P(u) } else { B(y) = B(p(B(y))) or P(u) by r(u) } }";
+    let doc = two("u: K, y: D", "B(y) is B", body);
+    assert_eq!(
+        doc["scope"]["tree"]["blocks"][0]["lifted"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn the_order_of_impossible_branches_does_not_matter() {
+    let b = "B(_) { not P(A) implies not A = B(x) by B(x) = B(p(B(x))) }";
+    let a = "A { match B(x) { B(_) { false by B(x) = A } } }";
+    for branches in [[a, b], [b, a]] {
+        let body = format!("match B(x) {{ {} }}", branches.join("\n"));
+        let doc = two("u: K, x: D", "x = x", &body);
+        assert_eq!(doc["checked"], true, "{body}: {}", doc["error"]);
+    }
+}
+
+#[test]
+fn a_note_reads_the_place_where_the_line_stands() {
+    let notes = |body: &str| {
+        let doc = two("k: K", "k is B implies P(k)", body);
+        assert_eq!(doc["checked"], true, "{}", doc["error"]);
+        doc.to_string().matches("part_not_known").count()
+    };
+    assert_eq!(notes("assume k is B\nP(k) by all(k, p(k))"), 0);
+    assert_eq!(notes("P(k) by all(k, p(k))"), 1);
+}

@@ -272,6 +272,21 @@ impl<'a> Classes<'a> {
         }
     }
 
+    /// All equal terms that are written in two different forms.
+    pub fn clashing(&self) -> Vec<(Node, Node)> {
+        let mut pairs = vec![];
+        let clashing = self.clashes.iter().map(|pair| self.class[pair.0]);
+        for class in clashing.collect::<BTreeSet<_>>() {
+            let forms = &self.held[&class];
+            for (at, &one) in forms.iter().enumerate() {
+                let other = forms[at + 1..].iter();
+                let other = other.filter(|&&other| self.nodes[one].0 != self.nodes[other].0);
+                pairs.extend(other.map(|&other| (one, other)));
+            }
+        }
+        pairs
+    }
+
     /// The way from a value down to a part of it, as equal pairs, if the
     /// second is a part of the first at some depth.
     pub fn inside(&mut self, whole: Node, part: Node) -> Option<Vec<(Node, Node)>> {

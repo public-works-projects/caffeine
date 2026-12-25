@@ -392,8 +392,16 @@ impl Closure<'_, '_> {
             let mut premises = BTreeSet::new();
             self.classes.explain(one, other, &mut premises);
             self.found.push(premises.into_iter().map(|l| !l).collect());
+        }
+        // A citation can join two other terms of the same two forms.
+        let pairs = if marks {
+            self.classes.clashing()
+        } else {
+            vec![]
+        };
+        for (one, other) in pairs {
             let mut premises = BTreeSet::new();
-            if marks && self.classes.explain_marked(one, other, &mut premises) {
+            if self.classes.explain_marked(one, other, &mut premises) {
                 self.found.push(premises.into_iter().map(|l| !l).collect());
             }
         }
