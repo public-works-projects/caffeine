@@ -29,9 +29,13 @@ pub struct Reply {
     pub postulates: Vec<String>,
     /// How the text wrote each of them: `inline` or `separate`.
     pub postulate_forms: Option<HashMap<String, String>>,
-    /// The specs whose proofs were completed.
+    /// The specs whose proofs were completed, one for each such proof.
     #[serde(default)]
     pub specs: Vec<Spec>,
+    /// Every proof in the part of the text that was read, in order. A
+    /// spec may have several.
+    #[serde(default)]
+    pub proofs: Vec<Proof>,
     /// Whether the writer would ask Z3 about this text. A reply that
     /// does not say is taken to say no.
     #[serde(default)]
@@ -39,6 +43,16 @@ pub struct Reply {
     /// The state coming into the cursor; none outside a proof that was
     /// reached.
     pub scope: Option<Scope>,
+}
+
+/// A proof, known by where it is: its spec's name may be another's too.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Proof {
+    pub spec: String,
+    /// The proof block.
+    pub span: Span,
+    #[serde(default)]
+    pub checked: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -488,12 +502,19 @@ impl Tree {
         for fact in facts.filter(|fact| !own.contains(&fact.id)) {
             children.push((fact.fact.span.start, Child::Fact(fact)));
         }
-        // A goal met by a fact under the same supposition is that fact's
-        // row already: it is not drawn a second time. One the checker
+        // A goal met by a fact under the same supposition that says the
+        // same is that fact's row already: it is not drawn a second time.
+        // A goal that `close` got from other rows is drawn, and says them. One the checker
         // gives no place in the text comes last.
-        let here = |id: &usize| self.fact(*id).is_some_and(|fact| fact.scope == scope);
         let goals = self.goals.iter().filter(|goal| goal.scope == scope);
-        for goal in goals.filter(|goal| !(goal.met && goal.witnesses.iter().any(here))) {
+        let drawn = |goal: &&Sought| {
+            let row = |id: &usize| {
+                let fact = self.fact(*id);
+                fact.is_some_and(|fact| fact.scope == scope && fact.fact.formula == goal.formula)
+            };
+            !(goal.met && goal.witnesses.iter().any(row))
+        };
+        for goal in goals.filter(drawn) {
             let start = goal.span.map_or(usize::MAX, |span| span.start);
             children.push((start, Child::Goal(goal)));
         }
@@ -521,10 +542,19 @@ impl Tree {
                 Child::Goal(goal) => {
                     // A goal a block meets says the implication the block
                     // shows, and points out what showed it.
-                    let by = goal.conditional_inputs.iter();
-                    let by: Vec<String> = by.map(|conditional| self.shown(conditional)).collect();
+                    let shown = goal.conditional_inputs.iter();
+                    let shown = shown.map(|conditional| self.shown(conditional));
+                    let part = |id: &&usize| {
+                        (goal.conditional_inputs.iter()).any(|conditional| {
+                            conditional.body == **id || conditional.assumptions.contains(id)
+                        })
+                    };
+                    let used = goal.witnesses.iter().filter(|id| !part(id));
+                    let used = used.filter_map(|id| self.fact(*id));
+                    let used = used.map(|fact| fact.fact.formula.clone());
+                    let by: Vec<String> = used.chain(shown).collect();
                     let met = (goal.met && !by.is_empty()).then(|| Detail {
-                        how: format!("by {}", by.join(", ")),
+                        how: format!("follows from {}", by.join(", ")),
                         from: (goal.witnesses.iter())
                             .filter_map(|id| self.fact(*id))
                             .map(|fact| fact.fact.span)
@@ -641,6 +671,43 @@ impl Reply {
         }
     }
 
+    /// The proof at `at` in the list, as a header names it: its spec, and
+    /// which of that spec's proofs it is when there are several.
+    fn proof_name(&self, at: usize) -> Option<String> {
+        let proof = self.proofs.get(at)?;
+        let same = |other: &&Proof| other.spec == proof.spec;
+        let of = self.proofs.iter().filter(same).count();
+        let nth = self.proofs[..at].iter().filter(same).count() + 1;
+        Some(match of {
+            1 => proof.spec.clone(),
+            _ => format!("{} ({nth} of {of})", proof.spec),
+        })
+    }
+
+    /// The name of the proof that the place `within` is in.
+    pub fn proof_around(&self, within: Span) -> Option<String> {
+        let around =
+            |proof: &Proof| proof.span.start <= within.start && within.end <= proof.span.end;
+        self.proof_name(self.proofs.iter().position(around)?)
+    }
+
+    /// The completed proofs: for each, its name, where it is and what the
+    /// checker says of its spec. The checker lists a spec once for each
+    /// proof it completed, in the order of the proofs.
+    pub fn proved(&self) -> Vec<(String, Option<Span>, &Spec)> {
+        let checked = (self.proofs.iter().enumerate()).filter(|(_, proof)| proof.checked);
+        let mut checked = checked.filter_map(|(at, proof)| Some((self.proof_name(at)?, proof)));
+        let specs = self.specs.iter().map(|spec| {
+            // A reply that lists no proofs has its specs by name alone.
+            let of = checked.next().filter(|(_, proof)| proof.spec == spec.name);
+            match of {
+                Some((name, proof)) => (name, Some(proof.span), spec),
+                None => (spec.name.clone(), spec.spec_span, spec),
+            }
+        });
+        specs.collect()
+    }
+
     /// The names by the form each was written in; see `reply::by_form`.
     pub fn by_form<'a>(&self, names: &'a [String]) -> Vec<(Form, Vec<&'a str>)> {
         reply::by_form(self.postulate_forms.as_ref(), names)
@@ -662,6 +729,15 @@ impl Spec {
         match parameters.is_empty() {
             true => self.name.clone(),
             false => format!("{}({})", self.name, parameters.join(", ")),
+        }
+    }
+
+    /// The same for one proof of the spec, named as `Reply::proved` names
+    /// it: which of several proofs it is comes after the heading.
+    pub fn heading_as(&self, proof: &str) -> String {
+        match proof.strip_prefix(self.name.as_str()) {
+            Some(which) => format!("{}{which}", self.heading()),
+            None => self.heading(),
         }
     }
 }

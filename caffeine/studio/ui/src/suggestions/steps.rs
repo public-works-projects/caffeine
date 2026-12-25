@@ -86,10 +86,10 @@ fn line(at: usize, line: &Written, cx: &App) -> Div {
 }
 
 /// What the page is after and what Z3 said of it.
-fn heading(case: &Case, cx: &App) -> Div {
+fn heading(case: &Case, proof: String, cx: &App) -> Div {
     let goal = match &case.goal {
-        Some(goal) => format!("{} · goal {goal}", case.theorem),
-        None => case.theorem.clone(),
+        Some(goal) => format!("{proof} · goal {goal}"),
+        None => proof,
     };
     let asked = (!case.solver.is_empty()).then(|| {
         (div().flex().gap_x_2())
@@ -154,6 +154,10 @@ impl SuggestionsEditor {
         let reply = observed
             .map(|observed| observed.reply.clone())
             .filter(|reply| reply.error.is_none());
+        let named = (reply.as_ref())
+            .and_then(|reply| reply.cases.first())
+            .map(|case| cases::proof(document, case))
+            .unwrap_or_default();
         let body = reply.map(|reply| {
             let theme = cx.theme();
             let lines = reply.lines.iter().enumerate();
@@ -164,7 +168,12 @@ impl SuggestionsEditor {
             });
             (div().flex().flex_col().gap_1().px_2().py_1())
                 .when(stale, |body| body.opacity(0.5))
-                .children(reply.cases.first().map(|case| heading(case, cx)))
+                .children(
+                    reply
+                        .cases
+                        .first()
+                        .map(|case| heading(case, named.clone(), cx)),
+                )
                 .child(div().flex().flex_col().pl_2().children(lines))
                 .children(none)
                 .child(self.step_outcome(&reply, stale, cx))

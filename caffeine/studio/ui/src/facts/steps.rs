@@ -133,7 +133,11 @@ impl FactsEditor {
             notes.push(("stale: from an older text".to_owned(), Tone::Warning));
         }
         match &scope {
-            Some(scope) => notes.push((format!("Steps · proof of {}", scope.spec), Tone::Plain)),
+            Some(scope) => {
+                let named = cases::subject(document);
+                let named = named.map_or_else(|| scope.spec.clone(), |named| named.to_string());
+                notes.push((format!("Steps · proof of {named}"), Tone::Plain));
+            }
             None if reached => {
                 let outside = "Steps · the cursor is outside every proof Steps reached.";
                 notes.push((outside.to_owned(), Tone::Muted));

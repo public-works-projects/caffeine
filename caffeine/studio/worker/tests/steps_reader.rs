@@ -862,7 +862,7 @@ fn a_block_used_as_an_implication_is_said_as_one() {
          close\n}}\n"
     );
     let (how, from) = said(&goal, "P implies R");
-    assert_eq!(how, "by P implies R (from the block)");
+    assert_eq!(how, "follows from P implies R (from the block)");
     assert_eq!(from, ["R by qr", "P {"]);
 }
 
@@ -888,4 +888,72 @@ fn a_cited_formula_that_is_no_row_is_not_said_to_be_one() {
         how("Ada and not Bo"),
         "follows from Ada iff not Ada or not Bo (written: by Ada())"
     );
+}
+
+/// A proof is known by where it is. Two proofs of one spec are told
+/// apart by which of them each is, and a postulated spec may have one.
+#[test]
+fn a_proof_is_named_by_its_place() {
+    let two = "predicate P\npostulate spec p { P }\nspec t { P }\n\
+               proof t {\n P by p\n close\n}\nproof t {\n P by p\n close\n}\n";
+    let reply = read(two, two.rfind("close").unwrap());
+    assert_eq!(reply.status(), Status::Checked);
+    let scope = reply.scope.as_ref().unwrap();
+    assert_eq!(
+        reply.proof_around(scope.span).as_deref(),
+        Some("t (2 of 2)")
+    );
+    let proved = reply.proved();
+    let names: Vec<&str> = proved.iter().map(|(name, _, _)| name.as_str()).collect();
+    assert_eq!(names, ["t (1 of 2)", "t (2 of 2)"]);
+    let places: Vec<&str> = (proved.iter())
+        .map(|(_, span, _)| &text(two, span.unwrap())[..7])
+        .collect();
+    assert_eq!(places, ["proof t", "proof t"]);
+    assert!(proved[0].1.unwrap().start < proved[1].1.unwrap().start);
+    assert_eq!(proved[1].2.heading_as(&proved[1].0), "t (2 of 2)");
+
+    let postulated = "predicate P\npostulate spec p { P }\npostulate spec t { P }\n\
+                      proof t {\n P by p\n close\n}\n";
+    let reply = read(postulated, 0);
+    assert_eq!(reply.status(), Status::Checked);
+    assert_eq!(reply.proved()[0].0, "t");
+    assert_eq!(
+        reply.by_form(&reply.postulates),
+        [(Form::Inline, vec!["p"])]
+    );
+}
+
+/// A goal that `close` got from rows that do not say it is drawn as met,
+/// and says the rows; one a row says already is that row.
+#[test]
+fn a_goal_met_without_a_line_says_what_it_follows_from() {
+    let said = |source: &str| -> Vec<(String, bool, String)> {
+        let scope = read(source, source.rfind("close").unwrap()).scope.unwrap();
+        let rows = scope.tree.as_ref().unwrap().detailed(source).into_iter();
+        let goals = rows.filter_map(|(row, detail)| match row {
+            Row::Goal(_, formula, met, _) => Some((
+                formula.to_owned(),
+                met,
+                detail.map(|detail| detail.how).unwrap_or_default(),
+            )),
+            _ => None,
+        });
+        goals.collect()
+    };
+    let cover = include_str!("../../../examples/steps/cover.open.caf");
+    assert_eq!(
+        said(cover),
+        [(
+            "F".to_owned(),
+            true,
+            "follows from A or B, A implies F, B implies F".to_owned()
+        )]
+    );
+    let symmetry = include_str!("../../../examples/steps/symmetry.open.caf");
+    assert_eq!(
+        said(symmetry),
+        [("y = x".to_owned(), true, "follows from x = y".to_owned())]
+    );
+    assert!(said(TWICE).is_empty());
 }

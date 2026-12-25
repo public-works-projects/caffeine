@@ -139,8 +139,8 @@ impl AnswerEditor {
         let reply = stepped.as_ref().map(|stepped| stepped.reply);
         let specs = reply
             .iter()
-            .flat_map(|reply| reply.specs.iter().map(move |spec| (*reply, spec)));
-        let specs = specs.enumerate().map(|(at, (reply, spec))| {
+            .flat_map(|reply| reply.proved().into_iter().map(move |proof| (*reply, proof)));
+        let specs = specs.enumerate().map(|(at, (reply, (name, proof, spec)))| {
             // A statement longer than the row is wide goes on over lines.
             let statement = div()
                 .min_w_0()
@@ -152,8 +152,9 @@ impl AnswerEditor {
                 let part = format!("{} {}", form.words().1, names.join(", "));
                 (rest(("rests", at), Kind::Postulate, Some(form)).text_color(dim)).child(part)
             });
-            // The row leads to the spec's declaration.
-            let place = spec.spec_span.filter(|_| !stale);
+            // The row leads to the proof, which is one of several a spec
+            // may have.
+            let place = proof.filter(|_| !stale);
             let heading = row(("spec", at), Kind::Proved);
             let heading = match place.map(|span| span.start) {
                 Some(offset) => {
@@ -168,7 +169,7 @@ impl AnswerEditor {
             };
             // Every spec the reply lists has a proof Steps completed.
             heading
-                .child(format!("spec {}", spec.heading()))
+                .child(format!("spec {}", spec.heading_as(&name)))
                 .child(statement)
                 .children(rests)
         });

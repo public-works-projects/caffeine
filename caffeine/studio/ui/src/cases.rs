@@ -10,15 +10,26 @@ use crate::{
 
 /// The proof the cursor is in, as a header says it.
 pub fn subject(document: &Document) -> Option<SharedString> {
-    let scope = document.stepped()?.reply.scope.as_ref()?;
-    Some(scope.spec.clone().into())
+    let reply = document.stepped()?.reply;
+    let scope = reply.scope.as_ref()?;
+    let name = reply.proof_around(scope.span);
+    Some(name.unwrap_or_else(|| scope.spec.clone()).into())
 }
 
 /// The proof the writer's reply is about, as a header says it: the one
 /// its lines would go into, wherever the cursor is.
 pub fn written_subject(document: &Document) -> Option<SharedString> {
     let case = document.observed()?.reply.cases.first()?;
-    Some(case.theorem.clone().into())
+    Some(proof(document, case).into())
+}
+
+/// The proof a page of the writer's reply is about, named by where the
+/// page says it is: a spec may have several proofs.
+pub fn proof(document: &Document, case: &Case) -> String {
+    let stepped = document.stepped().filter(|stepped| !stepped.stale);
+    let named = (stepped.zip(case.source_range))
+        .and_then(|(stepped, within)| stepped.reply.proof_around(within));
+    named.unwrap_or_else(|| case.theorem.clone())
 }
 
 /// What the preprocessing view says: the checker asks nothing of Z3; the
