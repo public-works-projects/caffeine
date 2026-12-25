@@ -185,6 +185,10 @@ fn decreases_is_read_with_care() {
         ("decreases m", "not an input"),
         ("decreases max()", "Name an input"),
         ("decreases n rank k", "Expected a number"),
+        ("decrease n", "Write `decreases a`"),
+        ("decreases n n", "Write `decreases a`"),
+        ("decreases (n)", "Write `decreases a`"),
+        ("decreases n\nP(n) by s(n) and pz", "`s` is a statement"),
         ("terminates nothing(n)", "No statement has the name"),
         ("terminates s(n, n)", "Expected 1 argument"),
         ("terminates s(Leaf)", "Expected N"),
@@ -221,6 +225,18 @@ fn terminates_only_shows() {
     let src = source("n: N", "P(n)", body).replace("decreases n", "decreases multiset(n) rank 1");
     let tokens: Value = serde_json::from_str(&tokens_json(&src)).unwrap();
     assert_eq!(tokens["resolved"], true);
+}
+
+#[test]
+fn terminates_counts_only_what_is_above() {
+    for (body, met) in [
+        ("terminates s(prev(n))\nassume n is S", false),
+        ("assume n is S\nterminates s(prev(n))", true),
+    ] {
+        let body = format!("decreases n\n{body}\nnot n = Z by n is S");
+        let doc = checks("n: N", "n is S implies not n = Z", &body);
+        assert_eq!(doc["scope"]["tree"]["terminates"][0]["met"], met, "{body}");
+    }
 }
 
 #[test]

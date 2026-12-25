@@ -9,13 +9,14 @@
 //! tests on the way are the reason. They alone make the last value smaller,
 //! so the answer is true wherever the reason is.
 use super::classes::Node;
-use super::letters::Lit;
-use super::state::{NEVER, State};
+use super::letters::{FALSE, Lit};
+use super::state::{NEVER, Slot, State, Why};
+use super::sweep::{Question, Trial};
 use super::{Core, Exhausted};
 use crate::forms::Forms;
 use crate::measure::Relation;
 use crate::syntax::{Atom, Formula, Term};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 pub(crate) struct Size<'a> {
@@ -29,6 +30,10 @@ pub(crate) struct Sizes<'q, 'a> {
     /// What was given: names of inputs.
     pub given: &'q [Term<'a>],
     pub kind: &'q dyn Fn(&Term<'a>) -> Option<&'a str>,
+    /// What a line says that uses this. As for the condition of any rule, it
+    /// is supposed to be false. That helps to find the reasons, and they
+    /// stay the condition of the use, so the judge still asks for them.
+    pub claim: Option<&'q Formula<'a>>,
 }
 
 // A value on the way down: where it comes from, and why.
@@ -87,10 +92,24 @@ impl<'a> Core<'a> {
     ) -> Result<Vec<Vec<Size<'a>>>, Exhausted> {
         let terms = ask.args.iter().chain(ask.given);
         let nodes: Vec<_> = terms.map(|term| self.db.equality.term(term)).collect();
+        let claim = ask.claim.map(|claim| self.db.formula(claim));
         self.match_new();
         self.charge(work)?;
-        let state = self.visit(place)?;
+        let mut state = self.visit(place)?;
         let (args, given) = nodes.split_at(ask.args.len());
+        if let Some(because) = self.impossible(&mut state, work)? {
+            let cell = || Size {
+                relation: Relation::Smaller,
+                because: because.clone(),
+            };
+            let row = || given.iter().map(|_| cell()).collect();
+            return Ok(args.iter().map(|_| row()).collect());
+        }
+        if let Some(claim) = claim {
+            let level = state.path.len() - 1;
+            state.put(!claim, level, Why::Denied, Slot::Given);
+            state.run(&mut self.db, None, work)?;
+        }
         let walk = Walk::new(self, &state, ask);
         super::state::spend(work, walk.terms.len())?;
         let ways: Vec<_> = given.iter().map(|&node| walk.down(node)).collect();
@@ -100,6 +119,49 @@ impl<'a> Core<'a> {
             cells.map(move |(&old, way)| walk.compare(arg, old, way))
         });
         Ok(rows.map(Iterator::collect).collect())
+    }
+}
+
+impl<'a> Core<'a> {
+    // Rows that cannot all be true, if there are such: by forcing alone they
+    // give `false`, as two forms of one value do, a value that is a part of
+    // itself, or one with no form left. Then nothing can happen here, and
+    // there is nothing to show. Local derivation: the rows are the reason, so
+    // a use rests on a condition that is never true, and says nothing false.
+    fn impossible(
+        &mut self,
+        state: &mut State,
+        work: &mut usize,
+    ) -> Result<Option<Vec<Formula<'a>>>, Exhausted> {
+        if state.clash.is_none() {
+            return Ok(None);
+        }
+        let ask = Question {
+            seeds: &[],
+            floor: 0,
+            mark_denial: false,
+            usable: &|_, _| true,
+        };
+        let proof = Trial::new(state, &ask, work).prove(&mut self.db, FALSE)?;
+        if proof.plain == NEVER {
+            return Ok(None);
+        }
+        let rows = proof.plain_evidence.rows;
+        let own = self.places.iter().flat_map(|place| &place.own);
+        let own = own.map(|&(part, row)| (part, row));
+        let said = self.posted.iter().filter(|posted| !posted.known.shown);
+        let said = said.map(|posted| (posted.part, posted.known.row));
+        let parts = own.chain(said).filter(|(_, row)| rows.contains(row));
+        let parts: BTreeSet<_> = parts.map(|part| part.0).collect();
+        let because = parts.into_iter().map(|lit| self.db.says(lit));
+        let Some(because) = because.collect::<Option<Vec<_>>>() else {
+            return Ok(None);
+        };
+        // Ask once more, from these alone.
+        let forms = Rc::clone(&self.db.forms);
+        let alone: Vec<_> = because.iter().collect();
+        let sure = Self::follows(&forms, &alone, &Formula::False, work)?;
+        Ok(sure.then_some(because))
     }
 }
 

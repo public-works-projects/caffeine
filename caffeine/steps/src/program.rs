@@ -1,11 +1,14 @@
+mod audit;
 mod blocks;
 mod data;
 mod definitions;
+mod links;
 pub(crate) mod patterns;
 use crate::measure::Measure;
 use crate::read::Reader;
 use crate::replay::{Book, Proof};
 use crate::{Result, Span, fail};
+pub(crate) use links::{Links, Uses};
 use std::collections::BTreeMap;
 
 #[derive(Default)]
@@ -15,16 +18,31 @@ pub(crate) struct Program<'a> {
     pub postulates: BTreeMap<&'a str, &'static str>,
     // Kind and name of each declaration, in the order of the source.
     pub declarations: Vec<(&'static str, &'a str)>,
+    /// Only in a file that is read twice.
+    links: Option<Links<'a>>,
+    // The work that the definitions leave to the proofs.
+    left: Option<usize>,
+    // A citation that was good until a proof further down.
+    later: Option<(Span, String)>,
 }
 
 impl<'a> Program<'a> {
     pub fn run(&mut self, source: &'a str) -> Result<()> {
+        let result = self.read(source);
+        self.audit()?;
+        result
+    }
+
+    fn read(&mut self, source: &'a str) -> Result<()> {
         let mut p = Reader::new(source)?;
-        let mut fuel = 65536;
-        if p.declares_data() {
-            for place in self.declarations(&mut p)? {
+        let (below, several) = p.cites_below();
+        self.book.twice = below || p.declares_data();
+        if self.book.twice || several {
+            let proofs = self.declarations(&mut p)?;
+            self.link(&mut p, &proofs)?;
+            for place in proofs {
                 let (end, start) = (p.place(), p.go(place));
-                self.proof(&mut p, start, &mut fuel)?;
+                self.proof(&mut p, start)?;
                 p.go(end);
             }
         }
@@ -33,7 +51,7 @@ impl<'a> Program<'a> {
             match p.current() {
                 "sort" | "predicate" | "function" => self.signature(&mut p, start)?,
                 "spec" | "postulate" => self.statement(&mut p, start)?,
-                "proof" => self.proof(&mut p, start, &mut fuel)?,
+                "proof" => self.proof(&mut p, start)?,
                 _ => {
                     return fail(
                         "unsupported",
@@ -42,6 +60,9 @@ impl<'a> Program<'a> {
                     );
                 }
             }
+        }
+        if let Some((span, message)) = self.later.take() {
+            return fail("invalid", span, message);
         }
         let pending = self
             .book
@@ -162,28 +183,41 @@ impl<'a> Program<'a> {
         Ok(())
     }
 
-    fn proof(&mut self, p: &mut Reader<'a>, start: usize, fuel: &mut usize) -> Result<()> {
+    fn proof(&mut self, p: &mut Reader<'a>, start: usize) -> Result<()> {
+        // Symbols copied into the rules that this proof names.
+        let mut fuel = 65536;
         p.expect("proof")?;
         let name = p.name()?;
         self.declared(name, &p.through(start), p)?;
         p.expect("{")?;
         let standing = self.book.standing.without(Some(name));
-        self.book.offered = standing.into_keys().collect();
+        self.book.offered = standing;
         let mut proof = Proof::new(
             name,
             start..p.proof_end(),
             &self.book.specs[name].statement,
             &self.book.signature.forms,
         );
-        if let Some(previous) = self.proofs.last() {
-            proof.work = previous.work;
-            proof.lifting = previous.lifting;
-            proof.core.allowance.0 = previous.core.allowance.0;
-        }
-        if self.book.defines() && p.decreases() {
-            let (params, forms) = (&self.book.specs[name].params, &self.book.signature.forms);
-            let measure = Measure::read(p, params, &|sort| forms.is_kind(sort))?;
-            proof.group.insert(name, measure);
+        let left = self.proofs.last().map(|previous| previous.work);
+        proof.work = left.or(self.left).unwrap_or(crate::core::FILE);
+        let cited = p.cited().into_iter();
+        let cited: Vec<_> = cited
+            .filter(|one| self.book.specs.contains_key(one.0))
+            .collect();
+        proof.named = cited.iter().map(|one| one.0).collect();
+        if self.links.is_some() {
+            let own = self.measure(p, name)?;
+            let mut uses = self.uses(p, name, proof.named.clone(), own.as_ref())?;
+            // Of two proofs that lean on each other the later one is to blame.
+            for (used, span) in cited {
+                if used != name
+                    && self.book.offered.contains(used)
+                    && let Some(message) = uses.cited.insert(used, None).flatten()
+                {
+                    self.later.get_or_insert((span, message));
+                }
+            }
+            proof.uses = Some(uses);
         }
         self.proofs.push(proof);
         let proof = self.proofs.last_mut().unwrap();
@@ -191,7 +225,7 @@ impl<'a> Program<'a> {
             if matches!(p.current(), "}" | "") {
                 return fail("open", p.here(), "Missing final `close`");
             }
-            blocks::statement(p, &self.book, proof, fuel, 0)?;
+            blocks::statement(p, &self.book, proof, &mut fuel, 0)?;
         }
         p.expect("}")?;
         // A later rule may use only a fully checked, closed statement.

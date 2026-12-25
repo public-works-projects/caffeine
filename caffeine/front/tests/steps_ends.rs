@@ -298,6 +298,17 @@ fn a_guess_at_what_cases_share_is_given_up_where_it_fails() {
 }
 
 #[test]
+fn a_file_that_cites_further_down_is_left_alone_and_told_so() {
+    let below = "predicate A spec a { A } spec b { A } postulate spec p { A }\n\
+        proof a { A by b\nclose }\nproof b {\nclose\n}\n";
+    let raw = suggest_steps_source(below, |_| panic!("asked Z3"));
+    let reply: Value = serde_json::from_str(&raw).unwrap();
+    assert!(reply["proposal"].is_null());
+    let told = reply["error"].as_str().unwrap();
+    assert!(told.contains("further down"), "{told}");
+}
+
+#[test]
 fn an_assume_can_go_before_the_first_block() {
     let rules = ["(A and B) implies C", "(not A and B) implies C"];
     let blocks = "    if A {\n    } else {\n    }\n";

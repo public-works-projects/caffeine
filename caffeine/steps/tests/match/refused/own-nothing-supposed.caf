@@ -1,0 +1,11 @@
+data N { Z, S(p: N) }
+predicate P(N)
+postulate spec z { P(Z) }
+postulate spec up(n: N) { P(p(S(n))) implies P(S(n)) }
+spec s(n: N) { P(n) }
+proof s {
+    decreases n
+    P(p(n)) by s(p(n))
+    match n { Z { P(n) by z } S(k) { P(n) by up(k) } }
+    close
+}

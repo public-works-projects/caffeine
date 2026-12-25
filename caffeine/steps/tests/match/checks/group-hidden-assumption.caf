@@ -1,0 +1,10 @@
+data N { Z, S(p: N) }
+postulate spec bad(n: N) { false }
+spec a(n: N) { false }
+spec b(n: N) { false }
+proof a { decreases n rank 1
+false by b(n)
+close }
+proof b { decreases n
+match n { S(k) { false by a(k) } Z { false by bad(n) } }
+close }

@@ -5,6 +5,7 @@
 use super::*;
 use crate::core::Shape;
 use crate::read::Pattern;
+use crate::replay::Book;
 use crate::syntax::{Atom, Formula, Parameter, Term};
 
 pub(crate) type Short<'a> = Vec<(&'a str, Term<'a>)>;

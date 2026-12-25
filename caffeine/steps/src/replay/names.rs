@@ -65,8 +65,7 @@ impl<'a> Proof<'a> {
                 _ => Formula::Or(has),
             };
             for &scope in &leaves {
-                // The note spends work of its own, never that of the lines.
-                let before = self.lifting.min(judge::LINE);
+                let before = self.work.min(judge::LINE);
                 let mut work = before;
                 let held = self.with_core(|proof, core| {
                     let line = Line {
@@ -77,7 +76,7 @@ impl<'a> Proof<'a> {
                     };
                     core.holds(scope, line, false, &mut work)
                 });
-                self.lifting -= before - work;
+                self.work = self.work.saturating_sub(before - work);
                 if matches!(held, Ok(None)) {
                     let (part, value) = (need.part, &need.value);
                     let message = format!(

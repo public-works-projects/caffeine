@@ -1,12 +1,19 @@
 //! What gets smaller. `decreases a, max(b, c), multiset(d, e) rank 1` lists
 //! levels that are compared in order. Every value of a data type is built in
 //! finitely many steps, so its size is a number, and a part has less of it.
-//! The comparisons and their order are those of `kernel/src/termination.rs`,
-//! which takes them from [KraussHeller2009]. Here each comparison also names
-//! the pairs that it rests on, since a proof must show why they hold.
+//! The comparisons and their order are those of `kernel/src/termination.rs`.
+//! [CodishEtAl2010] Def. 7: when a max, a min or a multiset gets smaller.
+//! Adapted: no tags and no dual multiset; only equal values are cancelled.
+//! Levels in order: compare [BulwahnKraussNipkow2007] §3.3. Here each
+//! comparison also names the pairs that it rests on, since a proof must show
+//! why they hold.
 use crate::read::Reader;
 use crate::syntax::Parameter;
 use crate::{Result, Span, fail};
+
+pub(crate) const HOW: &str = "Write `decreases a` with the input that gets smaller, or \
+    `decreases a, b` to compare b where a stays the same. `max(a, b)`, `min(a, b)` and \
+    `multiset(a, b)` compare inputs together, and `rank` with a number can stand last";
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Kind {
@@ -107,6 +114,10 @@ impl Measure {
             };
             rank = number;
         }
+        let more = params.iter().any(|param| param.name == p.current());
+        if !p.newline() && (more || matches!(p.current(), "(" | "and" | "or")) {
+            return fail("invalid", p.here(), HOW);
+        }
         Ok(Self { levels, rank })
     }
 
@@ -116,7 +127,9 @@ impl Measure {
         has_forms: &impl Fn(&str) -> bool,
     ) -> Result<usize> {
         let span = p.here();
-        let name = p.name()?;
+        let Ok(name) = p.name() else {
+            return fail("invalid", span, HOW);
+        };
         let Some(at) = params.iter().position(|param| param.name == name) else {
             let message = format!("`decreases` names `{name}`, which is not an input");
             return fail("invalid", span, message);

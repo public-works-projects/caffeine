@@ -121,6 +121,7 @@ impl World {
     fn holds(&self, formula: &Formula) -> bool {
         match formula {
             Formula::Atomic(Atom::Equal(a, b) | Atom::Is(a, b)) => self.term(a) == self.term(b),
+            Formula::False => false,
             Formula::Not(inner) => !self.holds(inner),
             Formula::And(parts) => parts.iter().all(|part| self.holds(part)),
             Formula::Or(parts) => parts.iter().any(|part| self.holds(part)),
@@ -151,14 +152,16 @@ fn smaller_is_smaller_for_every_value() {
     };
     let given = [name("x"), name("y")];
     let (mut said, mut met) = (0, 0);
-    for seed in 1..3000 {
-        let mut dice = Dice(seed * 0x9E37_79B9_7F4A_7C15);
+    for seed in 1..5000_u64 {
+        let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
         let rows: Vec<_> = (0..1 + dice.roll(4)).map(|_| dice.row(&forms, 1)).collect();
         let args: Vec<_> = (0..3).map(|_| dice.term(2)).collect();
+        let claim = (dice.roll(2) == 0).then(|| dice.row(&forms, 1));
         let ask = Sizes {
             args: &args,
             given: &given,
             kind: &|_| Some("T"),
+            claim: claim.as_ref(),
         };
         let known: Vec<_> = rows.iter().collect();
         let table = Core::sizes_under(&forms, &known, &ask, &mut 10_000_000);
@@ -174,7 +177,8 @@ fn smaller_is_smaller_for_every_value() {
                         names: [one(), one(), one()],
                         other: [one(), one(), one(), one()],
                     };
-                    let rows = rows.iter().all(|row| world.holds(row));
+                    let denied = claim.as_ref().is_none_or(|claim| !world.holds(claim));
+                    let rows = denied && rows.iter().all(|row| world.holds(row));
                     let because = cell.because.iter().all(|row| world.holds(row));
                     assert!(
                         because || !rows,

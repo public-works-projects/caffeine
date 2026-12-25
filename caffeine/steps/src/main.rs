@@ -89,6 +89,17 @@ fn display(path: &str, source: &str, reply: &Value) {
             "{path}:{line}:{col}: Steps {}: {message}",
             reply["status"].as_str().unwrap()
         );
+        for proof in reply["proofs"].as_array().unwrap() {
+            if let Some(waits) = proof["waits"].as_array() {
+                let waits: Vec<_> = waits.iter().filter_map(Value::as_str).collect();
+                let name = proof["spec"].as_str().unwrap();
+                let verb = if waits.len() == 1 { "is" } else { "are" };
+                eprintln!(
+                    "{name}: all lines hold; waits for {}, which {verb} not proved",
+                    waits.join(", ")
+                );
+            }
+        }
         return;
     }
     if let Some(names) = reply["definitions"].as_array() {

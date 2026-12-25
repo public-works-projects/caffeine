@@ -341,3 +341,23 @@ fn equivalence_and_input_require_independent_parent_evidence() {
     assert_eq!(line["scope"], 0);
     assert_eq!(line["support"], json!([]));
 }
+
+// An atom written twice in a row, once inside an iff, settles without a
+// choice of its value. What needs both values of D still has to be written.
+#[test]
+fn an_iff_reads_with_the_row_around_it() {
+    let checks = |first: &str, second: &str| {
+        let source = format!(
+            "predicate B predicate D predicate E\npostulate spec r {{ {first} }}\n\
+             postulate spec s {{ {second} }}\nspec t {{ B }}\nproof t {{\n\
+             {first} by r\n{second} by s\nB by {first}\nclose\n}}\n"
+        );
+        let reply: serde_json::Value =
+            serde_json::from_str(&caffeine_steps::check_source(&source, 0)).unwrap();
+        reply["checked"] == true
+    };
+    let known = "not D implies (not B iff D)";
+    assert!(checks(known, "D implies (D iff B)"));
+    assert!(checks("(B iff D) or D", "D implies (B iff D)") == checks("D or not B", "not D or B"));
+    assert!(!checks(known, "D implies (E iff B)"));
+}

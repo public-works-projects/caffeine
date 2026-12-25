@@ -22,12 +22,13 @@ use crate::check::{Signature, arity};
 use crate::core::Approval;
 use crate::forms::Forms;
 use crate::guard::{Guard, Need};
-use crate::measure::Measure;
+use crate::program::Uses;
 use crate::standing::Standing;
 use crate::syntax::{Atom, Formula, Line, Parameter, Spec, Term};
 use crate::{Result, Span, fail};
 pub(crate) use context::{Witness, ids};
 use context::{discharge_at, rows};
+use judge::TOO_MUCH;
 use select::Citation;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
@@ -40,6 +41,8 @@ pub(crate) struct Book<'a> {
     pub standing: Standing<'a>,
     // The specs that the present proof may cite.
     pub offered: BTreeSet<&'a str>,
+    /// Whether the file is read twice.
+    pub twice: bool,
 }
 
 /// A checked definition: what its lines say of the inputs, as one rule.
@@ -50,10 +53,19 @@ pub(crate) struct Definition<'a> {
 }
 
 impl Book<'_> {
-    /// Whether the file has data types or definitions. The words that come
-    /// with them mean nothing special in any other file.
+    /// Whether the file has data types or definitions, or a proof that cites
+    /// something further down. The words that come with them mean nothing
+    /// special in any other file.
     pub fn defines(&self) -> bool {
-        !(self.signature.forms.is_empty() && self.definitions.is_empty())
+        self.twice
+    }
+
+    /// Why the finder and the record leave such a file alone.
+    pub fn beyond(&self) -> &'static str {
+        match self.signature.forms.is_empty() && self.definitions.is_empty() {
+            false => "has data types or definitions",
+            true => "has a proof that cites a statement further down, or one without a proof",
+        }
     }
 
     /// Where the rule or definition of this name is written.
@@ -206,10 +218,13 @@ pub(crate) struct Proof<'a> {
     // Closed, with nothing wrong up to its last brace.
     pub checked: bool,
     // The specs cited as rules.
+    /// The other statements that its lines use. Only `instance` writes it.
     pub dependencies: BTreeSet<&'a str>,
-    /// The statements proved together with this one, itself included, and
-    /// what gets smaller in each. Empty if this proof has no `decreases`.
-    pub group: BTreeMap<&'a str, Measure>,
+    /// Those named in its text, found without judging a line.
+    pub named: BTreeSet<&'a str>,
+    /// What it may cite, and the statements proved together with it. Only in
+    /// a file that is read twice.
+    pub uses: Option<Uses<'a>>,
     pub awaited: Vec<Awaited<'a>>,
     pub scopes: Vec<Scope>,
     pub blocks: Vec<Block<'a>>,
@@ -219,11 +234,10 @@ pub(crate) struct Proof<'a> {
     active: usize,
     has_blocks: bool,
     pub goals: Vec<Goal<'a>>,
+    // What is left for the whole file.
     pub(super) work: usize,
-    pub(super) lifting: usize,
     pub(super) core: crate::core::Core<'a>,
     judged: usize,
-    statement_bytes: usize,
 }
 
 impl<'a> Proof<'a> {
@@ -247,7 +261,8 @@ impl<'a> Proof<'a> {
             close: None,
             checked: false,
             dependencies: BTreeSet::new(),
-            group: BTreeMap::new(),
+            named: BTreeSet::new(),
+            uses: None,
             awaited: vec![],
             active: 0,
             has_blocks: false,
@@ -264,11 +279,9 @@ impl<'a> Proof<'a> {
                 span: span.start..span.start,
             }],
             goals: vec![],
-            work: 1_048_576,
-            lifting: 1_048_576,
+            work: crate::core::FILE,
             core: crate::core::Core::new(forms),
             judged: 0,
-            statement_bytes: statement.to_string().len(),
         };
         proof.add_goals(0, statement);
         proof
@@ -276,11 +289,7 @@ impl<'a> Proof<'a> {
 
     fn charge(&mut self, units: usize, span: &Span) -> Result<()> {
         if units > self.work {
-            return fail(
-                "unsupported",
-                span.clone(),
-                "Steps proof tree work limit exceeded",
-            );
+            return fail("unsupported", span.clone(), TOO_MUCH);
         }
         self.work -= units;
         Ok(())
@@ -313,18 +322,9 @@ impl<'a> Proof<'a> {
             .and_then(|_| self.expand(before, scopes, span))
             .and_then(|_| self.publish_conditionals(before, span))
             .and_then(|_| {
-                // Bound every possible cursor projection, including open proofs.
-                let cost = self
-                    .statement_bytes
-                    .saturating_mul(self.facts.len() - self.private_count);
-                if cost > 1_048_576
-                    || self.facts.len() + self.goals.len() + self.scopes.len() > 65_536
-                {
-                    return fail(
-                        "unsupported",
-                        span.clone(),
-                        "Steps proof tree display limit exceeded",
-                    );
+                // The rows of one proof are kept in memory.
+                if self.facts.len() + self.goals.len() + self.scopes.len() > 65_536 {
+                    return fail("unsupported", span.clone(), TOO_MUCH);
                 }
                 Ok(())
             });
@@ -388,10 +388,7 @@ impl<'a> Proof<'a> {
                     error
                 })
             }
-            Line::Close => {
-                self.settle_uses(book);
-                self.finish(&spec.statement, span)
-            }
+            Line::Close => self.finish(&spec.statement, span),
         }
     }
 
@@ -425,10 +422,12 @@ impl<'a> Proof<'a> {
                 self.record(self.active, formula, Origin::Refl(approval), span)
             }
             Formula::Atomic(Atom::Predicate(rule))
-                if self.group.contains_key(rule.name)
-                    || rule.name == self.name && book.defines() =>
+                if book.defines()
+                    && self.uses.as_ref().is_some_and(|uses| {
+                        rule.name == self.name || uses.ways.contains_key(rule.name)
+                    }) =>
             {
-                let (says, instance) = self.itself(book, &rule, span, fuel)?;
+                let (says, instance) = self.itself(book, (&rule, &formula), span, fuel)?;
                 self.select(formula, instance, None, Citation::Own(rule, says), span)
             }
             Formula::Atomic(Atom::Predicate(rule))
@@ -504,6 +503,19 @@ impl<'a> Proof<'a> {
         span: &Span,
         fuel: &mut usize,
     ) -> Result<Formula<'a>> {
+        if let Some(uses) = &self.uses
+            && book.specs.contains_key(reason.name)
+        {
+            // A name that the first reading did not see is never used.
+            let refusal = match uses.cited.get(reason.name) {
+                Some(refusal) => refusal.clone(),
+                None => Some(format!("Write `{}` directly after `by`", reason.name)),
+            };
+            if let Some(message) = refusal {
+                return fail("invalid", span.clone(), message);
+            }
+            return self.instance(book, reason, span, fuel);
+        }
         let known = book.standing.postulated(reason.name) || book.standing.proved(reason.name);
         if known && !book.offered.contains(reason.name) {
             let (own, name) = (self.name, reason.name);
@@ -523,14 +535,13 @@ impl<'a> Proof<'a> {
                 ),
             );
         }
-        let instance = self.instance(book, reason, span, fuel)?;
-        self.dependencies.insert(book.specs[reason.name].name);
-        Ok(instance)
+        self.instance(book, reason, span, fuel)
     }
 
-    // What a statement says at the values given to it.
+    // What a statement says at the values given to it. No line can use a
+    // statement without this, so here it is recorded.
     fn instance(
-        &self,
+        &mut self,
         book: &Book<'a>,
         reason: &Term<'a>,
         span: &Span,
@@ -538,6 +549,9 @@ impl<'a> Proof<'a> {
     ) -> Result<Formula<'a>> {
         let locals = &book.specs[self.name].params;
         let rule = &book.specs[reason.name];
+        if rule.name != self.name {
+            self.dependencies.insert(rule.name);
+        }
         let Some(args) = &reason.args else {
             return fail(
                 "invalid",

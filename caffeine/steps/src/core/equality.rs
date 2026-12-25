@@ -454,12 +454,30 @@ impl<'e, 'a> Closure<'e, 'a> {
 // What forms say of equations. Every conclusion is again a clause that is
 // true by form, with the equations that led to it.
 impl Closure<'_, '_> {
+    // One contradiction says as much as many, so only the outermost is
+    // explained, and only if none is known that far out.
+    fn improves(&self, level: Level) -> bool {
+        self.state.clash.is_none_or(|clash| level < clash.level)
+    }
+
+    // These pairs cannot all be equal.
+    fn refuse(&mut self, pairs: &[(Node, Node)]) {
+        let mut premises = BTreeSet::new();
+        for &(a, b) in pairs {
+            self.classes.explain(a, b, &mut premises);
+        }
+        self.found.push(premises.into_iter().map(|l| !l).collect());
+    }
+
     // Equal values of two forms.
     fn clash(&mut self, marks: bool) {
-        for (one, other) in self.classes.clashes.clone() {
-            let mut premises = BTreeSet::new();
-            self.classes.explain(one, other, &mut premises);
-            self.found.push(premises.into_iter().map(|l| !l).collect());
+        let level = |pair: &(Node, Node)| self.classes.joined(pair.0, pair.1);
+        let first = self.classes.clashes.iter().min_by_key(|pair| level(pair));
+        let first = first.copied();
+        let first = first.filter(|pair| self.improves(level(pair)));
+        self.classes.work += self.classes.clashes.len();
+        if let Some(pair) = first {
+            self.refuse(&[pair]);
         }
         // A citation can join two other terms of the same two forms.
         let pairs = if marks {
@@ -477,14 +495,29 @@ impl Closure<'_, '_> {
 
     // A value that would be a part of itself.
     fn circle(&mut self, marks: bool) {
+        let level = |circle: &Vec<(Node, Node)>| {
+            let steps = circle.iter().map(|&(a, b)| self.classes.joined(a, b));
+            steps.max().unwrap_or(0)
+        };
+        let first = self
+            .classes
+            .circles
+            .iter()
+            .min_by_key(|circle| level(circle));
+        let first = first.filter(|circle| self.improves(level(circle)));
+        let first = first.cloned();
+        self.classes.work += self.classes.circles.iter().map(Vec::len).sum::<usize>();
+        if let Some(circle) = first {
+            self.refuse(&circle);
+        }
         let mut open = marks;
-        for circle in self.classes.circles.clone() {
-            let mut premises = BTreeSet::new();
-            for &(a, b) in &circle {
-                self.classes.explain(a, b, &mut premises);
-            }
-            self.found.push(premises.into_iter().map(|l| !l).collect());
-            for at in 0..if marks { circle.len() } else { 0 } {
+        let circles = if marks {
+            self.classes.circles.clone()
+        } else {
+            BTreeSet::new()
+        };
+        for circle in circles {
+            for at in 0..circle.len() {
                 let mut premises = BTreeSet::new();
                 let (a, b) = circle[at];
                 if !self.classes.explain_marked(a, b, &mut premises) {

@@ -179,7 +179,7 @@ proof goal {
     let reply: Value = serde_json::from_str(&raw).unwrap();
     assert!(reply["proposal"].is_null());
     let told = reply["error"].as_str().unwrap_or_else(|| panic!("{reply}"));
-    assert!(told.starts_with("The finder does not know `def`"), "{told}");
+    assert!(told.starts_with("This file has definitions."), "{told}");
 }
 
 #[test]
@@ -304,4 +304,24 @@ proof goal {
 ";
     let found = proof(source, &[]);
     assert!(found.starts_with("cases { A { } } "), "{found}");
+}
+
+#[test]
+fn a_proof_that_uses_its_own_statement_is_left_alone_and_told_so() {
+    let source = "data List { Empty, More(rest: List) }
+predicate Fine(List)
+postulate spec more(p: List) { Fine(p) implies Fine(More(p)) }
+postulate spec none { Fine(Empty) }
+spec goal(p: List) { Fine(p) }
+proof goal {
+    decreases p
+    allow more, none
+    close
+}
+";
+    let raw = suggest_steps_source(source, |_| panic!("asked Z3"));
+    let reply: Value = serde_json::from_str(&raw).unwrap();
+    assert!(reply["proposal"].is_null());
+    let told = reply["error"].as_str().unwrap_or_else(|| panic!("{reply}"));
+    assert!(told.contains("uses its own statement"), "{told}");
 }
