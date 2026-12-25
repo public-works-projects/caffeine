@@ -31,7 +31,7 @@ impl Writer<'_, '_, '_> {
     pub fn split(&mut self, state: &State, arms: &[Plan], split: &Split, goal: F, page: &mut Page) {
         self.facts(state, &split.known, page);
         for arm in arms {
-            self.outer_of(state, arm, page);
+            self.outer_of(state, arm, arm.state.level, page);
         }
         let pages = self.arms(state, arms.len(), page, |writer, i, page| {
             writer.plan(&arms[i], page, false);
@@ -57,7 +57,7 @@ impl Writer<'_, '_, '_> {
         };
         let needs: Vec<_> = join.arms.iter().map(needs).collect();
         for (arm, keys) in join.arms.iter().zip(&needs) {
-            self.outer(state, arm, keys, page);
+            self.outer(state, arm, arm.level, keys, page);
         }
         let pages = self.arms(state, join.arms.len(), page, |writer, i, page| {
             let arm = &join.arms[i];
@@ -78,7 +78,7 @@ impl Writer<'_, '_, '_> {
 
     /// `if S { .. false by lnc(X) }`
     pub fn impossible(&mut self, state: &State, inside: &Rc<State>, page: &mut Page) {
-        self.outer(state, inside, &inside.clashing(), page);
+        self.outer(state, inside, inside.level, &inside.clashing(), page);
         let mut pages = self.arms(state, 1, page, |writer, _, page| {
             writer.contradiction(inside, page);
         });
@@ -90,21 +90,24 @@ impl Writer<'_, '_, '_> {
         page.rows.push(block(Shape::If, vec![dead.case()], None));
     }
 
-    fn outer_of(&mut self, state: &State, plan: &Plan, page: &mut Page) {
+    fn outer_of(&mut self, state: &State, plan: &Plan, level: usize, page: &mut Page) {
+        let arm = &plan.state;
         match &plan.end {
-            End::Known(keys) => self.outer(state, &plan.state, keys, page),
-            End::Clash => self.outer(state, &plan.state, &plan.state.clashing(), page),
+            End::Known(keys) => self.outer(state, arm, level, keys, page),
+            End::Clash => self.outer(state, arm, level, &arm.clashing(), page),
             End::Split(arms, split) => {
-                self.outer(state, &plan.state, &split.known, page);
+                self.outer(state, arm, level, &split.known, page);
                 for arm in arms {
-                    self.outer_of(state, arm, page);
+                    self.outer_of(state, arm, level, page);
                 }
             }
         }
     }
 
     /// Derived facts that do not depend on the case go before the block.
-    fn outer(&mut self, state: &State, arm: &State, keys: &[Key], page: &mut Page) {
+    /// What the case supposes has this level. The place of the block may be
+    /// deeper than the place where the arm was looked at.
+    fn outer(&mut self, state: &State, arm: &State, level: usize, keys: &[Key], page: &mut Page) {
         let mut open = keys.to_vec();
         let mut seen = BTreeSet::new();
         let plain =
@@ -117,7 +120,7 @@ impl Writer<'_, '_, '_> {
                 (How::Part, Some(whole)) => &arm.facts[whole],
                 _ => fact,
             };
-            if fact.level <= state.level && !plain(whole) {
+            if fact.level < level && !plain(whole) {
                 self.fact(state, key, page);
                 continue;
             }

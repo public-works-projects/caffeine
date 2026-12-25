@@ -124,7 +124,7 @@ fn judge(asker: &Asker, mut gaps: Vec<Gap>, style: Style) -> Result<Found, Halt>
         let judged = caffeine_steps::check_source(&proposal, edit.start);
         let judged: Value =
             serde_json::from_str(&judged).map_err(|error| Halt::Open(error.to_string()))?;
-        if judged["checked"] == true {
+        if finished(&judged, edit.start) {
             step.finish("checked", json!({"spec":asker.scope.target.name}));
             return Ok(accepted(asker, &gaps, edit, proposal, replay, style));
         }
@@ -134,6 +134,18 @@ fn judge(asker: &Asker, mut gaps: Vec<Gap>, style: Style) -> Result<Found, Halt>
         }
     }
     Err(Halt::Open(REFUSED.into()))
+}
+
+/// Whether the proof around the edit is closed and checked. What the author
+/// has yet to write below it is no fault of these lines.
+fn finished(judged: &Value, edit: usize) -> bool {
+    let starts = |proof: &&Value| {
+        let start = proof["span"]["start"].as_u64();
+        start.is_some_and(|start| start as usize <= edit)
+    };
+    let proofs = judged["proofs"].as_array();
+    let here = proofs.and_then(|proofs| proofs.iter().rfind(starts));
+    here.is_some_and(|proof| proof["checked"] == true)
 }
 
 /// Change the refused line. False when it has no other form.

@@ -10,9 +10,9 @@ use std::rc::Rc;
 
 /// What a hypothetical place rests on outside itself.
 #[derive(Default)]
-struct Needs {
-    rules: Vec<Key>,
-    facts: Vec<Key>,
+pub(super) struct Needs {
+    pub rules: Vec<Key>,
+    pub facts: Vec<Key>,
     /// Some step inside reads a rule against its direction.
     indirect: bool,
 }
@@ -55,7 +55,7 @@ impl Search<'_, '_> {
         found
     }
 
-    fn needs(&self, state: &State, keys: &[Key], level: usize, needs: &mut Needs) {
+    pub fn needs(&self, state: &State, keys: &[Key], level: usize, needs: &mut Needs) {
         let mut open: VecDeque<_> = keys.iter().copied().collect();
         let mut seen = std::collections::BTreeSet::new();
         while let Some(key) = open.pop_front() {

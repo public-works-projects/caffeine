@@ -106,7 +106,7 @@ impl<'w, 's, 'a> Writer<'w, 's, 'a> {
                 self.done.insert(key);
                 return;
             }
-            How::Joined(join) => return self.join(state, join, page),
+            How::Joined { join, .. } => return self.join(state, join, page),
             How::Forwards if self.is_row(state, &fact) => {
                 self.rule_for(state, &fact, page);
                 self.done.insert(key);

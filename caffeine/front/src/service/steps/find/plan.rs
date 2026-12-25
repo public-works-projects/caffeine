@@ -1,5 +1,6 @@
 //! Close a goal from what is known, or split into cases. Among splits
 //! that work, the one that reads best is kept.
+use super::cases::Needs;
 use super::form::{F, Node};
 use super::key::Key;
 use super::state::{Fact, How, Join, State};
@@ -159,7 +160,17 @@ impl Search<'_, '_> {
             if f == goal && i == 0 {
                 return Ok(None);
             }
-            let how = How::Joined(join.clone());
+            let mut needs = Needs::default();
+            for arm in &join.arms {
+                let keys = match arm.clash {
+                    Some(_) => arm.clashing(),
+                    None => self.truth(arm, f).1,
+                };
+                self.needs(arm, &keys, state.level, &mut needs);
+            }
+            let needs = [join.split.known.clone(), needs.rules, needs.facts].concat();
+            let join = join.clone();
+            let how = How::Joined { join, needs };
             self.add(&mut after, Fact::new(f, how, None, vec![], 4.0));
             self.saturate(&mut after)?;
         }

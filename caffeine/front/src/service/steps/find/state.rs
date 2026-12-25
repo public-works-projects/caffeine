@@ -39,8 +39,12 @@ pub(super) enum How {
     Equal {
         by: Vec<Key>,
     },
-    /// The arms of one block share it.
-    Joined(Rc<Join>),
+    /// The arms of one block share it. `needs` is what they take from
+    /// outside for it.
+    Joined {
+        join: Rc<Join>,
+        needs: Vec<Key>,
+    },
 }
 
 pub(super) struct Join {
@@ -61,6 +65,7 @@ impl Fact {
     fn inner(&self) -> &[Key] {
         match &self.how {
             How::Cover { rules, .. } | How::Refuted { rules, .. } => rules,
+            How::Joined { needs, .. } => needs,
             _ => &[],
         }
     }
@@ -176,7 +181,7 @@ impl Search<'_, '_> {
         fact.level = state.level;
         let (key, form, cost) = (self.forms.key(fact.form), fact.form, fact.cost);
         if key.abs() == 1 {
-            if key == -1 && state.clash.is_none() {
+            if key == -1 && state.clash.is_none() && !state.facts.has(key) {
                 state.clash = Some(key);
                 state.facts.put(key, fact);
             }

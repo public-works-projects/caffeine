@@ -61,7 +61,7 @@ impl Used {
             open.extend(fact.inputs());
             match &fact.how {
                 How::Refuted { inside, .. } => self.trail(search, inside, inside.clashing()),
-                How::Joined(join) => {
+                How::Joined { join, .. } => {
                     let keys = self.joined.entry(Rc::as_ptr(join)).or_default();
                     if !keys.contains(&key) {
                         keys.push(key);

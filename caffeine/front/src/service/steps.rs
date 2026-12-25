@@ -30,7 +30,8 @@ struct Known<'a> {
 }
 
 /// As with suggest_source, checked and diagnostic refer to the submission.
-/// A non-null proposal is a complete document checked in a fresh replay.
+/// A non-null proposal is the complete document with the first open proof
+/// finished. A fresh replay has checked that proof and all above it.
 pub fn suggest_steps_source(
     source: &str,
     mut solve: impl FnMut(String) -> Result<Observation, String>,
