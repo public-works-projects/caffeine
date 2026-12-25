@@ -24,6 +24,9 @@ pub struct Reply {
     /// What is wrong with an `allow` where lines could otherwise be
     /// looked for: nothing is looked for while it stands.
     pub offer_error: Option<Diagnostic>,
+    /// The names of the definitions the checker accepted.
+    #[serde(default)]
+    pub definitions: Vec<String>,
     /// The postulates admitted in the part of the text that was read.
     #[serde(default)]
     pub postulates: Vec<String>,

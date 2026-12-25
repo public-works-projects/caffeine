@@ -179,6 +179,14 @@ impl AnswerEditor {
             .enumerate()
             .map(|(at, (form, line))| rest(("total", at), Kind::Postulate, Some(form)).child(line));
         let totals: Vec<_> = totals.collect();
+        let defined = reply.filter(|reply| !reply.definitions.is_empty());
+        let defined = defined.map(|reply| {
+            let names = reply.definitions.join(", ");
+            div()
+                .min_w_0()
+                .max_w_full()
+                .child(format!("Definitions checked: {names}"))
+        });
         // A finished text that assumes nothing says so.
         let free = reply.filter(|reply| {
             reply.status() == Status::Checked
@@ -210,6 +218,7 @@ impl AnswerEditor {
                     .flex_col()
                     .px_2()
                     .py_1()
+                    .children(defined)
                     .children(totals)
                     .children(free),
             )
