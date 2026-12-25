@@ -120,6 +120,25 @@ pub struct Tree {
     facts: Vec<Placed>,
     #[serde(default)]
     goals: Vec<Sought>,
+    /// Every block begun before the cursor.
+    #[serde(default)]
+    blocks: Vec<Block>,
+}
+
+/// A block of arms, finished or not.
+#[derive(Clone, Debug, Deserialize)]
+struct Block {
+    /// What the block is to show, when it is the reason of a line; none
+    /// for a plain `cases` or `if`.
+    claim: Option<String>,
+    #[serde(default)]
+    arms: Vec<Arm>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct Arm {
+    /// The supposition that the arm is.
+    scope: usize,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -267,6 +286,9 @@ struct Sought {
     /// The facts that meet it, by id.
     #[serde(default)]
     witnesses: Vec<usize>,
+    /// It is what the case at the cursor must show, not a goal of the spec.
+    #[serde(default)]
+    case: bool,
     /// The blocks and hypotheses that meet it as implications.
     #[serde(default)]
     conditional_inputs: Vec<Conditional>,
@@ -574,8 +596,14 @@ impl Tree {
                     let used = used.filter_map(|id| self.fact(*id));
                     let used = used.map(|fact| fact.fact.formula.clone());
                     let by: Vec<String> = used.chain(shown).collect();
-                    let met = (goal.met && !by.is_empty()).then(|| Detail {
-                        how: format!("follows from {}", by.join(", ")),
+                    // The claim of a line by cases, wanted in the case
+                    // the cursor is in, says that it is that.
+                    let follows = (goal.met && !by.is_empty())
+                        .then(|| format!("follows from {}", by.join(", ")));
+                    let of_case = goal.case.then(|| "what this case must show".to_owned());
+                    let how: Vec<String> = of_case.into_iter().chain(follows).collect();
+                    let met = (!how.is_empty()).then(|| Detail {
+                        how: how.join(" · "),
                         from: (goal.witnesses.iter())
                             .filter_map(|id| self.fact(*id))
                             .map(|fact| fact.fact.span)
@@ -585,12 +613,16 @@ impl Tree {
                     rows.push((Row::Goal(depth, &goal.formula, goal.met, goal.span), met));
                 }
                 Child::Supposition(inner) => {
-                    // A case under its line is drawn by its heading, and
-                    // says all that it supposes when that is more.
+                    // A case of a line, finished or not, is drawn by its
+                    // heading, and says all that it supposes when that is
+                    // more. Under its line once the line is there.
                     let branch = branch(inner);
                     let depth = depth + branch as usize;
                     let supposed = self.supposed(inner);
-                    let heading = inner.heading.as_deref().filter(|_| branch);
+                    let claimed = self.blocks.iter().any(|block| {
+                        block.claim.is_some() && block.arms.iter().any(|arm| arm.scope == inner.id)
+                    });
+                    let heading = inner.heading.as_deref().filter(|_| branch || claimed);
                     let formula = heading.unwrap_or(supposed);
                     let how = match heading {
                         Some(heading) if heading != supposed => {

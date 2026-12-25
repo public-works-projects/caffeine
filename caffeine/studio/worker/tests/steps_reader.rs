@@ -1043,3 +1043,24 @@ fn the_cases_of_a_line_are_its_branches() {
         case.collect::<Vec<_>>()
     );
 }
+
+/// With the cursor in a case of an unfinished line, the cases are drawn
+/// by their headings and the claim is the goal of the case at the cursor.
+#[test]
+fn the_claim_is_the_goal_of_the_case_at_the_cursor() {
+    let source = "predicate A\npredicate B\npredicate F\npostulate spec ab { A or B }\n\
+                  postulate spec af { A implies F }\npostulate spec bf { B implies F }\n\
+                  spec t { F }\nproof t {\n    F by cases {\n        \
+                  A { F by af }\n        else B {  }\n    }\n    close\n}\n";
+    let drawn = tree(source, source.find("B {  }").unwrap() + 4);
+    assert_eq!(
+        drawn,
+        [
+            "0 goal F met false",
+            "0 suppose A",
+            "1 fact F",
+            "0 suppose else B",
+            "1 goal F met false",
+        ]
+    );
+}
