@@ -23,6 +23,10 @@ impl<'a> Reader<'a> {
         })
     }
 
+    pub fn seek(&mut self, start: usize) {
+        self.index = self.tokens.partition_point(|span| span.start < start);
+    }
+
     pub fn current(&self) -> &'a str {
         &self.source[self.tokens[self.index].clone()]
     }

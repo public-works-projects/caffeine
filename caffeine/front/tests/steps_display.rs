@@ -8,10 +8,25 @@ use serde_json::{Value, json};
 const OPEN: &str = include_str!("../../examples/steps/twice.open.caf");
 const CLOSED: &str = include_str!("../../examples/steps/twice.caf");
 
+// The finder states the rules it uses, then argues from them. The example
+// file cites the rule at each step.
+fn twice() -> String {
+    let (before, _) = OPEN.split_once("    close").unwrap();
+    format!(
+        "{before}    P(a) implies P(f(a)) by step(a)
+    P(f(a)) implies P(f(f(a))) by step(f(a))
+
+    P(f(f(a))) by P(f(a))
+    close
+}}
+"
+    )
+}
+
 fn suggest(source: &str, events: &[&str]) -> Value {
     let mut sent = None;
     let raw = suggest_steps_source(source, |script| {
-        sent = Some(script);
+        sent.get_or_insert(script);
         Ok(Observation {
             output: "unsat".into(),
             events: events.iter().map(|e| e.to_string()).collect(),
@@ -79,7 +94,7 @@ fn eligibility_predicts_dispatch_independently_of_cursor_or_success() {
 #[test]
 fn displays_the_obligation_and_reasons_before_any_proposal_is_applied() {
     let reply = suggest(OPEN, &["requested (r0 v0)", "requested (r0 (s1 v0))"]);
-    assert_eq!(reply["proposal"], CLOSED);
+    assert_eq!(reply["proposal"], twice());
     let page = &reply["cases"][0];
     assert_eq!(
         slices(OPEN, page),
@@ -170,7 +185,8 @@ proof trial {
         assert!(!page["query"].as_str().unwrap().contains("()"));
         let written_fact = source.lines().find(|s| s.starts_with("  Ready")).unwrap();
         assert!(slices(source, page).contains(&written_fact.trim_start()));
-        assert_eq!(reply["lines"][0]["text"], "P(home) by finish");
+        assert_eq!(reply["lines"][0]["text"], "Ready implies P(home) by finish");
+        assert_eq!(reply["lines"][1]["text"], "P(home) by Ready");
         let proposal = reply["proposal"].as_str().expect("checked proposal");
         let edit = &reply["edit"];
         let mut applied = source.to_owned();
@@ -204,9 +220,9 @@ fn reason_is_independent_of_observation_and_absent_on_framing() {
         postulate spec rule(x:T) { P(x) implies Q(x) }
         spec trial(x:T) { P(x) implies Q(x) } proof trial { allow rule\n}";
     let reply = suggest(source, &["requested (r0 v0)"]);
-    assert_eq!(reply["lines"][0]["reason"], Value::Null);
-    assert_eq!(reply["lines"][1]["reason"], "by rule(x)");
-    assert_eq!(reply["lines"][2]["reason"], Value::Null);
+    assert_eq!(reply["lines"][0]["reason"], "by rule(x)");
+    assert_eq!(reply["lines"][1]["text"], "close");
+    assert_eq!(reply["lines"][1]["reason"], Value::Null);
     let local = source.replace(
         "trial { allow rule\n}",
         "trial { assume P(x)\nP(x) implies Q(x) by rule(x)\nclose }",

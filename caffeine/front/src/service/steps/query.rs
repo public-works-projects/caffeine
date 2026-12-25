@@ -1,6 +1,6 @@
 //! The wire alphabet is generated, including for names like Bool and λ.
 //! Only exact aliases can return as source terms. No worker text is pasted.
-use super::Task;
+use super::{Known, Task};
 use caffeine_discovery::SExpr;
 use caffeine_steps::inspection::{Atom, Formula, Parameter, Prefix, Spec, Term, bare_calls};
 use serde_json::{Value, json};
@@ -52,6 +52,9 @@ fn declaration_head(name: &str, params: &str) -> String {
         format!("{name}({params})")
     }
 }
+
+/// The name given to a constant that Z3 made up. No source term has it.
+pub(super) const INVENTED: &str = "";
 
 pub(super) struct Names<'a> {
     symbols: BTreeMap<&'a str, String>,
@@ -214,19 +217,26 @@ impl<'a> Names<'a> {
                 &target.head_span,
             );
         }
-        for (i, fact) in task.facts.iter().enumerate() {
-            let origin = &prefix.fact_origins[i];
-            let span = &origin.span;
-            let kind = if origin.assumption {
-                "Assumption"
-            } else {
-                "Checked fact"
-            };
-            if i == 0 || prefix.fact_origins[i - 1].span != *span {
+        let mut shown: Option<&Range<usize>> = None;
+        for Known {
+            formula,
+            span,
+            origin,
+            written,
+        } in task.facts
+        {
+            if !written {
+                q.display += &format!("    // {origin}: {formula}\n");
+            } else if shown != Some(span) {
                 let line = bare_calls(&task.source[span.clone()]);
                 q.display += &format!("    {line}\n");
+                shown = Some(span);
             }
-            q.assert(self.formula(fact, &vars), format!("{kind} · {fact}"), span);
+            q.assert(
+                self.formula(formula, &vars),
+                format!("{origin} · {formula}"),
+                span,
+            );
         }
         q.display += &format!(
             "    // Z3 tests the denial of {}\n    close\n}}\n",
@@ -235,7 +245,7 @@ impl<'a> Names<'a> {
         q.assert(
             format!("(not {})", self.formula(task.goal, &vars)),
             format!("Denied goal of {} · {}", target.name, task.goal),
-            &target.conclusion_span,
+            &task.goal_span,
         );
         q.finish(page)
     }
@@ -262,25 +272,45 @@ impl<'a> Names<'a> {
                 (head.atom()?, args)
             }
         };
-        Some(Term {
-            name: self.reverse.get(id)?,
-            args: Some(args),
-        })
+        match self.reverse.get(id) {
+            Some(name) => Some(Term {
+                name,
+                args: Some(args),
+            }),
+            None => id.contains('!').then_some(Term {
+                name: INVENTED,
+                args: None,
+            }),
+        }
     }
 
-    pub fn binding(&self, prefix: &Prefix<'a>, event: &str) -> Option<(usize, Vec<Term<'a>>)> {
+    /// The rule and the arguments of an event, as Z3 has them. It may have
+    /// fewer arguments than the rule, and constants of its own.
+    pub fn request(&self, prefix: &Prefix<'a>, event: &str) -> Option<(usize, Vec<Term<'a>>)> {
         let expr = SExpr::parse(event.split_once(' ')?.1).ok()?;
-        let (id, args) = expr.list()?.split_first()?;
-        let rule = index(id.atom()?, 'r')?;
-        if args.is_empty() || prefix.rules.get(rule)?.params.len() != args.len() {
+        let (id, args) = match &expr {
+            SExpr::Atom(id) => (*id, &[][..]),
+            SExpr::List(list) => {
+                let (id, args) = list.split_first()?;
+                (id.atom()?, args)
+            }
+        };
+        let rule = index(id, 'r')?;
+        if prefix.rules.get(rule)?.params.is_empty() {
             return None;
         }
-        Some((
-            rule,
-            args.iter()
-                .map(|e| self.decode(prefix, e, 0))
-                .collect::<Option<_>>()?,
-        ))
+        let args = args.iter().map(|e| self.decode(prefix, e, 0));
+        Some((rule, args.collect::<Option<_>>()?))
+    }
+
+    /// The same for display: only what is an instance as it stands.
+    pub fn binding(&self, prefix: &Prefix<'a>, event: &str) -> Option<(usize, Vec<Term<'a>>)> {
+        fn invented(t: &Term) -> bool {
+            t.name == INVENTED || t.args.iter().flatten().any(invented)
+        }
+        let (rule, args) = self.request(prefix, event)?;
+        let whole = args.len() == prefix.rules[rule].params.len();
+        (whole && !args.iter().any(invented)).then_some((rule, args))
     }
 }
 

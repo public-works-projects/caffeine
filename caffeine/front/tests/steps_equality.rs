@@ -43,12 +43,12 @@ fn only_the_two_undo_applications_are_observed() {
     for events in [&[A, B][..], &[B, A, B]] {
         let reply = run(UNDO, events);
         let lines = reply["lines"].as_array().unwrap();
-        assert_eq!(lines.len(), 6, "{reply}");
+        assert_eq!(lines.len(), 3, "{reply}");
         assert_eq!(lines.iter().filter(|l| !l["observed"].is_null()).count(), 2);
         assert_eq!(lines.last().unwrap()["constructed"]["formula"], "a = b");
         for l in lines {
             if l["constructed"]["kind"] == "substitution" {
-                assert_eq!(l["constructed"]["premises"].as_array().unwrap().len(), 2);
+                assert_eq!(l["constructed"]["premises"].as_array().unwrap().len(), 3);
                 assert!(l["observed"].is_null());
             }
         }
@@ -76,12 +76,17 @@ fn missing_or_unlinked_instances_never_license_injectivity() {
 fn transport_wakes_a_blocked_rule_and_uses_its_exact_condition() {
     let reply = run(MIX, &["requested (r2 v0)", A, "requested (r1 v0)"]);
     assert_eq!(
-        reply["proposal"],
-        include_str!("../../examples/steps/transport.caf")
+        reply["cases"][0]["lines"],
+        json!([
+            "P(a) implies Q(f(a)) by lift(a)",
+            "P(a) implies f(a) = g(a) by link(a)",
+            "Q(g(a)) implies R(a) by reach(a)",
+            "Q(g(a)) by f(a) = g(a)",
+            "R(a) by Q(g(a))"
+        ])
     );
-    assert_eq!(reply["lines"][2]["reason"], "by f(a) = g(a)");
     assert_eq!(
-        reply["lines"][3]["constructed"]["premises"],
+        reply["lines"][4]["constructed"]["premises"],
         json!(["Q(g(a))"])
     );
     let failed = run(MIX, &["requested (r2 v0)", "requested (r1 v0)"]);
@@ -143,7 +148,7 @@ fn does_not_confuse_predicates_or_rewrite_an_implication_body() {
     let r = run(src, &["requested (r0 v0 v1)"]);
     assert_eq!(
         r["cases"][0]["lines"],
-        json!(["assume Q(b)", "a = b by eq(a, b)", "P(b) by a = b"])
+        json!(["a = b by eq(a, b)", "assume Q(b)", "P(b) by a = b"])
     );
     assert!(run(src, &[])["proposal"].is_null());
     let src = src.replace("(Q(b) implies P(b))", "Q(b)");
@@ -164,7 +169,6 @@ fn middle_edge_extends_in_both_directions() {
             "b = a by ba",
             "b = c by bc",
             "d = c by dc",
-            "a = c by b = a",
             "a = d by d = c"
         ])
     );
@@ -172,10 +176,7 @@ fn middle_edge_extends_in_both_directions() {
 
 #[test]
 fn stops_at_text_or_specialization_budget_even_on_exact_boundary() {
-    for (name, why) in [
-        ("f".to_owned(), "rule specialization limit"),
-        ("f".repeat(120), "term storage limit"),
-    ] {
+    for name in ["f".to_owned(), "f".repeat(120)] {
         // 32 syntax nodes each. After 2048 complete requests the next one
         // has no fuel, even though no earlier request failed to translate.
         let term = (0..30).fold("x".to_string(), |arg, _| format!("{name}({arg})"));
@@ -185,13 +186,14 @@ fn stops_at_text_or_specialization_budget_even_on_exact_boundary() {
             spec trial(a:A) {{ P(a) }} proof trial {{ allow known\nclose }}"
         );
         let r = run(&source, &vec![A; 2049]);
-        assert!(r["error"].as_str().unwrap().contains(why), "{}", r["error"]);
+        let error = r["error"].as_str().unwrap();
+        assert!(error.contains("rule specialization limit"), "{error}");
         assert!(r["proposal"].is_null());
     }
 }
 
 #[test]
-fn counts_a_retained_implication_suffix_toward_storage() {
+fn repeated_requests_with_long_arguments_count_once() {
     let name = "f".repeat(120);
     let term = (0..30).fold("x".to_string(), |arg, _| format!("{name}({arg})"));
     let source = format!(
@@ -202,8 +204,7 @@ fn counts_a_retained_implication_suffix_toward_storage() {
             close }}"
     );
     let r = run(&source, &vec![A; 600]);
-    assert!(r["error"].as_str().unwrap().contains("term storage limit"));
-    assert!(r["proposal"].is_null());
+    assert!(r["proposal"].is_string(), "{}", r["error"]);
 }
 
 #[test]

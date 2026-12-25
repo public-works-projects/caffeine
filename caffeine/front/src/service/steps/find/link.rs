@@ -1,0 +1,281 @@
+//! From Z3's requests to instances of the rules as they are written. Z3
+//! works on a simplified rule: it drops a parameter that a condition
+//! `y = f(x)` fixes, and one that nothing mentions. Both are filled in
+//! again here. A constant that Z3 made up becomes a term one can write.
+use super::super::query::{INVENTED, Names};
+use super::form::{F, Forms, Node, T};
+use crate::trace::Trace;
+use caffeine_steps::inspection::{Prefix, Spec, Term};
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
+
+pub(super) struct Instance {
+    pub form: F,
+    /// As it follows `by`: `step(f(a))`.
+    pub reason: String,
+    pub observed: Value,
+    pub offer: usize,
+}
+
+#[derive(Default, Clone)]
+pub(super) struct Links {
+    pub rows: Vec<Rc<Instance>>,
+    pub skipped: bool,
+    pub limited: bool,
+}
+
+type Map<'a> = BTreeMap<&'a str, T>;
+
+pub(super) struct Linker<'l, 'a> {
+    pub scope: &'l Prefix<'a>,
+    pub names: &'l Names<'a>,
+    pub forms: &'l Forms<'a>,
+}
+
+/// Bounds the text of all reasons, since a long argument can be missing
+/// from the formula it was used for.
+const TEXT_BYTES: usize = 4 * 1024 * 1024;
+
+impl<'a> Linker<'_, 'a> {
+    pub fn collect(&self, events: &[String], trace: &Trace) -> Links {
+        let mut links = Links::default();
+        let mut seen = BTreeSet::new();
+        let mut fuel = 65536;
+        let mut bytes = TEXT_BYTES;
+        for (offer, rule) in self.scope.rules.iter().enumerate() {
+            if rule.params.is_empty() {
+                links.rows.push(Rc::new(Instance {
+                    form: self.forms.read(&rule.statement),
+                    reason: rule.name.into(),
+                    observed: Value::Null,
+                    offer,
+                }));
+            }
+        }
+        for (i, event) in events.iter().enumerate() {
+            if !event.starts_with("requested ") {
+                continue;
+            }
+            let step = trace.start("steps_instance", json!({"event":i}));
+            match self.instance(event, i, &mut fuel) {
+                Some(row) => {
+                    step.finish("linked", row.observed.clone());
+                    if !seen.insert(row.reason.clone()) {
+                        continue;
+                    }
+                    match bytes.checked_sub(row.reason.len()) {
+                        Some(left) => bytes = left,
+                        None => fuel = 0,
+                    }
+                    links.rows.push(Rc::new(row));
+                }
+                None => {
+                    links.skipped = true;
+                    step.finish("skipped", json!({"remaining_nodes":fuel}));
+                }
+            }
+            if fuel == 0 {
+                links.limited = true;
+                break;
+            }
+        }
+        links
+    }
+
+    fn instance(&self, event: &str, index: usize, fuel: &mut usize) -> Option<Instance> {
+        let (offer, args) = self.names.request(self.scope, event)?;
+        let rule = &self.scope.rules[offer];
+        let args = self.arguments(rule, args)?;
+        let form = self.scope.instance(rule, &args, fuel)?;
+        let form = self.forms.read(&form);
+        let shown: Vec<_> = args.iter().map(ToString::to_string).collect();
+        let observed = json!({"event":index,"rule":rule.name,"arguments":shown});
+        let (name, args) = (rule.name, Some(args));
+        Some(Instance {
+            form,
+            reason: Term { name, args }.to_string(),
+            observed,
+            offer,
+        })
+    }
+
+    fn arguments(&self, rule: &Spec<'a>, args: Vec<Term<'a>>) -> Option<Vec<Term<'a>>> {
+        if args.len() == rule.params.len() {
+            let sorts = rule.params.iter().map(|p| p.sort);
+            let fixed = args
+                .iter()
+                .zip(sorts)
+                .map(|(t, sort)| self.writable(t, sort));
+            return fixed.collect();
+        }
+        for (left, gone) in self.simplified(rule) {
+            if left.len() == args.len()
+                && let Some(args) = self.restored(rule, &left, &gone, &args)
+            {
+                return Some(args);
+            }
+        }
+        None
+    }
+
+    fn restored(
+        &self,
+        rule: &Spec<'a>,
+        left: &[&'a str],
+        gone: &Map<'a>,
+        args: &[Term<'a>],
+    ) -> Option<Vec<Term<'a>>> {
+        let mut map = Map::new();
+        for param in &rule.params {
+            let term = match left.iter().position(|&name| name == param.name) {
+                Some(i) => self.writable(&args[i], param.sort)?,
+                None if gone.contains_key(param.name) => continue,
+                None => self.ground(param.sort, 0)?,
+            };
+            map.insert(param.name, self.forms.term(&term));
+        }
+        let fixed = |name| match gone.get(name) {
+            Some(&term) => self.forms.substitute(term, &map),
+            None => map[name],
+        };
+        let terms = rule
+            .params
+            .iter()
+            .map(|p| self.forms.written(fixed(p.name)));
+        Some(terms.collect())
+    }
+
+    /// Replace each made-up constant by some term of its sort.
+    fn writable(&self, t: &Term<'a>, sort: &str) -> Option<Term<'a>> {
+        if t.name == INVENTED {
+            return self.ground(sort, 0);
+        }
+        let args = match &t.args {
+            Some(args) if !args.is_empty() => {
+                let rank = self.scope.symbols().find(|(name, ..)| *name == t.name)?;
+                let args = args.iter().zip(rank.1);
+                Some(
+                    args.map(|(t, sort)| self.writable(t, sort))
+                        .collect::<Option<_>>()?,
+                )
+            }
+            args => args.clone(),
+        };
+        Some(Term { name: t.name, args })
+    }
+
+    fn ground(&self, sort: &str, depth: usize) -> Option<Term<'a>> {
+        let params = &self.scope.target.params;
+        if let Some(param) = params.iter().find(|p| p.sort == sort) {
+            let (name, args) = (param.name, None);
+            return Some(Term { name, args });
+        }
+        let makers = || {
+            self.scope
+                .symbols()
+                .filter(|(_, _, out)| *out == Some(sort))
+        };
+        if let Some((name, ..)) = makers().find(|(_, inputs, _)| inputs.is_empty()) {
+            let args = Some(vec![]);
+            return Some(Term { name, args });
+        }
+        if depth > 4 {
+            return None;
+        }
+        makers().find_map(|(name, inputs, _)| {
+            let args = inputs.iter().map(|input| {
+                let other = *input != sort;
+                other.then(|| self.ground(input, depth + 1)).flatten()
+            });
+            let args = Some(args.collect::<Option<_>>()?);
+            Some(Term { name, args })
+        })
+    }
+
+    /// The forms of the rule that Z3 may have seen: which parameters are
+    /// left, and the terms that stand for the others.
+    fn simplified(&self, rule: &Spec<'a>) -> Vec<(Vec<&'a str>, Map<'a>)> {
+        let mut found = vec![];
+        let form = self.forms.read(&rule.statement);
+        self.simplify(rule, Map::new(), form, &mut found);
+        found
+    }
+
+    fn simplify(
+        &self,
+        rule: &Spec<'a>,
+        gone: Map<'a>,
+        form: F,
+        found: &mut Vec<(Vec<&'a str>, Map<'a>)>,
+    ) {
+        let forms = self.forms;
+        let mut used = BTreeSet::new();
+        for atom in forms.atoms(form) {
+            if forms.fixed(atom).is_none() {
+                for t in forms.operands(atom) {
+                    self.parameters(t, &mut used);
+                }
+            }
+        }
+        let names = rule.params.iter().map(|p| p.name);
+        let left: Vec<_> = names.filter(|name| !gone.contains_key(name)).collect();
+        let kept = left.iter().copied().filter(|name| used.contains(name));
+        let next = (kept.collect(), gone.clone());
+        if found.contains(&next) || found.len() > 64 {
+            return;
+        }
+        found.push(next);
+        let mut equations = vec![];
+        self.conditions(form, true, &mut equations);
+        for (s, t) in equations {
+            for (name, term) in [(s, t), (t, s)] {
+                let (name, None) = forms.call(name) else {
+                    continue;
+                };
+                let mut inside = BTreeSet::new();
+                self.parameters(term, &mut inside);
+                if !left.contains(&name) || inside.contains(name) {
+                    continue;
+                }
+                let map = Map::from([(name, term)]);
+                let replaced = |(&k, &t)| (k, forms.substitute(t, &map));
+                let mut gone: Map = gone.iter().map(replaced).collect();
+                gone.insert(name, term);
+                self.simplify(rule, gone, forms.instance(form, &map), found);
+            }
+        }
+    }
+
+    fn parameters(&self, t: T, names: &mut BTreeSet<&'a str>) {
+        match self.forms.call(t) {
+            (name, None) => {
+                names.insert(name);
+            }
+            (_, Some(args)) => {
+                for &arg in args.iter() {
+                    self.parameters(arg, names);
+                }
+            }
+        }
+    }
+
+    /// The equations that stand as conditions of the rule.
+    fn conditions(&self, f: F, positive: bool, found: &mut Vec<(T, T)>) {
+        match self.forms.node(f) {
+            Node::Implies(a, b) if positive => {
+                self.conditions(a, false, found);
+                self.conditions(b, true, found);
+            }
+            Node::And(fs) if !positive => {
+                fs.iter().for_each(|&f| self.conditions(f, false, found));
+            }
+            Node::Or(fs) if positive => {
+                fs.iter().for_each(|&f| self.conditions(f, true, found));
+            }
+            Node::Not(f) => self.conditions(f, !positive, found),
+            Node::Equal(s, t) if !positive => found.push((s, t)),
+            _ => {}
+        }
+    }
+}
