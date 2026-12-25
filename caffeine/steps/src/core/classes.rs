@@ -88,6 +88,11 @@ pub(super) struct Classes<'a> {
     // met once.
     forms: Vec<Option<Node>>,
     pub clashes: Vec<(Node, Node)>,
+    // Every term written in a form, and those of each class.
+    written: Vec<Node>,
+    held: BTreeMap<usize, Vec<Node>>,
+    /// Values that would be a part of themselves: the equal pairs on the way.
+    pub circles: BTreeSet<Vec<(Node, Node)>>,
     pub work: usize,
 }
 
@@ -111,6 +116,9 @@ impl<'a> Classes<'a> {
             marks: vec![],
             forms: vec![None; size],
             clashes: vec![],
+            written: vec![],
+            held: BTreeMap::new(),
+            circles: BTreeSet::new(),
             work: size,
         };
         let mut signatures = BTreeMap::new();
@@ -133,6 +141,7 @@ impl<'a> Classes<'a> {
             for (node, term) in terms.nodes.iter().enumerate() {
                 if written(term).is_some() {
                     classes.forms[node] = Some(node);
+                    classes.written.push(node);
                     classes.take_parts(node, node, forms, &mut first);
                 }
             }
@@ -140,7 +149,8 @@ impl<'a> Classes<'a> {
         let given = equations.iter().map(|&(level, lit, left, right)| {
             (level, VecDeque::from([(left, right, Some(lit), None)]))
         });
-        for (level, mut todo) in std::iter::once((0, first)).chain(given) {
+        let mut given = std::iter::once((0, first)).chain(given).peekable();
+        while let Some((level, mut todo)) = given.next() {
             while let Some((left, right, equation, parts)) = todo.pop_front() {
                 let link = Link {
                     ends: [left, right],
@@ -149,6 +159,10 @@ impl<'a> Classes<'a> {
                     parts,
                 };
                 classes.link(link, &mut signatures, &mut todo, forms);
+            }
+            // The outermost equations that close a circle are met first.
+            if given.peek().is_none_or(|next| next.0 != level) {
+                classes.find_circles();
             }
         }
         classes
@@ -202,6 +216,96 @@ impl<'a> Classes<'a> {
             (None, Some(other)) => self.take_parts(from, other, forms, todo),
             (None, None) => (),
         }
+    }
+
+    // [BarrettEtAl2007] §3.3, rule Cycle: no value is a part of itself.
+    // Adapted: the walk goes over the terms already here and makes no parts,
+    // and the circle becomes a clause of its equations. First drop what no
+    // circle can reach. Then look for the shortest circle through each
+    // term, so that a cited equation finds its own.
+    fn find_circles(&mut self) {
+        self.held.clear();
+        for &node in &self.written {
+            self.held.entry(self.class[node]).or_default().push(node);
+        }
+        let parts = |held: &BTreeMap<usize, Vec<Node>>, class: usize| -> Vec<usize> {
+            let forms = held.get(&class).into_iter().flatten();
+            let args = forms.flat_map(|&form| &self.nodes[form].1);
+            let args = args.map(|&arg| self.class[arg]);
+            args.filter(|class| held.contains_key(class)).collect()
+        };
+        let mut above = BTreeMap::<usize, usize>::new();
+        for &class in self.held.keys() {
+            above.entry(class).or_default();
+            for part in parts(&self.held, class) {
+                *above.entry(part).or_default() += 1;
+            }
+        }
+        let mut free: Vec<_> = above.iter().filter(|c| *c.1 == 0).map(|c| *c.0).collect();
+        while let Some(class) = free.pop() {
+            above.remove(&class);
+            for part in parts(&self.held, class) {
+                let left = above.get_mut(&part).expect("not yet dropped");
+                *left -= 1;
+                if *left == 0 {
+                    free.push(part);
+                }
+            }
+        }
+        self.work += self.written.len();
+        for at in 0..self.written.len() {
+            let form = self.written[at];
+            if above.contains_key(&self.class[form])
+                && let Some(mut circle) = self.way(&[form], form)
+            {
+                circle.sort_unstable();
+                self.circles.insert(circle);
+            }
+        }
+    }
+
+    /// The way from a value down to a part of it, as equal pairs, if the
+    /// second is a part of the first at some depth.
+    pub fn inside(&mut self, whole: Node, part: Node) -> Option<Vec<(Node, Node)>> {
+        let forms = self.held.get(&self.class[whole])?.clone();
+        let mut way = self.way(&forms, part)?;
+        let first = way.pop().expect("a first form");
+        way.push((whole, first.1));
+        Some(way)
+    }
+
+    // From one of these forms down to a value. The last pair names the form
+    // that the way starts from, equal to itself.
+    fn way(&mut self, from: &[Node], goal: Node) -> Option<Vec<(Node, Node)>> {
+        let mut steps: Vec<_> = from.iter().map(|&form| (form, form, None)).collect();
+        let mut seen = BTreeSet::new();
+        let mut at = 0;
+        while let Some(&(_, form, _)) = steps.get(at) {
+            let nodes = Rc::clone(&self.nodes);
+            for &arg in &nodes[form].1 {
+                self.work += 1;
+                let class = self.class[arg];
+                if class == self.class[goal] {
+                    let mut way = vec![(arg, goal)];
+                    let mut back = Some(at);
+                    while let Some(step) = back {
+                        let (arg, form, before) = steps[step];
+                        way.push((arg, form));
+                        back = before;
+                    }
+                    return Some(way);
+                }
+                if seen.insert(class) {
+                    // A part written in its form needs no equation.
+                    let forms = self.held.get(&class).into_iter().flatten();
+                    let (own, other): (Vec<_>, Vec<_>) = forms.partition(|&&f| f == arg);
+                    let forms = own.into_iter().chain(other);
+                    steps.extend(forms.map(|&form| (arg, form, Some(at))));
+                }
+            }
+            at += 1;
+        }
+        None
     }
 
     fn signature(&self, node: Node) -> (&'a str, Vec<usize>) {

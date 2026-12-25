@@ -45,8 +45,14 @@ impl<'a> Proof<'a> {
         needs
     }
 
-    /// Ask the rows whether those parts are there.
+    /// Ask the rows whether those parts are there. A judge of its own hears
+    /// the question, so asking it changes nothing for the lines below.
     pub(super) fn note_unsure(&mut self, needs: Vec<Need<'a>>, first: usize) {
+        if needs.is_empty() || self.lifting < self.facts.len() {
+            return;
+        }
+        self.lifting -= self.facts.len();
+        let mut core = self.core_at(self.facts.len());
         for need in needs {
             let has = need.has.iter().filter_map(|form| self.forms.named(form));
             let mut has: Vec<_> = has.map(|form| Forms::test(form, &need.value)).collect();
@@ -63,15 +69,13 @@ impl<'a> Proof<'a> {
                 // The note spends work of its own, never that of the lines.
                 let before = self.lifting.min(judge::LINE);
                 let mut work = before;
-                let held = self.with_core(|proof, core| {
-                    let line = Line {
-                        claim: &claim,
-                        reason: Reason::Local(&claim),
-                        floor: 0,
-                        usable: &|row, at| proof.usable(row, at),
-                    };
-                    core.holds(scope, line, false, &mut work)
-                });
+                let line = Line {
+                    claim: &claim,
+                    reason: Reason::Local(&claim),
+                    floor: 0,
+                    usable: &|row, at| self.usable(row, at),
+                };
+                let held = core.holds(scope, line, false, &mut work);
                 self.lifting -= before - work;
                 if matches!(held, Ok(None)) {
                     let (part, value) = (need.part, &need.value);

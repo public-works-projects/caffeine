@@ -79,6 +79,26 @@ impl<'a> Forms<'a> {
         Formula::Atomic(Atom::Is(value.clone(), Self::whole(form, value)))
     }
 
+    /// Added to a message about a formula that no value can meet: one side
+    /// of an equation is written as a part of the other.
+    pub fn hint(&self, formula: &Formula<'a>) -> &'static str {
+        let circle = formula.parts().iter().any(|part| match part {
+            Formula::Atomic(Atom::Equal(left, right)) => {
+                left != right && (self.within(left, right) || self.within(right, left))
+            }
+            _ => false,
+        });
+        match circle {
+            true => ". A value cannot be a part of itself",
+            false => "",
+        }
+    }
+
+    fn within(&self, part: &Term<'a>, whole: &Term<'a>) -> bool {
+        let mut args = whole.args.iter().flatten();
+        part == whole || self.of(whole).is_some() && args.any(|arg| self.within(part, arg))
+    }
+
     /// The types with no first element. [BarrettEtAl2007] §2.1 asks for the
     /// same: a type is well-founded if some term without variables has it. A
     /// plain sort is taken to have one. The loop is local: a type leaves the

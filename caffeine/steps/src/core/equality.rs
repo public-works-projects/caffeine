@@ -136,6 +136,7 @@ impl State {
             }
         }
         closure.clash(marks);
+        closure.circle(marks);
         closure.separate();
         spend(work, equality.atoms.len() + closure.classes.work)?;
         spend(work, closure.found.iter().map(Vec::len).sum())?;
@@ -368,12 +369,35 @@ impl Closure<'_, '_> {
         }
     }
 
+    // A value that would be a part of itself.
+    fn circle(&mut self, marks: bool) {
+        for circle in self.classes.circles.clone() {
+            let mut premises = BTreeSet::new();
+            for &(a, b) in &circle {
+                self.classes.explain(a, b, &mut premises);
+            }
+            self.found.push(premises.into_iter().map(|l| !l).collect());
+            for at in 0..if marks { circle.len() } else { 0 } {
+                let mut premises = BTreeSet::new();
+                let (a, b) = circle[at];
+                if !self.classes.explain_marked(a, b, &mut premises) {
+                    continue;
+                }
+                for (_, &(a, b)) in circle.iter().enumerate().filter(|(i, _)| *i != at) {
+                    self.classes.explain(a, b, &mut premises);
+                }
+                self.found.push(premises.into_iter().map(|l| !l).collect());
+                break;
+            }
+        }
+    }
+
     // Written equations between values whose forms, or whose parts, differ.
     // [BarrettEtAl2007] §3.3, Decompose and Refine with Empty, read
     // backwards: values with two forms, or with one unequal part, are
     // unequal. There the equation is supposed and refuted. Here its denial
     // is concluded, only for written equations, and `seen` keeps the walk
-    // finite.
+    // finite. Rule Cycle the same way: a value is not one of its parts.
     fn differing(&mut self, wanted: &BTreeMap<Vec<usize>, Vec<Row>>) {
         if self.db.forms.is_empty() {
             return;
@@ -418,6 +442,14 @@ impl Closure<'_, '_> {
                 self.classes.explain(a, b, premises);
             }
             return true;
+        }
+        for (whole, part) in [(left, right), (right, left)] {
+            if let Some(way) = self.classes.inside(whole, part) {
+                for (a, b) in way {
+                    self.classes.explain(a, b, premises);
+                }
+                return true;
+            }
         }
         let forms = [left, right].map(|node| self.classes.form(node));
         let [Some(one), Some(other)] = forms else {

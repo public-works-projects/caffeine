@@ -6,8 +6,7 @@
 //! There a branch is taken for each form. Here nothing branches: that a
 //! value has one of its forms is a clause, and only what it forces counts.
 //! A part of the wrong form is not a chosen value here. Nothing is known of
-//! it, so rule Collapse 2 has no counterpart. Rule Cycle is left out too:
-//! that no value contains itself is not known yet.
+//! it, so rule Collapse 2 has no counterpart.
 //! `v = A(y, ..)` is the same as "v is A, and each part of v is its y", and
 //! `v is A` is short for `v = A(p(v), ..)`. Each clause here is true of all
 //! values, so it needs no row. A value that nobody tests gets no parts, so

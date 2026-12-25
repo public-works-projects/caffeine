@@ -206,7 +206,10 @@ impl<'a> Proof<'a> {
             None => fail(
                 "open",
                 span.clone(),
-                format!("Still need {statement} before close"),
+                format!(
+                    "Still need {statement} before close{}",
+                    self.forms.hint(statement)
+                ),
             ),
         }
     }
@@ -223,6 +226,7 @@ impl<'a> Proof<'a> {
         if let Formula::Implies(h, _) = &goal.formula {
             msg += &format!("; try `assume {h}`")
         }
+        msg += self.forms.hint(&goal.formula);
         msg
     }
 
