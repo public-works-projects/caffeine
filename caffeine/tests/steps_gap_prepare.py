@@ -1,6 +1,6 @@
 """Freeze the independently generated Wide Gap corpus for repeatable testing.
 
-The research directory supplies the six original JSONLs and the published
+The research directory supplies the six original JSONLs and the original
 research renderer in real.py/core.py. Normal runs read the exact selected
 sources from the compressed fixture in this repository.
 """

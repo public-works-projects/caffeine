@@ -60,9 +60,9 @@ def compound_lem():
     arms = (f"{pivot} implies C()", f"not ({pivot}) implies C()")
     split = f"({pivot}) or not ({pivot})"
     direct = program("C()", arms, (f"C() by lem({pivot})",))
-    yield Case("compound-lem", "builtin", direct, "open", "checked", "cover", builtin=True, discharged=0)
+    yield Case("compound-lem", "builtin", direct, "open", "checked", "wide", builtin=True, discharged=0)
     written = program("C()", arms, (f"{split} by lem({pivot})", f"C() by {split}"))
-    yield Case("compound-lem", "written", written, "open", "checked", "cover", discharged=0)
+    yield Case("compound-lem", "written", written, "open", "checked", "wide", discharged=0)
 
 
 def opened_and_stated():
@@ -86,7 +86,7 @@ def exhaustive():
     cases = ("A()", "(not A() and B())", "(not A() and not B())")
     rows = tuple(f"{arm} implies C()" for arm in cases)
     implicit = program("C()", rows, ("C() by " + " or ".join(cases),))
-    yield Case("exhaustiveness", "ren4line", implicit, "open", "checked", "cover", single_row=True, discharged=0)
+    yield Case("exhaustiveness", "ren4line", implicit, "open", "checked", "wide", single_row=True, discharged=0)
     missing = program("C()", rows, ("C() by " + " or ".join(cases[:-1]),))
     yield Case("exhaustiveness", "incomplete-citation", missing, "open", "open")
     grouped = ("A() or B()", "C() or D()", "((A() or B()) and (C() or D())) implies F()")

@@ -1,4 +1,4 @@
-//! R-STEPS-28. [CruzFilipeEtAl2016] Cruz-Filipe et al., Efficient
+//! R-STEPS-28. [CruzFilipeEtAl2017] Cruz-Filipe et al., Efficient
 //! Certified RAT Verification, §2. One reverse unit propagation check
 //! per denied clause. Steps additionally requires a finite proof using
 //! the cited occurrence. No solver or mutable proof tree enters here.
@@ -7,6 +7,7 @@ mod cover;
 pub(crate) use cover::{Coverage, coverage};
 mod fold;
 mod force;
+mod parts;
 
 use crate::syntax::Formula;
 use cnf::Compiler;
@@ -84,13 +85,17 @@ pub(crate) enum Verdict {
 struct Database {
     db: Vec<Entry>,
     base: BTreeMap<Clause, usize>,
-    // Parallel to the original prefix of db. None denotes the supplied
-    // named instance or an explicitly discharged citation.
+    // One origin per loaded formula, including ones with no surviving
+    // cells. Omitted oversized rows retain their original index gap.
+    inputs: Vec<Option<usize>>,
+    // Parallel to the source entries in db. None denotes the supplied
+    // named instance, a discharged citation, or a private definition.
     origin: Vec<Option<usize>>,
 }
 
 impl Database {
     fn insert(&mut self, cells: Cnf, source: Option<usize>) {
+        self.inputs.push(source);
         for clause in cells {
             let next = self.db.len();
             let id = *self.base.entry(clause.clone()).or_insert(next);
@@ -120,7 +125,7 @@ impl Database {
     // the citation: the opposite output plus the other inputs proves
     // the opposite of that path's input. Thus some marked closing row
     // exists iff some finite unit proof uses a marked source.
-    fn prove(&self, goal: &Cnf, budget: &mut Budget) -> Option<Verdict> {
+    fn prove(&self, goal: &[Clause], budget: &mut Budget) -> Option<Verdict> {
         let mut marked = false;
         let mut used = BTreeSet::new();
         for cut in goal {
@@ -202,28 +207,47 @@ pub(crate) fn check<'a>(
         data.insert(cells.clone(), None);
         formulas.push(reason);
     }
-    let verdict = if cells.is_empty() {
-        let prior = if supplied {
-            None
-        } else {
-            rows.iter().position(|f| f.same_key(reason))
-        };
-        if goal.same_key(reason) {
-            Verdict::direct(prior.into_iter().collect())
-        } else {
-            data.pivot(&formulas, prior, reason, &cuts, &mut compiler, budget)?
-        }
-    } else if let Some(done) = data.mark(&cells, &cuts) {
+    let intrinsic = cells.is_empty();
+    let verdict = if intrinsic && goal.same_key(reason) {
+        Verdict::direct(vec![])
+    } else if !intrinsic && let Some(done) = data.mark(&cells, &cuts) {
         done
     } else {
-        // A discharged premise can be used as support, never to supply
-        // an otherwise absent local citation or a restatement notice.
-        for (id, row) in discharged.iter().enumerate() {
-            data.insert(compiler.compile(row, true, budget)?, Some(rows.len() + id));
-            formulas.push(row);
+        if !intrinsic {
+            for (id, row) in discharged.iter().enumerate() {
+                data.insert(compiler.compile(row, true, budget)?, Some(rows.len() + id));
+                formulas.push(row);
+            }
         }
         fold::extend(&formulas, &data.base, &mut compiler, &mut data.db, budget)?;
-        data.prove(&cuts, budget)?
+        // R-STEPS-31. Refine the same database lazily. Once each
+        // cut closes and one closure cites the reason, extra labels
+        // cannot invalidate that proof and need not consume its budget.
+        if !intrinsic
+            && !cuts.is_empty()
+            && let done @ Verdict::Proven { .. } = data.prove(&cuts, budget)?
+        {
+            done
+        } else {
+            parts::Graph::new(&mut data, &compiler, budget)?.install(
+                &formulas,
+                goal,
+                reason,
+                rows.len(),
+                supplied,
+                intrinsic,
+            )?;
+            if cuts.is_empty() {
+                // No distributed obligations. Test participation under the
+                // whole written denial, which the graph already contains.
+                match data.prove(&[vec![]], budget)? {
+                    Verdict::Stalled => Verdict::Idle,
+                    result => result,
+                }
+            } else {
+                data.prove(&cuts, budget)?
+            }
+        }
     };
     // Weakening permits a successful proof from fewer inputs.
     // An incomplete prefix can never justify a refusal.
@@ -302,39 +326,5 @@ impl Database {
             return Some(Verdict::direct(self.witnesses(cuts).unwrap_or_default()));
         }
         None
-    }
-
-    // An available excluded middle can close a clash on that exact
-    // atom. Never publish tautological cells as ordinary active rows.
-    fn pivot<'a>(
-        &mut self,
-        rows: &[&Formula<'a>],
-        prior: Option<usize>,
-        reason: &Formula<'a>,
-        cuts: &Cnf,
-        compiler: &mut Compiler<'a>,
-        budget: &mut Budget,
-    ) -> Option<Verdict> {
-        // With no single pivot the database has no marked inputs.
-        // Distinguish a stalled case proof from an unrelated clash.
-        let Some(pivot) = reason.lem_pivot() else {
-            return self.prove(cuts, budget);
-        };
-        let p = compiler.compile(&pivot, true, budget)?;
-        let [one] = p.as_slice() else {
-            return self.prove(cuts, budget);
-        };
-        let [lit] = one.as_slice() else {
-            return self.prove(cuts, budget);
-        };
-        let id = self.db.len();
-        self.db.push(Entry {
-            clause: vec![lit & !1, lit | 1],
-            sources: vec![id],
-            marked: true,
-        });
-        self.origin.push(prior);
-        fold::extend(rows, &self.base, compiler, &mut self.db, budget)?;
-        self.prove(cuts, budget)
     }
 }

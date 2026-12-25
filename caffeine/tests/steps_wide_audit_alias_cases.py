@@ -70,8 +70,6 @@ def families():
                 reading = "wide"
                 if name == "common-result":
                     reading = None
-                elif label == "compound" and name in {"not-B", "false"}:
-                    reading = "cover"
                 yield Family(f"{label}/{location}/{name}", goal, rows, pivot, seeded, statuses, reading=reading)
         yield Family(f"{label}/unrelated", "R()", ("R()",), pivot, False,
                      (OPEN, OPEN, INVALID, OPEN), OPEN)
