@@ -1,13 +1,35 @@
 //! R-STEPS-33. [Gentzen1935I] §II.2.21, [Pfenning2023NaturalDeduction]
 //! §§3–5. One fresh label per hypothesis. A lexical wall is an additional
 //! restriction on reuse, independent of the set of free hypotheses.
+use super::branches::Note;
 use super::judge::LINE;
 use super::*;
 use crate::core::{Core, Line, Reason};
 
-pub(crate) struct Arm {
-    pub block_id: usize,
+/// A list of branches. How the text wrote it matters only for display.
+pub(crate) struct Block {
+    pub start: usize,
     pub form: &'static str,
+    pub(super) parent: usize,
+    pub branches: Vec<usize>,
+    pub end: Option<usize>,
+    pub lifted: Vec<usize>,
+    pub note: Option<Note>,
+}
+
+/// One branch as the reader found it.
+pub(crate) struct Branch<'a> {
+    pub heading: String,
+    pub heading_span: Span,
+    pub body_span: Span,
+    // The heading with its brace.
+    pub opening: Span,
+    pub supposes: Vec<Formula<'a>>,
+}
+
+pub(crate) struct Arm {
+    // Its number among the blocks of the proof.
+    pub block: usize,
     pub heading: String,
     pub heading_span: Span,
     pub body_span: Span,
@@ -25,7 +47,7 @@ pub(crate) struct Outside {
 impl<'a> Proof<'a> {
     // A single flat path can enclose a block. With incomparable paths,
     // use their common ancestor, never the union of their assumptions.
-    pub(crate) fn block_parent(&mut self, span: &Span) -> Result<usize> {
+    fn block_parent(&mut self, span: &Span) -> Result<usize> {
         self.charge(self.scopes.len(), span)?;
         let mut children = vec![vec![]; self.scopes.len()];
         for (id, scope) in self.scopes.iter().enumerate().skip(self.active + 1) {
@@ -40,13 +62,33 @@ impl<'a> Proof<'a> {
         Ok(parent)
     }
 
-    pub(crate) fn enter(
-        &mut self,
-        parent: usize,
-        mut arm: Arm,
-        guards: Vec<Formula<'a>>,
-        span: Span,
-    ) -> Result<()> {
+    pub(crate) fn begin_block(&mut self, form: &'static str, start: usize) -> Result<usize> {
+        let parent = self.block_parent(&(start..start + form.len()))?;
+        self.blocks.push(Block {
+            start,
+            form,
+            parent,
+            branches: vec![],
+            end: None,
+            lifted: vec![],
+            note: None,
+        });
+        Ok(self.blocks.len() - 1)
+    }
+
+    pub(crate) fn enter(&mut self, block: usize, branch: Branch<'a>) -> Result<()> {
+        let span = branch.opening;
+        let guards = branch.supposes;
+        let mut arm = Arm {
+            block,
+            heading: branch.heading,
+            heading_span: branch.heading_span,
+            body_span: branch.body_span,
+            guards: vec![],
+            end: None,
+        };
+        let parent = self.blocks[block].parent;
+        self.blocks[block].branches.push(self.scopes.len());
         #[cfg(test)]
         crate::core::deaf::step("heading");
         self.atomic(&span, |proof| {

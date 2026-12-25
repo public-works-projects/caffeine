@@ -23,15 +23,17 @@ const HERE: &str = "sort T function c -> T
         A iff G by ag
         unpack A iff G
         c = c by refl
-        F by A or B
-        F by cases {
-            A { F by A }
-            B { if A { } else { F by f }
-                F by lem(A) }
+        cases {
+            A { B implies F by B implies F
+                F by A
+                G or F by F }
+            B { if A { F by A } else { F by f }
+                G or F by F }
         }
+        F by A or B
         if G { A by A iff G
-            F or G by f
-            unrestrict F or G } else { }
+            F or G or A by f
+            unrestrict F or G or A } else { }
         B implies F by F
         F by lem(G)
         assume A
@@ -39,7 +41,15 @@ const HERE: &str = "sort T function c -> T
         close }";
 
 fn checked(source: &str) -> bool {
-    Program::default().run(source).is_ok()
+    lifted(source).is_some()
+}
+
+// How many rows left their block, if the program passes.
+fn lifted(source: &str) -> Option<usize> {
+    let mut program = Program::default();
+    program.run(source).ok()?;
+    let blocks = program.proofs.iter().flat_map(|proof| &proof.blocks);
+    Some(blocks.map(|block| block.lifted.len()).sum())
 }
 
 fn examples() -> Vec<String> {
@@ -54,11 +64,11 @@ fn examples() -> Vec<String> {
 
 #[test]
 fn nothing_passes_a_judge_that_refuses() {
-    assert!(checked(HERE));
+    assert!(lifted(HERE).is_some_and(|rows| rows > 1));
     let examples = examples();
     assert!(examples.len() > 15, "{}", examples.len());
     for source in &examples {
-        let (_, steps) = deaf::run(None, || checked(source));
+        let (all, steps) = deaf::run(None, || lifted(source));
         let judged = steps
             .iter()
             .filter(|kind| !matches!(**kind, "assume" | "heading" | "close"));
@@ -68,8 +78,10 @@ fn nothing_passes_a_judge_that_refuses() {
             if matches!(kind, "assume" | "heading" | "close") {
                 continue;
             }
-            let (passed, _) = deaf::run(Some(at), || checked(source));
-            assert!(!passed, "step {at}, a {kind}, was not judged:\n{source}");
+            let (left, _) = deaf::run(Some(at), || lifted(source));
+            // A block refuses nothing, but it must lift less.
+            let judged = left.is_none() || matches!(kind, "cover" | "lift") && left < all;
+            assert!(judged, "step {at}, a {kind}, was not judged:\n{source}");
         }
     }
 }

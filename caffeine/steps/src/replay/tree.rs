@@ -261,6 +261,7 @@ impl<'a> Proof<'a> {
             bindings: vec![],
             discharged: vec![],
             notices: vec![],
+            said: None,
         };
         // Recording an input ID does not traverse that input's formula.
         // Bindings below separately charge its remaining support.

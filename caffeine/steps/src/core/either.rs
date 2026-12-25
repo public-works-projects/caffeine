@@ -6,7 +6,7 @@ use super::letters::{Lit, TRUE};
 use super::seeds::Source;
 use super::state::{Level, NEVER, State};
 use super::sweep::{Evidence, Proof, Question, Seed, Trial};
-use super::{Core, Exhausted, Line, Reason};
+use super::{Core, Exhausted, Line};
 use crate::syntax::Formula;
 
 impl<'a> Core<'a> {
@@ -18,7 +18,7 @@ impl<'a> Core<'a> {
         source: &Source,
         work: &mut usize,
     ) -> Result<Option<Proof>, Exhausted> {
-        let (Reason::Rule(reason) | Reason::Local(reason)) = line.reason;
+        let reason = line.reason.formula();
         let Formula::Or(sides) = reason else {
             return Ok(None);
         };
@@ -81,7 +81,7 @@ impl<'a> Core<'a> {
         source: &Source,
         work: &mut usize,
     ) -> Result<Option<Proof>, Exhausted> {
-        let (Reason::Rule(reason) | Reason::Local(reason)) = line.reason;
+        let reason = line.reason.formula();
         let Formula::Or(sides) = reason else {
             return Ok(None);
         };

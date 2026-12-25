@@ -1,10 +1,11 @@
 //! R-POINT-01 and R-STEPS-10/16. Preview only committed nodes at the
 //! requested byte boundary. The flat projection follows a common path;
 //! the tree keeps each placement and its original input occurrences.
+use super::occurrences::Occurrences;
 use super::{parameters, range};
 use crate::Span;
 use crate::program::Program;
-use crate::replay::{Origin, Proof};
+use crate::replay::{Block, Fact, Note, Origin, Proof};
 use crate::syntax::{Formula, Spec};
 use serde_json::{Value, json};
 
@@ -113,11 +114,62 @@ pub(super) fn scope(
 
     let mut tree = json!({"root": 0});
     tree["scopes"] = Value::Array(scopes(proof, &prefix));
+    tree["blocks"] = Value::Array(blocks(proof, &prefix, offset));
     tree["facts"] = Value::Array(rows.tree);
     tree["placements"] = Value::Array(rows.placements.into_iter().map(Placement::row).collect());
     tree["goals"] = Value::Array(tree_goals);
     result["tree"] = tree;
     result
+}
+
+// The blocks begun before the cursor, also one that has no branch yet.
+fn blocks(proof: &Proof, prefix: &Prefix, offset: usize) -> Vec<Value> {
+    let begun = proof.blocks.iter().filter(|block| block.start < offset);
+    let row = |block: &Block| {
+        let arms = block.branches.iter().filter(|&&id| id < prefix.scopes);
+        let arms = arms.map(|&id| {
+            let arm = proof.scopes[id].arm.as_ref().expect("a branch");
+            let span = range(&arm.heading_span);
+            json!({"scope": id, "heading": arm.heading, "heading_span": span})
+        });
+        let finished = block.end.is_some_and(|end| end <= offset);
+        let mut row = json!({
+            "block_id": block.start, "form": block.form, "finished": finished,
+            "arms": arms.collect::<Vec<_>>(), "lifted": [], "note": null,
+        });
+        if finished {
+            row["lifted"] = json!(prefix.public.list(&block.lifted));
+            row["note"] = block.note.as_ref().map_or(Value::Null, note);
+        }
+        row
+    };
+    begun.map(row).collect()
+}
+
+// The evidence of a lifted row, by branch.
+fn branches(proof: &Proof, public: &Occurrences, fact: &Fact, block: &Block) -> Value {
+    let Origin::Selected { partners, .. } = &fact.origin else {
+        unreachable!("a lifted row is selected");
+    };
+    let branches = block.branches.iter().zip(partners).map(|(&id, group)| {
+        let arm = proof.scopes[id].arm.as_ref().expect("a branch");
+        let rows = public.list(&crate::replay::ids(group));
+        json!({"scope": id, "heading": arm.heading, "rows": rows})
+    });
+    branches.collect()
+}
+
+fn note(note: &Note) -> Value {
+    let (code, severity, message) = match note {
+        Note::Missing(message) => ("not_covered", "info", message.as_str()),
+        Note::Unknown(message) => ("lift_limit", "info", message.as_str()),
+        Note::Idle => (
+            "vacuous_cover",
+            "warning",
+            "Every branch only repeats what was known before the block.",
+        ),
+    };
+    json!({"code": code, "severity": severity, "message": message})
 }
 
 fn scopes(proof: &Proof, prefix: &Prefix) -> Vec<Value> {
@@ -146,7 +198,8 @@ fn scopes(proof: &Proof, prefix: &Prefix) -> Vec<Value> {
             if let Some(arm) = &scope.arm {
                 return json!({
                     "id":id, "parent":scope.parent,"assumption":scope.assumption.map(|i| prefix.public.id(i)),"span":range(&scope.span),"folded":false,
-                    "kind":"arm","form":arm.form,"block_id":arm.block_id,"heading":arm.heading,
+                    "kind":"arm","form":proof.blocks[arm.block].form,
+                    "block_id":proof.blocks[arm.block].start,"heading":arm.heading,
                     "heading_span":range(&arm.heading_span),"body_span":range(&arm.body_span),
                     "assumptions":prefix.public.list(&arm.guards),
                     "supposition":proof.path(id).to_string(),"gray":gray[id]
@@ -252,8 +305,11 @@ impl Facts {
             row["scope"] = Value::from(fact.scope);
             row["support"] = json!(public.list(&fact.support));
             row["bindings"] = json!(public.pairs(&fact.bindings));
-            let sources = fact.sources();
+            let sources = fact.shown_sources();
             public.evidence(proof, &mut row, &sources, &fact.discharged);
+            if let Some(block) = proof.blocks.iter().find(|block| block.lifted.contains(&id)) {
+                row["branches"] = branches(proof, public, fact, block);
+            }
             row["sources"] = json!(public.witnesses(proof, &sources));
             if proof.scopes[fact.scope].frame != 0 {
                 let frame = proof.scopes[fact.scope].frame;

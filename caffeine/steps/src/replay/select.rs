@@ -54,7 +54,7 @@ impl<'a> Proof<'a> {
             return fail("open", span.clone(), message);
         }
         let rule = matches!(line.citation, Citation::Rule(_)).then(|| reason.clone());
-        self.publish(&target, rule.as_ref(), span, plans)
+        self.publish(&line, rule.as_ref(), plans)
     }
 
     // The outermost scope on each path that takes the line.
@@ -90,20 +90,45 @@ impl<'a> Proof<'a> {
     // Commit only after every incomparable placement has been checked.
     fn publish(
         &mut self,
-        target: &Formula<'a>,
+        line: &LineCheck<'_, 'a>,
         rule: Option<&Formula<'a>>,
-        span: &Span,
         plans: Vec<Placed<'a>>,
     ) -> Result<()> {
-        for (scope, origin, notices) in plans {
+        for placed in plans {
+            let said = self.said(line, &placed);
+            let (scope, origin, notices) = placed;
             let before = self.facts.len();
-            self.record(scope, target.clone(), origin, span)?;
+            self.record(scope, line.target.clone(), origin, line.span)?;
             if let Some(row) = self.facts.get_mut(before) {
                 row.notices = notices;
                 row.rule = rule.cloned();
+                row.said = said;
             }
         }
         Ok(())
+    }
+
+    // A reason true by its form needs no row, so the judge names none. The
+    // reader still wants to see the line or the block that says it.
+    fn said(&mut self, line: &LineCheck<'_, 'a>, placed: &Placed<'a>) -> Option<usize> {
+        let (
+            scope,
+            Origin::Selected {
+                cited, partners, ..
+            },
+            _,
+        ) = placed
+        else {
+            return None;
+        };
+        if !cited.is_empty() || !partners.is_empty() {
+            return None;
+        }
+        // For display, so it costs the proof nothing and cannot stop it.
+        let work = self.work;
+        let said = self.row_for(*scope, &Key::of(line.reason), line.span);
+        self.work = work;
+        said.ok().flatten()
     }
 
     fn prior_notice(&mut self, scope: usize, key: &Key<'a>, span: &Span) -> Result<Vec<Notice>> {

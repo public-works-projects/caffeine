@@ -160,6 +160,7 @@ impl<'a> Program<'a> {
         let mut proof = Proof::new(name, start..p.proof_end(), &self.book.specs[name].statement);
         if let Some(previous) = self.proofs.last() {
             proof.work = previous.work;
+            proof.lifting = previous.lifting;
         }
         self.proofs.push(proof);
         let proof = self.proofs.last_mut().unwrap();

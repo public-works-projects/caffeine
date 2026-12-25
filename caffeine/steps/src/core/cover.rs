@@ -7,7 +7,7 @@ use super::letters::TRUE;
 use super::seeds::{Need, Source};
 use super::state::{Level, NEVER, State};
 use super::sweep::{Evidence, Question, Trial};
-use super::{Core, Exhausted, Line, RowId, Usable};
+use super::{Core, Exhausted, Line, Reason, RowId, Usable};
 use crate::syntax::Formula;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -75,7 +75,11 @@ impl<'a> Core<'a> {
         work: &mut usize,
     ) -> Result<Option<(Level, Cover)>, Exhausted> {
         let within = (floor, line.usable);
-        let Some(source) = self.source(state, whole, Need::Split, within, work)? else {
+        let need = match line.reason {
+            Reason::Block(..) => Need::Cover,
+            _ => Need::Split,
+        };
+        let Some(source) = self.source(state, whole, need, within, work)? else {
             return Ok(None);
         };
         let Source { seeds, evidence } = source;
@@ -84,7 +88,15 @@ impl<'a> Core<'a> {
         let mut level = seeds.iter().map(|seed| seed.level).max().unwrap_or(0);
         level = level.max(floor);
         let lits: Vec<_> = sides.iter().map(|side| self.db.formula(side)).collect();
-        let places = self.arms(state, &lits, floor);
+        let places = match line.reason {
+            Reason::Block(_, block) => {
+                let places = self.places.iter().enumerate();
+                let places = places.filter(|(_, place)| place.block == Some(block));
+                places.map(|(id, _)| Some(id)).collect()
+            }
+            _ => self.arms(state, &lits, floor),
+        };
+        assert_eq!(places.len(), lits.len(), "one place for each case");
         let mut arms = vec![];
         for case in lits.into_iter().zip(places) {
             let (at, arm) = self.arm(state, case, claim, line.usable, work)?;
@@ -100,7 +112,7 @@ impl<'a> Core<'a> {
         let written = written.collect::<BTreeSet<_>>().len();
         let asked = self.db.formula(whole);
         let asked = self.by_form(asked, work)?;
-        let split = asked || written == arms.len();
+        let split = asked || written == arms.len() || matches!(line.reason, Reason::Block(..));
         let known = claim == TRUE || !Self::stated(&self.db, state, claim, level).is_empty();
         if known && level < NEVER && !split {
             return Ok(None);
