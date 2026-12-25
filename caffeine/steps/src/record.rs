@@ -19,6 +19,13 @@ type Outcome<T> = Result<T, String>;
 impl Program<'_> {
     /// The record of a fully checked program.
     pub fn record(&self, source: &str) -> Outcome<String> {
+        if !self.book.signature.forms.is_empty() {
+            return Err(
+                "This file declares data types. The second checker does not \
+                        know them yet, so there is no record of it."
+                    .to_owned(),
+            );
+        }
         let mut out = String::new();
         for declared in &self.declarations {
             self.declare(declared, &mut out);
@@ -70,7 +77,9 @@ fn written(formula: &Formula, out: &mut String) {
     };
     match formula {
         Formula::Atomic(crate::syntax::Atom::Predicate(atom)) => term(atom, out),
-        Formula::Atomic(crate::syntax::Atom::Equal(left, right)) => {
+        Formula::Atomic(
+            crate::syntax::Atom::Equal(left, right) | crate::syntax::Atom::Is(left, right),
+        ) => {
             *out += "(= ";
             term(left, out);
             out.push(' ');

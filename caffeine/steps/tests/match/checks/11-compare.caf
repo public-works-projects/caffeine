@@ -1,0 +1,21 @@
+// The three outcomes of a comparison are an ordinary data type.
+sort Number
+predicate Lt(Number, Number)
+data Order {
+    Less,
+    Same,
+    More
+}
+function compare(Number, Number) -> Order
+postulate spec less(a: Number, b: Number) { compare(a, b) = Less implies Lt(a, b) }
+postulate spec same(a: Number, b: Number) { compare(a, b) = Same implies a = b }
+postulate spec more(a: Number, b: Number) { compare(a, b) = More implies Lt(b, a) }
+spec threeWays(a: Number, b: Number) { Lt(a, b) or a = b or Lt(b, a) }
+proof threeWays {
+    match compare(a, b) {
+        Less { Lt(a, b) or a = b or Lt(b, a) by less(a, b) }
+        Same { Lt(a, b) or a = b or Lt(b, a) by same(a, b) }
+        More { Lt(a, b) or a = b or Lt(b, a) by more(a, b) }
+    }
+    close
+}

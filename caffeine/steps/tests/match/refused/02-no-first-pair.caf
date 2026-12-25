@@ -1,0 +1,2 @@
+data Egg { Laid(hen: Hen) }
+data Hen { Hatched(egg: Egg) }

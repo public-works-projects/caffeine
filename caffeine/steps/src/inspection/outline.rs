@@ -242,7 +242,7 @@ impl<'a> Program<'a> {
     }
 
     fn cited(&self, reason: &Formula<'a>) -> Option<Formula<'a>> {
-        let Formula::Atomic(Atom::Predicate(Term { name, args })) = reason else {
+        let Formula::Atomic(Atom::Predicate(Term { name, args, .. })) = reason else {
             return None;
         };
         let rule = self.book.specs.get(name)?;

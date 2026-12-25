@@ -65,7 +65,7 @@ impl Program<'_> {
         if let Some(rule) = proof.lifted_rule(fact) {
             let inputs = row["inputs"].as_array_mut().expect("a list");
             inputs.push(input("rule", &self.book.specs[rule.name].span));
-            row["rule"] = Value::from(rule.to_string());
+            row["rule"] = Value::from(rule.long(&proof.sees(fact.scope)).to_string());
         }
         row
     }
@@ -93,6 +93,8 @@ fn notices(fact: &Fact, public: &Occurrences) -> Vec<Value> {
         Notice::IdleCover{assumptions,witnesses}=>json!({"code":"vacuous_cover","severity":"warning",
           "message":idle(fact),
           "span":range(&fact.span),"assumptions":public.list(assumptions),"witnesses":public.list(witnesses)}),
+        Notice::Unsure(message)=>json!({"code":"part_not_known","severity":"info",
+          "message":message,"span":range(&fact.span),"witnesses":[]}),
     }).collect()
 }
 

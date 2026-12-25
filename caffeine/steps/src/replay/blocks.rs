@@ -8,7 +8,7 @@ use crate::core::{Core, Line, Reason};
 use crate::key::Key;
 
 /// A list of branches. How the text wrote it matters only for display.
-pub(crate) struct Block {
+pub(crate) struct Block<'a> {
     pub start: usize,
     pub form: &'static str,
     pub(super) parent: usize,
@@ -16,9 +16,11 @@ pub(crate) struct Block {
     pub end: Option<usize>,
     pub lifted: Vec<usize>,
     pub note: Option<Note>,
+    /// What a `match` asks of its values.
+    pub cases: Option<crate::core::Cases<'a>>,
 }
 
-impl Block {
+impl Block<'_> {
     /// An `if` without `else` leaves a gap on purpose.
     pub(super) fn partial(&self) -> bool {
         self.form == "if" && self.branches.len() == 1
@@ -33,6 +35,8 @@ pub(crate) struct Branch<'a> {
     // The heading with its brace.
     pub opening: Span,
     pub supposes: Vec<Formula<'a>>,
+    // The names that it gives.
+    pub names: Vec<&'a str>,
 }
 
 pub(crate) struct Arm {
@@ -88,6 +92,7 @@ impl<'a> Proof<'a> {
             end: None,
             lifted: vec![],
             note: None,
+            cases: None,
         });
         Ok(self.blocks.len() - 1)
     }
@@ -105,6 +110,9 @@ impl<'a> Proof<'a> {
         };
         let parent = self.blocks[block].parent;
         self.blocks[block].branches.push(self.scopes.len());
+        if !branch.names.is_empty() {
+            self.names.push((self.scopes.len(), branch.names));
+        }
         #[cfg(test)]
         crate::core::deaf::step("heading");
         self.atomic(&span, |proof| {

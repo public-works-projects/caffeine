@@ -4,6 +4,8 @@ mod check;
 mod clause;
 
 mod core;
+mod forms;
+mod guard;
 mod highlight;
 pub mod inspection;
 mod key;

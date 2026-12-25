@@ -209,7 +209,7 @@ impl<'a> Core<'a> {
 
     /// Whether a formula is true whatever the rows say.
     pub(super) fn by_form(&mut self, lit: Lit, work: &mut usize) -> Result<bool, Exhausted> {
-        if matches!(self.db.shape(lit), Shape::Atom) {
+        if matches!(self.db.shape(lit), Shape::Atom) && self.db.forms.is_empty() {
             return Ok(false);
         }
         let mut blank = State::scratch(&mut self.db, work)?;

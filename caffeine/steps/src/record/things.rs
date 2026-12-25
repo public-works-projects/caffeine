@@ -76,7 +76,7 @@ impl<'a> Things<'a> {
 
     pub fn formula(&mut self, formula: &Formula<'a>, env: &Env<'a>) -> Lit {
         match formula {
-            Formula::Atomic(Atom::Equal(left, right)) => {
+            Formula::Atomic(Atom::Equal(left, right) | Atom::Is(left, right)) => {
                 let (left, right) = (self.term(left, env), self.term(right, env));
                 self.equal(left, right)
             }

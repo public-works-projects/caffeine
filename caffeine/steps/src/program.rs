@@ -1,4 +1,6 @@
 mod blocks;
+mod data;
+mod patterns;
 use crate::read::Reader;
 use crate::replay::{Book, Proof};
 use crate::{Result, Span, fail};
@@ -17,6 +19,13 @@ impl<'a> Program<'a> {
     pub fn run(&mut self, source: &'a str) -> Result<()> {
         let mut p = Reader::new(source)?;
         let mut fuel = 65536;
+        if p.declares_data() {
+            for place in self.declarations(&mut p)? {
+                let (end, start) = (p.place(), p.go(place));
+                self.proof(&mut p, start, &mut fuel)?;
+                p.go(end);
+            }
+        }
         while !p.current().is_empty() {
             let start = p.here().start;
             match p.current() {
@@ -135,6 +144,7 @@ impl<'a> Program<'a> {
             p.heads.insert(name, spec.params.len());
             self.book.specs.insert(name, spec);
             self.declarations.push(("spec", name));
+            self.guarded(name)?;
             name
         } else {
             let name = p.name()?;
@@ -157,7 +167,12 @@ impl<'a> Program<'a> {
         p.expect("{")?;
         let standing = self.book.standing.without(Some(name));
         self.book.offered = standing.into_keys().collect();
-        let mut proof = Proof::new(name, start..p.proof_end(), &self.book.specs[name].statement);
+        let mut proof = Proof::new(
+            name,
+            start..p.proof_end(),
+            &self.book.specs[name].statement,
+            &self.book.signature.forms,
+        );
         if let Some(previous) = self.proofs.last() {
             proof.work = previous.work;
             proof.lifting = previous.lifting;

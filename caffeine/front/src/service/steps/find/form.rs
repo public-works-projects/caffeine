@@ -93,12 +93,15 @@ impl<'a> Forms<'a> {
     pub fn written(&self, t: T) -> Term<'a> {
         let (name, args) = self.call(t);
         let args = args.map(|args| args.iter().map(|&t| self.written(t)).collect());
-        Term { name, args }
+        let short = None;
+        Term { name, args, short }
     }
 
     pub fn read(&self, f: &Formula<'a>) -> F {
         match f {
-            Formula::Atomic(Atom::Equal(s, t)) => self.equal(self.term(s), self.term(t)),
+            Formula::Atomic(Atom::Equal(s, t) | Atom::Is(s, t)) => {
+                self.equal(self.term(s), self.term(t))
+            }
             Formula::Atomic(Atom::Predicate(t)) => {
                 let args = t.args.iter().flatten().map(|t| self.term(t)).collect();
                 self.put(Node::Atom(t.name, args))
@@ -120,8 +123,8 @@ impl<'a> Forms<'a> {
             Node::True => Formula::Not(Box::new(Formula::False)),
             Node::Not(TRUE) => Formula::False,
             Node::Atom(name, args) => {
-                let args = Some(args.iter().map(|&t| self.written(t)).collect());
-                Formula::Atomic(Atom::Predicate(Term { name, args }))
+                let args = args.iter().map(|&t| self.written(t)).collect();
+                Formula::Atomic(Atom::Predicate(Term::call(name, args)))
             }
             Node::Equal(s, t) => Formula::Atomic(Atom::Equal(self.written(s), self.written(t))),
             Node::Not(f) => Formula::Not(boxed(f)),

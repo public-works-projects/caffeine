@@ -188,7 +188,8 @@ fn scopes(proof: &Proof, prefix: &Prefix) -> Vec<Value> {
                 .map(|&a| &proof.facts[a].formula)
                 .collect::<Vec<_>>();
             gray[id] =
-                crate::core::Core::follows(&guards, &fact.formula, &mut budget).unwrap_or(false);
+                crate::core::Core::follows(&proof.forms, &guards, &fact.formula, &mut budget)
+                    .unwrap_or(false);
         }
     }
     proof.scopes[..prefix.scopes]
@@ -261,7 +262,8 @@ impl Facts {
                 }
             ) {
                 row["gray"] = Value::Bool(
-                    crate::core::Core::follows(&[], &fact.formula, &mut budget).unwrap_or(false),
+                    crate::core::Core::follows(&proof.forms, &[], &fact.formula, &mut budget)
+                        .unwrap_or(false),
                 );
             }
             if let Some(reason) = &fact.reason_span {

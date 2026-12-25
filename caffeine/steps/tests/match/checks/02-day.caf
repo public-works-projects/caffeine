@@ -1,0 +1,27 @@
+// Only some forms matter: the rest in one branch.
+data Day {
+    Monday,
+    Tuesday,
+    Wednesday,
+    Thursday,
+    Friday,
+    Saturday,
+    Sunday
+}
+predicate Open(Day)
+predicate Reachable(Day)
+postulate spec weekday(d: Day) { (not d = Saturday and not d = Sunday) implies Open(d) }
+postulate spec phone(d: Day) { (d = Saturday or d = Sunday) implies Reachable(d) }
+postulate spec desk(d: Day) { Open(d) implies Reachable(d) }
+spec always(d: Day) { Reachable(d) }
+proof always {
+    match d {
+        Saturday { Reachable(d) by phone(d) }
+        Sunday   { Reachable(d) by phone(d) }
+        else {
+            Open(d) by weekday(d)
+            Reachable(d) by desk(d)
+        }
+    }
+    close
+}

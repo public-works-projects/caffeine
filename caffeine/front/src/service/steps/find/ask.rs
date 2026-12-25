@@ -124,8 +124,7 @@ impl<'q, 'a> Asker<'q, 'a> {
                 && let Some((id, args)) = self.names.binding(self.scope, event)
             {
                 let name = self.scope.rules[id].name;
-                let args = Some(args);
-                descriptions[i] = format!("{label} · {}", Term { name, args });
+                descriptions[i] = format!("{label} · {}", Term::call(name, args));
             }
         }
         page["event_kinds"] = json!(kinds);

@@ -1,6 +1,8 @@
+use crate::forms::Forms;
 use crate::lex::{reserved, tokens};
 use crate::syntax::{Atom, Formula, Line, Parameter, Spec, Term};
 use crate::{Result, Span, fail};
+use std::rc::Rc;
 
 pub(crate) struct Reader<'a> {
     source: &'a str,
@@ -10,7 +12,38 @@ pub(crate) struct Reader<'a> {
     // R-STEPS-32. Only declared heads take an implicit empty tuple.
     // Rank checking and rule admission remain independent of parsing.
     pub heads: std::collections::BTreeMap<&'a str, usize>,
+    pub forms: Rc<Forms<'a>>,
+    // The names that the headings around this place give, with their meaning.
+    pub short: Vec<(&'a str, Term<'a>)>,
+    written_out: usize,
 }
+
+/// One form in a heading, as written.
+pub(crate) struct Pattern<'a> {
+    pub name: &'a str,
+    pub args: Option<Vec<Self>>,
+    pub span: Span,
+}
+
+impl std::fmt::Display for Pattern<'_> {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str(self.name)?;
+        let args: Vec<_> = self
+            .args
+            .iter()
+            .flatten()
+            .map(ToString::to_string)
+            .collect();
+        match args.is_empty() {
+            true => Ok(()),
+            false => write!(out, "({})", args.join(", ")),
+        }
+    }
+}
+
+// A short name can stand for a long term, and that for a longer one.
+const MEANING: usize = 256;
+const WRITTEN_OUT: usize = 262_144;
 
 impl<'a> Reader<'a> {
     pub fn new(source: &'a str) -> Result<Self> {
@@ -20,6 +53,9 @@ impl<'a> Reader<'a> {
             index: 0,
             deepest: 0,
             heads: Default::default(),
+            forms: Rc::default(),
+            short: vec![],
+            written_out: 0,
         })
     }
 
@@ -128,16 +164,83 @@ impl<'a> Reader<'a> {
             Some(self.list(|p| p.term(depth + 1))?)
         } else if rank.is_some() {
             Some(vec![])
+        } else if let Some(known) = self.short.iter().find(|known| known.0 == name) {
+            let meaning = known.1.clone();
+            self.write_out(&meaning)?;
+            return Ok(meaning);
         } else {
             None
         };
-        Ok(Term { name, args })
+        Ok(Term {
+            name,
+            args,
+            short: None,
+        })
+    }
+
+    fn write_out(&mut self, meaning: &Term<'a>) -> Result<()> {
+        let size = meaning.size();
+        self.written_out += size;
+        if size > MEANING || self.written_out > WRITTEN_OUT {
+            return fail(
+                "unsupported",
+                self.through(self.tokens[self.index - 1].start),
+                format!("What `{meaning}` stands for is too long to write out"),
+            );
+        }
+        Ok(())
+    }
+
+    /// One value, as after `match`.
+    pub fn value(&mut self) -> Result<Term<'a>> {
+        self.term(0)
+    }
+
+    pub fn pattern(&mut self, depth: usize) -> Result<Pattern<'a>> {
+        let start = self.here().start;
+        if depth >= 40 {
+            return fail(
+                "unsupported",
+                self.here(),
+                "Steps term nesting limit exceeded",
+            );
+        }
+        let name = self.name()?;
+        let args = match self.current() {
+            "(" => Some(self.list(|p| p.pattern(depth + 1))?),
+            _ => None,
+        };
+        Ok(Pattern {
+            name,
+            args,
+            span: self.through(start),
+        })
+    }
+
+    // `is` is an ordinary name except before a form.
+    fn at_test(&self) -> bool {
+        let form = self.current() == "is" && !self.forms.is_empty();
+        form && (!self.newline() || self.forms.named(self.next()).is_some())
     }
 
     fn atom(&mut self) -> Result<Atom<'a>> {
         let left = self.term(0)?;
         if self.eat("=") {
             Ok(Atom::Equal(left, self.term(0)?))
+        } else if self.at_test() {
+            self.expect("is")?;
+            let span = self.here();
+            let name = self.name()?;
+            let Some(form) = self.forms.named(name) else {
+                return fail(
+                    "invalid",
+                    span,
+                    format!("`{name}` is not a form of a data type"),
+                );
+            };
+            let whole = Forms::whole(form, &left);
+            self.write_out(&whole)?;
+            Ok(Atom::Is(left, whole))
         } else {
             Ok(Atom::Predicate(left))
         }
@@ -283,7 +386,7 @@ impl<'a> Reader<'a> {
         )
     }
 
-    fn parameter(&mut self) -> Result<Parameter<'a>> {
+    pub fn parameter(&mut self) -> Result<Parameter<'a>> {
         let span = self.here();
         let name = self.name()?;
         self.expect(":")?;
@@ -435,10 +538,99 @@ impl<'a> Reader<'a> {
         Ok(line)
     }
 
-    /// Whether an `if` or `cases` block starts here. `cases` is otherwise
-    /// an ordinary name.
+    /// Whether an `if`, `cases` or `match` block starts here. `cases` is
+    /// otherwise an ordinary name, and `match` where no data type is declared.
     pub fn at_block(&self) -> bool {
-        self.current() == "if" || (self.current() == "cases" && self.next() == "{")
+        match self.current() {
+            "if" => true,
+            "cases" => self.next() == "{",
+            "match" => !self.forms.is_empty() && !self.heads.contains_key("match"),
+            _ => false,
+        }
+    }
+
+    /// Whether some `data T {` stands outside all braces.
+    pub fn declares_data(&self) -> bool {
+        let mut depth = 0_usize;
+        self.tokens.windows(3).any(|next| {
+            let [text, name, brace] = [0, 1, 2].map(|at| &self.source[next[at].clone()]);
+            match text {
+                "{" => depth += 1,
+                "}" => depth = depth.saturating_sub(1),
+                _ => (),
+            }
+            depth == 0
+                && text == "data"
+                && brace == "{"
+                && name.starts_with(crate::lex::word)
+                && !reserved(name)
+        })
+    }
+
+    pub fn place(&self) -> usize {
+        self.index
+    }
+
+    /// Read on from this place. Gives its offset.
+    pub fn go(&mut self, place: usize) -> usize {
+        self.index = place;
+        self.here().start
+    }
+
+    /// Pass over one declaration or proof, and say which kind it is.
+    pub fn skip_item(&mut self) -> Result<&'static str> {
+        let kind = match self.current() {
+            "sort" => "sort",
+            "data" => "data",
+            "function" | "predicate" => "symbol",
+            "postulate" if self.next() != "spec" => "postulate",
+            "spec" | "postulate" => "spec",
+            "proof" => "proof",
+            _ => {
+                return fail(
+                    "unsupported",
+                    self.here(),
+                    "Expected a Steps declaration or proof",
+                );
+            }
+        };
+        self.index += 1;
+        match kind {
+            "sort" => _ = self.name()?,
+            "postulate" => {
+                self.name()?;
+                if self.empty_tuple() {
+                    self.index += 2;
+                }
+            }
+            "symbol" => {
+                self.name()?;
+                if self.current() == "(" {
+                    self.list(Self::name)?;
+                }
+                if self.eat("->") {
+                    self.name()?;
+                }
+            }
+            _ => {
+                while !matches!(self.current(), "{" | "") {
+                    self.index += 1;
+                }
+                let mut depth = 0;
+                while !self.current().is_empty() {
+                    match self.current() {
+                        "{" => depth += 1,
+                        "}" => depth -= 1,
+                        _ => (),
+                    }
+                    self.index += 1;
+                    if depth == 0 {
+                        break;
+                    }
+                }
+            }
+        }
+        Ok(kind)
     }
 
     pub fn end_line(&self) -> Result<()> {

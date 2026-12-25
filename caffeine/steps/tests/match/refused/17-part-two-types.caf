@@ -1,0 +1,3 @@
+sort A
+sort B
+data D { One(p: A), Two(p: B) }

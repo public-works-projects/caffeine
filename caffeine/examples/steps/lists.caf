@@ -1,0 +1,39 @@
+// Lists, with functions and postulates. A shared part leaves its branches.
+sort Thing
+data List { Empty, Cons(head: Thing, tail: List) }
+function append(List, List) -> List
+function last(List) -> Thing
+predicate Has(Thing, List)
+predicate Sound(List)
+
+spec lastOfTwo(t: List) {
+    (t is Cons and not tail(t) = Empty) implies last(t) = last(tail(t))
+}
+proof lastOfTwo {
+    assume t is Cons and not tail(t) = Empty
+    match t {
+        Cons(x, Cons(y, r)) { last(t) = last(tail(t)) by lastMore(x, y, r) }
+        else { false by t is Cons and not tail(t) = Empty }
+    }
+    close
+}
+
+spec appendHas(t: List, q: List) { t = Empty or Has(head(t), append(t, q)) }
+proof appendHas {
+    match t {
+        Empty { t = Empty or Has(head(t), append(t, q)) by t = Empty }
+        Cons(x, r) {
+            append(t, q) = Cons(x, append(r, q)) by appendCons(x, r, q)
+            Has(x, append(t, q)) by hasHead(x, append(r, q))
+        }
+    }
+    close
+}
+
+postulate spec appendCons(x: Thing, r: List, q: List) {
+    append(Cons(x, r), q) = Cons(x, append(r, q))
+}
+postulate spec hasHead(x: Thing, r: List) { Has(x, Cons(x, r)) }
+postulate spec lastMore(x: Thing, y: Thing, r: List) {
+    last(Cons(x, Cons(y, r))) = last(Cons(y, r))
+}

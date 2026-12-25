@@ -90,6 +90,7 @@ fn negative_instances_charge_the_new_nodes() {
     let actual = Term {
         name: "y",
         args: None,
+        short: None,
     };
     let args = BTreeMap::from([("x", &actual)]);
     let mut fuel = 4;

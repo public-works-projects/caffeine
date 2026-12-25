@@ -187,6 +187,9 @@ impl State {
         state.lost = vec![0; db.clauses.len()];
         state.peaks = vec![None; db.clauses.len()];
         state.put(TRUE, 0, Why::Truth, Slot::Given);
+        for &id in &db.units {
+            state.fire(db, id, work)?;
+        }
         state.run(db, None, work)?;
         Ok(state)
     }

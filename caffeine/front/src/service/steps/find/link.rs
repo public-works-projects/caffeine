@@ -160,10 +160,9 @@ impl<'a> Linker<'_, 'a> {
         let form = self.forms.read(&form);
         let shown: Vec<_> = args.iter().map(ToString::to_string).collect();
         let observed = json!({"event":index,"rule":rule.name,"arguments":shown});
-        let (name, args) = (rule.name, Some(args));
         Some(Instance {
             form,
-            reason: Term { name, args }.to_string(),
+            reason: Term::call(rule.name, args).to_string(),
             observed,
             offer,
         })
@@ -231,14 +230,21 @@ impl<'a> Linker<'_, 'a> {
             }
             args => args.clone(),
         };
-        Some(Term { name: t.name, args })
+        Some(Term {
+            name: t.name,
+            args,
+            short: None,
+        })
     }
 
     fn ground(&self, sort: &str, depth: usize) -> Option<Term<'a>> {
         let params = &self.scope.target.params;
         if let Some(param) = params.iter().find(|p| p.sort == sort) {
-            let (name, args) = (param.name, None);
-            return Some(Term { name, args });
+            return Some(Term {
+                name: param.name,
+                args: None,
+                short: None,
+            });
         }
         let makers = || {
             self.scope
@@ -246,8 +252,7 @@ impl<'a> Linker<'_, 'a> {
                 .filter(|(_, _, out)| *out == Some(sort))
         };
         if let Some((name, ..)) = makers().find(|(_, inputs, _)| inputs.is_empty()) {
-            let args = Some(vec![]);
-            return Some(Term { name, args });
+            return Some(Term::call(name, vec![]));
         }
         if depth > 4 {
             return None;
@@ -257,8 +262,7 @@ impl<'a> Linker<'_, 'a> {
                 let other = *input != sort;
                 other.then(|| self.ground(input, depth + 1)).flatten()
             });
-            let args = Some(args.collect::<Option<_>>()?);
-            Some(Term { name, args })
+            Some(Term::call(name, args.collect::<Option<_>>()?))
         })
     }
 

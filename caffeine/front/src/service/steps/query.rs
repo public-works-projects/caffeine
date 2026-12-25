@@ -108,7 +108,9 @@ impl<'a> Names<'a> {
     fn atom(&self, a: &Atom, vars: &BTreeMap<&str, String>) -> String {
         match a {
             Atom::Predicate(t) => self.term(t, vars),
-            Atom::Equal(x, y) => format!("(= {} {})", self.term(x, vars), self.term(y, vars)),
+            Atom::Equal(x, y) | Atom::Is(x, y) => {
+                format!("(= {} {})", self.term(x, vars), self.term(y, vars))
+            }
         }
     }
 
@@ -267,7 +269,11 @@ impl<'a> Names<'a> {
             SExpr::Atom(id) if named.contains_key(id) => return named.get(id).cloned(),
             SExpr::Atom(id) if id.starts_with('v') => {
                 let name = prefix.target.params.get(index(id, 'v')?)?.name;
-                return Some(Term { name, args: None });
+                return Some(Term {
+                    name,
+                    args: None,
+                    short: None,
+                });
             }
             SExpr::Atom(id) => (*id, vec![]),
             SExpr::List(list) => {
@@ -286,13 +292,11 @@ impl<'a> Names<'a> {
             }
         };
         match self.reverse.get(id) {
-            Some(name) => Some(Term {
-                name,
-                args: Some(args),
-            }),
+            Some(name) => Some(Term::call(name, args)),
             None => id.contains('!').then_some(Term {
                 name: INVENTED,
                 args: None,
+                short: None,
             }),
         }
     }

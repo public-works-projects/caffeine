@@ -8,6 +8,7 @@ mod classes;
 mod cover;
 mod either;
 mod equality;
+mod forms;
 mod groups;
 mod history;
 mod letters;
@@ -19,18 +20,21 @@ mod sweep;
 mod table;
 mod trace;
 
+use crate::forms::Forms;
 use crate::key::Key;
 use crate::syntax::Formula;
 pub(crate) use approval::Approval;
 #[cfg(test)]
 pub(crate) use approval::deaf;
 pub(crate) use cover::{ArmEvidence, Cover};
+pub(crate) use forms::{Cases, Shape};
 use letters::{Letters, Lit, TRUE};
 pub(crate) use lift::{Finish, Lifted, Shared};
 use places::{Export, Place, Posted};
 use seeds::Need;
 use state::{Level, NEVER, State};
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 use sweep::{Question, Trial};
 
 pub(crate) type RowId = usize;
@@ -126,6 +130,14 @@ pub(crate) struct Core<'a> {
 }
 
 impl<'a> Core<'a> {
+    /// A judge that knows the data types of the file.
+    pub fn new(forms: &Rc<Forms<'a>>) -> Self {
+        Self {
+            db: Letters::new(Rc::clone(forms)),
+            ..Self::default()
+        }
+    }
+
     /// Judge one line on every path from its brace to an open leaf.
     pub fn judge(
         &mut self,
@@ -406,21 +418,23 @@ impl<'a> Core<'a> {
 
     /// Accept a claim that follows from these formulas alone.
     pub fn confirm(
+        forms: &Rc<Forms<'a>>,
         premises: &[&Formula<'a>],
         claim: &Formula<'a>,
         work: &mut usize,
     ) -> Result<Option<Approval>, Exhausted> {
-        let follows = Self::follows(premises, claim, work)?;
+        let follows = Self::follows(forms, premises, claim, work)?;
         Ok(follows.then(Approval::grant).flatten())
     }
 
     /// Whether the claim follows from these formulas alone.
     pub fn follows(
+        forms: &Rc<Forms<'a>>,
         premises: &[&Formula<'a>],
         claim: &Formula<'a>,
         work: &mut usize,
     ) -> Result<bool, Exhausted> {
-        let mut core = Self::default();
+        let mut core = Self::new(forms);
         core.place((None, None), &[]);
         for (row, premise) in premises.iter().enumerate() {
             core.post(0, premise, row);
