@@ -204,9 +204,6 @@ struct Placed {
     /// Of a row `unpack` gave: it holds whatever the iff says.
     #[serde(default)]
     gray: bool,
-    /// What a line that closes a supposition closed, by id.
-    #[serde(default)]
-    discharged: Vec<usize>,
     /// The blocks and hypotheses the line used as implications.
     #[serde(default)]
     conditional_inputs: Vec<Conditional>,
@@ -374,33 +371,6 @@ impl Tree {
         let scope = self.scopes.iter().find(|scope| scope.id == fact.scope);
         let opened =
             scope.filter(|scope| fact.fact.reason_kind == "opened" && !scope.supposed().is_empty());
-        // A line that closes a supposition: what was supposed, and what
-        // was got under it.
-        let closes = fact.fact.reason_kind == "discharge";
-        // What an inner block supposed is part of the implication it shows.
-        let inner = |id: &&usize| {
-            let mut inputs = fact.conditional_inputs.iter();
-            inputs.any(|conditional| conditional.assumptions.contains(id))
-        };
-        let mut closed = fact.discharged.iter().filter(|id| closes && !inner(id));
-        let closed = closed.next().and_then(|id| self.fact(*id));
-        let got = closed.and_then(|closed| {
-            let under = |id: &&usize| {
-                let source = self.fact(**id);
-                source.is_some_and(|source| source.scope == closed.scope)
-            };
-            let got = fact
-                .sources
-                .iter()
-                .filter(|id| !fact.discharged.contains(id));
-            let row = got.filter(under).find_map(|id| self.fact(*id));
-            let row = row.map(|row| row.fact.formula.clone());
-            row.or_else(|| {
-                fact.conditional_inputs
-                    .first()
-                    .map(|inner| self.shown(inner))
-            })
-        });
         let whole = (fact.cited.first()).and_then(|id| self.fact(*id));
         // A block or a hypothesis the line used as an implication is said
         // as the implication, not as the rows it was shown by. One the
@@ -435,11 +405,6 @@ impl Tree {
             "opened" if opened.is_some() => {
                 format!("holds under {}", opened.map_or("", |by| self.supposed(by)))
             }
-            "discharge" if got.is_some() => format!(
-                "from {} giving {}",
-                closed.map_or("", |fact| &fact.fact.formula),
-                got.as_deref().unwrap_or_default()
-            ),
             "unpack" if whole.is_some() => {
                 format!(
                     "unpacked from {}",
@@ -470,11 +435,6 @@ impl Tree {
                     && fact.cited.contains(id)
                     && row(id) == Some(reason))
                 || opened.is_some_and(|by| by.supposed().contains(id))
-                || (got.is_some() && fact.discharged.contains(id))
-                || (got.is_some()
-                    && self.fact(*id).is_some_and(|source| {
-                        closed.is_some_and(|closed| source.scope == closed.scope)
-                    }))
                 || (fact.conditional_inputs.iter()).any(|conditional| part(id, conditional))
         };
         let rest: Vec<usize> = (fact.sources.iter().copied())

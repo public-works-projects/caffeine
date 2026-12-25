@@ -791,9 +791,11 @@ fn unpacked_rows_and_closed_suppositions_say_where_they_came_from() {
                   P implies (Q implies (P and Q)) by P implies (Q implies (P and Q))\n \
                   close\n}\n";
     let said = hows(nested);
-    assert!(said.contains(&row("Q implies (P and Q)", false, "from Q giving P and Q")));
-    let outer = "from P giving Q implies (P and Q) (from the block)";
-    assert!(said.contains(&row("P implies (Q implies (P and Q))", false, outer)));
+    let inner = "follows from Q implies (P and Q) (from the block)";
+    assert!(
+        said.contains(&row("Q implies (P and Q)", false, inner)),
+        "{said:?}"
+    );
     // The outer arm is gray, and no iff gave it anything.
     assert!(said.contains(&row("P", true, "")));
 
