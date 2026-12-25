@@ -1,0 +1,254 @@
+//! R-STEPS-35. [Gentzen1935I] §II.2.21, [Pfenning2023NaturalDeduction]
+//! §§3–5. A result at a place is one clause: its suppositions give it.
+//! Inside the place the clause acts as the result. Outside it acts as the
+//! implication it shows. Closing a brace therefore publishes nothing.
+use super::letters::{FALSE, Lit, Owner, Shape, TRUE};
+use super::state::{Level, NEVER, Slot, State, Why, spend};
+use super::{Core, Exhausted, RowId};
+use crate::syntax::Formula;
+use std::collections::BTreeSet;
+
+pub(super) struct Place {
+    parent: Option<usize>,
+    // Each part of a supposition, with the row that states it.
+    own: Vec<(Lit, RowId)>,
+    // The part of every supposition on the path.
+    all: BTreeSet<Lit>,
+    whole: Lit,
+}
+
+pub(super) struct Posted {
+    place: usize,
+    part: Lit,
+    row: RowId,
+}
+
+/// A row under suppositions, filed by a member of its denied result.
+#[derive(Clone)]
+pub(super) struct Export {
+    place: usize,
+    denied: BTreeSet<Lit>,
+    row: RowId,
+}
+
+impl<'a> Core<'a> {
+    /// Open the next place. The caller numbers places consecutively.
+    pub fn place(&mut self, parent: Option<usize>, suppositions: &[(&Formula<'a>, RowId)]) {
+        let mut own = vec![];
+        for (formula, row) in suppositions {
+            let lit = self.db.formula(formula);
+            own.extend(self.db.parts(lit).into_iter().map(|part| (part, *row)));
+        }
+        let mut all = parent.map_or_else(BTreeSet::new, |p| self.places[p].all.clone());
+        all.extend(own.iter().map(|part| part.0));
+        let whole = self.db.and(own.iter().map(|part| part.0).collect());
+        self.places.push(Place {
+            parent,
+            own,
+            all,
+            whole,
+        });
+    }
+
+    pub fn places(&self) -> usize {
+        self.places.len()
+    }
+
+    /// From the root to this place.
+    fn path(&self, mut place: usize) -> Vec<usize> {
+        let mut path = vec![place];
+        while let Some(parent) = self.places[place].parent {
+            path.push(parent);
+            place = parent;
+        }
+        path.reverse();
+        path
+    }
+
+    pub fn post(&mut self, place: usize, formula: &Formula<'a>, row: RowId) {
+        let lit = self.db.formula(formula);
+        for part in self.db.parts(lit) {
+            if part != TRUE {
+                self.file(place, part, row);
+                self.export(place, part, row);
+            }
+        }
+        self.match_new();
+    }
+
+    fn file(&mut self, place: usize, part: Lit, row: RowId) {
+        let path = self.path(place);
+        let whole = path.iter().map(|&p| self.places[p].whole);
+        let mut lits: Vec<_> = whole.filter(|&h| h != TRUE).map(|h| !h).collect();
+        let guards = lits.len();
+        lits.push(part);
+        self.db.clause(lits, Owner::Row { row, place, guards });
+        self.posted.push(Posted { place, part, row });
+    }
+
+    // A written implication that says what a deeper row shows is itself a
+    // row further out. A deeper `false` refutes what separates the places.
+    fn export(&mut self, place: usize, part: Lit, row: RowId) {
+        let path = self.path(place);
+        if self.places[place].all.is_empty() {
+            return;
+        }
+        if part == FALSE {
+            for &outer in &path[..path.len() - 1] {
+                let rest = self.places[place].all.difference(&self.places[outer].all);
+                let rest: Vec<_> = rest.map(|&l| !l).collect();
+                if !rest.is_empty() {
+                    let refuted = self.db.or(rest);
+                    self.file(outer, refuted, row);
+                }
+            }
+            return;
+        }
+        let denied: BTreeSet<_> = self.db.parts(!part).into_iter().collect();
+        let key = *denied.first().expect("a denied part");
+        let export = Export { place, denied, row };
+        for group in self.db.containing.get(&key).cloned().unwrap_or_default() {
+            if self.db.written[..self.matched]
+                .binary_search(&group)
+                .is_ok()
+            {
+                self.meet(group, &export);
+            }
+        }
+        self.exports.entry(key).or_default().push(export);
+    }
+
+    pub(super) fn match_new(&mut self) {
+        while let Some(&group) = self.db.written.get(self.matched) {
+            self.matched += 1;
+            for member in self.db.parts(group) {
+                for export in self.exports.get(&member).cloned().unwrap_or_default() {
+                    self.meet(group, &export);
+                }
+            }
+        }
+    }
+
+    // `not group` says that the other members imply the row's result.
+    fn meet(&mut self, group: Lit, export: &Export) {
+        let Shape::And(members) = self.db.shape(group) else {
+            return;
+        };
+        let size = members.len();
+        let inner = &self.places[export.place].all;
+        let fits = size <= inner.len() + export.denied.len();
+        let members: BTreeSet<_> = members.iter().copied().collect();
+        self.db.work += 1 + size;
+        if !fits
+            || !export.denied.is_subset(&members)
+            || !members
+                .difference(&export.denied)
+                .all(|l| inner.contains(l))
+        {
+            return;
+        }
+        let outer = self.path(export.place).into_iter().find(|&outer| {
+            let inner = &self.places[export.place].all;
+            inner
+                .difference(&self.places[outer].all)
+                .all(|l| members.contains(l))
+        });
+        if let Some(outer) = outer {
+            self.file(outer, !group, export.row);
+        }
+    }
+}
+
+impl Core<'_> {
+    /// Keep one forced state per open path. Prefer an exact path, then the
+    /// state that shares most of it.
+    pub(super) fn align(&mut self, leaves: &[usize], work: &mut usize) -> Result<(), Exhausted> {
+        let paths: Vec<_> = leaves.iter().map(|&leaf| self.path(leaf)).collect();
+        let mut pool = std::mem::take(&mut self.states);
+        let mut found: Vec<Option<State>> = paths
+            .iter()
+            .map(|path| {
+                let at = pool.iter().position(|state| state.path == *path)?;
+                Some(pool.swap_remove(at))
+            })
+            .collect();
+        for (at, path) in paths.iter().enumerate() {
+            if found[at].is_none() {
+                let shared =
+                    |s: &State| s.path.iter().zip(path).take_while(|(a, b)| a == b).count();
+                let best = (0..pool.len()).max_by_key(|&i| shared(&pool[i]));
+                let twin = found.iter().flatten().max_by_key(|s| shared(s));
+                let spare = best.map_or(0, |i| shared(&pool[i]));
+                found[at] = Some(match (best, twin) {
+                    (_, Some(twin)) if shared(twin) > spare => {
+                        spend(work, twin.forced.len())?;
+                        twin.clone()
+                    }
+                    (Some(i), _) => pool.swap_remove(i),
+                    _ => State::default(),
+                });
+            }
+        }
+        for (state, path) in found.into_iter().flatten().zip(&paths) {
+            let state = self.enter(state, path, work)?;
+            self.states.push(state);
+        }
+        Ok(())
+    }
+
+    fn enter(
+        &self,
+        mut state: State,
+        path: &[usize],
+        work: &mut usize,
+    ) -> Result<State, Exhausted> {
+        let shared = state.path.iter().zip(path);
+        let shared = shared.take_while(|(a, b)| a == b).count();
+        if shared < state.path.len() {
+            spend(work, state.forced.len())?;
+            state.leave(&self.db, shared);
+        }
+        state.catch_up(&self.db, work)?;
+        let moved = state.levels.is_empty() || state.path.len() != path.len();
+        for (level, &place) in path.iter().enumerate().skip(shared) {
+            state.path.push(place);
+            for &(part, row) in &self.places[place].own {
+                state.put(part, level, Why::Row(row), Slot::Given);
+                state.rows.entry(part).or_insert((level, row));
+            }
+        }
+        state.run(&self.db, None, work)?;
+        for place in state.levels.len()..self.places.len() {
+            state.levels.push(self.level(&state, place));
+        }
+        if moved {
+            spend(work, self.places.len())?;
+            state.levels = (0..self.places.len())
+                .map(|place| self.level(&state, place))
+                .collect();
+            state.seen_rows = 0;
+        }
+        for posted in &self.posted[state.seen_rows..] {
+            let level = state.levels[posted.place];
+            if level < NEVER {
+                let known = state.rows.entry(posted.part).or_insert((level, posted.row));
+                if level < known.0 {
+                    *known = (level, posted.row);
+                }
+            }
+        }
+        spend(work, self.posted.len() - state.seen_rows)?;
+        state.seen_rows = self.posted.len();
+        Ok(state)
+    }
+
+    // The outermost place on the path that has all suppositions of another.
+    fn level(&self, state: &State, place: usize) -> Level {
+        let wanted = &self.places[place].all;
+        state
+            .path
+            .iter()
+            .position(|&p| p == place || wanted.is_subset(&self.places[p].all))
+            .unwrap_or(NEVER)
+    }
+}

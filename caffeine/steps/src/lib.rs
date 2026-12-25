@@ -2,6 +2,8 @@
 
 mod check;
 mod clause;
+#[allow(dead_code)]
+mod core;
 mod highlight;
 pub mod inspection;
 mod key;
