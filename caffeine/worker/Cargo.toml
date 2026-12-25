@@ -5,10 +5,8 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
-caffeine-evidence = { path = "../evidence" }
+caffeine-harness = { path = "../harness" }
 caffeine-z3 = { path = "../z3" }
-caffeine-discovery = { path = "../discovery" }
-caffeine-front = { path = "../front" }
 
 [dev-dependencies]
 serde_json = "1"

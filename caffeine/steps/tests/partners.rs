@@ -13,11 +13,7 @@ fn either_input_records_the_selected_witnesses() {
     let doc = check(FILE);
     assert_eq!(doc["checked"], true, "{doc}");
     let rows = &doc["scope"]["tree"]["facts"];
-    for (id, reading, cited, partner) in [
-        (4, "wide", 3, 0),
-        (6, "wide", 4, 5),
-        (7, "wide", 6, 0),
-    ] {
+    for (id, reading, cited, partner) in [(4, "wide", 3, 0), (6, "wide", 4, 5), (7, "wide", 6, 0)] {
         assert_eq!(rows[id]["scope"], 1);
         assert_eq!(rows[id]["reading"], reading);
         assert_eq!(rows[id]["cited"], json!([cited]));
@@ -232,10 +228,7 @@ fn one_line_can_have_different_partners_at_sibling_placements() {
     let doc = check(src);
     assert_eq!(doc["checked"], true, "{doc}");
     let rows = &doc["scope"]["tree"]["facts"];
-    for (id, scope, partner) in [
-        (7, 1, json!([[3]])),
-        (8, 2, json!([[5]])),
-    ] {
+    for (id, scope, partner) in [(7, 1, json!([[3]])), (8, 2, json!([[5]]))] {
         assert_eq!(rows[id]["reading"], "wide");
         assert_eq!(rows[id]["scope"], scope);
         assert_eq!(rows[id]["partners"], partner);

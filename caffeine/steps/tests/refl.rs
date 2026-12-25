@@ -81,7 +81,9 @@ fn one_to_one_uses_the_written_rule_and_equations() {
     for (i, used) in [(2, &[0][..]), (5, &[3, 2]), (6, &[4, 5])] {
         let inputs = facts[i]["inputs"].as_array().unwrap();
         let inputs = inputs.iter().map(|input| slice(INVERSE, input));
-        let used = used.iter().map(|&id: &usize| slice(INVERSE, &facts[id]["span"]));
+        let used = used
+            .iter()
+            .map(|&id: &usize| slice(INVERSE, &facts[id]["span"]));
         assert!(inputs.eq(used), "{}", facts[i]);
     }
     // Only the two instances of the rule cannot be left out.

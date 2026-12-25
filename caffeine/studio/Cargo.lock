@@ -778,62 +778,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
-name = "caffeine-discovery"
+name = "caffeine-harness"
 version = "0.1.0"
 dependencies = [
- "caffeine-evidence",
- "caffeine-kernel",
- "caffeine-rational",
- "num-bigint",
- "serde_json",
-]
-
-[[package]]
-name = "caffeine-evidence"
-version = "0.1.0"
-dependencies = [
+ "caffeine-steps",
  "serde",
  "serde_json",
-]
-
-[[package]]
-name = "caffeine-front"
-version = "0.1.0"
-dependencies = [
- "caffeine-discovery",
- "caffeine-kernel",
- "caffeine-rational",
- "caffeine-steps",
- "num-bigint",
- "serde_json",
-]
-
-[[package]]
-name = "caffeine-kernel"
-version = "0.1.0"
-dependencies = [
- "caffeine-limbs",
- "caffeine-ordered",
- "caffeine-rational",
- "num-bigint",
- "num-traits",
-]
-
-[[package]]
-name = "caffeine-limbs"
-version = "0.1.0"
-
-[[package]]
-name = "caffeine-ordered"
-version = "0.1.0"
-
-[[package]]
-name = "caffeine-rational"
-version = "0.1.0"
-dependencies = [
- "caffeine-limbs",
- "num-bigint",
- "num-traits",
 ]
 
 [[package]]
@@ -873,9 +823,7 @@ dependencies = [
 name = "caffeine-worker"
 version = "0.1.0"
 dependencies = [
- "caffeine-discovery",
- "caffeine-evidence",
- "caffeine-front",
+ "caffeine-harness",
  "caffeine-z3",
 ]
 

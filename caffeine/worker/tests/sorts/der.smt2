@@ -1,7 +1,0 @@
-(declare-sort U 0)
-(declare-sort V 0)
-(declare-type-var A)
-(declare-const seed A)
-(declare-fun p (A) Bool)
-(assert (forall ((x A)) (! (or (not (= x (as seed A))) (p x)) :qid rule)))
-(assert (or (not (p (as seed U))) (not (p (as seed V)))))

@@ -32,10 +32,7 @@ fn partial_and_total_replacement_keep_the_first_actual_inputs() {
         assert_eq!(fact["reason"], "x = y");
         assert_eq!(
             fact["inputs"],
-            json!([
-                span(&src, EQUATION, "premise"),
-                span(&src, PAIR, "premise")
-            ])
+            json!([span(&src, EQUATION, "premise"), span(&src, PAIR, "premise")])
         );
     }
     let at = src.find(FIRST).unwrap();
@@ -49,7 +46,10 @@ fn partial_and_total_replacement_keep_the_first_actual_inputs() {
 #[test]
 fn missing_facts_and_unrelated_changes_leave_the_step_open() {
     for (src, msg) in [
-        (FILE.replace(PAIR, ""), "The available facts do not establish R(y, y)"),
+        (
+            FILE.replace(PAIR, ""),
+            "The available facts do not establish R(y, y)",
+        ),
         (
             FILE.replace(PAIR, "").replace(BOTH, ""),
             "The available facts do not establish R(y, x)",

@@ -56,7 +56,10 @@ fn splits_only_after_the_whole_line_and_preserves_origin() {
     let after: Value =
         serde_json::from_str(&check_source(PARTS, PARTS.rfind("close").unwrap() + 5)).unwrap();
     let goals = after["scope"]["goals"].as_array().unwrap();
-    assert_eq!(goals.len(), before["scope"]["goals"].as_array().unwrap().len());
+    assert_eq!(
+        goals.len(),
+        before["scope"]["goals"].as_array().unwrap().len()
+    );
     assert!(goals.iter().all(|g| g["met"] == true));
 }
 

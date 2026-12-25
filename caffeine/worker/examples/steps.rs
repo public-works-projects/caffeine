@@ -82,5 +82,5 @@ fn equality() {
 }
 
 #[cfg(target_os = "emscripten")]
-#[path = "../tests/sorts/survey.rs"]
+#[path = "../tests/writer/survey.rs"]
 mod survey;

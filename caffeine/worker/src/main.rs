@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-use caffeine_evidence::{Frame, Message, build_id, invalid};
+use caffeine_harness::evidence::{Frame, Message, build_id, invalid};
 use std::io;
 use std::os::{fd::AsFd, unix::net::UnixStream};
 
