@@ -106,7 +106,11 @@ impl<'a> Site<'_, 'a> {
                 self.target
             );
         }
-        let mut message = missing(part);
+        let gap = match (arm, next_gap) {
+            (ArmEvidence::Given, Some(other)) => other,
+            _ => part,
+        };
+        let mut message = missing(gap);
         if matches!(self.target, Formula::False) {
             message.push_str(
                 " To derive false, the conflicting facts must be available in one scope.",

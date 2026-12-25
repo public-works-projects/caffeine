@@ -3,8 +3,9 @@
 //! Never guess an additional case split.
 use super::letters::Lit;
 use super::seeds::Need;
-use super::state::State;
-use super::{Core, Exhausted, Line, Reason, RowId};
+use super::state::{NEVER, State};
+use super::sweep::Evidence;
+use super::{Core, Exhausted, Line, Reason, RowId, Usable};
 use crate::syntax::Formula;
 
 // A conditional that holds by form is not a missing consequence. It still
@@ -12,6 +13,8 @@ use crate::syntax::Formula;
 pub(crate) enum ArmEvidence {
     ByForm,
     Missing,
+    // One row gives it, but none says it. Not the gap to report.
+    Given,
     Rows(Vec<RowId>),
 }
 
@@ -49,7 +52,8 @@ impl<'a> Core<'a> {
         };
         let mut cited = source.evidence.rows;
         cited.extend(source.seeds.iter().filter_map(|seed| seed.row));
-        let arms = needed.into_iter().map(|arm| self.arm(&state, arm, work));
+        let arms = needed.into_iter();
+        let arms = arms.map(|arm| self.arm(&state, arm, line.usable, work));
         Ok(Some(Cover {
             arms: arms.collect::<Result<_, _>>()?,
             cited: cited.into_iter().collect(),
@@ -60,16 +64,21 @@ impl<'a> Core<'a> {
         &mut self,
         state: &State,
         needed: Lit,
+        usable: Usable,
         work: &mut usize,
     ) -> Result<ArmEvidence, Exhausted> {
         if self.by_form(needed, work)? {
             return Ok(ArmEvidence::ByForm);
         }
         let rows = Self::stated(&self.db, state, needed, state.path.len() - 1);
-        Ok(if rows.is_empty() {
-            ArmEvidence::Missing
+        if !rows.is_empty() {
+            return Ok(ArmEvidence::Rows(rows));
+        }
+        let level = self.stands(state, needed, usable, &mut Evidence::default(), work)?;
+        Ok(if level < NEVER {
+            ArmEvidence::Given
         } else {
-            ArmEvidence::Rows(rows)
+            ArmEvidence::Missing
         })
     }
 }

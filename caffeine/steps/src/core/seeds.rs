@@ -83,7 +83,7 @@ impl Core<'_> {
 
     // Prefer a line, then a piece of one, then an implication shown by a
     // deeper line. Otherwise every division must stand by itself.
-    fn stands(
+    pub(super) fn stands(
         &mut self,
         state: &State,
         part: Lit,
