@@ -292,17 +292,20 @@ impl Writer<'_, '_, '_> {
     /// into the list.
     fn cases(&self, arms: Vec<Heading>, split: &Split, goal: F) -> Vec<Arm> {
         let mut arms: Vec<_> = arms.into_iter().map(Heading::case).collect();
-        if split.shape != Shape::If {
+        let forms = self.search.forms;
+        let yes_no = matches!(&arms[..], [yes, no]
+            if forms.key(yes.guard) == -forms.key(no.guard));
+        if split.shape != Shape::If && !yes_no {
             return arms;
         }
-        let only_cases = |arm: &Arm| only_cases(self.search.forms, arm, goal);
+        let only_cases = |arm: &Arm| only_cases(forms, arm, goal);
         if self.search.style.ladder && only_cases(&arms[0]) && !only_cases(&arms[1]) {
             arms.swap(0, 1);
         }
         let mut last = arms.pop().expect("an else");
         last.word = Word::Else;
         match self.search.style.ladder {
-            true => arms.extend(raised(self.search.forms, last, goal)),
+            true => arms.extend(raised(forms, last, goal)),
             false => arms.push(last),
         }
         arms

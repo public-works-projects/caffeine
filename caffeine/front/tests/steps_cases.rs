@@ -203,7 +203,7 @@ fn the_case_beside_an_open_assume_is_covered_outside_it() {
     let body = "not F implies (not A implies (not B implies not C)) by r6\n\
         assume not F\nassume not A\n";
     let new = proof(&rules, body);
-    assert!(new.contains("assume not A cases {"), "{new}");
+    assert!(new.contains("assume not A if B {"), "{new}");
     let whole = "F by not A or (A and B and C) or (A and B and not C) \
         or (A and not B and C) or (A and not B and not C)";
     assert!(new.ends_with(whole), "{new}");
@@ -227,6 +227,18 @@ fn an_assume_that_nothing_discharges_is_named() {
     assert!(reply["proposal"].is_null(), "{}", reply["proposal"]);
     let told = reply["error"].as_str().unwrap();
     assert!(told.contains("leaves the case A open"), "{told}");
+}
+
+#[test]
+fn a_plain_yes_or_no_is_an_if() {
+    let arms = ["a: A implies F", "n: not A implies F"];
+    let whole = proof(&arms, "");
+    assert_eq!(whole, "if A { F by a } else { F by n }");
+    for or in ["A or not A", "not A or A"] {
+        let or = format!("split: {or}");
+        let new = proof(&[&or, arms[0], arms[1]], "");
+        assert!(new.contains("if ") && !new.contains("cases"), "{new}");
+    }
 }
 
 #[test]
