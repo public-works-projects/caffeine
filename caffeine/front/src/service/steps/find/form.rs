@@ -224,6 +224,45 @@ impl<'a> Forms<'a> {
         (heads, f)
     }
 
+    /// The same without the parts that are true or false by form, and with
+    /// each side once. The checker takes both for one formula.
+    pub fn tidy(&self, f: F) -> F {
+        if let Some(value) = self.fixed(f) {
+            return if value { TRUE } else { FALSE };
+        }
+        let each = |fs: &[F]| {
+            let mut kept: Vec<F> = vec![];
+            for f in fs.iter().map(|&f| self.tidy(f)) {
+                if !kept.iter().any(|&g| self.same(f, g)) {
+                    kept.push(f);
+                }
+            }
+            kept
+        };
+        let without = |fs: Vec<F>, idle| fs.into_iter().filter(|&f| f != idle).collect::<Vec<_>>();
+        match self.node(f) {
+            Node::True | Node::Atom(..) | Node::Equal(..) => f,
+            Node::Not(f) => self.not(self.tidy(f)),
+            Node::And(fs) => self.all(&without(each(&fs), TRUE)),
+            Node::Or(fs) => self.any(&without(each(&fs), FALSE)),
+            Node::Implies(a, b) => {
+                let (head, tail) = (self.tidy(a), self.tidy(b));
+                let within = |fs: Rc<[F]>| fs.iter().any(|&f| self.key(f) == -self.key(head));
+                match self.node(tail) {
+                    _ if head == TRUE => tail,
+                    Node::Not(TRUE) if b != FALSE => self.denied(head),
+                    Node::Or(sides) if within(sides.clone()) => tail,
+                    _ => self.implies(head, tail),
+                }
+            }
+            Node::Iff(a, b) => match (self.tidy(a), self.tidy(b)) {
+                (TRUE, f) | (f, TRUE) => f,
+                (FALSE, f) | (f, FALSE) => self.denied(f),
+                (a, b) => self.iff(a, b),
+            },
+        }
+    }
+
     fn below(&self, f: F) -> Vec<F> {
         match self.node(f) {
             Node::True | Node::Atom(..) | Node::Equal(..) => vec![],

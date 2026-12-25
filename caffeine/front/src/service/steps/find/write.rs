@@ -115,14 +115,16 @@ impl<'w, 's, 'a> Writer<'w, 's, 'a> {
                 return;
             }
             How::Refuted { inside, .. } if self.search.style.impossible == Impossible::Block => {
+                // The block may say the same fact for itself.
+                self.impossible(state, inside, page);
                 self.done.insert(key);
-                return self.impossible(state, inside, page);
+                return;
             }
             _ => {}
         }
-        self.done.insert(key);
         let form = self.kept(state, key, fact.form);
         let (kind, mut cites) = self.reason(state, &fact, page);
+        self.done.insert(key);
         let rules = match &fact.how {
             How::Cover { rules, .. } | How::Refuted { rules, .. } => rules.as_slice(),
             _ => fact.rule.as_slice(),

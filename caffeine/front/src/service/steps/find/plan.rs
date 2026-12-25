@@ -254,6 +254,17 @@ impl Search<'_, '_> {
     pub fn leaves(&self, root: &State, goal: F) -> Vec<Leaf> {
         let mut found = vec![];
         self.open(root, goal, &mut vec![], &mut vec![], &mut found);
+        // What is true by form is no work, unless it is all there is.
+        let idle = |leaf: &Leaf| match leaf {
+            Leaf::Goal { suppose, goal } => {
+                let whole = self.forms.implies(self.forms.all(suppose), *goal);
+                self.forms.fixed(whole) == Some(true)
+            }
+            Leaf::Chain { .. } => false,
+        };
+        if !found.iter().all(idle) {
+            found.retain(|leaf| !idle(leaf));
+        }
         found
     }
 

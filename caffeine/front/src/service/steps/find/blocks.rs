@@ -157,7 +157,7 @@ impl Writer<'_, '_, '_> {
                     let key = match line.map(|line| (line.kind, &line.cites[0])) {
                         Some((Kind::Rule | Kind::Turned, _)) => line.map(|l| forms.key(l.form)),
                         Some((_, Cite::Rule(rule))) if first => {
-                            Some(forms.key(self.search.needed(rule.form)))
+                            Some(forms.key(forms.tidy(rule.form)))
                         }
                         _ => None,
                     };
@@ -313,6 +313,12 @@ impl Writer<'_, '_, '_> {
         }
         arms
     }
+}
+
+/// `if S { .. }`
+pub(super) fn one_case(guard: F, rows: Vec<Row>) -> Row {
+    let word = Word::Case;
+    block(Shape::If, vec![Arm { guard, word, rows }], None)
 }
 
 fn block(shape: Shape, arms: Vec<Arm>, gives: Option<F>) -> Row {

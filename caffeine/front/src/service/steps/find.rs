@@ -32,7 +32,7 @@ use form::{F, Forms, Node, T};
 use key::Key;
 use link::Instance;
 use page::{Cite, Kind, Line, Row};
-use plan::Leaf;
+use plan::{Leaf, Plan};
 use state::{How, State};
 use std::cell::Cell;
 use std::collections::BTreeSet;
@@ -72,6 +72,12 @@ struct Site {
     pub unsplit: bool,
 }
 
+/// A part of the goal with what proves it.
+enum Part {
+    Plan { suppose: Vec<F>, plan: Plan },
+    Chain { goal: F, links: Vec<F> },
+}
+
 struct Search<'s, 'a> {
     forms: &'s Forms<'a>,
     style: Style,
@@ -94,7 +100,7 @@ impl<'s, 'a> Search<'s, 'a> {
         site: &Site,
         work: &'s Cell<usize>,
     ) -> Self {
-        let rules: BTreeSet<_> = rows.iter().map(|row| row.form).collect();
+        let rules: BTreeSet<_> = rows.iter().map(|row| forms.tidy(row.form)).collect();
         let mut search = Self {
             forms,
             style,
@@ -106,7 +112,8 @@ impl<'s, 'a> Search<'s, 'a> {
         };
         let had = site.had.iter().map(|had| had.form);
         let supposed = site.assumed.iter().chain(site.suppose.iter().flatten());
-        let sources = rows.iter().map(|row| row.form).chain(site.goal);
+        let sources = rows.iter().map(|row| forms.tidy(row.form));
+        let sources = sources.chain(site.goal);
         let mut seen = BTreeSet::new();
         for source in sources.chain(had).chain(supposed.copied()) {
             for f in forms.within(source) {
@@ -143,27 +150,13 @@ impl<'s, 'a> Search<'s, 'a> {
         }
         for had in &site.had {
             let (whole, arm) = (had.whole, had.arm);
-            self.place(&mut root, had.form, How::Had { whole, arm });
+            self.place(&mut root, self.forms.tidy(had.form), How::Had { whole, arm });
         }
         for row in rows {
-            let form = self.needed(row.form);
+            let form = self.forms.tidy(row.form);
             self.place(&mut root, form, How::Given(row.clone()));
         }
         root
-    }
-
-    /// Without conditions `t = t`, which come from filling in a parameter.
-    fn needed(&self, rule: F) -> F {
-        let (heads, result) = self.forms.conditions(rule);
-        let idle = |&f: &F| self.forms.is_atom(f) && self.forms.fixed(f) == Some(true);
-        if !heads.iter().any(idle) {
-            return rule;
-        }
-        let heads: Vec<_> = heads.into_iter().filter(|f| !idle(f)).collect();
-        match heads[..] {
-            [] => result,
-            _ => self.forms.implies(self.forms.all(&heads), result),
-        }
     }
 
     fn write_chain(&self, root: &State, goal: F, links: &[F], rows: &mut Vec<Row>) {
@@ -198,43 +191,72 @@ impl<'s, 'a> Search<'s, 'a> {
             }],
             None => self.leaves(&root, goal),
         };
-        let mut page = Page::default();
-        let mut done = BTreeSet::new();
+        let depth = if site.unsplit { 0 } else { DEPTH };
+        let mut parts = vec![];
         for leaf in leaves {
-            let (suppose, goal) = match leaf {
-                Leaf::Goal { suppose, goal } => (suppose, goal),
-                Leaf::Chain { goal, links } => {
-                    self.write_chain(&root, goal, &links, &mut page.rows);
+            parts.push(match leaf {
+                Leaf::Chain { goal, links } => Part::Chain { goal, links },
+                Leaf::Goal { suppose, goal } => {
+                    let Some(plan) = self.leaf(&root, &suppose, goal, depth)? else {
+                        return Ok(None);
+                    };
+                    Part::Plan { suppose, plan }
+                }
+            });
+        }
+        let rows = self.write(&root, &parts, site, false);
+        let rows = rows.or_else(|| self.write(&root, &parts, site, true));
+        let rows = rows.unwrap_or_default();
+        Ok(Some(match site.guard {
+            Some(_) => rows,
+            None => arranged(rows, &self.style),
+        }))
+    }
+
+    /// The parts of the goal one after another. With `apart`, each but the
+    /// last is a block of its own. Without it, none if there are cases below
+    /// an `assume` of another part, since they would stand under it too.
+    fn write(&self, root: &State, parts: &[Part], site: &Site, apart: bool) -> Option<Vec<Row>> {
+        let mut rows = vec![];
+        let mut done = BTreeSet::new();
+        for (i, part) in parts.iter().enumerate() {
+            let (suppose, plan) = match part {
+                Part::Plan { suppose, plan } => (suppose, plan),
+                Part::Chain { goal, links } => {
+                    self.write_chain(root, *goal, links, &mut rows);
                     continue;
                 }
             };
-            let depth = if site.unsplit { 0 } else { DEPTH };
-            let Some(plan) = self.leaf(&root, &suppose, goal, depth)? else {
-                return Ok(None);
-            };
-            let opened = page.rows.len();
-            let new = suppose.iter().filter(|f| !site.assumed.contains(f));
-            page.rows.extend(new.map(|&form| Row::Assume {
-                form,
-                hidden: false,
-            }));
-            let before = page.rows.len();
-            let mut writer = Writer::new(self, &plan, done.clone());
-            writer.plan(&plan, &mut page, site.guard.is_none());
-            let rule = |row: &&Row| row.line().is_some_and(Line::is_rule);
-            let stated = page.rows[before..].iter().filter(rule);
+            let apart = apart && i + 1 < parts.len() && !suppose.is_empty();
+            let mut page = Page::default();
+            let mut writer = Writer::new(self, plan, done.clone());
+            writer.plan(plan, &mut page, site.guard.is_none() && !apart);
+            let opened = |row: &Row| matches!(row, Row::Assume { .. });
+            let cases = |row: &Row| matches!(row, Row::Block(_));
+            if rows.iter().any(opened) && page.rows.iter().any(cases) {
+                return None;
+            }
+            let rule = |row: &Row| row.line().is_some_and(Line::is_rule);
+            let stated = page.rows.iter().filter(|row| rule(row));
             let stated: Vec<_> = stated.filter_map(Row::line).collect();
             done.extend(stated.iter().map(|line| self.forms.key(line.form)));
             // A rule that is the goal itself needs no `assume` before it.
-            if page.silent && stated.len() == page.rows.len() - before {
-                page.rows.drain(opened..before);
+            if page.silent && stated.len() == page.rows.len() {
+                rows.append(&mut page.rows);
+            } else if apart {
+                let (rules, own) = page.rows.into_iter().partition(rule);
+                rows.extend::<Vec<_>>(rules);
+                rows.push(blocks::one_case(self.forms.all(suppose), own));
+            } else {
+                let new = suppose.iter().filter(|f| !site.assumed.contains(f));
+                rows.extend(new.map(|&form| Row::Assume {
+                    form,
+                    hidden: false,
+                }));
+                rows.append(&mut page.rows);
             }
-            page.silent = false;
         }
-        Ok(Some(match site.guard {
-            Some(_) => page.rows,
-            None => arranged(page.rows, &self.style),
-        }))
+        Some(rows)
     }
 
     /// The first condition that keeps a rule from being used, for the
