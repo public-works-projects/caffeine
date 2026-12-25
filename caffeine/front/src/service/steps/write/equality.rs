@@ -71,7 +71,7 @@ impl Pool {
             return Ok(());
         }
         let shape = match atom {
-            Atom::Equal(a, b) => Shape::Equation(self.intern(a)?, self.intern(b)?),
+            Atom::Equal(a, b) | Atom::Is(a, b) => Shape::Equation(self.intern(a)?, self.intern(b)?),
             Atom::Predicate(p) => Shape::Predicate(
                 p.name.into(),
                 self.children(p.args.as_deref().unwrap_or_default())?,

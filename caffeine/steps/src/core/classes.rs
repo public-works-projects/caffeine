@@ -5,6 +5,7 @@
 //! terms already joined are kept, since a citation can name one of them.
 use super::letters::Lit;
 use super::state::Level;
+use crate::forms::Forms;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::rc::Rc;
 
@@ -38,9 +39,15 @@ type Pair = (Node, Node, usize);
 struct Link {
     ends: [Node; 2],
     level: Level,
-    // None for two applications with equal arguments.
+    // None for two applications with equal arguments, and for parts.
     equation: Option<Lit>,
+    // Two equal values. The first is written in a form, and the second in the
+    // same form or it is the value that a part is taken of.
+    parts: Option<(Node, Node)>,
 }
+
+// Two terms to join, and why.
+type Joined = (Node, Node, Option<Lit>, Option<(Node, Node)>);
 
 impl Link {
     // An equation stands by itself, so it never explains in a circle.
@@ -74,6 +81,13 @@ pub(super) struct Classes<'a> {
     links: Vec<Link>,
     // For a marked congruence: the argument and its marked route.
     marks: Vec<Option<(usize, Option<Route>)>>,
+    // [BarrettEtAl2007] §3.3, rules Decompose, Collapse 1, and Refine with
+    // Empty, on the links of this forest instead of by rewriting. A class of
+    // equal values remembers one term written in a form. A second one joins
+    // their parts, or clashes. Each class has at most one, so every pair is
+    // met once.
+    forms: Vec<Option<Node>>,
+    pub clashes: Vec<(Node, Node)>,
     pub work: usize,
 }
 
@@ -82,7 +96,7 @@ impl<'a> Classes<'a> {
         self.nodes.len() == terms.nodes.len() && self.made_for == equations
     }
 
-    pub fn new(terms: &Terms<'a>, equations: &[Equation]) -> Self {
+    pub fn new(terms: &Terms<'a>, equations: &[Equation], forms: &Forms<'a>) -> Self {
         let size = terms.nodes.len();
         let mut classes = Self {
             made_for: equations.to_vec(),
@@ -95,10 +109,12 @@ impl<'a> Classes<'a> {
             first: vec![None; size],
             links: vec![],
             marks: vec![],
+            forms: vec![None; size],
+            clashes: vec![],
             work: size,
         };
         let mut signatures = BTreeMap::new();
-        if !equations.is_empty() {
+        if !equations.is_empty() || !forms.is_empty() {
             for (node, (_, args)) in terms.nodes.iter().enumerate() {
                 for &arg in args {
                     classes.uses[arg].push(node);
@@ -108,18 +124,84 @@ impl<'a> Classes<'a> {
                 }
             }
         }
-        for &(level, lit, left, right) in equations {
-            let mut todo = VecDeque::from([(left, right, Some(lit))]);
-            while let Some((left, right, equation)) = todo.pop_front() {
+        let written = |node: &(&'a str, Vec<Node>)| {
+            let form = forms.named(node.0)?;
+            (form.parts.len() == node.1.len()).then_some(form)
+        };
+        let mut first = VecDeque::new();
+        if !forms.is_empty() {
+            for (node, term) in terms.nodes.iter().enumerate() {
+                if written(term).is_some() {
+                    classes.forms[node] = Some(node);
+                    classes.take_parts(node, node, forms, &mut first);
+                }
+            }
+        }
+        let given = equations.iter().map(|&(level, lit, left, right)| {
+            (level, VecDeque::from([(left, right, Some(lit), None)]))
+        });
+        for (level, mut todo) in std::iter::once((0, first)).chain(given) {
+            while let Some((left, right, equation, parts)) = todo.pop_front() {
                 let link = Link {
                     ends: [left, right],
                     level,
                     equation,
+                    parts,
                 };
-                classes.link(link, &mut signatures, &mut todo);
+                classes.link(link, &mut signatures, &mut todo, forms);
             }
         }
         classes
+    }
+
+    /// The term of this class that is written in a form.
+    pub fn form(&self, node: Node) -> Option<Node> {
+        self.forms[self.class[node]]
+    }
+
+    // The parts taken of the values in this class are those of its form.
+    fn take_parts(
+        &mut self,
+        class: usize,
+        written: Node,
+        forms: &Forms<'a>,
+        todo: &mut VecDeque<Joined>,
+    ) {
+        let (name, args) = &self.nodes[written];
+        let form = forms.named(name).expect("a form");
+        for &node in &self.uses[class] {
+            self.work += 1;
+            let (part, of) = &self.nodes[node];
+            if let [value] = of.as_slice()
+                && let Some(at) = form.parts.iter().position(|known| known.0 == *part)
+            {
+                todo.push_back((node, args[at], None, Some((written, *value))));
+            }
+        }
+    }
+
+    // Two classes become one. Compare their forms before that.
+    fn join_forms(
+        &mut self,
+        from: usize,
+        into: usize,
+        forms: &Forms<'a>,
+        todo: &mut VecDeque<Joined>,
+    ) {
+        match (self.forms[from], self.forms[into]) {
+            (Some(one), Some(other)) if self.nodes[one].0 == self.nodes[other].0 => {
+                let args = self.nodes[one].1.iter().zip(&self.nodes[other].1);
+                let same = Some((one, other));
+                todo.extend(args.map(|(&a, &b)| (a, b, None, same)));
+            }
+            (Some(one), Some(other)) => self.clashes.push((one, other)),
+            (Some(one), None) => {
+                self.take_parts(into, one, forms, todo);
+                self.forms[into] = Some(one);
+            }
+            (None, Some(other)) => self.take_parts(from, other, forms, todo),
+            (None, None) => (),
+        }
     }
 
     fn signature(&self, node: Node) -> (&'a str, Vec<usize>) {
@@ -131,7 +213,8 @@ impl<'a> Classes<'a> {
         &mut self,
         link: Link,
         signatures: &mut BTreeMap<(&'a str, Vec<usize>), Node>,
-        todo: &mut VecDeque<(Node, Node, Option<Lit>)>,
+        todo: &mut VecDeque<Joined>,
+        forms: &Forms<'a>,
     ) {
         self.work += 1;
         let id = self.links.len();
@@ -149,6 +232,7 @@ impl<'a> Classes<'a> {
         if self.members[from].len() > self.members[into].len() {
             std::mem::swap(&mut from, &mut into);
         }
+        self.join_forms(from, into, forms, todo);
         let firsts = [self.first[from], self.first[into], Some(level)];
         self.first[into] = firsts.into_iter().flatten().min();
         for node in std::mem::take(&mut self.members[from]) {
@@ -160,7 +244,7 @@ impl<'a> Classes<'a> {
             self.work += 1;
             match signatures.entry(self.signature(node)) {
                 std::collections::btree_map::Entry::Occupied(twin) if *twin.get() != node => {
-                    todo.push_back((node, *twin.get(), None));
+                    todo.push_back((node, *twin.get(), None, None));
                 }
                 entry => _ = entry.or_insert(node),
             }
@@ -196,14 +280,20 @@ impl<'a> Classes<'a> {
     }
 
     fn reason(&self, id: usize, out: &mut BTreeSet<Lit>, todo: &mut Vec<Pair>) {
-        let [left, right] = self.links[id].ends;
         match self.links[id].equation {
             Some(lit) => _ = out.insert(lit),
-            None => {
-                let args = self.nodes[left].1.iter().zip(&self.nodes[right].1);
-                todo.extend(args.map(|(&a, &b)| (a, b, id)));
-            }
+            None => todo.extend(self.causes(id).into_iter().map(|(a, b)| (a, b, id))),
         }
+    }
+
+    // The equal pairs that a link without an equation comes from.
+    fn causes(&self, id: usize) -> Vec<(Node, Node)> {
+        let Link { ends, parts, .. } = self.links[id];
+        if let Some(values) = parts {
+            return vec![values];
+        }
+        let [left, right] = ends.map(|end| self.nodes[end].1.iter().copied());
+        left.zip(right).collect()
     }
 
     // The first links say how far out the terms are joined. Take the
@@ -264,10 +354,7 @@ impl Classes<'_> {
         }
         for id in 0..self.links.len() {
             if self.links[id].equation.is_none() {
-                let [left, right] = self.links[id].ends;
-                let args = self.nodes[left].1.iter().zip(&self.nodes[right].1);
-                let args: Vec<_> = args.map(|(&a, &b)| (a, b)).collect();
-                let found = args.into_iter().enumerate();
+                let found = self.causes(id).into_iter().enumerate();
                 let mut found = found.filter_map(|(at, (a, b))| Some((at, self.route(a, b, id)?)));
                 let first = found.next();
                 self.marks[id] = first.map(|(at, route)| (at, Some(route)));
@@ -290,10 +377,9 @@ impl Classes<'_> {
                 self.reason(route.marked, out, &mut todo);
                 break;
             };
-            let [left, right] = self.links[route.marked].ends;
-            let args = self.nodes[left].1.iter().zip(&self.nodes[right].1);
-            let others = args.enumerate().filter(|(i, _)| *i != at);
-            todo.extend(others.map(|(_, (&a, &b))| (a, b, route.marked)));
+            let causes = self.causes(route.marked).into_iter().enumerate();
+            let others = causes.filter(|(i, _)| *i != at);
+            todo.extend(others.map(|(_, (a, b))| (a, b, route.marked)));
             route = inner;
         }
         self.explain_all(todo, out);

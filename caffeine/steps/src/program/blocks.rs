@@ -1,8 +1,11 @@
 //! R-STEPS-33. The reader turns a block into a list of branches, each with
 //! its heading and what it supposes. `if A { .. } else { .. }` and
-//! `cases { A { .. } else { .. } }` give the same list. All that follows is
+//! `cases { A { .. } else { .. } }` give the same list, and so does
+//! `match v { F(x) { .. } else { .. } }`, whose headings are equations. All that follows is
 //! one mechanism, in `replay/branches.rs`.
+use super::patterns::Short;
 use super::*;
+use crate::core::{Cases, Shape};
 use crate::replay::Branch;
 use crate::syntax::Formula;
 
@@ -49,25 +52,40 @@ fn block<'a>(
         );
     }
     let start = p.here().start;
-    let form = if p.eat("if") { "if" } else { "cases" };
+    let form = match p.current() {
+        "if" => "if",
+        "match" => "match",
+        _ => "cases",
+    };
     let id = proof.begin_block(form, start)?;
-    if form == "cases" {
-        p.expect("cases")?;
+    p.expect(form)?;
+    let values = match form {
+        "match" => book.values(p, proof.name)?,
+        _ => vec![],
+    };
+    if form != "if" {
         p.expect("{")?;
     }
     let mut headings = Headings {
         form,
         failed: vec![],
+        cases: Cases {
+            values,
+            headings: vec![],
+        },
     };
+    let outer = p.short.len();
     loop {
-        let (branch, rest) = headings.next(p, book, proof)?;
+        let (branch, rest, names) = headings.next(p, book, proof)?;
         proof.enter(id, branch)?;
+        p.short.extend(names);
         while !matches!(p.current(), "}" | "") {
             statement(p, book, proof, fuel, depth + 1)?;
         }
         let end = p.here();
         p.expect("}")?;
         proof.seal(end)?;
+        p.short.truncate(outer);
         let more = match form {
             "if" => p.current() == "else",
             _ => p.current() != "}",
@@ -76,19 +94,22 @@ fn block<'a>(
             break;
         }
     }
-    if form == "cases" {
+    if form != "if" {
         p.expect("}")?;
+    }
+    if form == "match" {
+        proof.blocks[id].cases = Some(headings.cases);
     }
     proof.finish_block(id, p.through(start));
     Ok(())
 }
 
 // A heading holds exactly what it says. The word `else` adds that no heading
-// above it in the same list holds. A `match` will read its patterns here,
-// with the names that each of them brings.
+// above it in the same list holds. The forms of a `match` also bring names.
 struct Headings<'a> {
     form: &'static str,
     failed: Vec<Formula<'a>>,
+    cases: Cases<'a>,
 }
 
 impl<'a> Headings<'a> {
@@ -98,7 +119,7 @@ impl<'a> Headings<'a> {
         p: &mut Reader<'a>,
         book: &Book<'a>,
         proof: &Proof<'a>,
-    ) -> Result<(Branch<'a>, bool)> {
+    ) -> Result<(Branch<'a>, bool, Short<'a>)> {
         let start = p.here().start;
         let otherwise = p.eat("else");
         if otherwise && self.failed.is_empty() {
@@ -110,7 +131,30 @@ impl<'a> Headings<'a> {
         };
         let rest = otherwise && (self.form == "if" || p.current() == "{");
         let mut heading = if otherwise { "else" } else { "" }.to_owned();
-        if !rest {
+        let mut names = vec![];
+        if !rest && self.form == "match" {
+            let found = book.heading(p, proof.name, &self.cases.values)?;
+            let Some(test) = found.test else {
+                return fail(
+                    "invalid",
+                    p.through(start),
+                    "This heading names no form, so it says nothing. Write `else { .. }`",
+                );
+            };
+            if otherwise {
+                heading.push(' ');
+            }
+            heading += &found.text;
+            self.failed.push(Formula::Not(Box::new(
+                test.long(&|name| p.short.iter().any(|known| known.0 == name)),
+            )));
+            supposes.push(test);
+            self.cases.headings.push(found.shapes);
+            names = found.names;
+        } else if rest {
+            let all = vec![Shape::Any; self.cases.values.len()];
+            self.cases.headings.push(all);
+        } else {
             let test = p.formula(0)?;
             let params = &book.specs[proof.name].params;
             book.signature.formula(&test, params, &p.through(start))?;
@@ -137,7 +181,8 @@ impl<'a> Headings<'a> {
             body_span,
             opening: p.through(start),
             supposes,
+            names: names.iter().map(|name| name.0).collect(),
         };
-        Ok((branch, rest))
+        Ok((branch, rest, names))
     }
 }

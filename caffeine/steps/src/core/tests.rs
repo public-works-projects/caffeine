@@ -30,6 +30,7 @@ fn atom(id: usize) -> F<'static> {
     F::Atomic(Atom::Predicate(Term {
         name: NAMES[id],
         args: Some(vec![]),
+        short: None,
     }))
 }
 
@@ -38,7 +39,7 @@ fn truth(f: &F, row: usize) -> bool {
         F::Atomic(Atom::Predicate(term)) => {
             row >> NAMES.iter().position(|n| *n == term.name).unwrap() & 1 == 1
         }
-        F::Atomic(Atom::Equal(..)) => unreachable!(),
+        F::Atomic(Atom::Equal(..) | Atom::Is(..)) => unreachable!(),
         F::False => false,
         F::Not(f) => !truth(f, row),
         F::And(fs) => fs.iter().all(|f| truth(f, row)),

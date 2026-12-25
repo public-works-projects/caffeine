@@ -24,11 +24,7 @@ fn requested<'a>(
     let formula = prefix.instance(rule, &args, fuel)?;
     let seen = json!({"event":index,"rule":rule.name,
         "arguments":args.iter().map(ToString::to_string).collect::<Vec<_>>()});
-    let reason = Term {
-        name: rule.name,
-        args: Some(args),
-    }
-    .to_string();
+    let reason = Term::call(rule.name, args).to_string();
     Some(Instance {
         formula,
         reason,

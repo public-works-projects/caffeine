@@ -7,15 +7,73 @@ pub struct Parameter<'a> {
     pub span: Span,
 }
 
-#[derive(Clone, Eq, PartialEq, Ord, PartialOrd)]
+#[derive(Clone)]
 pub struct Term<'a> {
     pub name: &'a str,
     // None is a local. Even a nullary symbol has an argument list.
     pub args: Option<Vec<Self>>,
+    /// The name that a heading gave this part. For display alone: the term
+    /// itself says what it stands for.
+    pub short: Option<&'a str>,
+}
+
+impl PartialEq for Term<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name && self.args == other.args
+    }
+}
+
+impl Eq for Term<'_> {}
+
+impl PartialOrd for Term<'_> {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Term<'_> {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        let names = self.name.cmp(other.name);
+        names.then_with(|| self.args.cmp(&other.args))
+    }
+}
+
+impl<'a> Term<'a> {
+    pub fn call(name: &'a str, args: Vec<Self>) -> Self {
+        Self {
+            name,
+            args: Some(args),
+            short: None,
+        }
+    }
+
+    pub(crate) fn part(&self, name: &'a str) -> Self {
+        Self::call(name, vec![self.clone()])
+    }
+
+    pub(crate) fn size(&self) -> usize {
+        1 + self.args.iter().flatten().map(Self::size).sum::<usize>()
+    }
+
+    /// The same term with only those short names that mean something.
+    pub(crate) fn long(&self, keep: &impl Fn(&str) -> bool) -> Self {
+        if self.short.is_some_and(keep) {
+            return self.clone();
+        }
+        let args = self.args.as_ref();
+        Self {
+            name: self.name,
+            args: args.map(|args| args.iter().map(|arg| arg.long(keep)).collect()),
+            short: None,
+        }
+    }
 }
 
 impl Display for Term<'_> {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Some(short) = self.short {
+            return out.write_str(short);
+        }
         out.write_str(self.name)?;
         if let Some(args) = &self.args
             && !args.is_empty()
@@ -37,6 +95,8 @@ impl Display for Term<'_> {
 pub enum Atom<'a> {
     Predicate(Term<'a>),
     Equal(Term<'a>, Term<'a>),
+    /// `v is A`, with the term `A(p(v), ..)` that v then equals.
+    Is(Term<'a>, Term<'a>),
 }
 
 impl Display for Atom<'_> {
@@ -44,6 +104,7 @@ impl Display for Atom<'_> {
         match self {
             Self::Predicate(term) => write!(out, "{term}"),
             Self::Equal(left, right) => write!(out, "{left} = {right}"),
+            Self::Is(value, whole) => write!(out, "{value} is {}", whole.name),
         }
     }
 }
@@ -101,6 +162,25 @@ impl<'a> Formula<'a> {
         match self {
             Self::Atomic(atom) => Some(atom),
             _ => None,
+        }
+    }
+
+    /// The same formula with only those short names that mean something.
+    pub(crate) fn long(&self, keep: &impl Fn(&str) -> bool) -> Self {
+        let all = |parts: &[Self]| parts.iter().map(|part| part.long(keep)).collect();
+        let one = |part: &Self| Box::new(part.long(keep));
+        match self {
+            Self::Atomic(atom) => Self::Atomic(match atom {
+                Atom::Predicate(term) => Atom::Predicate(term.long(keep)),
+                Atom::Equal(left, right) => Atom::Equal(left.long(keep), right.long(keep)),
+                Atom::Is(value, whole) => Atom::Is(value.long(keep), whole.long(keep)),
+            }),
+            Self::False => Self::False,
+            Self::Not(inner) => Self::Not(one(inner)),
+            Self::And(parts) => Self::And(all(parts)),
+            Self::Or(parts) => Self::Or(all(parts)),
+            Self::Implies(head, tail) => Self::Implies(one(head), one(tail)),
+            Self::Iff(left, right) => Self::Iff(one(left), one(right)),
         }
     }
 

@@ -41,11 +41,18 @@ impl<'a> Proof<'a> {
         let before = work;
         let finish = self.with_core(|proof, core| {
             let usable = &|row, scope| proof.usable(row, scope);
-            core.finish(ends, &question, &shared, usable, &mut work)
+            let cases = proof.blocks[block].cases.as_ref();
+            core.finish(ends, (&question, cases), &shared, usable, &mut work)
         });
         self.work -= before - work;
         let answers = match finish {
             Ok(Finish::Covered(answers)) => answers,
+            Ok(Finish::Missing(forms)) => {
+                let forms = forms.join("; ");
+                return Some(Note::Missing(format!(
+                    "Nothing is lifted. Missing: {forms}"
+                )));
+            }
             // An `if` alone does not claim to cover everything.
             Ok(Finish::Open) if self.blocks[block].partial() => return None,
             Ok(Finish::Open) => return Some(Note::Missing(self.missing(parent, &question))),
@@ -104,10 +111,12 @@ impl<'a> Proof<'a> {
         })
     }
 
-    // What the branches cover together. For headings this is their `or`. A
-    // `match` will put here what its datatype says of the patterns.
+    // What the branches cover together. For headings this is their `or`. For
+    // a `match` the judge asks its forms, value by value.
     fn question(&self, block: usize) -> Formula<'a> {
-        let mut paths = self.blocks[block].branches.iter().map(|&b| self.path(b));
+        let parent = self.blocks[block].parent;
+        let paths = self.blocks[block].branches.iter();
+        let mut paths = paths.map(|&b| self.outside(parent, &self.path(b)));
         match self.blocks[block].branches.len() {
             1 => paths.next().expect("one branch"),
             _ => Formula::Or(paths.collect()),
@@ -181,7 +190,7 @@ impl<'a> Proof<'a> {
         news.retain(|(_, (_, id))| !self.behind(*id).any(has));
         news.sort_unstable_by_key(|(_, row)| **row);
         let news = news.into_iter().map(|(key, (_, id))| Shared {
-            formula: self.shown(*id),
+            formula: self.outside(*parent, &self.shown(*id)),
             rows: rows
                 .iter()
                 .map(|rows| rows.get(&falsity).unwrap_or_else(|| &rows[key]).1)
@@ -214,7 +223,10 @@ impl<'a> Proof<'a> {
     }
 
     fn clash(&self, rows: &[&Formula<'a>]) -> bool {
-        matches!(Search::new(rows, &Formula::False).run(), Gap::Nothing(_))
+        matches!(
+            Search::new(&self.forms, rows, &Formula::False).run(),
+            Gap::Nothing(_)
+        )
     }
 
     // Name a situation that no branch covers. The search is for the message
@@ -223,7 +235,7 @@ impl<'a> Proof<'a> {
         let rows = self.facts.iter().enumerate();
         let rows = rows.filter(|(id, _)| self.usable(*id, parent));
         let rows: Vec<_> = rows.map(|(_, fact)| &fact.formula).collect();
-        match Search::new(&rows, question).run() {
+        match Search::new(&self.forms, &rows, question).run() {
             Gap::Found(gap) => {
                 let gap: Vec<_> = gap.iter().map(Formula::to_string).collect();
                 format!("Nothing is lifted. Missing: {}", gap.join(", "))
@@ -233,7 +245,7 @@ impl<'a> Proof<'a> {
                     .to_owned()
             }
             Gap::Nothing(letters) => {
-                let first = match asked(&rows, question, letters) {
+                let first = match asked(&self.forms, &rows, question, letters) {
                     Some(letter) => {
                         format!(
                             "show {question} in both branches of `if {letter} {{ .. }} else {{ .. }}`"
@@ -260,13 +272,14 @@ fn tired(what: &str) -> String {
 
 // A letter of the rows whose two answers each make the branches complete.
 fn asked<'a>(
+    forms: &Rc<Forms<'a>>,
     rows: &[&Formula<'a>],
     question: &Formula<'a>,
     letters: Vec<Formula<'a>>,
 ) -> Option<Formula<'a>> {
     let settles = |answer: &Formula<'a>| {
         let premises: Vec<_> = rows.iter().copied().chain([answer]).collect();
-        Core::follows(&premises, question, &mut LINE.clone()).unwrap_or(false)
+        Core::follows(forms, &premises, question, &mut LINE.clone()).unwrap_or(false)
     };
     let mut letters = letters.into_iter().take(32);
     letters.find(|letter| settles(letter) && settles(&Formula::Not(Box::new(letter.clone()))))

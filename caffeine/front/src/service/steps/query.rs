@@ -102,7 +102,9 @@ impl<'a> Names<'a> {
     fn atom(&self, a: &Atom, vars: &BTreeMap<&str, String>) -> String {
         match a {
             Atom::Predicate(t) => self.term(t, vars),
-            Atom::Equal(x, y) => format!("(= {} {})", self.term(x, vars), self.term(y, vars)),
+            Atom::Equal(x, y) | Atom::Is(x, y) => {
+                format!("(= {} {})", self.term(x, vars), self.term(y, vars))
+            }
         }
     }
 
@@ -247,7 +249,11 @@ impl<'a> Names<'a> {
         let (id, args) = match expr {
             SExpr::Atom(id) if id.starts_with('v') => {
                 let name = prefix.target.params.get(index(id, 'v')?)?.name;
-                return Some(Term { name, args: None });
+                return Some(Term {
+                    name,
+                    args: None,
+                    short: None,
+                });
             }
             SExpr::Atom(id) => (*id, vec![]),
             SExpr::List(list) => {
@@ -262,10 +268,7 @@ impl<'a> Names<'a> {
                 (head.atom()?, args)
             }
         };
-        Some(Term {
-            name: self.reverse.get(id)?,
-            args: Some(args),
-        })
+        Some(Term::call(self.reverse.get(id)?, args))
     }
 
     pub fn binding(&self, prefix: &Prefix<'a>, event: &str) -> Option<(usize, Vec<Term<'a>>)> {

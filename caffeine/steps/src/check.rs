@@ -2,9 +2,11 @@
 //! [PopescuRosu2015] Popescu and Roșu, Term-Generic Logic, §2.3, Lemma 2.7(1–2).
 //! The fragment has only header binders. An actual belongs to the caller's
 //! context, so substitution never descends into an inserted term.
+use crate::forms::Forms;
 use crate::syntax::{Atom, Formula, Parameter, Spec, Term};
 use crate::{Result, Span, fail};
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 pub(crate) struct Rank<'a> {
     pub(crate) inputs: Vec<&'a str>,
@@ -17,6 +19,7 @@ pub(crate) struct Signature<'a> {
     parameters: BTreeSet<&'a str>,
     pub(crate) sorts: BTreeSet<&'a str>,
     pub(crate) symbols: BTreeMap<&'a str, Rank<'a>>,
+    pub(crate) forms: Rc<Forms<'a>>,
 }
 
 impl<'a> Signature<'a> {
@@ -29,6 +32,11 @@ impl<'a> Signature<'a> {
             span.clone(),
             format!("Duplicate declaration `{name}`. Rename one declaration."),
         )
+    }
+
+    /// Whether something in this file is already called so.
+    pub fn taken(&self, name: &str) -> bool {
+        self.names.contains(name)
     }
 
     fn head(&mut self, name: &'a str, span: &Span, reason: bool) -> Result<()> {
@@ -141,16 +149,19 @@ impl<'a> Signature<'a> {
         Ok(match &term.args {
             None => {
                 let Some(param) = locals.iter().find(|p| p.name == term.name) else {
-                    return fail(
-                        "invalid",
-                        span.clone(),
-                        format!("Unknown parameter `{term}`"),
-                    );
+                    let message = match self.forms.is_part(term.name) {
+                        true => format!("`{term}` is a part. Write `{term}(..)` with its value"),
+                        false => format!("Unknown parameter `{term}`"),
+                    };
+                    return fail("invalid", span.clone(), message);
                 };
                 Some(param.sort)
             }
             Some(args) => {
                 let Some(rank) = self.symbols.get(term.name) else {
+                    if self.forms.is_part(term.name) {
+                        return self.part(term, args, locals, span).map(Some);
+                    }
                     return fail(
                         "invalid",
                         span.clone(),
@@ -166,6 +177,46 @@ impl<'a> Signature<'a> {
         })
     }
 
+    // The type of the value says whose part is meant.
+    fn part<'b>(
+        &'b self,
+        term: &Term,
+        args: &[Term],
+        locals: &'b [Parameter],
+        span: &Span,
+    ) -> Result<&'b str> {
+        arity(term, args.len(), 1, span)?;
+        let kind = self.infer(&args[0], locals, span)?.unwrap_or("a predicate");
+        let found = self.forms.part(kind, term.name);
+        found.map_or_else(
+            || {
+                let name = term.name;
+                let message = format!(
+                    "`{}` is of type {kind}, which has no part `{name}`",
+                    args[0]
+                );
+                fail("invalid", span.clone(), message)
+            },
+            Ok,
+        )
+    }
+
+    /// The type of a term, or none for a predicate.
+    pub fn sort_of(
+        &self,
+        term: &Term,
+        locals: &[Parameter<'a>],
+        span: &Span,
+    ) -> Result<Option<&'a str>> {
+        let sort = self.infer(term, locals, span)?;
+        Ok(sort.and_then(|sort| self.sorts.get(sort).copied()))
+    }
+
+    /// The same for a term that has been checked.
+    pub fn kind(&self, term: &Term, locals: &[Parameter<'a>]) -> Option<&'a str> {
+        self.sort_of(term, locals, &(0..0)).ok().flatten()
+    }
+
     pub fn atom(&self, atom: &Atom, locals: &[Parameter], span: &Span) -> Result<()> {
         match atom {
             Atom::Predicate(term) => self.check(term, locals, None, span),
@@ -178,6 +229,17 @@ impl<'a> Signature<'a> {
                     );
                 };
                 self.check(right, locals, Some(sort), span)
+            }
+            // The other side only repeats the value.
+            Atom::Is(value, whole) => {
+                let sort = self.infer(value, locals, span)?.unwrap_or("a predicate");
+                let form = whole.name;
+                if self.forms.named(form).is_none_or(|form| form.kind != sort) {
+                    let message =
+                        format!("`{form}` is not a form of {sort}, the type of `{value}`");
+                    return fail("invalid", span.clone(), message);
+                }
+                Ok(())
             }
         }
     }
@@ -256,6 +318,10 @@ impl<'a> Atom<'a> {
                 s.instantiate(args, fuel, span)?,
                 t.instantiate(args, fuel, span)?,
             ),
+            Self::Is(s, t) => Self::Is(
+                s.instantiate(args, fuel, span)?,
+                t.instantiate(args, fuel, span)?,
+            ),
         })
     }
 }
@@ -273,10 +339,7 @@ impl<'a> Term<'a> {
                 .iter()
                 .map(|t| t.instantiate(args, fuel, span))
                 .collect::<Result<_>>()?;
-            return Ok(Self {
-                name: self.name,
-                args: Some(children),
-            });
+            return Ok(Self::call(self.name, children));
         }
         let Some(value) = args.get(self.name) else {
             return fail(

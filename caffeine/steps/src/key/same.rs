@@ -14,6 +14,13 @@ impl<'a> Key<'a> {
             Self::Atom(sign, Atom::Equal(left, right)) if left > right => {
                 Self::Atom(*sign, Atom::Equal(right.clone(), left.clone()))
             }
+            // `v is A` is short for `v = A(p(v), ..)`.
+            Self::Atom(sign, Atom::Is(value, whole)) => {
+                match value.args.is_some() && value.name == whole.name {
+                    true => Self::constant(*sign),
+                    false => Self::Atom(*sign, Atom::Equal(value.clone(), whole.clone())).same(),
+                }
+            }
             Self::Atom(..) => self.clone(),
             Self::And(parts) => Self::group(true, parts.iter().map(Self::same)),
             Self::Or(parts) => Self::group(false, parts.iter().map(Self::same)),

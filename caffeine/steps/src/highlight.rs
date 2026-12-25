@@ -11,6 +11,11 @@ struct Names<'a> {
     scope: Option<&'a str>,
     header: bool,
     depth: usize,
+    // Whether data types are declared, and whether this is inside one.
+    data: bool,
+    forms: bool,
+    list: bool,
+    parts: BTreeSet<&'a str>,
 }
 
 impl<'a> Names<'a> {
@@ -20,6 +25,7 @@ impl<'a> Names<'a> {
                 self.depth = self.depth.saturating_sub(1);
                 if self.depth == 0 {
                     self.scope = None;
+                    self.forms = false;
                 }
                 self.header = false;
                 return None;
@@ -35,8 +41,22 @@ impl<'a> Names<'a> {
                 self.header = false;
                 return None;
             }
+            "(" | ")" if self.forms => {
+                self.list = text == "(";
+                return None;
+            }
             "(" | ")" | ":" | "," | "->" | "=" => return None,
             "refl" if prev == "by" && !matches!(next, "(" | "=") => return Some("keyword"),
+            "data" if self.depth == 0 && next.starts_with(lex::word) && !self.known(text) => {
+                (self.data, self.forms) = (true, true);
+                return Some("keyword");
+            }
+            "match" if self.data && self.depth > 0 && !self.known(text) => {
+                return Some("keyword");
+            }
+            "is" if self.data && self.depth > 0 && self.known(next) => {
+                return Some("keyword");
+            }
             "." => return Some("keyword"),
             "true" | "false" => return Some("boolean"),
             _ if lex::reserved(text) => return Some("keyword"),
@@ -46,8 +66,17 @@ impl<'a> Names<'a> {
             }
             _ => {}
         }
+        if self.forms && self.depth > 0 {
+            if !self.list {
+                self.globals.insert(text, "function");
+            } else if next == ":" {
+                self.parts.insert(text);
+                return Some("parameter");
+            }
+            return self.globals.get(text).copied();
+        }
         match prev {
-            "sort" => {
+            "sort" | "data" => {
                 self.globals.insert(text, "sort");
             }
             // Studio uses one function colour for both kinds of symbol.
@@ -75,7 +104,16 @@ impl<'a> Names<'a> {
                 }
             }
         }
-        self.globals.get(text).copied()
+        let known = self.globals.get(text).copied();
+        known.or_else(|| match next {
+            "(" => self.parts.contains(text).then_some("function"),
+            // A name that a heading gives.
+            _ => (self.data && self.depth > 0).then_some("parameter"),
+        })
+    }
+
+    fn known(&self, name: &str) -> bool {
+        self.globals.contains_key(name)
     }
 }
 

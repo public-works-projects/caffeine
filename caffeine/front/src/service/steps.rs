@@ -183,10 +183,7 @@ fn observations<'a>(
         if let Some(label) = kinds[i].and_then(session::queue_label)
             && let Some((id, args)) = names.binding(task.scope, event)
         {
-            let term = Term {
-                name: task.scope.rules[id].name,
-                args: Some(args),
-            };
+            let term = Term::call(task.scope.rules[id].name, args);
             descriptions[i] = format!("{label} · {term}");
         }
     }

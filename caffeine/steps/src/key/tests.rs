@@ -5,6 +5,7 @@ fn atom(name: &'static str) -> Formula<'static> {
     Formula::Atomic(Atom::Predicate(Term {
         name,
         args: Some(Vec::new()),
+        short: None,
     }))
 }
 

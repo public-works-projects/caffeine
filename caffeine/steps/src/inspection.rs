@@ -66,6 +66,10 @@ impl Program<'_> {
     /// of cursor position. The bool tells the writer to supply close.
     fn insertion(&self, source: &str, error: Option<&crate::Diagnostic>) -> Option<bool> {
         let error = error?;
+        // The finder does not know data types yet.
+        if !self.book.signature.forms.is_empty() {
+            return None;
+        }
         let proof = self.proofs.last()?;
         // The current discovery adapter accepts only a flat proof or a single
         // initial opening of the outer implication. Never export sibling facts.

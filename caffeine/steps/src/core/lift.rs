@@ -7,7 +7,7 @@ use super::letters::{FALSE, Lit};
 use super::seeds::{Need, Source};
 use super::state::{Level, NEVER, State};
 use super::sweep::{Question, Trial};
-use super::{Approval, Core, Exhausted, RowId, Usable};
+use super::{Approval, Cases, Core, Exhausted, RowId, Usable};
 use crate::syntax::Formula;
 
 /// What every branch has, with its row in each of them.
@@ -26,6 +26,8 @@ pub(crate) struct Lifted {
 pub(crate) enum Finish {
     /// Forcing does not show that the branches cover everything.
     Open,
+    /// Nor for the forms of a `match`. These are missing.
+    Missing(Vec<String>),
     /// An answer for each claim, up to where the work ran out.
     Covered(Vec<Option<Lifted>>),
 }
@@ -34,7 +36,7 @@ impl<'a> Core<'a> {
     pub fn finish(
         &mut self,
         (floor, parent, block): (usize, usize, usize),
-        question: &Formula<'a>,
+        (question, cases): (&Formula<'a>, Option<&Cases<'a>>),
         shared: &[Shared<'a>],
         usable: Usable,
         work: &mut usize,
@@ -48,9 +50,16 @@ impl<'a> Core<'a> {
         if !shared.is_empty() {
             super::deaf::step("cover");
         }
-        let Some(source) = self.source(&mut state, question, Need::Cover, (floor, usable), work)?
-        else {
-            return Ok(Finish::Open);
+        let within = (floor, usable);
+        let source = match cases {
+            Some(cases) => match self.cover_forms(&mut state, cases, within, work)? {
+                Ok(source) => source,
+                Err(missing) => return Ok(Finish::Missing(missing)),
+            },
+            None => match self.source(&mut state, question, Need::Cover, within, work)? {
+                Some(source) => source,
+                None => return Ok(Finish::Open),
+            },
         };
         if shared.is_empty() {
             return Ok(Finish::Covered(vec![]));

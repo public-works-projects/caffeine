@@ -30,7 +30,8 @@ impl<'a> LineCheck<'_, 'a> {
         partners: &[Vec<Witness>],
         stated: bool,
     ) -> Result<Option<Notice>> {
-        let open = || !Core::follows(&[], self.reason, &mut LINE.clone()).unwrap_or(false);
+        let open =
+            || !Core::follows(&proof.forms, &[], self.reason, &mut LINE.clone()).unwrap_or(false);
         if stated && open() {
             return Ok(None);
         }
