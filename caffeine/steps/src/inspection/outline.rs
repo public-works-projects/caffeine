@@ -5,7 +5,7 @@ use crate::offers::Offers;
 use crate::read::Reader;
 use crate::syntax::{Atom, Formula, Line, Term};
 use crate::{Result, Span, program::Program, replay::Proof};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub struct Body<'a> {
     pub items: Vec<Item<'a>>,
@@ -18,6 +18,8 @@ pub enum Item<'a> {
         formula: Formula<'a>,
         /// The line states the cited rule's instance as a whole.
         whole: bool,
+        /// The rule that the line names as its reason.
+        rule: Option<&'a str>,
         span: Span,
     },
     Assume {
@@ -59,6 +61,7 @@ fn line_of<'a>((formula, span): &Claim<'a>) -> Item<'a> {
     Item::Line {
         formula: formula.clone(),
         whole: false,
+        rule: None,
         span: span.clone(),
     }
 }
@@ -82,6 +85,18 @@ fn of_claim<'a>(
 fn slot(arms: &[Arm], end: usize) -> Option<usize> {
     let whole = |arm: &Arm| arm.otherwise && arm.guard.is_none();
     (!arms.last().is_some_and(whole)).then_some(end)
+}
+
+impl<'a> Body<'a> {
+    /// The rules that its lines name, also those inside blocks.
+    pub fn rules(&self) -> BTreeSet<&'a str> {
+        let rules = self.items.iter().flat_map(|item| match item {
+            Item::Line { rule, .. } => rule.iter().copied().collect(),
+            Item::Block { arms, .. } => arms.iter().flat_map(|arm| arm.body.rules()).collect(),
+            _ => BTreeSet::new(),
+        });
+        rules.collect()
+    }
 }
 
 impl Body<'_> {
@@ -252,6 +267,7 @@ impl<'a> Program<'a> {
                 Some(Item::Line {
                     formula,
                     whole,
+                    rule: self.named(&reason),
                     span,
                 })
             }
@@ -259,6 +275,15 @@ impl<'a> Program<'a> {
             Line::Unrestrict(formula) => Some(Item::Lifted { formula, span }),
             Line::Unpack(_) | Line::ByCases(..) | Line::Close => None,
         }
+    }
+
+    fn named(&self, reason: &Formula<'a>) -> Option<&'a str> {
+        let Formula::Atomic(Atom::Predicate(Term { name, .. })) = reason else {
+            return None;
+        };
+        let rule =
+            self.book.specs.contains_key(name) && !self.book.signature.symbols.contains_key(name);
+        rule.then_some(*name)
     }
 
     fn cited(&self, reason: &Formula<'a>) -> Option<Formula<'a>> {

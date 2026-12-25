@@ -26,6 +26,7 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
                     formula,
                     whole,
                     span,
+                    ..
                 } => said.push(Said {
                     form: self.asker.forms.read(formula),
                     whole: *whole,

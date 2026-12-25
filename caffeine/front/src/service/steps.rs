@@ -101,10 +101,12 @@ fn propose(
     reply["proposal"] = json!(found.proposal);
 }
 
-// Count only citations in the final replayed edit. Requested instances
-// and applications discarded by the backward slice do not count as uses.
+// Count the citations on the page and those in the final replayed edit.
+// Requested instances and applications discarded by the backward slice do
+// not count as uses.
 fn unused_allows(source: &str, prefix: &Prefix, offers: &BTreeSet<usize>) -> Value {
-    let used: BTreeSet<_> = offers.iter().map(|&id| prefix.rules[id].name).collect();
+    let mut used = prefix.body.rules();
+    used.extend(offers.iter().map(|&id| prefix.rules[id].name));
     let mut line = 1;
     let mut last = 0;
     let mut unused = vec![];

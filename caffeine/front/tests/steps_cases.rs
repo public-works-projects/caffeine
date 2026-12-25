@@ -226,3 +226,15 @@ fn an_assume_that_nothing_discharges_is_named() {
     let told = reply["error"].as_str().unwrap();
     assert!(told.contains("leaves the case A open"), "{told}");
 }
+
+#[test]
+fn a_permission_that_a_written_case_uses_is_not_unused() {
+    let rules = [&ORDERED[..], &["d: D implies F"]].concat();
+    let page = "F by cases {\nA { F by a }\nB { F by b }\n}\n";
+    let reply = reply(&source(&rules, page));
+    let text = reply["proposal"].as_str().unwrap();
+    assert!(text.contains("else { F by c }"), "{text}");
+    let unused = reply["cases"][0]["unused_allows"].as_array().unwrap();
+    let unused: Vec<_> = unused.iter().map(|row| &row["name"]).collect();
+    assert_eq!(unused, ["d"]);
+}
