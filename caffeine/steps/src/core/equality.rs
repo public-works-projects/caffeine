@@ -425,6 +425,7 @@ impl Closure<'_, '_> {
 
     // A value that would be a part of itself.
     fn circle(&mut self, marks: bool) {
+        let mut open = marks;
         for circle in self.classes.circles.clone() {
             let mut premises = BTreeSet::new();
             for &(a, b) in &circle {
@@ -441,7 +442,23 @@ impl Closure<'_, '_> {
                     self.classes.explain(a, b, &mut premises);
                 }
                 self.found.push(premises.into_iter().map(|l| !l).collect());
+                open = false;
                 break;
+            }
+        }
+        // The citation may close another circle than the shortest.
+        if !open || self.classes.circles.is_empty() {
+            return;
+        }
+        for circle in self.classes.round() {
+            let mut premises = BTreeSet::new();
+            let (a, b) = circle[0];
+            if self.classes.explain_marked(a, b, &mut premises) {
+                for &(a, b) in &circle[1..] {
+                    self.classes.explain(a, b, &mut premises);
+                }
+                self.found.push(premises.into_iter().map(|l| !l).collect());
+                return;
             }
         }
     }

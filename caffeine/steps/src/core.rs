@@ -20,6 +20,7 @@ mod sizes;
 mod state;
 mod sweep;
 mod table;
+mod tested;
 mod trace;
 
 use crate::forms::Forms;
@@ -170,7 +171,7 @@ impl<'a> Core<'a> {
         line: Line<'_, 'a>,
         work: &mut usize,
     ) -> Result<Vec<Answer>, Exhausted> {
-        self.ask(|core| core.judged(leaves, line, work))
+        self.ask(line.floor, |core| core.judged(leaves, line, work))
     }
 
     fn judged(
@@ -379,7 +380,7 @@ impl<'a> Core<'a> {
         supplied: bool,
         work: &mut usize,
     ) -> Result<Option<Held>, Exhausted> {
-        self.ask(|core| core.held(home, line, supplied, work))
+        self.ask(home, |core| core.held(home, line, supplied, work))
     }
 
     fn held(
@@ -477,17 +478,19 @@ impl<'a> Core<'a> {
         for (row, premise) in premises.iter().enumerate() {
             core.post(0, premise, row);
         }
-        let claim = core.db.formula(claim);
-        core.charge(work)?;
-        let mut state = core.visit(0)?;
-        let ask = Question {
-            seeds: &[],
-            floor: 0,
-            mark_denial: false,
-            usable: &|_, _| true,
-        };
-        let proof = Trial::new(&mut state, &ask, work).prove(&mut core.db, claim)?;
-        Ok(proof.plain < NEVER)
+        core.ask(0, |core| {
+            let claim = core.db.formula(claim);
+            core.charge(work)?;
+            let mut state = core.visit(0)?;
+            let ask = Question {
+                seeds: &[],
+                floor: 0,
+                mark_denial: false,
+                usable: &|_, _| true,
+            };
+            let proof = Trial::new(&mut state, &ask, work).prove(&mut core.db, claim)?;
+            Ok(proof.plain < NEVER)
+        })
     }
 }
 

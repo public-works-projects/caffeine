@@ -1,0 +1,13 @@
+data C { Red, Green }
+predicate P(C)
+predicate Q
+spec s(c: C) { P(Red) implies P(Green) implies Q implies not false }
+proof s {
+    assume P(Red)
+    assume P(Green)
+    cases {
+        not Q { P(c) by P(Red) and P(Green) }
+        Q { if c = Red { P(c) by P(Red) and c = Red } else { } }
+    }
+    close
+}

@@ -30,7 +30,7 @@ impl<'a> Letters<'a> {
             clauses: self.clauses.len(),
             written: self.written.len(),
             names: self.names.len(),
-            tested: self.asked.len(),
+            tested: self.tests(),
             units: self.units.len(),
             work: self.work,
             equality: self.equality.mark(),
@@ -58,9 +58,7 @@ impl<'a> Letters<'a> {
         for name in self.names.drain(mark.names..) {
             self.atoms.remove(&name);
         }
-        for value in self.asked.drain(mark.tested..) {
-            self.tested.remove(&value);
-        }
+        self.end_tests(mark.tested, mark.shapes);
         self.units.truncate(mark.units);
         for shape in self.shapes.drain(mark.shapes..) {
             if let Shape::Iff(left, right) = shape {
@@ -75,9 +73,11 @@ impl<'a> Letters<'a> {
 }
 
 impl<'a> Core<'a> {
-    /// Answer one question, then forget all that only it wrote.
-    pub(super) fn ask<T>(&mut self, question: impl FnOnce(&mut Self) -> T) -> T {
+    /// Answer one question from the lines at a place, then forget all that
+    /// only it wrote.
+    pub(super) fn ask<T>(&mut self, place: usize, question: impl FnOnce(&mut Self) -> T) -> T {
         let mark = self.db.mark();
+        self.tests_at(place);
         let (posted, matched) = (self.posted.len(), self.matched);
         self.charged = mark.work;
         let answer = question(self);

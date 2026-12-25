@@ -46,7 +46,9 @@ impl<'a> Core<'a> {
         usable: Usable,
         work: &mut usize,
     ) -> Result<Finish, Exhausted> {
-        self.ask(|core| core.finished(places, question, shared, usable, work))
+        self.ask(places.1, |core| {
+            core.finished(places, question, shared, usable, work)
+        })
     }
 
     fn finished(

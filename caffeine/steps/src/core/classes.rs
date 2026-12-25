@@ -298,6 +298,32 @@ impl<'a> Classes<'a> {
         Some(way)
     }
 
+    /// Each step of a circle, from a part of a form to the next form, with the
+    /// shortest way round after it.
+    /// A citation may join these though the shortest circle does without.
+    pub fn round(&mut self) -> Vec<Vec<(Node, Node)>> {
+        let mut found = vec![];
+        for form in self.written.clone() {
+            let args: BTreeSet<_> = self.nodes[form].1.iter().copied().collect();
+            for arg in args {
+                let next = self.held.get(&self.class[arg]);
+                for next in next.cloned().unwrap_or_default() {
+                    if next == arg {
+                        continue;
+                    }
+                    if next == form {
+                        found.push(vec![(arg, form)]);
+                    } else if let Some(mut way) = self.way(&[next], form) {
+                        way.retain(|pair| pair.0 != pair.1);
+                        way.insert(0, (arg, next));
+                        found.push(way);
+                    }
+                }
+            }
+        }
+        found
+    }
+
     // From one of these forms down to a value. The last pair names the form
     // that the way starts from, equal to itself.
     fn way(&mut self, from: &[Node], goal: Node) -> Option<Vec<(Node, Node)>> {
@@ -522,12 +548,111 @@ impl Classes<'_> {
         if left == right || self.class[left] != self.class[right] {
             return None;
         }
-        (0..self.marks.len())
+        let mut marked: Vec<_> = (0..self.marks.len())
             .filter(|&id| self.marks[id].is_some() && self.links[id].before(id, before))
             .filter(|&id| self.class[self.links[id].ends[0]] == self.class[left])
-            .collect::<Vec<_>>()
+            .collect();
+        if marked.len() > 1 {
+            self.on_a_way((left, right), before, &mut marked);
+        }
+        marked
             .into_iter()
             .find_map(|marked| self.through(left, right, marked, before))
+    }
+
+    // Keep the links that can lie on a path between two terms that repeats
+    // no term, so that `through` need not try the others one by one.
+    // The biconnected components of a graph from one walk in depth, as Hopcroft
+    // and Tarjan do it. Their paper is not in the bibliography yet. A link lies on such a path if it is in one component with a link from
+    // the first term to the second. A hub may be met twice, so components
+    // that share one count as one.
+    fn on_a_way(&mut self, (left, right): (Node, Node), before: usize, marked: &mut Vec<usize>) {
+        let size = self.nodes.len();
+        let mut near = BTreeMap::<usize, Vec<usize>>::new();
+        let mut hubs = Groups::default();
+        let mut ends = vec![(left, right)];
+        for &node in &self.members[self.class[left]] {
+            for &(next, id) in self.near[node].iter().filter(|link| link.0 >= node) {
+                let link = &self.links[id];
+                if link.equation.is_some() {
+                    ends.push((node, next));
+                } else if id < before {
+                    hubs.join(node, next);
+                }
+            }
+        }
+        let known: Vec<_> = hubs.above.keys().copied().collect();
+        ends.extend(known.into_iter().map(|node| (node, size + hubs.top(node))));
+        for (id, &(a, b)) in ends.iter().enumerate() {
+            near.entry(a).or_default().push(id);
+            near.entry(b).or_default().push(id);
+        }
+        self.work += 2 * ends.len();
+        // The components, each as a group of links.
+        let mut parts = Groups::default();
+        let mut depth = BTreeMap::from([(left, (0, 0))]);
+        let mut walk = vec![(left, usize::MAX, 0)];
+        let mut open = vec![];
+        while let Some(&mut (node, from, ref mut at)) = walk.last_mut() {
+            if let Some(&link) = near[&node].get(*at) {
+                *at += 1;
+                let (a, b) = ends[link];
+                let next = if a == node { b } else { a };
+                if link == from || next == node {
+                    continue;
+                }
+                let own = depth[&node].0;
+                match depth.get(&next).map(|next| next.0) {
+                    None => {
+                        depth.insert(next, (walk.len(), walk.len()));
+                        open.push(link);
+                        walk.push((next, link, 0));
+                    }
+                    Some(up) if up < own => {
+                        open.push(link);
+                        let low = &mut depth.get_mut(&node).expect("met").1;
+                        *low = up.min(*low);
+                    }
+                    Some(_) => {}
+                }
+                continue;
+            }
+            walk.pop();
+            let Some(&(above, ..)) = walk.last() else {
+                break;
+            };
+            let low = depth[&node].1;
+            let upper = depth.get_mut(&above).expect("met");
+            upper.1 = low.min(upper.1);
+            if low >= upper.0 {
+                while let Some(link) = open.pop() {
+                    parts.join(link, from);
+                    if link == from {
+                        break;
+                    }
+                }
+            }
+        }
+        for (hub, links) in near.range(size..) {
+            debug_assert!(*hub >= size);
+            for &link in links {
+                parts.join(link, links[0]);
+            }
+        }
+        let way = parts.top(0);
+        let mut fits = BTreeSet::new();
+        for (id, &(a, b)) in ends.iter().enumerate().skip(1) {
+            if parts.top(id) == way {
+                fits.insert((a, b));
+            }
+        }
+        marked.retain(|&id| {
+            let [a, b] = self.links[id].ends;
+            match self.links[id].equation {
+                Some(_) => fits.contains(&(a.min(b), a.max(b))),
+                None => fits.contains(&(a, size + hubs.top(a))),
+            }
+        });
     }
 
     // Two paths from the ends of the link to the two terms, with no term in
@@ -590,6 +715,28 @@ impl Classes<'_> {
         }
         links.push(marked);
         Some(Route { links, marked })
+    }
+}
+
+// Things that belong together, by one that stands for all.
+#[derive(Default)]
+struct Groups {
+    above: BTreeMap<usize, usize>,
+}
+
+impl Groups {
+    fn top(&mut self, one: usize) -> usize {
+        let mut top = *self.above.entry(one).or_insert(one);
+        while self.above[&top] != top {
+            top = self.above[&top];
+        }
+        self.above.insert(one, top);
+        top
+    }
+
+    fn join(&mut self, one: usize, other: usize) {
+        let (one, other) = (self.top(one), self.top(other));
+        self.above.insert(one, other);
     }
 }
 

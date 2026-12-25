@@ -65,6 +65,7 @@ impl<'a> Core<'a> {
         for (formula, row) in suppositions {
             self.keep_sides(self.places.len() - 1, formula, *row);
         }
+        self.db.tested_at(self.places.len() - 1);
     }
 
     pub fn places(&self) -> usize {
@@ -154,6 +155,7 @@ impl<'a> Core<'a> {
             }
         }
         self.match_new();
+        self.db.tested_at(place);
     }
 
     fn clause(&mut self, place: usize, sides: impl IntoIterator<Item = Lit>, row: RowId) {
@@ -280,6 +282,9 @@ impl Core<'_> {
             spend(work, state.forced.len())?;
             state.leave(&self.db, shared);
             shared = state.path.len();
+        }
+        if state.path.is_empty() {
+            state.take_tests(&self.db, path);
         }
         state.catch_up(&mut self.db, work)?;
         for (level, &place) in path.iter().enumerate().skip(shared) {

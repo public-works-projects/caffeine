@@ -57,7 +57,7 @@ impl<'a> Core<'a> {
         ask: &Sizes<'_, 'a>,
         work: &mut usize,
     ) -> Result<Vec<Vec<Size<'a>>>, Exhausted> {
-        self.ask(|core| core.sized(place, ask, work))
+        self.ask(place, |core| core.sized(place, ask, work))
     }
 
     /// The same where only these formulas are known.
@@ -72,7 +72,7 @@ impl<'a> Core<'a> {
         for (row, premise) in premises.iter().enumerate() {
             core.post(0, premise, row);
         }
-        core.sized(0, ask, work)
+        core.sizes(0, ask, work)
     }
 
     fn sized(
