@@ -6,6 +6,7 @@
 mod equal;
 mod refute;
 mod things;
+use crate::View;
 use crate::program::Program;
 use crate::replay::{Origin, Proof};
 use crate::syntax::{Formula, Parameter, Term};
@@ -16,7 +17,7 @@ use things::{Env, Lit, Things};
 
 type Outcome<T> = Result<T, String>;
 
-impl Program<'_> {
+impl View<'_, '_> {
     /// The record of a fully checked program.
     pub fn record(&self, source: &str) -> Outcome<String> {
         if self.book.defines() {
@@ -32,7 +33,7 @@ impl Program<'_> {
         }
         for proof in &self.proofs {
             let line = |at: usize| 1 + source[..at].matches('\n').count();
-            let mut writer = Writer::new(self, proof);
+            let mut writer = Writer::new(self.0, proof);
             writer
                 .rows(&line)
                 .and_then(|()| writer.close())

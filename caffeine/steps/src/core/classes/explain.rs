@@ -1,6 +1,5 @@
 //! For the finder: which terms the equations of a page join, and by what
 //! steps. Read-only. A proof written from this is judged like any other.
-use super::super::letters::Lit;
 use super::{Classes, Node, Terms};
 use crate::forms::Forms;
 use crate::syntax::Term;
@@ -26,7 +25,7 @@ impl<'a> Written<'a> {
 }
 
 /// These terms with some equations between them.
-pub struct Joined<'a>(Classes<'a>);
+pub struct Joined<'a>(Classes<'a, usize>);
 
 /// Why the two terms of a step are equal.
 #[derive(Clone)]
@@ -56,8 +55,7 @@ impl<'a> Joined<'a> {
     /// uses a dear one only where the cheaper ones do not join its ends.
     pub fn new(terms: &Written<'a>, equations: &[(usize, usize, usize)]) -> Self {
         let equations = equations.iter().enumerate();
-        let equations =
-            equations.map(|(i, &(price, left, right))| (price, Lit::at(i), left, right));
+        let equations = equations.map(|(i, &(price, left, right))| (price, i, left, right));
         let equations: Vec<_> = equations.collect();
         Self(Classes::new(&terms.terms, &equations, &terms.forms))
     }
@@ -101,7 +99,7 @@ impl<'a> Joined<'a> {
             let [left, right] = self.0.links[id].ends;
             let forwards = left == from;
             let why = match self.0.links[id].equation {
-                Some(lit) => Why::Equation(lit.index()),
+                Some(lit) => Why::Equation(lit),
                 None => {
                     let pairs = self.0.causes(id).into_iter();
                     let pairs = pairs.filter(|(a, b)| a != b);

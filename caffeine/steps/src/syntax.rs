@@ -317,7 +317,7 @@ pub(crate) enum Line<'a> {
     Close,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "deaf"))]
 impl Line<'_> {
     pub fn kind(&self) -> &'static str {
         match self {

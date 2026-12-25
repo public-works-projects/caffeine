@@ -5,7 +5,7 @@ mod occurrences;
 mod room;
 mod tree;
 
-use crate::program::Program;
+use crate::View;
 use crate::standing::rests_on;
 use crate::{Diagnostic, Span, syntax::Spec};
 use serde_json::{Value, json};
@@ -21,7 +21,7 @@ fn parameters(spec: &Spec) -> Vec<Value> {
         .collect()
 }
 
-impl Program<'_> {
+impl View<'_, '_> {
     fn scope(&self, source: &str, offset: usize) -> Option<Value> {
         let proof = self.proofs.iter().find(|p| {
             p.span.contains(&offset)

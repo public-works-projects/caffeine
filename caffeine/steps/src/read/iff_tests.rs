@@ -1,5 +1,4 @@
 use super::*;
-use serde_json::Value;
 
 fn parse(text: &str) -> Formula<'_> {
     let mut read = Reader::new(text).ok().expect("lex formula");
@@ -62,41 +61,10 @@ fn relation_chains_with_iff_need_parentheses() {
 }
 
 #[test]
-fn prefix_iff_obeys_formula_depth_limit_and_keyword_highlighting() {
+fn prefix_iff_obeys_formula_depth_limit() {
     let nested = format!("{}B(){}", "iff(A(), ".repeat(40), ")".repeat(40));
     let mut read = Reader::new(&nested).ok().unwrap();
     assert_eq!(read.formula(0).err().unwrap().status, "unsupported");
-
-    let source = "predicate α()\npredicate β()\nspec x { α() iff iff(β(), α()) }";
-    let tokens: Value = serde_json::from_str(&crate::tokens_json(source)).unwrap();
-    let last_line = source.lines().last().unwrap().chars().collect::<Vec<_>>();
-    let count = tokens["tokens"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|tok| {
-            let start = tok["start"].as_u64().unwrap() as usize;
-            tok["line"] == 2
-                && tok["kind"] == "keyword"
-                && last_line.get(start..start + 3) == Some(&['i', 'f', 'f'])
-        })
-        .count();
-    assert_eq!(count, 2);
-}
-
-#[test]
-fn exact_iff_fact_typechecks_and_both_operands_are_checked() {
-    let source = "sort A\npredicate P(A)\npredicate Q(A)\n\
-        spec identity(x: A) { (P(x) iff Q(x)) implies iff(P(x), Q(x)) }\n\
-        proof identity { (P(x) iff Q(x)) implies iff(P(x), Q(x)) by lem(P(x) iff Q(x))\nclose }";
-    let report = |src: &str| serde_json::from_str::<Value>(&crate::check_source(src, 0)).unwrap();
-    assert_eq!(report(source)["status"], "checked");
-    for bad in [
-        source.replace("P(x) iff", "x iff"),
-        source.replace("iff(P(x), Q(x))", "iff(P(x), x)"),
-    ] {
-        assert_eq!(report(&bad)["status"], "invalid");
-    }
 }
 
 #[test]

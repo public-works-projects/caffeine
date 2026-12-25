@@ -21,7 +21,7 @@ pub(super) struct Equality<'a> {
     atoms: Vec<(Lit, &'a str, Vec<Node>)>,
     active: bool,
     known: BTreeSet<Vec<Lit>>,
-    classes: Classes<'a>,
+    classes: Classes<'a, Lit>,
     forms: Rc<Forms<'a>>,
 }
 
@@ -139,7 +139,7 @@ type Best<'e, 'a> = BTreeMap<Lit, (Row<'e, 'a>, [Option<Refuted<'e, 'a>>; 2])>;
 struct Closure<'e, 'a> {
     state: &'e State,
     db: &'e Letters<'a>,
-    classes: Classes<'a>,
+    classes: Classes<'a, Lit>,
     found: Vec<Vec<Lit>>,
 }
 
@@ -156,9 +156,9 @@ impl State {
     fn conclusions<'a>(
         &self,
         db: &Letters<'a>,
-        kept: Classes<'a>,
+        kept: Classes<'a, Lit>,
         work: &mut usize,
-    ) -> Result<(Vec<Vec<Lit>>, Classes<'a>), Exhausted> {
+    ) -> Result<(Vec<Vec<Lit>>, Classes<'a, Lit>), Exhausted> {
         let equality = &db.equality;
         let equations = equality.atoms.iter().filter(|row| row.1 == EQUALS);
         let mut holding: Vec<_> = equations

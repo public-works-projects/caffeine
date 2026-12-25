@@ -14,10 +14,18 @@ use super::state::{NEVER, Slot, State, Why};
 use super::sweep::{Question, Trial};
 use super::{Core, Exhausted};
 use crate::forms::Forms;
-use crate::measure::Relation;
+
 use crate::syntax::{Atom, Formula, Term};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
+
+/// How an input of a use compares with what the user was given.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Relation {
+    Smaller,
+    Same,
+    Unknown,
+}
 
 pub(crate) struct Size<'a> {
     pub relation: Relation,

@@ -3,7 +3,7 @@
 mod outline;
 pub use crate::core::explain::{Joined, Pair, Why, Written};
 pub use crate::syntax::{Atom, Formula, Parameter, Spec, Term};
-use crate::{check::Signature, program::Program};
+use crate::{View, check::Signature, program::Program};
 pub use outline::{Arm, Body, Item};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -30,9 +30,9 @@ pub fn inspect(source: &str) -> (Value, Option<Prefix<'_>>) {
     let mut program = Program::default();
     let error = program.run(source).err();
     let offset = error.as_ref().map_or(source.len(), |e| e.span.start);
-    let repair = program.repair(source, error.as_ref()).ok().flatten();
-    let mut report = program.report(source, offset, error);
-    if let Some(why) = program.beyond() {
+    let repair = View(&program).repair(source, error.as_ref()).ok().flatten();
+    let mut report = View(&program).report(source, offset, error);
+    if let Some(why) = View(&program).beyond() {
         report["beyond"] = why.into();
     }
     (
@@ -41,7 +41,7 @@ pub fn inspect(source: &str) -> (Value, Option<Prefix<'_>>) {
     )
 }
 
-impl Program<'_> {
+impl View<'_, '_> {
     /// Why the finder leaves this file alone. It knows data types, so this
     /// is less than what the book calls beyond.
     fn beyond(&self) -> Option<&'static str> {
@@ -107,7 +107,9 @@ fn extract<'a>(
     offset: usize,
     needs_close: bool,
 ) -> Option<Prefix<'a>> {
-    let body = program.outline(source, program.proofs.last()?).ok()?;
+    let body = View(&program)
+        .outline(source, program.proofs.last()?)
+        .ok()?;
     let proof = program.proofs.pop()?;
     let mut book = program.book;
     let target = book.specs.remove(proof.name)?;

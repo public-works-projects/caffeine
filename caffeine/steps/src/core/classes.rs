@@ -4,8 +4,7 @@
 //! reason, and a congruence rests on equations and on earlier links. Links between
 //! terms already joined are kept, since a citation can name one of them.
 pub mod explain;
-use super::letters::Lit;
-use super::state::Level;
+pub(crate) type Level = usize;
 use crate::forms::Forms;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::rc::Rc;
@@ -13,7 +12,7 @@ use std::rc::Rc;
 pub(super) type Node = usize;
 
 /// An equation that holds from this place inwards.
-pub(super) type Equation = (Level, Lit, Node, Node);
+pub(super) type Equation<L> = (Level, L, Node, Node);
 
 /// Every written term once.
 #[derive(Clone, Default)]
@@ -45,20 +44,20 @@ impl<'a> Terms<'a> {
 type Pair = (Node, Node, usize);
 
 #[derive(Clone)]
-struct Link {
+struct Link<L> {
     ends: [Node; 2],
     level: Level,
     // None for two applications with equal arguments, and for parts.
-    equation: Option<Lit>,
+    equation: Option<L>,
     // Two equal values. The first is written in a form, and the second in the
     // same form or it is the value that a part is taken of.
     parts: Option<(Node, Node)>,
 }
 
 // Two terms to join, and why.
-type Joined = (Node, Node, Option<Lit>, Option<(Node, Node)>);
+type Joined<L> = (Node, Node, Option<L>, Option<(Node, Node)>);
 
-impl Link {
+impl<L> Link<L> {
     // An equation stands by itself, so it never explains in a circle.
     fn before(&self, id: usize, bound: usize) -> bool {
         id < bound || self.equation.is_some()
@@ -88,9 +87,9 @@ const SHORT: usize = 1024;
 
 /// Kept while the same equations hold.
 #[derive(Clone, Default)]
-pub(super) struct Classes<'a> {
+pub(super) struct Classes<'a, L> {
     // The equations and terms it was made for.
-    made_for: Vec<Equation>,
+    made_for: Vec<Equation<L>>,
     nodes: Rc<Vec<(&'a str, Vec<Node>)>>,
     class: Vec<usize>,
     members: Vec<Vec<Node>>,
@@ -100,7 +99,7 @@ pub(super) struct Classes<'a> {
     // each with its link. No path is compressed.
     unions: Vec<Option<Union>>,
     near: Vec<Vec<(Node, usize)>>,
-    links: Vec<Link>,
+    links: Vec<Link<L>>,
     // None: not asked yet.
     marks: Vec<Option<Mark>>,
     // [BarrettEtAl2007] §3.3, rules Decompose, Collapse 1, and Refine with
@@ -118,12 +117,12 @@ pub(super) struct Classes<'a> {
     pub work: usize,
 }
 
-impl<'a> Classes<'a> {
-    pub fn fits(&self, terms: &Terms, equations: &[Equation]) -> bool {
+impl<'a, L: Copy + Ord> Classes<'a, L> {
+    pub fn fits(&self, terms: &Terms, equations: &[Equation<L>]) -> bool {
         self.nodes.len() == terms.nodes.len() && self.made_for == equations
     }
 
-    pub fn new(terms: &Terms<'a>, equations: &[Equation], forms: &Forms<'a>) -> Self {
+    pub fn new(terms: &Terms<'a>, equations: &[Equation<L>], forms: &Forms<'a>) -> Self {
         let size = terms.nodes.len();
         let mut classes = Self {
             made_for: equations.to_vec(),
@@ -200,7 +199,7 @@ impl<'a> Classes<'a> {
         class: usize,
         written: Node,
         forms: &Forms<'a>,
-        todo: &mut VecDeque<Joined>,
+        todo: &mut VecDeque<Joined<L>>,
     ) {
         let (name, args) = &self.nodes[written];
         let form = forms.named(name).expect("a form");
@@ -221,7 +220,7 @@ impl<'a> Classes<'a> {
         from: usize,
         into: usize,
         forms: &Forms<'a>,
-        todo: &mut VecDeque<Joined>,
+        todo: &mut VecDeque<Joined<L>>,
     ) {
         match (self.forms[from], self.forms[into]) {
             (Some(one), Some(other)) if self.nodes[one].0 == self.nodes[other].0 => {
@@ -377,9 +376,9 @@ impl<'a> Classes<'a> {
 
     fn link(
         &mut self,
-        link: Link,
+        link: Link<L>,
         signatures: &mut BTreeMap<(&'a str, Vec<usize>), Node>,
-        todo: &mut VecDeque<Joined>,
+        todo: &mut VecDeque<Joined<L>>,
         forms: &Forms<'a>,
     ) {
         self.work += 1;
@@ -421,12 +420,12 @@ impl<'a> Classes<'a> {
     }
 
     /// The equations that join two terms of one class.
-    pub fn explain(&mut self, left: Node, right: Node, out: &mut BTreeSet<Lit>) {
+    pub fn explain(&mut self, left: Node, right: Node, out: &mut BTreeSet<L>) {
         self.explain_all(vec![(left, right, self.links.len())], out);
     }
 
     // Prefer few equations. If the search takes long, the first links do.
-    fn explain_all(&mut self, pairs: Vec<Pair>, out: &mut BTreeSet<Lit>) {
+    fn explain_all(&mut self, pairs: Vec<Pair>, out: &mut BTreeSet<L>) {
         let (mut todo, mut seen, mut short) = (pairs.clone(), BTreeSet::new(), BTreeSet::new());
         let limit = self.work + SHORT;
         while let Some((left, right, before)) = todo.pop() {
@@ -446,7 +445,7 @@ impl<'a> Classes<'a> {
     // [NieuwenhuisOliveras2005] §2.1, lemma 1. The newest union on the way up
     // from both terms to where they meet is part of what joins them. Each
     // one is older than what it explains, so this never goes in a circle.
-    fn explain_first(&mut self, mut todo: Vec<Pair>, out: &mut BTreeSet<Lit>) {
+    fn explain_first(&mut self, mut todo: Vec<Pair>, out: &mut BTreeSet<L>) {
         let (mut seen, mut used) = (BTreeSet::new(), BTreeSet::new());
         while let Some((left, right, _)) = todo.pop() {
             self.work += 1;
@@ -491,7 +490,7 @@ impl<'a> Classes<'a> {
             .map_or(0, |(id, _)| self.links[id].level)
     }
 
-    fn reason(&self, id: usize, out: &mut BTreeSet<Lit>, todo: &mut Vec<Pair>) {
+    fn reason(&self, id: usize, out: &mut BTreeSet<L>, todo: &mut Vec<Pair>) {
         match self.links[id].equation {
             Some(lit) => _ = out.insert(lit),
             None => todo.extend(self.causes(id).into_iter().map(|(a, b)| (a, b, id))),
@@ -559,10 +558,10 @@ impl<'a> Classes<'a> {
 
 // A citation takes part if its equation lies on a path that repeats no
 // term. A walk to the other side of the equation and back does not count.
-impl Classes<'_> {
-    pub fn mark(&mut self, cited: impl Fn(Lit) -> bool) -> bool {
-        let cited = |link: &Link| link.equation.is_some_and(&cited);
-        let written = |link: &Link| link.equation.map(|_| cited(link).then_some((0, None)));
+impl<L: Copy + Ord> Classes<'_, L> {
+    pub fn mark(&mut self, cited: impl Fn(L) -> bool) -> bool {
+        let cited = |link: &Link<L>| link.equation.is_some_and(&cited);
+        let written = |link: &Link<L>| link.equation.map(|_| cited(link).then_some((0, None)));
         self.marks = self.links.iter().map(written).collect();
         self.marks.iter().any(|mark| matches!(mark, Some(Some(_))))
     }
@@ -580,7 +579,7 @@ impl Classes<'_> {
     }
 
     /// The equations of a marked path between two terms, if there is one.
-    pub fn explain_marked(&mut self, left: Node, right: Node, out: &mut BTreeSet<Lit>) -> bool {
+    pub fn explain_marked(&mut self, left: Node, right: Node, out: &mut BTreeSet<L>) -> bool {
         let Some(mut route) = self.route(left, right, self.links.len()) else {
             return false;
         };
@@ -725,7 +724,8 @@ impl Classes<'_> {
     fn through(&mut self, left: Node, right: Node, marked: usize, before: usize) -> Option<Route> {
         let mut flow = Flow::default();
         let (source, sink) = (3 * self.nodes.len(), 3 * self.nodes.len() + 1);
-        let equal = |id: usize, link: &Link| id < before && id != marked && link.equation.is_none();
+        let equal =
+            |id: usize, link: &Link<L>| id < before && id != marked && link.equation.is_none();
         let mut hubs = BTreeMap::new();
         for &node in &self.members[self.class[left]] {
             flow.arc(2 * node, 2 * node + 1, usize::MAX);
@@ -918,14 +918,7 @@ mod tests {
                 .map(|_| term(&mut terms, next(256), next(4)))
                 .collect();
             let mut equations: Vec<_> = (0..9)
-                .map(|i| {
-                    (
-                        next(3),
-                        Lit::at(2 * i + 2),
-                        nodes[next(14)],
-                        nodes[next(14)],
-                    )
-                })
+                .map(|i| (next(3), i, nodes[next(14)], nodes[next(14)]))
                 .collect();
             equations.sort_unstable();
             let mut classes = Classes::new(&terms, &equations, forms);

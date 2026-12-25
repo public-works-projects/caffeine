@@ -67,8 +67,8 @@ impl<'a> Proof<'a> {
 
     pub(super) fn with_core<T>(&mut self, ask: impl FnOnce(&Self, &mut Core<'a>) -> T) -> T {
         let mut core = std::mem::take(&mut self.core);
-        #[cfg(test)]
-        if super::tests::ANEW.get() {
+        #[cfg(any(test, feature = "deaf"))]
+        if crate::core::deaf::ANEW.get() {
             (core, self.judged) = (Core::new(&self.forms), 0);
         }
         self.inform(&mut core, self.judged, self.facts.len());

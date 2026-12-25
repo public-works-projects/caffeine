@@ -1,11 +1,11 @@
 use super::{occurrences::Occurrences, range};
 use crate::Span;
-use crate::program::Program;
+use crate::View;
 use crate::replay::ids;
 use crate::replay::{Fact, Notice, Origin, Proof};
 use serde_json::{Value, json};
 
-impl Program<'_> {
+impl View<'_, '_> {
     pub(super) fn fact(&self, proof: &Proof, fact: &Fact) -> Value {
         let (kind, reason, inputs) = match &fact.origin {
             Origin::Conditional { .. } => unreachable!("private proof input"),

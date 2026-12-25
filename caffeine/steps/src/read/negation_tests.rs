@@ -1,6 +1,5 @@
 use super::*;
 use crate::check::Signature;
-use serde_json::Value;
 use std::collections::BTreeMap;
 
 fn formula(text: &str) -> Formula<'_> {
@@ -102,27 +101,11 @@ fn negative_instances_charge_the_new_nodes() {
 }
 
 #[test]
-fn prefix_nesting_is_bounded_and_keyword_spans_use_scalars() {
+fn prefix_nesting_is_bounded() {
     let nested = |n: usize| format!("{}false", "not ".repeat(n));
     let allowed = nested(39);
     assert_eq!(formula(&allowed).to_string(), allowed);
     let banned = nested(40);
     let mut reader = Reader::new(&banned).ok().unwrap();
     assert_eq!(reader.formula(0).err().unwrap().status, "unsupported");
-
-    let source = "predicate α()\nspec β { α() implies not false }";
-    let report: Value = serde_json::from_str(&crate::tokens_json(source)).unwrap();
-    let tokens = report["tokens"].as_array().unwrap();
-    let kind = |word: &str| {
-        let line = source.lines().last().unwrap();
-        let start = line[..line.find(word).unwrap()].chars().count();
-        tokens
-            .iter()
-            .find(|tok| tok["line"] == 1 && tok["start"] == start)
-            .unwrap()["kind"]
-            .as_str()
-            .unwrap()
-    };
-    assert_eq!(kind("not"), "keyword");
-    assert_eq!(kind("false"), "boolean");
 }

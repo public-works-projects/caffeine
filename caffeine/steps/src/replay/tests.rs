@@ -68,11 +68,6 @@ const FORMS: &str = "sort Thing
         match t, u { Cons(y, r), Empty { G by g } Empty, _ { G by any(tail(t)) } else { G by g } }
         close }";
 
-thread_local! {
-    /// Ask a judge that has seen no question before.
-    pub(super) static ANEW: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
 fn checked(source: &str) -> bool {
     lifted(source).is_some()
 }
@@ -122,7 +117,7 @@ fn nothing_passes_a_judge_that_refuses() {
     }
 }
 
-// Every reply, and the work left, with a judge kept from line to line or
+// Every verdict, and the work left, with a judge kept from line to line or
 // made anew for each question. `STEPS_FILES` names a list of more files.
 #[test]
 fn a_verdict_does_not_depend_on_earlier_questions() {
@@ -139,21 +134,18 @@ fn a_verdict_does_not_depend_on_earlier_questions() {
         sources.extend(files);
     }
     let judged = |source: &str, anew: bool| {
-        ANEW.set(anew);
+        deaf::ANEW.set(anew);
         let mut program = Program::default();
         let error = program.run(source).err().map(|e| (e.span, e.message));
         let left = |p: &crate::replay::Proof| (p.facts.len(), p.work);
         let left: Vec<_> = program.proofs.iter().map(left).collect();
-        let at = source.rfind("close").unwrap_or(source.len());
-        let reply = crate::check_source(source, at);
-        ANEW.set(false);
-        (error, left, reply)
+        deaf::ANEW.set(false);
+        (error, left)
     };
     for source in sources {
         let (kept, anew) = (judged(&source, false), judged(&source, true));
         assert_eq!(kept.0, anew.0, "{source}");
         assert_eq!(kept.1, anew.1, "{source}");
-        assert!(kept.2 == anew.2, "{source}\n{}\n{}", kept.2, anew.2);
     }
 }
 

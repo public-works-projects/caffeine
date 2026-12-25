@@ -27,8 +27,8 @@ use crate::forms::Forms;
 use crate::key::Key;
 use crate::syntax::Formula;
 pub(crate) use approval::Approval;
-#[cfg(test)]
-pub(crate) use approval::deaf;
+#[cfg(any(test, feature = "deaf"))]
+pub use approval::deaf;
 use ask::Allowance;
 pub(crate) use ask::FILE;
 pub use classes::explain;
@@ -38,7 +38,7 @@ use letters::{Letters, Lit, TRUE};
 pub(crate) use lift::{Finish, Lifted, Shared};
 use places::{Export, Place, Posted};
 use seeds::Need;
-pub(crate) use sizes::Sizes;
+pub(crate) use sizes::{Relation, Sizes};
 use state::{Level, NEVER, State};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;

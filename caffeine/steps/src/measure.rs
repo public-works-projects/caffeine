@@ -42,13 +42,7 @@ pub(crate) struct Measure {
     rank: u64,
 }
 
-/// How an input of a use compares with what the user was given.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Relation {
-    Smaller,
-    Same,
-    Unknown,
-}
+pub(crate) use crate::core::Relation;
 use Relation::{Same, Smaller, Unknown};
 
 /// One row for each input of the use, one column for each input given.

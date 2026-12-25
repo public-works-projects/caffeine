@@ -64,7 +64,7 @@ impl<'a> Core<'a> {
         // No answer lies outside the innermost brace.
         let floor = state.path.iter().position(|&p| p == floor);
         let floor = floor.expect("the brace is on the path");
-        #[cfg(test)]
+        #[cfg(any(test, feature = "deaf"))]
         if !shared.is_empty() {
             super::deaf::step("cover");
         }
@@ -111,7 +111,7 @@ impl<'a> Core<'a> {
         let stated: BTreeSet<_> = stated.map(|p| (p.known.place, p.part)).collect();
         let mut answers = vec![];
         for (one, (claim, needed)) in shared.iter().zip(claims) {
-            #[cfg(test)]
+            #[cfg(any(test, feature = "deaf"))]
             super::deaf::step("lift");
             let arms = needed.into_iter().zip(&mut inner).zip(&one.rows);
             let arms = arms.zip(&places).map(|(((n, i), &r), p)| (n, i, r, p.0));

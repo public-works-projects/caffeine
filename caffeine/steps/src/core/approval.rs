@@ -7,7 +7,7 @@ pub(crate) struct Approval(());
 
 impl Approval {
     pub(super) fn grant() -> Option<Self> {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "deaf"))]
         if deaf::now() {
             return None;
         }
@@ -17,13 +17,15 @@ impl Approval {
 
 /// A judge that accepts nothing at one chosen step. Whatever still passes
 /// there was not judged.
-#[cfg(test)]
-pub(crate) mod deaf {
+#[cfg(any(test, feature = "deaf"))]
+pub mod deaf {
     use std::cell::{Cell, RefCell};
 
     thread_local! {
         static STEP: Cell<Option<usize>> = const { Cell::new(None) };
         static STEPS: RefCell<Vec<&'static str>> = const { RefCell::new(vec![]) };
+        /// Ask a judge that has seen no question before.
+        pub static ANEW: Cell<bool> = const { Cell::new(false) };
     }
 
     pub fn now() -> bool {

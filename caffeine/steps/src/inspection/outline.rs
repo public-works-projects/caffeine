@@ -4,7 +4,7 @@
 use crate::offers::Offers;
 use crate::read::Reader;
 use crate::syntax::{Atom, Formula, Line, Term};
-use crate::{Result, Span, program::Program, replay::Proof};
+use crate::{Result, Span, View, replay::Proof};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub struct Body<'a> {
@@ -119,7 +119,7 @@ impl Item<'_> {
     }
 }
 
-impl<'a> Program<'a> {
+impl<'a> View<'_, 'a> {
     pub(super) fn outline(&self, source: &'a str, proof: &Proof<'a>) -> Result<Body<'a>> {
         let mut reader = Reader::new(source)?;
         reader.forms = self.book.signature.forms.clone();

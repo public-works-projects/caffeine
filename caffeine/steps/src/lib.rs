@@ -20,6 +20,8 @@ mod report;
 mod standing;
 mod syntax;
 
+#[cfg(feature = "deaf")]
+pub use core::deaf;
 pub use highlight::tokens_json;
 
 use std::ops::Range;
@@ -47,7 +49,7 @@ fn fail<T>(status: &'static str, span: Span, message: impl Into<String>) -> Resu
 pub fn record_source(source: &str) -> std::result::Result<String, String> {
     let mut program = program::Program::default();
     match program.run(source) {
-        Ok(()) => program.record(source),
+        Ok(()) => View(&program).record(source),
         Err(error) => Err(error.message),
     }
 }
@@ -65,5 +67,18 @@ pub fn check_source(source: &str, offset: usize) -> String {
             "Cursor is outside the source or splits a UTF-8 character",
         )
     };
-    program.report(source, offset, result.err()).to_string()
+    View(&program)
+        .report(source, offset, result.err())
+        .to_string()
+}
+
+/// A finished walk through a file, looked at from outside.
+struct View<'p, 'a>(&'p program::Program<'a>);
+
+impl<'a> std::ops::Deref for View<'_, 'a> {
+    type Target = program::Program<'a>;
+
+    fn deref(&self) -> &Self::Target {
+        self.0
+    }
 }

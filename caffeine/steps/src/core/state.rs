@@ -9,7 +9,7 @@ use super::{Exhausted, RowId};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap};
 
-pub(super) type Level = usize;
+pub(super) use super::classes::Level;
 pub(super) const NEVER: Level = usize::MAX;
 
 /// Whether a literal was given, or only composed from its own parts.

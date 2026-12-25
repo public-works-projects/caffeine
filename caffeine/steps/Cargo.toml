@@ -6,3 +6,11 @@ publish.workspace = true
 
 [dependencies]
 serde_json = "1"
+
+[features]
+# Only for tests: a judge that refuses at one step.
+deaf = []
+
+[[test]]
+name = "anew"
+required-features = ["deaf"]

@@ -5,7 +5,7 @@ use super::occurrences::Occurrences;
 use super::room::{self, Room};
 use super::{parameters, range};
 use crate::Span;
-use crate::program::Program;
+use crate::View;
 use crate::replay::{Block, Fact, Note, Origin, Proof};
 use crate::syntax::{Formula, Spec};
 use serde_json::{Value, json};
@@ -76,7 +76,7 @@ fn common_ancestor(proof: &Proof, mut a: usize, mut b: usize) -> usize {
 }
 
 pub(super) fn scope(
-    program: &Program,
+    program: &View,
     proof: &Proof,
     spec: &Spec,
     offset: usize,
@@ -260,7 +260,7 @@ impl Placement {
 }
 
 impl Facts {
-    fn render(program: &Program, proof: &Proof, prefix: &Prefix, room: &mut Room) -> Self {
+    fn render(program: &View, proof: &Proof, prefix: &Prefix, room: &mut Room) -> Self {
         let mut rows = Self::default();
         let path = prefix.path(proof);
         let mut work = 1_048_576;

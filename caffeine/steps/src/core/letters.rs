@@ -13,7 +13,7 @@ use std::ops::Not;
 use std::rc::Rc;
 
 /// A signed letter: twice the letter, plus one if negated.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+#[derive(Default, Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub(super) struct Lit(u32);
 
 pub(super) const TRUE: Lit = Lit(0);
