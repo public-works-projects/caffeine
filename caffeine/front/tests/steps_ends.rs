@@ -310,11 +310,15 @@ fn a_file_with_data_types_is_left_alone_and_told_so() {
         let reply: Value = serde_json::from_str(&raw).unwrap();
         assert!(reply["proposal"].is_null());
         let told = reply["error"].as_str().unwrap();
-        assert!(
-            told.starts_with("The finder does not write `match` yet"),
-            "{told}"
-        );
+        assert!(told.contains("has data types or definitions"), "{told}");
     }
+    let below = "predicate A spec a { A } spec b { A } postulate spec p { A }\n\
+        proof a { A by b\nclose }\nproof b {\nclose\n}\n";
+    let raw = suggest_steps_source(below, |_| panic!("asked Z3"));
+    let reply: Value = serde_json::from_str(&raw).unwrap();
+    assert!(reply["proposal"].is_null());
+    let told = reply["error"].as_str().unwrap();
+    assert!(told.contains("further down"), "{told}");
 }
 
 #[test]
