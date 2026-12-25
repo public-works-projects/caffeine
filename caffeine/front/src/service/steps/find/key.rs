@@ -141,6 +141,24 @@ impl Forms<'_> {
         value
     }
 
+    /// What holds where all of `from` do and f does not, with as little
+    /// true as can be. None if there is no such place, or too much to look.
+    pub fn counter(&self, from: &[F], f: F) -> Option<Vec<F>> {
+        let mut atoms = self.atoms(f);
+        for atom in from.iter().flat_map(|&g| self.atoms(g)) {
+            if !atoms.contains(&atom) {
+                atoms.push(atom);
+            }
+        }
+        let fails = |&row: &u32| {
+            !self.holds(f, &atoms, row) && from.iter().all(|&g| self.holds(g, &atoms, row))
+        };
+        let rows = (atoms.len() <= TABLE_ATOMS).then(|| 0..1u32 << atoms.len())?;
+        let row = rows.filter(fails).min_by_key(|row| row.count_ones())?;
+        let there = atoms.iter().enumerate().filter(|(i, _)| row >> i & 1 == 1);
+        Some(there.map(|(_, &atom)| atom).collect())
+    }
+
     /// By truth table over the atoms, with nothing known of equality.
     pub fn follows(&self, from: &[F], f: F) -> bool {
         let mut atoms = self.atoms(f);

@@ -2,6 +2,7 @@
 //! what a finished arm gives is had after its block.
 use super::form::{F, FALSE, Node};
 use super::gaps::{Gap, Gaps, Result, Said, Supposed, Target, forms_of};
+use super::missing::Lacking;
 use super::page::{Kind, Row};
 use super::{Had, Site, key::Key};
 use caffeine_steps::inspection::{Arm, Body, Formula, Item};
@@ -50,12 +51,15 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
                 Item::Block {
                     arms,
                     claimed,
+                    slot,
                     span,
                 } => {
                     let here = [assumed, &flat].concat();
                     let mut aim = self.aim(body, i, arms, &flat, target);
                     aim.0.early = *claimed;
-                    let new = self.block(arms, span, &said, &here, forms_of(&flat), aim)?;
+                    let slot = slot.filter(|_| *claimed);
+                    let place = (span, slot);
+                    let new = self.block(arms, place, &said, &here, forms_of(&flat), aim)?;
                     said.extend(new);
                 }
             }
@@ -137,7 +141,7 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
     fn block(
         &mut self,
         arms: &'q [Arm<'a>],
-        span: &Range<usize>,
+        (span, slot): (&Range<usize>, Option<usize>),
         said: &[Said<'a>],
         assumed: &[Supposed],
         flat: Vec<F>,
@@ -146,6 +150,7 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
         let mut failed: Vec<Supposed> = vec![];
         let mut said = self.visible_said(said, &flat);
         let outer = said.len();
+        let mut headings = vec![];
         for arm in arms {
             let forms = &self.asker.forms;
             let mut guards = match arm.otherwise {
@@ -162,6 +167,7 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
                 guards.push(Supposed { form, span });
             }
             let guard = forms.all(&forms_of(&guards));
+            headings.push(guard);
             let here = [assumed, &guards].concat();
             let mut goal = match named {
                 true => aim.clone(),
@@ -182,6 +188,15 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
                 ..self.outside(row, guard)
             });
             said.extend(gone);
+        }
+        if let Some(slot) = slot {
+            let block = Lacking {
+                slot,
+                headings,
+                failed,
+                outer,
+            };
+            self.add_cases(block, &said, assumed, &aim)?;
         }
         let mut gives = said.split_off(outer);
         for row in &mut gives {
@@ -235,26 +250,38 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
             return Ok(own);
         }
         let assumed = [assumed, &self.opened(body)].concat();
-        let (had, known) = self.visible(&said, &forms_of(&assumed));
+        let (had, _) = self.visible(&said, &forms_of(&assumed));
         if goal.early && self.reached_early(&had, &own, &assumed, goal.form) {
             return Ok(own);
         }
-        let site = Site {
-            goal: Some(goal.form),
-            assumed: forms_of(&assumed),
-            guard: Some(guard),
-            above: self.above(&had, goal.form),
-            had,
-            ..Site::default()
-        };
-        let known = self.known(&assumed, known);
-        let rows = self.solve(&site, Some((&known, goal)))?;
+        let rows = self.inside(&said, &assumed, goal, guard)?;
         own.extend(self.new_said(&rows, vec![]));
         self.found.push(Gap {
             end: body.end,
             rows,
         });
         Ok(own)
+    }
+
+    /// The lines that take a case with this heading to the goal.
+    pub(super) fn inside(
+        &mut self,
+        said: &[Said<'a>],
+        assumed: &[Supposed],
+        goal: &Target,
+        guard: F,
+    ) -> Result<Vec<Row>> {
+        let (had, known) = self.visible(said, &forms_of(assumed));
+        let site = Site {
+            goal: Some(goal.form),
+            assumed: forms_of(assumed),
+            guard: Some(guard),
+            above: self.above(&had, goal.form),
+            had,
+            ..Site::default()
+        };
+        let known = self.known(assumed, known);
+        self.solve(&site, Some((&known, goal)))
     }
 
     fn above(&self, had: &[Had], goal: F) -> Vec<F> {

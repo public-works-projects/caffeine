@@ -187,3 +187,14 @@ pub(crate) enum Line<'a> {
     ByCases(Formula<'a>, Span),
     Close,
 }
+
+#[cfg(test)]
+impl Line<'_> {
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Assume(_) => "assume",
+            Self::Close => "close",
+            _ => "line",
+        }
+    }
+}

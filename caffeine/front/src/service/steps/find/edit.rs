@@ -75,7 +75,7 @@ impl Layout<'_, '_> {
         };
         let left = self.left(edit.end);
         let base = &left[..left.len() - left.trim_start().len()];
-        let inside = !self.source[edit.end..].starts_with("close");
+        let inside = self.source[edit.end..].starts_with('}');
         if !left.trim().is_empty() {
             edit.text += newline;
             edit.text += base;
@@ -98,6 +98,11 @@ impl Layout<'_, '_> {
             edit.text += newline;
             edit.text += base;
             edit.placed.push(Placed { gap, line, span });
+        }
+        // After the brace of an `if` the rest of its line is still there.
+        if self.source[edit.end..].starts_with(['\r', '\n']) {
+            edit.text
+                .truncate(edit.text.len() - newline.len() - base.len());
         }
     }
 }

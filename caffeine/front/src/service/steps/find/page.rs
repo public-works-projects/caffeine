@@ -85,6 +85,11 @@ pub(super) enum Row {
     },
     Line(Line),
     Block(Block),
+    /// One more case for a block of the author's that is for `goal`.
+    Case {
+        arm: Arm,
+        goal: F,
+    },
     Blank,
 }
 
@@ -112,16 +117,57 @@ impl Row {
             _ => None,
         }
     }
+
+    fn arms(&self) -> &[Arm] {
+        match self {
+            Row::Block(block) => &block.arms,
+            Row::Case { arm, .. } => std::slice::from_ref(arm),
+            _ => &[],
+        }
+    }
+
+    fn arms_mut(&mut self) -> &mut [Arm] {
+        match self {
+            Row::Block(block) => &mut block.arms,
+            Row::Case { arm, .. } => std::slice::from_mut(arm),
+            _ => &mut [],
+        }
+    }
+}
+
+/// Whether an arm holds cases for this goal and nothing else.
+pub(super) fn only_cases(forms: &Forms, arm: &Arm, goal: F) -> bool {
+    match arm.rows.as_slice() {
+        [Row::Block(block), Row::Line(line)] => block.claimed && forms.same(line.form, goal),
+        _ => false,
+    }
+}
+
+/// An `else`, or in place of one that only holds cases those cases. They
+/// then stand below the ones that the `else` denied.
+pub(super) fn raised(forms: &Forms, mut arm: Arm, goal: F) -> Vec<Arm> {
+    if !only_cases(forms, &arm, goal) {
+        return vec![arm];
+    }
+    let Row::Block(inner) = arm.rows.swap_remove(0) else {
+        unreachable!("the cases come first")
+    };
+    let below = |arm: Arm| Arm {
+        word: match arm.word {
+            Word::Case => Word::Below,
+            word => word,
+        },
+        ..arm
+    };
+    inner.arms.into_iter().map(below).collect()
 }
 
 /// Visit every row, blocks before their arms.
 pub(super) fn walk<'r>(rows: &'r [Row], visit: &mut impl FnMut(&'r Row)) {
     for row in rows {
         visit(row);
-        if let Row::Block(block) = row {
-            for arm in &block.arms {
-                walk(&arm.rows, visit);
-            }
+        for arm in row.arms() {
+            walk(&arm.rows, visit);
         }
     }
 }
@@ -168,11 +214,9 @@ pub(super) fn find<'r>(rows: &'r mut [Row], number: &mut usize) -> Option<&'r mu
             return Some(row);
         }
         *number -= 1;
-        if let Row::Block(block) = row {
-            for arm in &mut block.arms {
-                if let Some(row) = find(&mut arm.rows, number) {
-                    return Some(row);
-                }
+        for arm in row.arms_mut() {
+            if let Some(row) = find(&mut arm.rows, number) {
+                return Some(row);
             }
         }
     }
@@ -187,8 +231,7 @@ pub(super) fn deny_above(rows: &mut [Row], number: &mut usize) -> Option<bool> {
             return Some(false);
         }
         *number -= 1;
-        let Row::Block(block) = row else { continue };
-        for arm in &mut block.arms {
+        for arm in row.arms_mut() {
             let denied = deny_above(&mut arm.rows, number);
             if denied == Some(false) && arm.word == Word::Below {
                 arm.word = Word::ElseCase;
@@ -208,7 +251,8 @@ pub(super) fn price(forms: &Forms, rows: &[Row], depth: usize) -> f64 {
     let mut sum = 0.0;
     for row in rows {
         sum += match row {
-            Row::Blank => 0.0,
+            // No search weighs a case that the author left out.
+            Row::Blank | Row::Case { .. } => 0.0,
             Row::Assume { form, .. } => price::LINE + price::ATOM * atoms(*form),
             Row::Line(line) => {
                 let extra = match line.kind {

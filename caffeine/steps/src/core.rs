@@ -2,6 +2,7 @@
 //! follows with the cited reason, and the outermost place where it does.
 //! It knows places, rows and formulas. Messages, spans and binders stay
 //! with the caller. Nothing here searches for a citation or a case split.
+mod approval;
 mod carry;
 mod classes;
 mod cover;
@@ -19,12 +20,15 @@ mod trace;
 
 use crate::key::Key;
 use crate::syntax::Formula;
+pub(crate) use approval::Approval;
+#[cfg(test)]
+pub(crate) use approval::deaf;
 pub(crate) use cover::{ArmEvidence, Cover};
-use letters::{Letters, TRUE};
+use letters::{Letters, Lit, TRUE};
 use places::{Export, Place, Posted};
 use seeds::Need;
-use state::{NEVER, State};
-use std::collections::BTreeMap;
+use state::{Level, NEVER, State};
+use std::collections::{BTreeMap, BTreeSet};
 use sweep::{Question, Trial};
 
 pub(crate) type RowId = usize;
@@ -53,15 +57,45 @@ pub(crate) enum Verdict {
         place: usize,
         cited: Vec<RowId>,
         partners: Vec<RowId>,
+        approval: Approval,
     },
+}
+
+impl Verdict {
+    fn proven(place: usize, cited: Vec<RowId>, partners: Vec<RowId>) -> Self {
+        Approval::grant().map_or(Self::Stalled, |approval| Self::Proven {
+            place,
+            cited,
+            partners,
+            approval,
+        })
+    }
+}
+
+/// A claim that holds, the outermost place where it does, and why.
+pub(crate) struct Held {
+    pub place: usize,
+    pub rows: Vec<RowId>,
+    pub approval: Approval,
 }
 
 pub(crate) struct Answer {
     pub verdict: Verdict,
     /// Rows that already state every part of the claim at that place.
     pub prior: Vec<RowId>,
-    /// Only the sides of the cited `or`, one by one, give the claim.
-    pub split: bool,
+    /// The cited cases and what gives each. A refused line may show here
+    /// which case is missing.
+    pub cover: Option<Cover>,
+}
+
+impl Answer {
+    fn of(verdict: Verdict) -> Self {
+        Self {
+            verdict,
+            prior: vec![],
+            cover: None,
+        }
+    }
 }
 
 /// Whether a row can be used at a place under that place's own binders.
@@ -81,7 +115,7 @@ pub(crate) struct Core<'a> {
     db: Letters<'a>,
     places: Vec<Place>,
     posted: Vec<Posted>,
-    exports: BTreeMap<letters::Lit, Vec<Export>>,
+    exports: BTreeMap<Lit, Vec<Export>>,
     // Rows true by form, which say nothing to the forcing.
     truths: Vec<(usize, Key<'a>, RowId)>,
     matched: usize,
@@ -100,6 +134,13 @@ impl<'a> Core<'a> {
         let claim = self.db.formula(line.claim);
         let (Reason::Rule(reason) | Reason::Local(reason)) = line.reason;
         self.db.formula(reason);
+        if let (Reason::Local(_), Formula::Or(sides)) = (line.reason, reason) {
+            // A row under a case shows its implication once that is written.
+            for side in sides {
+                let side = !self.db.formula(side);
+                self.db.or(vec![side, claim]);
+            }
+        }
         self.match_new();
         self.charge(work)?;
         self.align(leaves, work)?;
@@ -126,34 +167,99 @@ impl<'a> Core<'a> {
     fn answer(
         &mut self,
         state: &mut State,
-        claim: letters::Lit,
+        claim: Lit,
         reason: &Formula<'a>,
         line: Line<'_, 'a>,
         work: &mut usize,
     ) -> Result<Answer, Exhausted> {
-        let floor = state
-            .path
-            .iter()
-            .position(|&p| p == line.floor)
-            .expect("the brace is on the path");
+        let floor = state.path.iter().position(|&p| p == line.floor);
+        let floor = floor.expect("the brace is on the path");
+        let split = match (line.reason, reason) {
+            (Reason::Local(_), Formula::Or(sides)) => Some((sides.as_slice(), reason, claim)),
+            _ => None,
+        };
+        // The author named every case, so show the proof of each.
+        let mut cover = None;
+        if let Some(split) = split
+            && let sides = split.0.iter().map(|side| self.db.formula(side))
+            && let sides = sides.collect::<Vec<_>>()
+            && self.arms(state, &sides, floor).iter().all(Option::is_some)
+        {
+            cover = self.cover(state, split, (line, floor), work)?;
+        }
+        let known = cover.as_ref().map_or(NEVER, |found| found.0);
+        if known == floor {
+            return Ok(self.covered(state, claim, cover.expect("a cover")));
+        }
         if claim == TRUE {
-            let verdict = self.restated(state, floor, line);
-            return Ok(Answer {
-                verdict,
-                prior: vec![],
-                split: false,
+            let answer = Answer::of(self.restated(state, floor, line));
+            let cover = cover.filter(|found| found.0 < NEVER);
+            return Ok(match (&answer.verdict, cover) {
+                (Verdict::Proven { .. }, _) | (_, None) => answer,
+                (_, Some(found)) => self.covered(state, claim, found),
             });
         }
+        let hidden = self.reach(state, claim, work)?;
+        let found = self.forced(state, claim, reason, (line, floor), work);
+        state.restore(hidden);
+        let (verdict, sides) = found?;
+        let level = match verdict {
+            Verdict::Proven { place, .. } => state.path.iter().position(|&p| p == place),
+            _ => None,
+        };
+        let level = level.unwrap_or(NEVER);
+        if let Some(split) = split
+            && cover.is_none()
+            && (sides || level > floor)
+        {
+            cover = self.cover(state, split, (line, floor), work)?;
+        }
+        if let Some(found) = cover.take_if(|found| found.0 < NEVER && found.0 <= level) {
+            return Ok(self.covered(state, claim, found));
+        }
+        let mut answer = Answer::of(verdict);
+        if level < NEVER {
+            answer.prior = Self::stated(&self.db, state, claim, level);
+        } else {
+            answer.cover = cover.map(|found| found.1);
+        }
+        Ok(answer)
+    }
+
+    fn covered(&self, state: &State, claim: Lit, (level, cover): (Level, Cover)) -> Answer {
+        let rows = cover.arms.iter().flat_map(|arm| match arm {
+            ArmEvidence::Rows(rows) | ArmEvidence::Place(_, rows) => rows.as_slice(),
+            _ => &[],
+        });
+        let rows: BTreeSet<_> = rows.copied().collect();
+        let cited = cover.cited.clone();
+        let verdict = Verdict::proven(state.path[level], cited, rows.into_iter().collect());
+        if verdict == Verdict::Stalled {
+            return Answer::of(verdict);
+        }
+        Answer {
+            verdict,
+            prior: Self::stated(&self.db, state, claim, level),
+            cover: Some(cover),
+        }
+    }
+
+    // Also say whether only the sides of the cited `or`, one by one, give
+    // the claim.
+    fn forced(
+        &mut self,
+        state: &mut State,
+        claim: Lit,
+        reason: &Formula<'a>,
+        (line, floor): (Line<'_, 'a>, Level),
+        work: &mut usize,
+    ) -> Result<(Verdict, bool), Exhausted> {
         let need = match line.reason {
             Reason::Rule(_) => Need::Rule,
             Reason::Local(_) => Need::Written,
         };
         let Some(source) = self.source(state, reason, need, (floor, line.usable), work)? else {
-            return Ok(Answer {
-                verdict: Verdict::Absent,
-                prior: vec![],
-                split: false,
-            });
+            return Ok((Verdict::Absent, false));
         };
         let ask = Question {
             seeds: &source.seeds,
@@ -176,33 +282,22 @@ impl<'a> Core<'a> {
         let split = sides.is_some() && proof.plain == NEVER;
         let proof = sides.unwrap_or(proof);
         if proof.level == NEVER {
-            let verdict = if proof.plain == NEVER {
-                Verdict::Stalled
-            } else {
-                Verdict::Idle {
-                    place: state.path[proof.plain.max(floor)],
-                }
+            let verdict = match proof.plain {
+                NEVER => Verdict::Stalled,
+                plain => Verdict::Idle {
+                    place: state.path[plain.max(floor)],
+                },
             };
-            return Ok(Answer {
-                verdict,
-                prior: vec![],
-                split: false,
-            });
+            return Ok((verdict, false));
         }
-        let level = proof.level.max(floor);
         let mut cited = proof.evidence.cited;
         cited.extend(&source.evidence.rows);
         let mut partners = proof.evidence.rows;
         partners.retain(|row| !cited.contains(row));
-        Ok(Answer {
-            verdict: Verdict::Proven {
-                place: state.path[level],
-                cited: cited.into_iter().collect(),
-                partners: partners.into_iter().collect(),
-            },
-            prior: Self::stated(&self.db, state, claim, level),
-            split,
-        })
+        let place = state.path[proof.level.max(floor)];
+        let (cited, partners) = (cited.into_iter(), partners.into_iter());
+        let verdict = Verdict::proven(place, cited.collect(), partners.collect());
+        Ok((verdict, split))
     }
 
     // Forcing adds nothing to a claim true by form. It stands if the
@@ -214,11 +309,7 @@ impl<'a> Core<'a> {
         let place = state.path[floor];
         if let Reason::Rule(_) = line.reason {
             return match same {
-                true => Verdict::Proven {
-                    place,
-                    cited: vec![],
-                    partners: vec![],
-                },
+                true => Verdict::proven(place, vec![], vec![]),
                 false => Verdict::Idle { place },
             };
         }
@@ -230,11 +321,7 @@ impl<'a> Core<'a> {
             (*key == claim && (line.usable)(*row, *at)).then_some((level.max(floor), *row))
         });
         match rows.min() {
-            Some((level, row)) => Verdict::Proven {
-                place: state.path[level],
-                cited: vec![row],
-                partners: vec![],
-            },
+            Some((level, row)) => Verdict::proven(state.path[level], vec![row], vec![]),
             None => Verdict::Absent,
         }
     }
@@ -247,7 +334,7 @@ impl<'a> Core<'a> {
         line: Line<'_, 'a>,
         supplied: bool,
         work: &mut usize,
-    ) -> Result<Option<(usize, Vec<RowId>)>, Exhausted> {
+    ) -> Result<Option<Held>, Exhausted> {
         let claim = self.db.formula(line.claim);
         let (Reason::Rule(rule) | Reason::Local(rule)) = line.reason;
         self.db.formula(rule);
@@ -267,11 +354,44 @@ impl<'a> Core<'a> {
             usable: line.usable,
         };
         let proof = Trial::new(&mut state, &ask, work).prove(&mut self.db, claim)?;
-        let rows = proof.plain_evidence.rows.into_iter().collect();
-        Ok((proof.plain < NEVER).then(|| (state.path[proof.plain], rows)))
+        if proof.plain == NEVER {
+            return Ok(None);
+        }
+        let place = state.path[proof.plain];
+        let rows = self.said(&mut state, claim, proof.plain, line.usable, work)?;
+        let rows = rows.unwrap_or_else(|| proof.plain_evidence.rows.into_iter().collect());
+        Ok(Approval::grant().map(|approval| Held {
+            place,
+            rows,
+            approval,
+        }))
     }
 
-    fn stated(db: &Letters, state: &State, claim: letters::Lit, level: usize) -> Vec<RowId> {
+    // Prefer the lines that state the claim to a derivation of it, or one
+    // that states a side of it under what the others suppose.
+    fn said(
+        &self,
+        state: &mut State,
+        claim: Lit,
+        level: Level,
+        usable: Usable,
+        work: &mut usize,
+    ) -> Result<Option<Vec<RowId>>, Exhausted> {
+        let place = state.path[level];
+        let rows = Self::stated(&self.db, state, claim, level);
+        if !rows.is_empty() && rows.iter().all(|&row| usable(row, place)) {
+            return Ok(Some(rows));
+        }
+        self.reach(state, claim, work)?;
+        let sides = self.db.sides(claim).into_iter();
+        let known = sides.filter_map(|side| state.rows.get(&side));
+        let known = known
+            .filter(|known| known.level <= level && !known.shown)
+            .min();
+        Ok(known.map(|known| vec![known.row]))
+    }
+
+    fn stated(db: &Letters, state: &State, claim: Lit, level: usize) -> Vec<RowId> {
         let rows = db.parts(claim).into_iter().map(|part| {
             let known = state.rows.get(&part)?;
             (known.level <= level).then_some(known.row)
@@ -282,6 +402,16 @@ impl<'a> Core<'a> {
         rows
     }
 
+    /// Accept a claim that follows from these formulas alone.
+    pub fn confirm(
+        premises: &[&Formula<'a>],
+        claim: &Formula<'a>,
+        work: &mut usize,
+    ) -> Result<Option<Approval>, Exhausted> {
+        let follows = Self::follows(premises, claim, work)?;
+        Ok(follows.then(Approval::grant).flatten())
+    }
+
     /// Whether the claim follows from these formulas alone.
     pub fn follows(
         premises: &[&Formula<'a>],
@@ -289,7 +419,7 @@ impl<'a> Core<'a> {
         work: &mut usize,
     ) -> Result<bool, Exhausted> {
         let mut core = Self::default();
-        core.place(None, &[]);
+        core.place((None, None), &[]);
         for (row, premise) in premises.iter().enumerate() {
             core.post(0, premise, row);
         }

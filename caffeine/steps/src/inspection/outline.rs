@@ -35,6 +35,9 @@ pub enum Item<'a> {
         arms: Vec<Arm<'a>>,
         /// Every arm has to end in the line that follows.
         claimed: bool,
+        /// Where another case can go. None after an `else`, which leaves
+        /// nothing out.
+        slot: Option<usize>,
         span: Span,
     },
 }
@@ -61,8 +64,14 @@ fn line_of<'a>((formula, span): &Claim<'a>) -> Item<'a> {
 }
 
 // Cases that end a case, for the claim of the block around them.
-fn of_claim<'a>(arms: Vec<Arm<'a>>, span: Span, claim: Option<&Claim<'a>>) -> Vec<Item<'a>> {
+fn of_claim<'a>(
+    arms: Vec<Arm<'a>>,
+    span: Span,
+    end: usize,
+    claim: Option<&Claim<'a>>,
+) -> Vec<Item<'a>> {
     let block = Item::Block {
+        slot: slot(&arms, end),
         arms,
         claimed: true,
         span,
@@ -70,17 +79,31 @@ fn of_claim<'a>(arms: Vec<Arm<'a>>, span: Span, claim: Option<&Claim<'a>>) -> Ve
     std::iter::once(block).chain(claim.map(line_of)).collect()
 }
 
+fn slot(arms: &[Arm], end: usize) -> Option<usize> {
+    let whole = |arm: &Arm| arm.otherwise && arm.guard.is_none();
+    (!arms.last().is_some_and(whole)).then_some(end)
+}
+
 impl Body<'_> {
     /// Whether new lines in an arm may mend what is refused at this byte:
-    /// a case that does not reach its claim, or the line after a block.
+    /// a case that does not reach its claim, a claim that lacks a case, or
+    /// the line after a block.
     pub(super) fn rests_on_arms(&self, at: usize) -> bool {
         let here = self.items.windows(2).any(|pair| {
             matches!(pair, [Item::Block { .. }, Item::Line { span, .. }] if span.start == at)
         });
         here || self.items.iter().any(|item| match item {
-            Item::Block { arms, claimed, .. } => arms
-                .iter()
-                .any(|arm| *claimed && arm.start == at || arm.body.rests_on_arms(at)),
+            Item::Block {
+                arms,
+                claimed,
+                slot,
+                span,
+            } => {
+                *claimed && slot.is_some() && span.start == at
+                    || arms
+                        .iter()
+                        .any(|arm| *claimed && arm.start == at || arm.body.rests_on_arms(at))
+            }
             _ => false,
         })
     }
@@ -145,7 +168,7 @@ impl<'a> Program<'a> {
                 _ if p.at_block() => items.push(self.block(p, None, depth)?),
                 _ if claim.is_some() && p.at_case() => {
                     let arms = self.list(p, claim, depth)?;
-                    items.extend(of_claim(arms, p.through(start), claim));
+                    items.extend(of_claim(arms, p.through(start), p.here().start, claim));
                 }
                 _ => match p.line()? {
                     Line::ByCases(formula, span) => {
@@ -166,22 +189,25 @@ impl<'a> Program<'a> {
         depth: usize,
     ) -> Result<Item<'a>> {
         let start = p.here().start;
-        let arms = if p.eat("if") {
+        let (arms, slot) = if p.eat("if") {
             let mut arms = vec![self.arm(p, claim, depth)?];
             if p.current() == "else" {
                 arms.push(self.arm(p, claim, depth)?);
             }
-            arms
+            let slot = slot(&arms, p.through(start).end);
+            (arms, slot)
         } else {
             p.expect("cases")?;
             p.expect("{")?;
             let arms = self.list(p, claim, depth)?;
+            let slot = slot(&arms, p.here().start);
             p.expect("}")?;
-            arms
+            (arms, slot)
         };
         Ok(Item::Block {
             arms,
             claimed: claim.is_some(),
+            slot,
             span: p.through(start),
         })
     }

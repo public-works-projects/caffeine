@@ -8,7 +8,8 @@ use serde_json::Value;
 
 /// Letters, then rules `name: formula`, then the start of a proof of F.
 fn source(rules: &[&str], body: &str) -> String {
-    let mut text = "predicate A predicate B predicate C predicate F\n".to_owned();
+    let mut text =
+        "predicate A predicate B predicate C predicate D predicate G predicate F\n".to_owned();
     let mut names = vec![];
     for rule in rules {
         let (name, says) = rule.split_once(": ").unwrap();
@@ -19,16 +20,20 @@ fn source(rules: &[&str], body: &str) -> String {
     text + &format!("spec goal {{ F }}\nproof goal {{\nallow {names}\n{body}close\n}}\n")
 }
 
-/// The checked proof after its `allow` line, with single spaces.
-fn proof(rules: &[&str], body: &str) -> String {
-    let source = source(rules, body);
-    let raw = suggest_steps_source(&source, |_| {
+fn reply(source: &str) -> Value {
+    let raw = suggest_steps_source(source, |_| {
         Ok(Observation {
             output: "unsat\n".into(),
             ..Default::default()
         })
     });
-    let reply: Value = serde_json::from_str(&raw).unwrap();
+    serde_json::from_str(&raw).unwrap()
+}
+
+/// The checked proof after its `allow` line, with single spaces.
+fn proof(rules: &[&str], body: &str) -> String {
+    let source = source(rules, body);
+    let reply = reply(&source);
     let text = reply["proposal"].as_str();
     let text = text.unwrap_or_else(|| panic!("{reply}"));
     let checked: Value = serde_json::from_str(&check_source(text, 0)).unwrap();
@@ -127,4 +132,97 @@ fn a_finished_split_inside_an_arm_is_closed_by_its_or() {
     let new = proof(&rules, "if A {\nif B { F by a } else { }\n}\n");
     let arm = "if A { if B { F by a } else { F by b } F by B or not B }";
     assert!(new.starts_with(arm), "{new}");
+}
+
+#[test]
+fn a_case_that_the_author_left_out_is_added() {
+    let known = "A or B or C by abc\n";
+    let rules = [
+        "abc: A or B or C",
+        "a: A implies F",
+        "b: B implies F",
+        "c: C implies F",
+    ];
+    let new = proof(
+        &rules,
+        &format!("{known}F by cases {{\nA {{ F by a }}\nC {{ F by c }}\n}}\n"),
+    );
+    let block = "F by cases { A { F by a } C { F by c } B { F by b } }";
+    assert!(new.ends_with(block), "{new}");
+    // Two of them, and an unfinished one.
+    let new = proof(&rules, &format!("{known}F by cases {{\nA {{ }}\n}}\n"));
+    for case in ["A { F by a }", "B { F by b }", "C { F by c }"] {
+        assert!(new.contains(case), "{new}");
+    }
+}
+
+#[test]
+fn what_no_name_covers_is_an_else() {
+    for (cut, whole) in [
+        (
+            "F by cases { A { F by a } }",
+            "F by cases { A { F by a } B { F by b } else { F by c } }",
+        ),
+        (
+            "F by cases { A { F by a } B { F by b } }",
+            "F by cases { A { F by a } B { F by b } else { F by c } }",
+        ),
+        (
+            "F by cases { A { F by a } else { B { F by b } } }",
+            "F by cases { A { F by a } else { B { F by b } else { F by c } } }",
+        ),
+    ] {
+        assert_eq!(proof(&ORDERED, &format!("{cut}\n")), whole);
+    }
+    let rules = ["a: A implies F", "n: not A implies F"];
+    let new = proof(&rules, "F by if A {\nF by a\n}\n");
+    assert_eq!(new, "F by if A { F by a } else { F by n }");
+}
+
+/// Eight rules, one for each answer to A, B and C.
+fn octants() -> Vec<String> {
+    let signs = ["", "not "];
+    let mut rules = vec![];
+    for a in signs {
+        for b in signs {
+            for c in signs {
+                let name = format!("r{}", rules.len());
+                rules.push(format!("{name}: ({a}A and {b}B and {c}C) implies F"));
+            }
+        }
+    }
+    rules
+}
+
+#[test]
+fn the_case_beside_an_open_assume_is_covered_outside_it() {
+    let rules = octants();
+    let rules: Vec<_> = rules.iter().map(String::as_str).collect();
+    let body = "not F implies (not A implies (not B implies not C)) by r6\n\
+        assume not F\nassume not A\n";
+    let new = proof(&rules, body);
+    assert!(new.contains("assume not A false by cases {"), "{new}");
+    let whole = "F by not A or (A and B and C) or (A and B and not C) \
+        or (A and not B and C) or (A and not B and not C)";
+    assert!(new.ends_with(whole), "{new}");
+}
+
+#[test]
+fn an_assume_that_nothing_discharges_is_named() {
+    // Under A the goal needs a block, which would stand under `not A`.
+    let mut rules = vec!["n: not A implies F".to_owned(), "g: G implies F".to_owned()];
+    for rule in octants() {
+        let (name, says) = rule.split_once(": ").unwrap();
+        let says = says
+            .replace('C', "D")
+            .replace('B', "C")
+            .replace("A and", "B and");
+        rules.push(format!("{name}: A implies ({})", says.replace('F', "G")));
+    }
+    let rules: Vec<_> = rules.iter().map(String::as_str).collect();
+    let page = "not A implies F by n\nassume not A\n";
+    let reply = reply(&source(&rules, page));
+    assert!(reply["proposal"].is_null(), "{}", reply["proposal"]);
+    let told = reply["error"].as_str().unwrap();
+    assert!(told.contains("leaves the case A open"), "{told}");
 }

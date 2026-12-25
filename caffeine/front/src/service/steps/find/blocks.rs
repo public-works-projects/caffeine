@@ -2,7 +2,7 @@
 //! ends at the common goal or in `false`, and one line closes the block.
 use super::form::{F, FALSE, Node};
 use super::key::Key;
-use super::page::{Arm, Block, Cite, Kind, Line, Row, Word, walk};
+use super::page::{Arm, Block, Cite, Kind, Line, Row, Word, only_cases, raised, walk};
 use super::plan::{End, Plan, Shape, Split};
 use super::state::{Fact, How, Join, State};
 use super::style::{Rules, Several};
@@ -295,37 +295,17 @@ impl Writer<'_, '_, '_> {
         if split.shape != Shape::If {
             return arms;
         }
-        if self.search.style.ladder && self.inner(&arms[0], goal) && !self.inner(&arms[1], goal) {
+        let only_cases = |arm: &Arm| only_cases(self.search.forms, arm, goal);
+        if self.search.style.ladder && only_cases(&arms[0]) && !only_cases(&arms[1]) {
             arms.swap(0, 1);
         }
         let mut last = arms.pop().expect("an else");
-        if !(self.search.style.ladder && self.inner(&last, goal)) {
-            last.word = Word::Else;
-            arms.push(last);
-            return arms;
+        last.word = Word::Else;
+        match self.search.style.ladder {
+            true => arms.extend(raised(self.search.forms, last, goal)),
+            false => arms.push(last),
         }
-        let Row::Block(inner) = last.rows.swap_remove(0) else {
-            unreachable!("the cases come first")
-        };
-        let below = |arm: Arm| Arm {
-            word: match arm.word {
-                Word::Case => Word::Below,
-                word => word,
-            },
-            ..arm
-        };
-        arms.extend(inner.arms.into_iter().map(below));
         arms
-    }
-
-    /// Whether an arm holds cases for this goal and nothing else.
-    fn inner(&self, arm: &Arm, goal: F) -> bool {
-        match arm.rows.as_slice() {
-            [Row::Block(block), Row::Line(line)] => {
-                block.claimed && self.search.forms.same(line.form, goal)
-            }
-            _ => false,
-        }
     }
 }
 

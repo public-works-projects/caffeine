@@ -2,7 +2,7 @@
 //! refuses a new line, the line's next citation is tried.
 use super::ask::Asker;
 use super::edit::{Edit, Layout, Placed};
-use super::gaps::{Gap, Gaps, Halt};
+use super::gaps::{Gap, Gaps, Halt, Unwind};
 use super::page::{Cite, Kind, Line, Row, deny_above, find as row_at, walk};
 use super::print::Printer;
 use super::style::{ORDER, Style};
@@ -42,9 +42,9 @@ pub(in super::super) fn find(asker: &mut Asker) -> Result<Found, String> {
             Ok(())
         }
     };
-    for unwind in [false, true] {
+    for unwind in [Unwind::No, Unwind::Each, Unwind::Past] {
         for (first, &style) in ORDER.iter().enumerate() {
-            if unwind && !assumes {
+            if unwind != Unwind::No && !assumes {
                 break;
             }
             let mut gaps = Gaps::new(asker, &work);
@@ -67,6 +67,8 @@ pub(in super::super) fn find(asker: &mut Asker) -> Result<Found, String> {
             return Ok(Found { explained, ..found });
         }
     }
+    let why = why.filter(|why| why != REFUSED);
+    let why = why.or_else(|| Gaps::new(asker, &work).open_case());
     Err(why.unwrap_or_else(|| REFUSED.into()))
 }
 

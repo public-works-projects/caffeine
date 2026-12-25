@@ -56,13 +56,24 @@ pub(super) struct Target {
     pub early: bool,
 }
 
+/// What becomes of the author's open `assume` lines that are no part of
+/// the goal.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Unwind {
+    No,
+    /// Each gets its own ending, the innermost first.
+    Each,
+    /// The same, but a denial of the goal is left for last: with F shown
+    /// under `not F` and S, the other cases go outside both.
+    Past,
+}
+
 pub(super) struct Gaps<'g, 'q, 'a> {
     pub asker: &'g mut Asker<'q, 'a>,
     pub work: &'g Cell<usize>,
     /// Which of the styles is tried first.
     pub first: usize,
-    /// Give an open `assume` of the author's its own ending.
-    pub unwind: bool,
+    pub unwind: Unwind,
     /// State every instance, then the goal, and explain nothing.
     pub bare: bool,
     pub(super) found: Vec<Gap>,
@@ -76,7 +87,7 @@ impl<'g, 'q, 'a> Gaps<'g, 'q, 'a> {
             asker,
             work,
             first: 0,
-            unwind: false,
+            unwind: Unwind::No,
             bare: false,
             found: vec![],
         }

@@ -1,7 +1,7 @@
 //! Take back one trial, or leave a place. A forced state outlives its line,
 //! so only the effects of the denial are ever recomputed.
 use super::letters::{Letters, Lit};
-use super::state::{Clash, EMPTY, Level, NEVER, Slot, State, Undo};
+use super::state::{Clash, EMPTY, Known, Level, NEVER, Slot, State, Undo};
 
 impl State {
     pub(super) fn note(&mut self, undo: Undo) {
@@ -40,6 +40,16 @@ impl State {
         {
             self.peaks[id] = None;
             self.lost[id] -= usize::from(restore);
+        }
+    }
+
+    /// Take back the rows that only one claim could reach.
+    pub fn restore(&mut self, hidden: Vec<(Lit, Option<Known>)>) {
+        for (part, old) in hidden.into_iter().rev() {
+            match old {
+                Some(known) => self.rows.insert(part, known),
+                None => self.rows.remove(&part),
+            };
         }
     }
 
