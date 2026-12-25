@@ -30,6 +30,7 @@ mod state;
 mod style;
 mod told;
 mod used;
+mod values;
 mod write;
 
 pub(super) use ask::Asker;
@@ -179,13 +180,14 @@ impl<'s, 'a> Search<'s, 'a> {
                 &mut root,
                 self.forms.tidy(had.form),
                 How::Had { whole, arm },
+                vec![],
             );
         }
         for row in rows {
             // The others wait until the form of a value is known.
             if row.args.iter().all(|&t| self.forms.sure(t)) {
                 let form = self.forms.tidy(row.form);
-                self.place(&mut root, form, How::Given(row.clone()));
+                self.place(&mut root, form, How::Given(row.clone()), vec![]);
             }
         }
         root

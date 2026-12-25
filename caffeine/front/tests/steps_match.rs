@@ -181,3 +181,127 @@ proof goal {
     let told = reply["error"].as_str().unwrap_or_else(|| panic!("{reply}"));
     assert!(told.starts_with("The finder does not know `def`"), "{told}");
 }
+
+#[test]
+fn a_premise_about_the_form_needs_no_match() {
+    let source = |premise: &str| {
+        format!(
+            "data Day {{ Mon, Tue }}
+predicate P(Day)
+postulate spec tue {{ P(Tue) }}
+spec goal(d: Day) {{ {premise} implies P(d) }}
+proof goal {{
+    allow tue
+    close
+}}
+"
+        )
+    };
+    for premise in ["d is Tue", "d = Tue", "not d is Mon"] {
+        let found = proof(&source(premise), &[]);
+        assert_eq!(found, format!("assume {premise} P(d) by tue"));
+    }
+}
+
+#[test]
+fn a_rule_may_speak_of_forms_inside_forms() {
+    let source = "data Way { Stop, Step }
+data Tree { Leaf(way: Way) }
+predicate G(Tree)
+postulate spec stop { G(Leaf(Stop)) }
+postulate spec step { G(Leaf(Step)) }
+spec goal(t: Tree) { G(t) }
+proof goal {
+    allow stop, step
+    close
+}
+";
+    assert_eq!(
+        proof(source, &[]),
+        "match t { Leaf(w) { match w { Stop { G(t) by stop } Step { G(t) by step } } } }"
+    );
+}
+
+#[test]
+fn a_type_with_one_form_is_opened_once() {
+    let source = "sort Thing
+data Path { Stop }
+data Tree { Leaf(name: Thing, path: Path) }
+predicate K(Path)
+predicate G(Tree)
+postulate spec leaf(x: Thing, p: Path) { K(p) implies G(Leaf(x, p)) }
+postulate spec all(p: Path) { K(p) }
+spec goal(t: Tree) { G(t) }
+proof goal {
+    allow leaf, all
+    close
+}
+";
+    let events = ["requested (r0 (p0 v0) (p1 v0))", "requested (r1 (p1 v0))"];
+    assert_eq!(
+        proof(source, &events),
+        "match t { Leaf(n, p) { K(p) by all(p) G(t) by leaf(n, p) } }"
+    );
+}
+
+#[test]
+fn two_values_get_one_match_each() {
+    let source = "sort Thing
+data Box { Full(a: Thing, b: Thing, c: Thing) }
+data Bit { On, Off }
+predicate G(Box)
+predicate H(Bit)
+postulate spec full(x: Thing, y: Thing, z: Thing) { G(Full(x, y, z)) }
+postulate spec on { H(On) }
+postulate spec off { H(Off) }
+spec goal(u: Box, w: Bit) { G(u) and H(w) }
+proof goal {
+    allow full, on, off
+    close
+}
+";
+    assert_eq!(
+        proof(source, &["requested (r0 (p0 v0) (p1 v0) (p2 v0))"]),
+        "match w { On { H(w) by on } Off { H(w) by off } } \
+         match u { Full(a, b, c) { G(u) by full(a, b, c) } }"
+    );
+}
+
+#[test]
+fn an_assume_keeps_the_premise_as_it_is_written() {
+    let source = "predicate A
+predicate B
+predicate C
+postulate spec ac { A implies C }
+postulate spec cb { C implies B }
+spec goal { (A and C and A) implies B }
+proof goal {
+    allow ac, cb
+    close
+}
+";
+    let found = proof(source, &[]);
+    assert!(found.contains("assume A and C and A "), "{found}");
+}
+
+#[test]
+fn an_empty_case_that_helps_nothing_is_left_as_it_is() {
+    let source = "predicate A
+predicate B
+predicate D
+predicate E
+postulate spec r0 { not E iff (A iff D) }
+postulate spec r1 { B or E }
+postulate spec r2 { (D or not B) implies not A }
+spec goal { (not E implies not D) and (not D implies B) }
+proof goal {
+    allow r0, r1, r2
+    cases {
+        A {
+        }
+    }
+}
+";
+    let found = proof(source, &[]);
+    assert!(found.starts_with("cases { A { } } "), "{found}");
+}

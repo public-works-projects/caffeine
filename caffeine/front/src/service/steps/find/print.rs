@@ -66,7 +66,7 @@ impl<'p, 'a> Printer<'p, 'a> {
                 Row::Assume { hidden: true, .. } => self.next += 1,
                 Row::Blank => self.put(depth, String::new()),
                 Row::Assume { form, .. } => {
-                    self.put(depth, format!("assume {}", self.forms.show(*form)));
+                    self.put(depth, format!("assume {}", self.forms.show_premise(*form)));
                 }
                 Row::Line(line) => self.put(depth, self.line(line)),
                 Row::Case(arm) => {

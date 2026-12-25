@@ -107,6 +107,14 @@ pub(super) enum Start {
     Under(Vec<F>),
     /// Leave them as they are.
     Aside,
+    /// The same, and prove the statement in one piece, not part by part.
+    Whole,
+}
+
+impl Start {
+    pub fn aside(&self) -> bool {
+        matches!(self, Start::Aside | Start::Whole)
+    }
 }
 
 impl<'g, 'q, 'a> Gaps<'g, 'q, 'a> {
@@ -153,6 +161,16 @@ impl<'g, 'q, 'a> Gaps<'g, 'q, 'a> {
             return Ok(());
         }
         let said = self.arms_first(body, &[], &[], None)?;
+        if self.start == Start::Whole && self.opened(body).is_empty() {
+            let site = Site {
+                goal: Some(self.statement().form),
+                had: self.visible(&said, &[]).0,
+                ..Site::default()
+            };
+            let rows = self.solve(&site, None)?;
+            self.gap(body.end, rows);
+            return Ok(());
+        }
         self.outermost(body, said)
     }
 
@@ -254,6 +272,7 @@ impl<'g, 'q, 'a> Gaps<'g, 'q, 'a> {
             "steps_writer",
             serde_json::json!({"goal":site.goal.map(|f| forms.show(f)),"instances":rows.len()}),
         );
+        let rows = &forms.near(rows, site.goal);
         let styles = ORDER.iter().cycle().skip(self.first).take(ORDER.len());
         for &style in styles {
             let style = Style {

@@ -2,7 +2,7 @@
 //! and the other side of an `assume` that nothing discharges.
 use super::Site;
 use super::form::{F, FALSE, Forms, T};
-use super::gaps::{Gap, Gaps, Halt, Result, Said, Start, Supposed, Target, forms_of};
+use super::gaps::{Gap, Gaps, Halt, Result, Said, Supposed, Target, forms_of};
 use super::page::{Arm, Row, Word, raised, walk};
 use caffeine_steps::inspection::{Body, Formula, Item};
 use std::ops::Range;
@@ -97,13 +97,13 @@ impl<'a> Gaps<'_, '_, 'a> {
         if !block.place.values.is_empty() {
             return self.add_forms(&block, said, assumed, aim);
         }
-        if let (Some(end), true) = (block.place.other, self.start != Start::Aside) {
+        if let (Some(end), true) = (block.place.other, !self.start.aside()) {
             return self.add_other(end, &block, said, assumed, aim);
         }
         let (had, _) = self.visible(&said[..block.outer], &forms_of(assumed));
         let mut known = forms_of(assumed);
         known.extend(had.iter().map(|had| had.form));
-        let slot = block.place.slot.filter(|_| self.start != Start::Aside);
+        let slot = block.place.slot.filter(|_| !self.start.aside());
         let Some(slot) = slot else {
             let whole = self.left_out(&known, &block.headings).is_none();
             return Ok(match whole && block.headings.len() > 1 {
@@ -173,7 +173,7 @@ impl<'a> Gaps<'_, '_, 'a> {
         let (Some(slot), [value]) = (block.place.slot, &block.place.values[..]) else {
             return Ok(Whole::Written);
         };
-        if self.start == Start::Aside || !block.headings.iter().all(named) {
+        if self.start.aside() || !block.headings.iter().all(named) {
             return Ok(Whole::Written);
         }
         let (had, _) = self.visible(&said[..block.outer], &forms_of(assumed));

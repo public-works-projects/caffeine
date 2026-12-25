@@ -92,9 +92,17 @@ impl<'w, 's, 'a> Writer<'w, 's, 'a> {
             return;
         }
         let fact = state.facts[key].clone();
+        for input in fact.inputs() {
+            // What gives a value the form in which a rule speaks of it.
+            if let How::Given(_) = state.facts[input].how {
+                let from = state.facts[input].from.clone();
+                self.facts(state, &from, page);
+            }
+        }
         match &fact.how {
             How::Supposed | How::Had { .. } => return,
             How::Given(rule) => {
+                self.facts(state, &fact.from, page);
                 self.done.insert(key);
                 let goal = self
                     .search
@@ -102,7 +110,7 @@ impl<'w, 's, 'a> Writer<'w, 's, 'a> {
                     .filter(|&f| self.search.forms.key(f) == key);
                 let form = goal.unwrap_or(fact.form);
                 let line = Line::new(form, vec![Cite::Rule(rule.clone())], Kind::Rule);
-                return self.put(page, state, line, &[]);
+                return self.put(page, state, line, &fact.from);
             }
             How::Part => {
                 self.fact(state, fact.rule.expect("the whole"), page);

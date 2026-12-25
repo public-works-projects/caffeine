@@ -123,16 +123,19 @@ impl Forms<'_> {
             return known;
         }
         let atoms = self.atoms(f);
-        let mut same = 0;
+        let (mut same, mut apart) = (0, 0);
         for (i, &atom) in atoms.iter().enumerate() {
-            if self.sides(atom).is_some_and(|(s, t)| s == t) {
-                same |= 1 << (i as u32 % 32);
+            let bit = 1 << (i as u32 % 32);
+            match self.sides(atom) {
+                Some((s, t)) if s == t => same |= bit,
+                Some((s, t)) if self.other_forms(s, t) => apart |= bit,
+                _ => {}
             }
         }
         let value = if atoms.len() > FORM_ATOMS {
             None
         } else {
-            let rows = (0..1u32 << atoms.len()).filter(|row| row & same == same);
+            let rows = (0..1u32 << atoms.len()).filter(|row| row & (same | apart) == same);
             let mut values = rows.map(|row| self.holds(f, &atoms, row));
             let first = values.next();
             values.all(|v| Some(v) == first).then_some(first).flatten()

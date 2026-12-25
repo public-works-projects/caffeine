@@ -41,6 +41,9 @@ pub(super) struct Plan {
 /// Work spent on a better plan once there is one, at the last depth.
 const SETTLE: usize = 4000;
 
+/// Work spent on a better plan than to open every value.
+const BETTER: usize = 20_000;
+
 /// The plan that reads best so far.
 #[derive(Default)]
 struct Best {
@@ -78,21 +81,74 @@ impl Search<'_, '_> {
         }
     }
 
-    fn prove(&self, mut state: State, goal: F, depth: usize) -> Result<Option<Plan>, Stop> {
-        self.close(&mut state, goal)?;
-        let known = match self.truth(&state, goal) {
+    /// How a goal is reached without a split, if it is.
+    fn ended(&self, state: &mut State, goal: F) -> Result<Option<End>, Stop> {
+        self.close(state, goal)?;
+        Ok(self.end_here(state, goal))
+    }
+
+    fn end_here(&self, state: &State, goal: F) -> Option<End> {
+        let known = match self.truth(state, goal) {
             (Some(true), keys) => Some(keys),
-            _ => self.narrower(&state, goal).map(|key| vec![key]),
+            _ => self.narrower(state, goal).map(|key| vec![key]),
         };
         // A goal that is there needs no clash.
         let clash = state.cost(&state.clashing());
-        let end = match known {
+        match known {
             Some(keys) if state.clash.is_none() || state.cost(&keys) <= clash => {
                 Some(End::Known(keys))
             }
             _ => state.clash.map(|_| End::Clash),
+        }
+    }
+
+    /// Open one value after another, those of the goal first, each before
+    /// its parts. One more case never loses a proof, so no order is tried
+    /// twice.
+    fn by_forms(&self, mut state: State, goal: F) -> Result<Option<Plan>, Stop> {
+        // To refute cases is dear, and mostly idle while a form is open.
+        self.saturate(&mut state)?;
+        if let Some(end) = self.end_here(&state, goal) {
+            return Ok(Some(Plan { state, goal, end }));
+        }
+        let Some((sides, split)) = self.next_match(&state, goal) else {
+            return self.prove(state, goal, 1);
         };
-        if let Some(end) = end {
+        let mut arms = vec![];
+        for side in sides {
+            match self.by_forms(self.under(&state, side)?, goal)? {
+                Some(plan) => arms.push(plan),
+                None => return Ok(None),
+            }
+        }
+        let end = End::Split(arms, split);
+        Ok(Some(Plan { state, goal, end }))
+    }
+
+    /// The plan of `by_forms`, or a better one that is soon found.
+    fn matched(&self, state: &State, goal: F) -> Result<Option<Plan>, Stop> {
+        let Some(plan) = self.by_forms(state.clone(), goal)? else {
+            return Ok(None);
+        };
+        let mut best = Best::default();
+        best.offer(self, plan);
+        for depth in [1, 2] {
+            let left = self.work.get();
+            self.work.set(left.min(BETTER));
+            let other = self.prove(state.clone(), goal, depth);
+            let spent = left.min(BETTER) - self.work.get();
+            self.work.set(left - spent);
+            self.hopeless.borrow_mut().clear();
+            if let Ok(Some(other)) = other {
+                best.offer(self, other);
+                break;
+            }
+        }
+        Ok(best.plan)
+    }
+
+    fn prove(&self, mut state: State, goal: F, depth: usize) -> Result<Option<Plan>, Stop> {
+        if let Some(end) = self.ended(&mut state, goal)? {
             return Ok(Some(Plan { state, goal, end }));
         }
         if depth == 0 {
@@ -338,6 +394,7 @@ impl Search<'_, '_> {
                     || !self.unknown(state, atom)
                     || self.forms.test(atom).is_some()
                     || !self.speaks(state, atom)
+                    || self.reads_other(state, atom)
                     || self.forms.key(atom).abs() == self.banned.get()
                 {
                     continue;
@@ -377,6 +434,12 @@ impl Search<'_, '_> {
             self.banned.set(banned);
             self.hopeless.borrow_mut().clear();
             for depth in 0..=deepest {
+                if depth == 1
+                    && !self.values.is_empty()
+                    && let Some(plan) = self.matched(&state, goal)?
+                {
+                    return Ok(Some(plan));
+                }
                 if let Some(plan) = self.prove(state.clone(), goal, depth)? {
                     let split = matches!(plan.end, End::Split(..));
                     let more = depth < deepest && !split && Used::by(self, &plan).refuted;

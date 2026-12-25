@@ -241,15 +241,15 @@ impl Search<'_, '_> {
     }
 
     /// Put a row down as it stands, before anything is derived.
-    pub fn place(&self, state: &mut State, form: F, how: How) {
+    pub fn place(&self, state: &mut State, form: F, how: How, from: Vec<Key>) {
         let key = self.forms.key(form);
         let old = state.facts.get(key);
         let had = matches!(how, How::Had { .. });
         if key == 1 || old.is_some_and(|old| !(had && matches!(old.how, How::Part))) {
             return;
         }
-        let cost = if had { 0.0 } else { 1.0 };
-        let mut fact = Fact::new(form, how, None, vec![], cost);
+        let cost = if had { 0.0 } else { 1.0 + state.cost(&from) };
+        let mut fact = Fact::new(form, how, None, from, cost);
         fact.level = state.level;
         state.facts.put(key, fact);
         self.add_parts(state, form, key, cost);
