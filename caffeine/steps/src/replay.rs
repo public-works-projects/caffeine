@@ -14,6 +14,7 @@ mod select;
 mod special;
 mod tree;
 use crate::check::{Signature, arity};
+use crate::standing::Standing;
 use crate::syntax::{Atom, Formula, Line, Spec, Term};
 use crate::{Result, Span, fail};
 pub(crate) use context::{Witness, ids};
@@ -27,7 +28,9 @@ type Plans<'a> = Vec<(usize, Origin<'a>)>;
 pub(crate) struct Book<'a> {
     pub signature: Signature<'a>,
     pub specs: BTreeMap<&'a str, Spec<'a>>,
-    pub admitted: BTreeMap<&'a str, BTreeSet<&'a str>>,
+    pub standing: Standing<'a>,
+    // The specs that the present proof may cite.
+    pub offered: BTreeSet<&'a str>,
 }
 
 pub(crate) struct Fact<'a> {
@@ -146,6 +149,9 @@ pub(crate) struct Proof<'a> {
     conditionals: BTreeMap<(usize, String, Vec<usize>), usize>,
     pub offers: crate::offers::Offers<'a>,
     pub close: Option<Span>,
+    // Closed, with nothing wrong up to its last brace.
+    pub checked: bool,
+    // The specs cited as rules.
     pub dependencies: BTreeSet<&'a str>,
     pub scopes: Vec<Scope>,
     active: usize,
@@ -168,6 +174,7 @@ impl<'a> Proof<'a> {
             conditionals: BTreeMap::new(),
             offers: Default::default(),
             close: None,
+            checked: false,
             dependencies: BTreeSet::new(),
             active: 0,
             has_blocks: false,
@@ -348,7 +355,16 @@ impl<'a> Proof<'a> {
         fuel: &mut usize,
     ) -> Result<Formula<'a>> {
         let locals = &book.specs[self.name].params;
-        let Some(deps) = book.admitted.get(reason.name) else {
+        let known = book.standing.postulated(reason.name) || book.standing.proved(reason.name);
+        if known && !book.offered.contains(reason.name) {
+            let (own, name) = (self.name, reason.name);
+            let mut message = format!("`{own}` cannot be used in a proof of `{own}`");
+            if name != own {
+                message = format!("`{name}` rests on `{own}`. {message}");
+            }
+            return fail("invalid", span.clone(), message);
+        }
+        if !known {
             return fail(
                 "invalid",
                 span.clone(),
@@ -357,7 +373,7 @@ impl<'a> Proof<'a> {
                     reason.name
                 ),
             );
-        };
+        }
         let rule = &book.specs[reason.name];
         let Some(args) = &reason.args else {
             return fail(
@@ -373,7 +389,7 @@ impl<'a> Proof<'a> {
             substitution.insert(param.name, arg);
         }
         let instance = rule.statement.instantiate(&substitution, fuel, span)?;
-        self.dependencies.extend(deps);
+        self.dependencies.insert(rule.name);
         Ok(instance)
     }
 }

@@ -48,7 +48,7 @@ impl Program<'_> {
         let slot = self.insertion(source, error);
         if let (Some(_), Some(proof), Some(error)) = (slot, self.proofs.last(), error) {
             for (name, span) in proof.offers.at(error.span.start) {
-                if !self.book.admitted.contains_key(name) {
+                if !self.book.offered.contains(name) {
                     return crate::fail(
                         "invalid",
                         span,
@@ -108,7 +108,7 @@ fn extract(mut program: Program<'_>, insert: usize, needs_close: bool) -> Option
     let mut rules: Vec<_> = book
         .specs
         .into_values()
-        .filter(|s| book.admitted.contains_key(s.name))
+        .filter(|s| book.offered.contains(s.name))
         .collect();
     rules.sort_by_key(|s| s.span.start);
     let allows: Vec<_> = proof.offers.at(insert).collect();
@@ -141,7 +141,7 @@ fn extract(mut program: Program<'_>, insert: usize, needs_close: bool) -> Option
         allows,
         not_offered,
         rules,
-        postulates: program.postulates.into_keys().collect(),
+        postulates: book.standing.assumed().collect(),
         facts,
         fact_origins,
         insert,
