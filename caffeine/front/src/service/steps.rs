@@ -73,10 +73,12 @@ pub fn suggest_steps_source(
         reply["solver_failed"] = json!(failed);
         reply["cases"] = Value::Array(pages);
     }
-    if submitted["held"] == true && submitted["status"] == "open" {
-        reply["error"] = json!(
-            "The finder does not know `def` and `decreases` yet, so it leaves this proof alone."
-        );
+    if let Some(why) = submitted["beyond"].as_str()
+        && submitted["status"] == "open"
+    {
+        reply["error"] = json!(format!(
+            "This file {why}. The finder does not know that yet, so it writes nothing here."
+        ));
     }
     trace.attach(&mut reply);
     reply.to_string()

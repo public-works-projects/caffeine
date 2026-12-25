@@ -97,7 +97,6 @@ fn block<'a>(
         }
         let end = p.here();
         p.expect("}")?;
-        proof.settle_uses(book);
         proof.seal(end)?;
         p.short.truncate(outer);
         let more = match form {

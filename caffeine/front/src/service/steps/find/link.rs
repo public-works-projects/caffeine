@@ -109,6 +109,7 @@ impl<'a> Linker<'_, 'a> {
                 break;
             }
         }
+        self.of_values(&mut fuel, &mut seen, &mut links.rows);
         self.unasked(&mut fuel, &mut seen, &mut links.rows);
         links.skipped |= !unnamed.is_empty() && !self.pairs(&unnamed, &mut fuel, &mut links.rows);
         links
@@ -212,7 +213,7 @@ impl<'a> Linker<'_, 'a> {
         let rule = &self.scope.rules[offer];
         let forms = self.forms;
         let terms = args.iter().map(|t| forms.reduced(forms.term(t)));
-        let terms: Vec<_> = terms.collect();
+        let terms: Vec<_> = terms.map(|t| forms.gathered(t)).collect();
         let args: Vec<_> = terms.iter().map(|&t| forms.written(t)).collect();
         let form = self.scope.instance(rule, &args, fuel)?;
         Some(Instance {
@@ -242,6 +243,74 @@ impl<'a> Linker<'_, 'a> {
             });
         let args = args.collect::<Option<_>>()?;
         self.written(row.offer, args, row.observed.clone(), fuel)
+    }
+
+    /// Z3 asks for a rule at `Empty` where it takes t, or a part of t, to be
+    /// that. What the rule says of t itself may do without a case.
+    fn of_values(
+        &self,
+        fuel: &mut usize,
+        seen: &mut BTreeSet<String>,
+        rows: &mut Vec<Rc<Instance>>,
+    ) {
+        let forms = self.forms;
+        let goal = forms.read(&self.scope.target.statement);
+        let formed = |row: &&Rc<Instance>| row.args.iter().any(|&t| forms.is_form(t));
+        let asked = forms.near(rows, Some(goal));
+        let asked: Vec<_> = asked.iter().filter(formed).cloned().collect();
+        let mut added = 0;
+        for of_goal in [true, false] {
+            // The second time also the parts that the first rows speak of.
+            let values = match of_goal {
+                true => forms.values_in(goal),
+                false => forms.parts_in(rows, goal),
+            };
+            for row in &asked {
+                for args in self.at_values(row, &values, of_goal) {
+                    if added >= PAIRED {
+                        return;
+                    }
+                    let row = self.written(row.offer, args, row.observed.clone(), fuel);
+                    if let Some(row) = row.filter(|row| seen.insert(row.reason.clone())) {
+                        added += 1;
+                        rows.push(Rc::new(row));
+                    }
+                }
+            }
+        }
+    }
+
+    /// The arguments of a row with these values, or parts of them, in place
+    /// of forms.
+    fn at_values(&self, row: &Instance, values: &[T], inside: bool) -> Vec<Vec<Term<'a>>> {
+        let forms = self.forms;
+        let rule = &self.scope.rules[row.offer];
+        let params = rule.params.iter().map(|p| forms.make(p.name, None));
+        let params: Vec<_> = params.collect();
+        let mut all = vec![];
+        for &v in values {
+            let same = rule.params.iter().zip(&params);
+            let same = same.filter(|(param, _)| forms.is_kind(v, param.sort));
+            all.extend(same.map(|(_, &x)| vec![(x, v)]));
+            if inside {
+                all.extend(forms.parts_for(forms.read(&rule.statement), v));
+            }
+        }
+        let mut found = vec![];
+        for new in all {
+            let args = params.iter().zip(&row.args).map(|(x, &old)| {
+                let new = new.iter().find(|(name, _)| name == x);
+                match new.filter(|_| forms.is_form(old)) {
+                    Some(&(_, new)) => new,
+                    None => old,
+                }
+            });
+            let args: Vec<_> = args.collect();
+            if args != row.args {
+                found.push(args.iter().map(|&t| forms.written(t)).collect());
+            }
+        }
+        found
     }
 
     fn arguments(&self, rule: &Spec<'a>, args: Vec<Term<'a>>) -> Option<Vec<Term<'a>>> {

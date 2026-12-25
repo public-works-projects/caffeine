@@ -1,0 +1,19 @@
+sort D
+data T { Leaf, Node(lt: T, v: D, rt: T) }
+data F { Nil, More(top: R, rest: F) }
+data R { Tip, Fork(kids: F) }
+spec s(a: T, b: T, c: T, e: T, f: F, g: F, h: F, k: R, l: R, m: R, x: D, y: D) { not false }
+proof s {
+if b = Node(b, x, Leaf) {
+if b = Node(Node(a, x, e), y, b) {
+if a = Node(Node(c, y, c), x, Leaf) {
+if c = Node(Node(c, y, c), x, Node(b, y, b)) {
+if c = e {
+h = More(Fork(f), h) by c = e
+}
+}
+}
+}
+}
+close
+}

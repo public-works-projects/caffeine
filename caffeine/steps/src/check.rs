@@ -17,6 +17,7 @@ pub(crate) struct Rank<'a> {
 pub(crate) struct Signature<'a> {
     names: BTreeSet<&'a str>,
     parameters: BTreeSet<&'a str>,
+    statements: BTreeSet<&'a str>,
     pub(crate) sorts: BTreeSet<&'a str>,
     pub(crate) symbols: BTreeMap<&'a str, Rank<'a>>,
     pub(crate) forms: Rc<Forms<'a>>,
@@ -91,6 +92,7 @@ impl<'a> Signature<'a> {
 
     pub fn statement(&mut self, spec: &Spec<'a>) -> Result<()> {
         self.head(spec.name, &spec.span, spec.params.is_empty())?;
+        self.statements.insert(spec.name);
         let mut locals = BTreeSet::new();
         for param in &spec.params {
             let name = param.name;
@@ -166,11 +168,15 @@ impl<'a> Signature<'a> {
                     if self.forms.is_part(term.name) {
                         return self.part(term, args, locals, span).map(Some);
                     }
-                    return fail(
-                        "invalid",
-                        span.clone(),
-                        format!("Unknown symbol `{}`", term.name),
-                    );
+                    let message = match self.statements.contains(term.name) {
+                        true => format!(
+                            "`{}` is a statement, not a predicate. Cite it alone after `by`, as \
+                             in `.. by {term}`",
+                            term.name
+                        ),
+                        false => format!("Unknown symbol `{}`", term.name),
+                    };
+                    return fail("invalid", span.clone(), message);
                 };
                 arity(term, args.len(), rank.inputs.len(), span)?;
                 for (arg, sort) in args.iter().zip(&rank.inputs) {

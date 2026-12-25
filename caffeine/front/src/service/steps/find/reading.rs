@@ -1,7 +1,7 @@
 //! Read the page from the top. Every arm is completed where it stands, and
 //! what a finished arm gives is had after its block.
 use super::form::{F, FALSE, Node};
-use super::gaps::{Gaps, Halt, Result, Said, Start, Supposed, Target, forms_of};
+use super::gaps::{Gaps, Halt, Result, Said, Supposed, Target, forms_of};
 use super::missing::{Common, Lacking, Place, Whole};
 use super::page::{Kind, Row};
 use super::{Had, Site, key::Key};
@@ -340,7 +340,7 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
         let said = self.arms_first(body, outer, assumed, Some(goal))?;
         let mut own = said[outer.len()..].to_vec();
         let said_so = self.covers(own.iter().map(|row| row.form), goal.form);
-        if self.start == Start::Aside || said_so || own.iter().any(|row| row.form == FALSE) {
+        if self.start.aside() || said_so || own.iter().any(|row| row.form == FALSE) {
             return Ok(own);
         }
         let assumed = [assumed, &self.opened(body)].concat();

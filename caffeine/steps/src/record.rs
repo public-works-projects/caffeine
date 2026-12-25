@@ -20,11 +20,11 @@ impl Program<'_> {
     /// The record of a fully checked program.
     pub fn record(&self, source: &str) -> Outcome<String> {
         if self.book.defines() {
-            return Err(
-                "This file has data types or definitions. The second checker does not \
-                        know them yet, so there is no record of it."
-                    .to_owned(),
-            );
+            return Err(format!(
+                "This file {}. The second checker does not know that yet, so there is no \
+                 record of it.",
+                self.book.beyond()
+            ));
         }
         let mut out = String::new();
         for declared in &self.declarations {

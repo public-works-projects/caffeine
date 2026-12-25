@@ -60,6 +60,10 @@ pub(super) struct Forms<'a> {
     pub(super) keys: super::key::Keys,
     pub(super) data: super::data::Data<'a>,
     pub(super) short: RefCell<Vec<Short>>,
+    /// Whether the file says `d is Mon` or `d = Mon`, where it says it first.
+    spelt: RefCell<BTreeMap<F, bool>>,
+    /// The premises of the goal in its own words: `assume` takes no other.
+    premises: RefCell<BTreeMap<super::key::Key, String>>,
 }
 
 /// A name for a term, from the heading of a `match`.
@@ -75,6 +79,8 @@ impl<'a> Forms<'a> {
         let forms = Self {
             data,
             short: RefCell::default(),
+            spelt: RefCell::default(),
+            premises: RefCell::default(),
             nodes: RefCell::new(Table::new()),
             terms: RefCell::new(Table::new()),
             keys: Default::default(),
@@ -114,8 +120,11 @@ impl<'a> Forms<'a> {
 
     pub fn read(&self, f: &Formula<'a>) -> F {
         match f {
-            Formula::Atomic(Atom::Equal(s, t) | Atom::Is(s, t)) => {
-                self.equal(self.term(s), self.term(t))
+            Formula::Atomic(atom @ (Atom::Equal(s, t) | Atom::Is(s, t))) => {
+                let equal = self.equal(self.term(s), self.term(t));
+                let mut spelt = self.spelt.borrow_mut();
+                spelt.entry(equal).or_insert(matches!(atom, Atom::Is(..)));
+                equal
             }
             Formula::Atomic(Atom::Predicate(t)) => {
                 let args = t.args.iter().flatten().map(|t| self.term(t)).collect();
@@ -128,6 +137,33 @@ impl<'a> Forms<'a> {
             Formula::Implies(a, b) => self.implies(self.read(a), self.read(b)),
             Formula::Iff(a, b) => self.put(Node::Iff(self.read(a), self.read(b))),
         }
+    }
+
+    pub fn keep_premises(&self, goal: &Formula<'a>) {
+        match goal {
+            Formula::Implies(head, tail) => {
+                let key = self.key(self.read(head));
+                let mut premises = self.premises.borrow_mut();
+                premises.entry(key).or_insert_with(|| head.to_string());
+                drop(premises);
+                self.keep_premises(tail);
+            }
+            Formula::And(parts) => parts.iter().for_each(|part| self.keep_premises(part)),
+            _ => {}
+        }
+    }
+
+    pub fn show_premise(&self, f: F) -> String {
+        let shown = self.show(f);
+        let bare = |text: &str| text.replace(['(', ')'], "");
+        let known = self.premises.borrow().get(&self.key(f)).cloned();
+        // Other parentheses alone make no other premise.
+        let known = known.filter(|known| bare(known) != bare(&shown));
+        known.unwrap_or(shown)
+    }
+
+    fn said_is(&self, f: F) -> bool {
+        self.spelt.borrow().get(&f) == Some(&true)
     }
 
     /// Back to the checker's own formulas, for a query.
@@ -425,7 +461,7 @@ impl<'a> Forms<'a> {
             Node::Not(TRUE) => "false".into(),
             Node::Atom(name, args) => self.show_call(name, &args),
             Node::Equal(s, t) => match self.test(f) {
-                Some((v, form)) if !form.parts.is_empty() => {
+                Some((v, form)) if !form.parts.is_empty() || self.said_is(f) => {
                     format!("{} is {}", self.show_term(v), form.name)
                 }
                 _ => format!("{} = {}", self.show_term(s), self.show_term(t)),

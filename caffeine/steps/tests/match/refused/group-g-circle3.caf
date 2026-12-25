@@ -1,0 +1,10 @@
+predicate A
+spec a { A }
+spec b { A }
+spec c { A }
+proof a { A by b
+close }
+proof b { A by c
+close }
+proof c { A by a
+close }

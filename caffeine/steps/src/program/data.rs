@@ -1,4 +1,5 @@
-//! A file with data types or definitions is read twice: first what it declares, in any
+//! A file with data types or definitions, or a proof that cites something
+//! further down, is read twice: first what it declares, in any
 //! order, then each proof from top to bottom. What the declarations say is
 //! read here, not whether it holds.
 use super::*;

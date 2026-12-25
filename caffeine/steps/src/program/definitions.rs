@@ -9,9 +9,8 @@ use crate::replay::Definition;
 use crate::syntax::{Atom, Formula, Parameter, Term};
 use std::collections::BTreeSet;
 
-// Work for one question about a definition, and for all of them together.
+// Work for one question about a definition.
 const QUESTION: usize = 262_144;
-const QUESTIONS: usize = 1 << 25;
 
 /// The first line of a definition, up to its brace.
 pub(super) struct Head<'a> {
@@ -177,11 +176,13 @@ impl<'a> Program<'a> {
             p.go(head.place);
             bodies.push(self.book.body(p, head)?);
         }
-        let mut work = QUESTIONS;
+        let mut work = crate::core::FILE;
         for body in &bodies {
             self.book.agree(p, body, &mut work)?;
         }
         self.book.shrink(p, &bodies, &mut work)?;
+        // The proofs of the file have what is left.
+        self.left = Some(work);
         for body in bodies {
             let call = body.call();
             let rules = body.entries.iter().map(|entry| entry.formula(&call));
@@ -406,6 +407,7 @@ impl<'a> Book<'a> {
     // lines may match one input if their answers are equal, one question for
     // each pair. Adapted: the equality is forced from the headings and the
     // conditions, and the lines themselves may not be used.
+    // Compare [CockxEtAl2014] §5, Prop. 2, which may use the lines themselves.
     fn agree(&self, p: &Reader<'a>, body: &Body<'a>, work: &mut usize) -> Result<()> {
         let plain = body.entries.iter().filter(|entry| !entry.otherwise);
         let plain: Vec<_> = plain.collect();
@@ -546,6 +548,7 @@ impl<'a> Book<'a> {
                 args: call.call.args.as_deref().unwrap_or_default(),
                 given: &given,
                 kind: &|term| self.signature.kind(term, params),
+                claim: None,
             };
             let known: Vec<_> = line.guard.iter().chain(&call.known).collect();
             let forms = &self.signature.forms;

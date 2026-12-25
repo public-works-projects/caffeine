@@ -24,16 +24,16 @@ pub struct Prefix<'a> {
 }
 
 /// Return the ordinary submitted report and, only at a missing or open
-/// close, the target and its proof as written. The report has `held` where
-/// the finder leaves the file alone.
+/// close, the target and its proof as written. A file that the finder does
+/// not know yet has the reason as `beyond` in its report, and no target.
 pub fn inspect(source: &str) -> (Value, Option<Prefix<'_>>) {
     let mut program = Program::default();
     let error = program.run(source).err();
     let offset = error.as_ref().map_or(source.len(), |e| e.span.start);
     let repair = program.repair(source, error.as_ref()).ok().flatten();
     let mut report = program.report(source, offset, error);
-    if program.held() {
-        report["held"] = true.into();
+    if let Some(why) = program.beyond() {
+        report["beyond"] = why.into();
     }
     (
         report,
@@ -42,14 +42,18 @@ pub fn inspect(source: &str) -> (Value, Option<Prefix<'_>>) {
 }
 
 impl Program<'_> {
-    /// The finder does not know definitions yet, nor proofs that use
-    /// themselves.
-    fn held(&self) -> bool {
-        let own = self
-            .proofs
-            .last()
-            .is_some_and(|proof| !proof.group.is_empty());
-        own || !self.book.definitions.is_empty()
+    /// Why the finder leaves this file alone. It knows data types, so this
+    /// is less than what the book calls beyond.
+    fn beyond(&self) -> Option<&'static str> {
+        if !self.book.definitions.is_empty() {
+            return Some("has definitions");
+        }
+        let uses = self.proofs.last().and_then(|proof| proof.uses.as_ref());
+        if uses.is_some_and(|uses| !uses.group.is_empty()) {
+            return Some("has a proof that uses its own statement");
+        }
+        let below = self.book.defines() && self.book.signature.forms.is_empty();
+        below.then(|| self.book.beyond())
     }
 
     // A bad setting blocks only the finder. Both API entry points must agree
@@ -84,7 +88,7 @@ impl Program<'_> {
         let error = error?;
         let proof = self.proofs.last()?;
         if error.status != "open"
-            || self.held()
+            || self.beyond().is_some()
             || proof.close.is_some()
             || !proof.span.contains(&error.span.start)
         {

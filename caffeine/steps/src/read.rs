@@ -492,9 +492,7 @@ impl<'a> Reader<'a> {
         // Inside a term or formula, refl has its ordinary declared rank.
         if let Formula::Atomic(Atom::Predicate(t)) = &mut reason
             && t.name == "refl"
-            && !self.tokens[first..self.index].windows(2).any(|pair| {
-                &self.source[pair[0].clone()] == "refl" && &self.source[pair[1].clone()] == "("
-            })
+            && !(first..self.index).any(|at| self.statement_refl(at))
         {
             t.args = None;
         }
@@ -506,6 +504,19 @@ impl<'a> Reader<'a> {
             return Ok(Formula::Or(parts.clone()));
         }
         Ok(reason)
+    }
+
+    // `refl` with values is a statement of that name. Alone it is always the
+    // built-in reason, which cites nothing.
+    fn statement_refl(&self, at: usize) -> bool {
+        let (word, next) = (&self.tokens[at], self.tokens.get(at + 1));
+        let ranked = self.heads.get("refl").is_some_and(|&rank| rank > 0);
+        let values = |next: &Span| {
+            let between = &self.source[word.end..next.start];
+            let apart = between.contains(['\n', '\r']) && !ranked;
+            &self.source[next.clone()] == "(" && !apart
+        };
+        &self.source[word.clone()] == "refl" && next.is_some_and(values)
     }
 
     pub fn line(&mut self) -> Result<Line<'a>> {
@@ -609,6 +620,73 @@ impl<'a> Reader<'a> {
             };
             depth == 0 && first && name.starts_with(crate::lex::word) && !reserved(name)
         })
+    }
+
+    /// The names after `by` from here to the end of this proof. Parentheses
+    /// around a citation make no difference.
+    pub fn cited(&self) -> Vec<(&'a str, Span)> {
+        let end = self.proof_end();
+        let own = self.tokens[self.index..].iter();
+        let own: Vec<_> = own.take_while(|span| span.start < end).collect();
+        let text = |span: &Span| &self.source[span.clone()];
+        let mut cited = vec![];
+        for (at, _) in own
+            .iter()
+            .enumerate()
+            .filter(|(_, span)| text(span) == "by")
+        {
+            let place = (at + 1..own.len()).find(|&place| text(own[place]) != "(");
+            if let Some(place) = place
+                && (text(own[place]) != "refl" || self.statement_refl(self.index + place))
+            {
+                cited.push((text(own[place]), own[place].clone()));
+            }
+        }
+        cited
+    }
+
+    /// Whether some proof cites a statement that is not proved yet, but
+    /// declared somewhere in this file. Then, whether a statement has
+    /// several proofs, or a postulate and a proof.
+    pub fn cites_below(&mut self) -> (bool, bool) {
+        let start = self.index;
+        let mut declared = std::collections::BTreeSet::new();
+        // Where each proof begins, and each statement that is assumed.
+        let mut stands = vec![];
+        let mut depth = 0_usize;
+        for at in 0..self.tokens.len().saturating_sub(1) {
+            let text = |at: usize| &self.source[self.tokens[at].clone()];
+            match text(at) {
+                "{" => depth += 1,
+                "}" => depth = depth.saturating_sub(1),
+                _ if depth > 0 => (),
+                "spec" => _ = declared.insert(text(at + 1)),
+                "postulate" if text(at + 1) != "spec" => stands.push((text(at + 1), None)),
+                "postulate" if at + 2 < self.tokens.len() => stands.push((text(at + 2), None)),
+                "proof" => stands.push((text(at + 1), Some(at + 2))),
+                _ => (),
+            }
+        }
+        let mut known = std::collections::BTreeSet::new();
+        // A postulate after a proof is refused where it stands.
+        let mut seen = std::collections::BTreeSet::new();
+        let again = stands.iter().filter(|one| !seen.insert(one.0));
+        let again: Vec<_> = again.map(|one| one.1.is_some()).collect();
+        let several = !again.is_empty() && again.iter().all(|proof| *proof);
+        let below = stands.into_iter().any(|(name, proof)| {
+            let below = proof.is_some_and(|place| {
+                self.index = place;
+                self.eat("(");
+                self.eat(")");
+                let braced = self.eat("{");
+                let mut cited = self.cited().into_iter().map(|one| one.0);
+                braced && cited.any(|n| n != name && declared.contains(n) && !known.contains(n))
+            });
+            known.insert(name);
+            below
+        });
+        self.index = start;
+        (below, several)
     }
 
     pub fn place(&self) -> usize {

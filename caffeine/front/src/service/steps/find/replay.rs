@@ -3,7 +3,7 @@
 use super::ask::Asker;
 use super::edit::{Edit, Layout, Placed};
 use super::gaps::{Gap, Gaps, Halt, Start, Unwind};
-use super::page::{Cite, Kind, Line, Row, deny_above, find as row_at, walk};
+use super::page::{Cite, Kind, Line, Row, deny_above, find as row_at, open_single, walk};
 use super::print::Printer;
 use super::style::{ORDER, Style};
 use super::{WORK, form::Forms};
@@ -64,6 +64,9 @@ pub(in super::super) fn find(asker: &mut Asker) -> Result<Found, String> {
             Ok(())
         };
         best = started(asker, &work, &Start::Aside, &mut keep)?;
+        if best.is_none() {
+            best = started(asker, &work, &Start::Whole, &mut keep)?;
+        }
         // It speaks of the goal, not of what a case might be for.
         if !lines {
             why = apart.or(why);
@@ -84,6 +87,7 @@ pub(in super::super) fn find(asker: &mut Asker) -> Result<Found, String> {
         }
     }
     let why = why.filter(|why| why != REFUSED);
+    let why = why.or_else(|| own_error(asker.source, asker.scope.body.end));
     let why = why.or_else(|| Gaps::new(asker, &work).open_case());
     Err(why.unwrap_or_else(|| REFUSED.into()))
 }
@@ -105,8 +109,8 @@ fn started(
             let found = gaps.document().map(|()| gaps.take());
             let again = found.as_ref().is_ok_and(|found| gaps.asks_again(found));
             let judged = found.is_ok();
-            match found.and_then(|gaps| judge(asker, gaps, style)) {
-                Ok(found) if again && *start != Start::Aside => {
+            match found.and_then(|gaps| shortest(asker, gaps, style)) {
+                Ok(found) if again && !start.aside() => {
                     let other = with_others(asker, work, first, start);
                     let shorter = other.filter(|other| other.lines.len() < found.lines.len());
                     return Ok(Some(shorter.unwrap_or(found)));
@@ -130,6 +134,28 @@ fn with_others(
     (gaps.others, gaps.first, gaps.start) = (true, first, start.clone());
     let found = gaps.document().map(|()| gaps.take());
     found.and_then(|gaps| judge(asker, gaps, ORDER[first])).ok()
+}
+
+/// A `match` whose cases all say the same is left out where one of them
+/// does without it. With one case it stays if the names of its parts save
+/// more than the heading costs.
+fn shortest(asker: &Asker, mut gaps: Vec<Gap>, style: Style) -> Result<Found, Halt> {
+    let mut found = judge(asker, gaps.clone(), style)?;
+    let size = |found: &Found| found.text.split_whitespace().map(str::len).sum::<usize>();
+    for gap in 0..gaps.len() {
+        let mut at = 0;
+        for _ in 0..STEPS {
+            let mut fewer = gaps.clone();
+            if !open_single(&mut fewer[gap].rows, &mut { at }) {
+                break;
+            }
+            match judge(asker, fewer.clone(), style) {
+                Ok(other) if size(&other) <= size(&found) => (found, gaps) = (other, fewer),
+                _ => at += 1,
+            }
+        }
+    }
+    Ok(found)
 }
 
 fn has_block(body: &Body) -> bool {
@@ -218,6 +244,18 @@ fn finished(judged: &Value, edit: usize) -> bool {
     let proofs = judged["proofs"].as_array();
     let here = proofs.and_then(|proofs| proofs.iter().rfind(starts));
     here.is_some_and(|proof| proof["checked"] == true)
+}
+
+/// The line of the page that the checker refuses as it stands.
+fn own_error(source: &str, end: usize) -> Option<String> {
+    let judged: Value = serde_json::from_str(&caffeine_steps::check_source(source, end)).ok()?;
+    let edit = Edit {
+        start: end,
+        end,
+        text: String::new(),
+        placed: vec![],
+    };
+    blamed(source, &edit, &judged["error"])
 }
 
 /// What the author's own line still lacks with all new lines there.
@@ -310,7 +348,7 @@ fn report(printer: &Printer, placed: &Placed, row: Option<&Row>, goal: &str) -> 
             reason = json!(format!("by {}", printer.cite(cite)));
             constructed(printer.forms, line)
         }
-        Some(Row::Assume { form, .. }) => framing("assume", &printer.forms.show(*form)),
+        Some(Row::Assume { form, .. }) => framing("assume", &printer.forms.show_premise(*form)),
         _ if placed.line.text == "close" => framing("close", goal),
         _ => Value::Null,
     };

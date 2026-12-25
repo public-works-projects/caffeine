@@ -6,6 +6,8 @@ use super::letters::{Letters, Lit, Owner, Shape, TRUE};
 use std::collections::BTreeMap;
 
 const ATOMS: usize = 4;
+// How often the atoms of a group may be written in all.
+const WRITTEN: usize = 16;
 
 impl Letters<'_> {
     // `P iff (Q iff R)` is also `(P iff Q) iff R`, so a row `P iff Q` alone
@@ -36,6 +38,32 @@ impl Letters<'_> {
                 }
             }
         }
+    }
+
+    // `not D implies (B iff D)` repeats an atom around the iff, not in it. It
+    // is `D or not B`, which forcing cannot see in the parts either.
+    pub(super) fn tabulate_around(&mut self, group: Lit) {
+        self.work += 1;
+        let mut left = WRITTEN;
+        if self.holds_iff(group, &mut left) == Some(true) {
+            self.tabulate(group);
+        }
+    }
+
+    // Whether an iff is written in it. None if it is long.
+    fn holds_iff(&self, lit: Lit, left: &mut usize) -> Option<bool> {
+        let (parts, mut found) = match self.shape(lit) {
+            Shape::Atom => {
+                *left = left.checked_sub(1)?;
+                return Some(false);
+            }
+            Shape::And(parts) => (parts.clone(), false),
+            Shape::Iff(one, two) => (vec![*one, *two], true),
+        };
+        for part in parts {
+            found |= self.holds_iff(part, left)?;
+        }
+        Some(found)
     }
 
     pub(super) fn tabulate(&mut self, iff: Lit) {

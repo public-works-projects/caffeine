@@ -274,6 +274,7 @@ impl<'a> Letters<'a> {
         if !self.full() {
             self.divide(lit, &group);
             self.nest(lit, &group);
+            self.tabulate_around(lit);
         }
         lit
     }
@@ -310,6 +311,30 @@ impl<'a> Letters<'a> {
         self.associate(lit, left, right);
         self.tabulate(lit);
         lit.signed(sign)
+    }
+
+    /// What a letter says, unless it stands for something that is not written.
+    pub(super) fn says(&self, lit: Lit) -> Option<Formula<'a>> {
+        let whole = match self.shape(lit) {
+            Shape::Atom => {
+                let plain = lit.signed(lit.negative());
+                let atom = self.atoms.iter().find(|atom| *atom.1 == plain)?;
+                Formula::Atomic(atom.0.clone())
+            }
+            Shape::And(parts) if parts.is_empty() => Formula::Not(Box::new(Formula::False)),
+            Shape::And(parts) => {
+                let parts = parts.iter().map(|&part| self.says(part));
+                Formula::And(parts.collect::<Option<_>>()?)
+            }
+            Shape::Iff(left, right) => {
+                Formula::Iff(Box::new(self.says(*left)?), Box::new(self.says(*right)?))
+            }
+        };
+        Some(match lit.negative() {
+            true if lit == !TRUE => Formula::False,
+            true => Formula::Not(Box::new(whole)),
+            false => whole,
+        })
     }
 
     pub(super) fn parts_of_group(&self, lit: Lit) -> Option<Vec<Lit>> {

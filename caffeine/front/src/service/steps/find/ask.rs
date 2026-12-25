@@ -44,6 +44,13 @@ impl<'q, 'a> Asker<'q, 'a> {
         trace: &'q Trace,
         solve: &'q mut Solver<'q>,
     ) -> Self {
+        let forms = Forms::new(Data::new(scope));
+        forms.read(&scope.target.statement);
+        forms.keep_premises(&scope.target.statement);
+        let rules = scope.rules.iter().map(|rule| &rule.statement);
+        for formula in rules.chain([&scope.target.statement]) {
+            forms.look_into(forms.read(formula));
+        }
         Self {
             source,
             scope,
@@ -52,7 +59,7 @@ impl<'q, 'a> Asker<'q, 'a> {
             solve,
             pages: vec![],
             names: Names::new(scope),
-            forms: Forms::new(Data::new(scope)),
+            forms,
             answers: BTreeMap::new(),
             gaps: vec![],
         }

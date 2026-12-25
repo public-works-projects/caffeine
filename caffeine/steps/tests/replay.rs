@@ -107,9 +107,11 @@ proof other {
 }
 
 #[test]
-fn rule_must_have_a_completed_earlier_justification() {
+fn rule_must_have_a_justification_somewhere() {
     let src = TWICE.replace("postulate spec", "spec");
-    rejected(&format!("{src}\npostulate step"), "No earlier");
+    let below = check(&format!("{src}\npostulate step"));
+    assert_eq!(below["checked"], true, "{below}");
+    rejected(&src, "`twice` cites `step`, which has no proof");
     rejected(&TWICE.replace("by step(a)", "by twice(a)"), "No earlier");
     rejected(
         &format!("{TWICE}\npostulate twice"),

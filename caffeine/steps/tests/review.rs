@@ -20,15 +20,15 @@ fn refused(src: &str, message: &str) {
     assert!(found.contains(message), "{src}\n{reply}");
 }
 
-// A proof may use postulates and proofs completed earlier, nothing else.
+// A proof may use what is proved further down, but not lean on itself.
 #[test]
-fn a_proof_cannot_rest_on_itself_or_a_later_one() {
+fn a_proof_cannot_rest_on_itself_through_a_later_one() {
     let head = "predicate A\nspec t { A }\nspec u { A }\n";
     let missing = "No earlier postulate or completed proof";
     refused(&format!("{head}proof t {{\n A by t\n close\n}}"), missing);
     refused(
         &format!("{head}proof t {{\n A by u\n close\n}}\nproof u {{\n A by t\n close\n}}"),
-        missing,
+        "`t` and `u` use each other",
     );
     refused(
         "sort S

@@ -215,7 +215,7 @@ pub(super) fn uses(forms: &Forms, rows: &[Row]) -> Vec<Vec<Key>> {
 fn take_rules(rows: &mut Vec<Row>, inside: bool, keep: Option<F>, rules: &mut Vec<Row>) {
     let stated = |row: &Row| {
         let line = row.line().filter(|line| Some(line.form) != keep);
-        line.is_some_and(Line::is_rule)
+        line.is_some_and(|line| line.is_rule() && line.from.is_empty())
     };
     for mut row in std::mem::take(rows) {
         if stated(&row) {
@@ -236,6 +236,41 @@ fn take_rules(rows: &mut Vec<Row>, inside: bool, keep: Option<F>, rules: &mut Ve
         }
         rows.push(row);
     }
+}
+
+/// Whether two cases say the same, line for line.
+fn says_same(a: &[Row], b: &[Row]) -> bool {
+    let same = |(a, b): (&Row, &Row)| {
+        let (inner, other) = (a.arms(), b.arms());
+        let mut arms = inner.iter().zip(other);
+        a.says() == b.says()
+            && inner.len() == other.len()
+            && arms.all(|(a, b)| says_same(&a.rows, &b.rows))
+    };
+    a.len() == b.len() && a.iter().zip(b).all(same)
+}
+
+/// Put the first case of the i-th `match` whose cases say the same in its
+/// place.
+pub(super) fn open_single(rows: &mut Vec<Row>, i: &mut usize) -> bool {
+    for at in 0..rows.len() {
+        if let Row::Block(block) = &mut rows[at]
+            && let (Shape::Match(_), [arm, others @ ..]) = (block.shape, &mut block.arms[..])
+            && others.iter().all(|other| says_same(&arm.rows, &other.rows))
+        {
+            if *i == 0 {
+                let inner = std::mem::take(&mut arm.rows);
+                rows.splice(at..=at, inner);
+                return true;
+            }
+            *i -= 1;
+        }
+        let mut arms = rows[at].arms_mut().iter_mut();
+        if arms.any(|arm| open_single(&mut arm.rows, i)) {
+            return true;
+        }
+    }
+    false
 }
 
 /// The row with this number in the order of `walk`.
