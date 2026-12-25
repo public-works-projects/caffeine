@@ -1,0 +1,33 @@
+// A match on something that is not a variable: the vote of ann.
+data Vote {
+    Yes,
+    No
+}
+function ann -> Vote
+function ben -> Vote
+function cleo -> Vote
+predicate Picnic
+postulate spec annBen { ann = Yes or ben = Yes }
+postulate spec benCleo { ben = Yes or cleo = Yes }
+postulate spec annCleo { ann = Yes or cleo = Yes }
+postulate spec ab { (ann = Yes and ben = Yes) implies Picnic }
+postulate spec bc { (ben = Yes and cleo = Yes) implies Picnic }
+postulate spec ac { (ann = Yes and cleo = Yes) implies Picnic }
+spec settled { Picnic }
+proof settled {
+    ben = Yes or cleo = Yes by benCleo
+    match ann {
+        Yes {
+            cases {
+                ben = Yes  { Picnic by ab }
+                cleo = Yes { Picnic by ac }
+            }
+        }
+        No {
+            ben = Yes by annBen
+            cleo = Yes by annCleo
+            Picnic by bc
+        }
+    }
+    close
+}

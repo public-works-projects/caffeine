@@ -1,0 +1,7 @@
+sort Thing
+data Nat { Zero, Succ(prev: Nat) }
+data List { Empty, Cons(head: Thing, tail: List) }
+predicate P(List)
+postulate spec empty { P(Empty) }
+spec s(t: List) { P(t) }
+proof s { match t { Empty { P(t) by empty } } close }

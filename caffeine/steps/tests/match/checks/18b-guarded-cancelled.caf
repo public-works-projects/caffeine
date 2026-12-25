@@ -1,0 +1,13 @@
+// What Z3 may find: a rule needs some number, and the only one at hand is answer(o), whatever o is.
+sort Number
+data Outcome {
+    Worked(answer: Number),
+    Cancelled
+}
+predicate Fine
+postulate spec anyNumber(n: Number) { Fine }
+spec fine(o: Outcome) { Fine }
+proof fine {
+    Fine by anyNumber(answer(o))
+    close
+}

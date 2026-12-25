@@ -1,0 +1,71 @@
+data A { A0, A1, A2, A3, A4, A5, A6, A7 }
+data B { B0, B1, B2, B3, B4, B5, B6, B7 }
+predicate G
+postulate spec g { G }
+spec s(a: A, b: B) { G }
+proof s { match a, b {
+ A0, B0 { G by g }
+ A0, B1 { G by g }
+ A0, B2 { G by g }
+ A0, B3 { G by g }
+ A0, B4 { G by g }
+ A0, B5 { G by g }
+ A0, B6 { G by g }
+ A0, B7 { G by g }
+ A1, B0 { G by g }
+ A1, B1 { G by g }
+ A1, B2 { G by g }
+ A1, B3 { G by g }
+ A1, B4 { G by g }
+ A1, B5 { G by g }
+ A1, B6 { G by g }
+ A1, B7 { G by g }
+ A2, B0 { G by g }
+ A2, B1 { G by g }
+ A2, B2 { G by g }
+ A2, B3 { G by g }
+ A2, B4 { G by g }
+ A2, B5 { G by g }
+ A2, B6 { G by g }
+ A2, B7 { G by g }
+ A3, B0 { G by g }
+ A3, B1 { G by g }
+ A3, B2 { G by g }
+ A3, B3 { G by g }
+ A3, B4 { G by g }
+ A3, B5 { G by g }
+ A3, B6 { G by g }
+ A3, B7 { G by g }
+ A4, B0 { G by g }
+ A4, B1 { G by g }
+ A4, B2 { G by g }
+ A4, B3 { G by g }
+ A4, B4 { G by g }
+ A4, B5 { G by g }
+ A4, B6 { G by g }
+ A4, B7 { G by g }
+ A5, B0 { G by g }
+ A5, B1 { G by g }
+ A5, B2 { G by g }
+ A5, B3 { G by g }
+ A5, B4 { G by g }
+ A5, B5 { G by g }
+ A5, B6 { G by g }
+ A5, B7 { G by g }
+ A6, B0 { G by g }
+ A6, B1 { G by g }
+ A6, B2 { G by g }
+ A6, B3 { G by g }
+ A6, B4 { G by g }
+ A6, B5 { G by g }
+ A6, B6 { G by g }
+ A6, B7 { G by g }
+ A7, B0 { G by g }
+ A7, B1 { G by g }
+ A7, B2 { G by g }
+ A7, B3 { G by g }
+ A7, B4 { G by g }
+ A7, B5 { G by g }
+ A7, B6 { G by g }
+ A7, B7 { G by g }
+} close }

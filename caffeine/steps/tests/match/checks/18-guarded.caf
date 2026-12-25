@@ -1,0 +1,23 @@
+// A part used outside a match, in a statement that says when it means something.
+sort Number
+data Outcome {
+    Worked(answer: Number),
+    Failed(code: Number),
+    Cancelled
+}
+predicate Small(Number)
+predicate Shown(Outcome)
+postulate spec small(o: Outcome) { o is Worked implies Small(answer(o)) }
+postulate spec display(o: Outcome) { (o is Worked and Small(answer(o))) implies Shown(o) }
+postulate spec rest(o: Outcome) { not o is Worked implies Shown(o) }
+spec shown(o: Outcome) { Shown(o) }
+proof shown {
+    match o {
+        Worked(answer) {
+            Small(answer) by small(o)
+            Shown(o) by display(o)
+        }
+        else { Shown(o) by rest(o) }
+    }
+    close
+}

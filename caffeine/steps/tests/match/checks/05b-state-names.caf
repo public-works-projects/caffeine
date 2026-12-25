@@ -1,0 +1,23 @@
+// The same word in every branch. It leaves because `s` is state(o) in each of them.
+sort Number
+sort State
+data Outcome {
+    Worked(answer: Number, state: State),
+    Failed(code: Number, state: State),
+    Cancelled(state: State)
+}
+predicate Clean(State)
+predicate Fine(Outcome)
+postulate spec worked(a: Number, s: State) { Fine(Worked(a, s)) implies Clean(s) }
+postulate spec failed(c: Number, s: State) { Fine(Failed(c, s)) implies Clean(s) }
+postulate spec cancelled(s: State) { Fine(Cancelled(s)) implies Clean(s) }
+spec left(o: Outcome) { Fine(o) implies Clean(state(o)) }
+proof left {
+    assume Fine(o)
+    match o {
+        Worked(a, s) { Clean(s) by worked(a, s) }
+        Failed(c, s) { Clean(s) by failed(c, s) }
+        Cancelled(s) { Clean(s) by cancelled(s) }
+    }
+    close
+}

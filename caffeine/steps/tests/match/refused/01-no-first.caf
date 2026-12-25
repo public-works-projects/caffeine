@@ -1,0 +1,3 @@
+data Stream { More(rest: Stream) }
+spec bang(t: Stream) { false }
+proof bang { match t { More(r) { false by bang(r) } } close }

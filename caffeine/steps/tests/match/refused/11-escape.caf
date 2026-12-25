@@ -1,0 +1,7 @@
+sort Thing
+data Nat { Zero, Succ(prev: Nat) }
+data List { Empty, Cons(head: Thing, tail: List) }
+predicate P(Thing)
+postulate spec all(x: Thing) { P(x) }
+spec s(t: List) { t = t }
+proof s { match t { Empty { P(head(t)) by all(head(t)) } Cons(x, r) { P(x) by all(x) } } P(x) by all(x) close }
