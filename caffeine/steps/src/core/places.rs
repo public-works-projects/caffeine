@@ -72,7 +72,7 @@ impl<'a> Core<'a> {
     }
 
     /// From the root to this place.
-    fn path(&self, mut place: usize) -> Vec<usize> {
+    pub(super) fn path(&self, mut place: usize) -> Vec<usize> {
         let mut path = vec![place];
         while let Some(parent) = self.places[place].parent {
             path.push(parent);
@@ -254,53 +254,7 @@ impl<'a> Core<'a> {
 }
 
 impl Core<'_> {
-    /// Keep one forced state per open path. Prefer an exact path, then the
-    /// state that shares most of it.
-    pub(super) fn align(&mut self, leaves: &[usize], work: &mut usize) -> Result<(), Exhausted> {
-        let paths: Vec<_> = leaves.iter().map(|&leaf| self.path(leaf)).collect();
-        let mut pool = std::mem::take(&mut self.states);
-        let mut found: Vec<Option<State>> = paths
-            .iter()
-            .map(|path| {
-                let at = pool.iter().position(|state| state.path == *path)?;
-                Some(pool.swap_remove(at))
-            })
-            .collect();
-        for (at, path) in paths.iter().enumerate() {
-            if found[at].is_none() {
-                let shared =
-                    |s: &State| s.path.iter().zip(path).take_while(|(a, b)| a == b).count();
-                let best = (0..pool.len()).max_by_key(|&i| shared(&pool[i]));
-                let twin = found.iter().flatten().max_by_key(|s| shared(s));
-                let spare = best.map_or(0, |i| shared(&pool[i]));
-                found[at] = Some(match (best, twin) {
-                    (_, Some(twin)) if shared(twin) > spare => {
-                        spend(work, twin.forced.len())?;
-                        twin.clone()
-                    }
-                    (Some(i), _) => pool.swap_remove(i),
-                    _ => State::default(),
-                });
-            }
-        }
-        for (state, path) in found.into_iter().flatten().zip(&paths) {
-            let state = self.enter(state, path, work)?;
-            self.states.push(state);
-        }
-        Ok(())
-    }
-
-    /// A copy for one question at a place. The open paths keep theirs.
-    pub(super) fn visit(&mut self, place: usize, work: &mut usize) -> Result<State, Exhausted> {
-        let path = self.path(place);
-        let shared = |s: &&State| s.path.iter().zip(&path).take_while(|(a, b)| a == b).count();
-        let state = self.states.iter().max_by_key(shared);
-        let state = state.cloned().unwrap_or_default();
-        spend(work, state.forced.len())?;
-        self.enter(state, &path, work)
-    }
-
-    /// The same, from one open path that has its rows already.
+    /// The same question at another place.
     pub(super) fn below(
         &mut self,
         state: &State,
@@ -322,6 +276,7 @@ impl Core<'_> {
         let mut shared = shared.take_while(|(a, b)| a == b).count();
         let moved = shared < state.path.len() || shared < path.len();
         if shared < state.path.len() {
+            // The place is in a finished block, so not always further in.
             spend(work, state.forced.len())?;
             state.leave(&self.db, shared);
             shared = state.path.len();

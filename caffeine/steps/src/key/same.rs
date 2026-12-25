@@ -78,7 +78,8 @@ impl<'a> Key<'a> {
         if members.contains(&settled) {
             return settled;
         }
-        // [Tinelli2022Propositional], absorption: E and (A or E) is E.
+        // Absorption: E and (A or E) is E. Local check: if E is true both sides
+        // are true, and if E is false both are false.
         let idle = |part: &Self| match (conjunction, part) {
             (true, Self::Or(inner)) | (false, Self::And(inner)) => {
                 inner.iter().any(|member| members.contains(member))

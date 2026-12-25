@@ -25,6 +25,14 @@ pub(super) struct Equality<'a> {
     forms: Rc<Forms<'a>>,
 }
 
+/// Where the atoms stood before a question.
+pub(super) struct Mark<'a> {
+    // None once an equation was written.
+    waiting: Option<Vec<(Lit, Atom<'a>)>>,
+    atoms: usize,
+    terms: usize,
+}
+
 const EQUALS: &str = "=";
 
 impl<'a> Equality<'a> {
@@ -49,6 +57,26 @@ impl<'a> Equality<'a> {
                 let args = args.into_iter().map(|t| self.terms.add(t)).collect();
                 self.atoms.push((lit, name, args));
             }
+        }
+    }
+
+    pub fn mark(&self) -> Mark<'a> {
+        Mark {
+            waiting: (!self.active).then(|| self.waiting.clone()),
+            atoms: self.atoms.len(),
+            terms: self.terms.nodes.len(),
+        }
+    }
+
+    /// Also drop every clause that equality wrote.
+    pub fn rewind(&mut self, mark: Mark<'a>) {
+        self.known.clear();
+        self.classes = Classes::default();
+        self.atoms.truncate(mark.atoms);
+        self.terms.truncate(mark.terms);
+        if let Some(waiting) = mark.waiting {
+            self.active = false;
+            self.waiting = waiting;
         }
     }
 
@@ -266,7 +294,9 @@ impl<'a> Closure<'_, 'a> {
     }
 }
 
-// P(a) and not P(b) refute a = b, if that equation is written.
+// Local derivation: congruence read backwards. P(a) and not P(b) refute
+// a = b when all other arguments are equal. Only written equations are
+// asked for, so this makes no new terms.
 impl Closure<'_, '_> {
     fn separate(&mut self) {
         let db = self.db;

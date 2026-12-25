@@ -76,6 +76,7 @@ impl<'a> Letters<'a> {
         if !self.tested.insert(value.clone()) {
             return;
         }
+        self.asked.push(value.clone());
         let forms = Rc::clone(&self.forms);
         let one = forms.of_kind(kind);
         let one = one.map(|form| self.is(value, &Forms::whole(form, value)));

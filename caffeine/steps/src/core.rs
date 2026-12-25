@@ -3,6 +3,7 @@
 //! It knows places, rows and formulas. Messages, spans and binders stay
 //! with the caller. Nothing here searches for a citation or a case split.
 mod approval;
+mod ask;
 mod carry;
 mod classes;
 mod cover;
@@ -125,7 +126,6 @@ pub(crate) struct Core<'a> {
     // Rows true by form, which say nothing to the forcing.
     truths: Vec<(usize, Key<'a>, RowId)>,
     matched: usize,
-    states: Vec<State>,
     charged: usize,
 }
 
@@ -145,6 +145,15 @@ impl<'a> Core<'a> {
         line: Line<'_, 'a>,
         work: &mut usize,
     ) -> Result<Vec<Answer>, Exhausted> {
+        self.ask(|core| core.judged(leaves, line, work))
+    }
+
+    fn judged(
+        &mut self,
+        leaves: &[usize],
+        line: Line<'_, 'a>,
+        work: &mut usize,
+    ) -> Result<Vec<Answer>, Exhausted> {
         let claim = self.db.formula(line.claim);
         let (Reason::Rule(reason) | Reason::Local(reason)) = line.reason;
         self.db.formula(reason);
@@ -157,19 +166,14 @@ impl<'a> Core<'a> {
         }
         self.match_new();
         self.charge(work)?;
-        self.align(leaves, work)?;
-        let mut states = std::mem::take(&mut self.states);
-        let answers = states
-            .iter_mut()
-            .map(|state| self.answer(state, claim, reason, line, work))
-            .collect::<Result<_, _>>()?;
-        // A line that ran out of work leaves half a trial behind. Its
-        // states are dropped here, so it changes nothing.
-        self.states = states;
-        Ok(answers)
+        let answers = leaves.iter().map(|&leaf| {
+            let mut state = self.visit(leaf, work)?;
+            self.answer(&mut state, claim, reason, line, work)
+        });
+        answers.collect()
     }
 
-    // Pay for the letters written since the last line.
+    // Pay for the letters that a question writes.
     fn charge(&mut self, work: &mut usize) -> Result<(), Exhausted> {
         let due = self.db.work - std::mem::replace(&mut self.charged, self.db.work);
         if self.db.full() {
@@ -349,13 +353,21 @@ impl<'a> Core<'a> {
         supplied: bool,
         work: &mut usize,
     ) -> Result<Option<Held>, Exhausted> {
+        self.ask(|core| core.held(home, line, supplied, work))
+    }
+
+    fn held(
+        &mut self,
+        home: usize,
+        line: Line<'_, 'a>,
+        supplied: bool,
+        work: &mut usize,
+    ) -> Result<Option<Held>, Exhausted> {
         let claim = self.db.formula(line.claim);
         let (Reason::Rule(rule) | Reason::Local(rule)) = line.reason;
         self.db.formula(rule);
         self.match_new();
-        if self.db.full() {
-            return Err(Exhausted);
-        }
+        self.charge(work)?;
         let mut state = self.visit(home, work)?;
         let source = match supplied {
             true => self.source(&mut state, rule, Need::Rule, (0, line.usable), work)?,
@@ -441,8 +453,7 @@ impl<'a> Core<'a> {
         }
         let claim = core.db.formula(claim);
         core.charge(work)?;
-        core.align(&[0], work)?;
-        let mut state = core.states.pop().expect("one path");
+        let mut state = core.visit(0, work)?;
         let ask = Question {
             seeds: &[],
             floor: 0,

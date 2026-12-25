@@ -5,7 +5,8 @@ use super::letters::{Letters, Lit, Owner, Shape};
 use std::collections::{BTreeMap, BTreeSet};
 
 impl Letters<'_> {
-    // [Tinelli2022Propositional], absorption: E and (A or E) is E.
+    // Absorption: E and (A or E) is E. Local check: if E is true both sides
+    // are true, and if E is false both are false.
     pub(super) fn absorb(&self, set: &mut BTreeSet<Lit>) {
         let idle = set
             .iter()
