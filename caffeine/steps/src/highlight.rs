@@ -13,6 +13,7 @@ struct Names<'a> {
     depth: usize,
     // Whether data types are declared, and whether this is inside one.
     data: bool,
+    defines: bool,
     forms: bool,
     list: bool,
     parts: BTreeSet<&'a str>,
@@ -51,6 +52,19 @@ impl<'a> Names<'a> {
                 (self.data, self.forms) = (true, true);
                 return Some("keyword");
             }
+            "def" if self.depth == 0 && next.starts_with(lex::word) && !self.known(text) => {
+                self.defines = true;
+                return Some("keyword");
+            }
+            "decreases" if self.defines && self.header && !self.known(text) => {
+                return Some("keyword");
+            }
+            "rank" if self.defines && self.header && !self.known(text) => {
+                return Some("keyword");
+            }
+            "max" | "min" | "multiset" if self.defines && self.header && next == "(" => {
+                return Some("function");
+            }
             "match" if self.data && self.depth > 0 && !self.known(text) => {
                 return Some("keyword");
             }
@@ -83,8 +97,9 @@ impl<'a> Names<'a> {
             "function" | "predicate" => {
                 self.globals.insert(text, "function");
             }
-            "spec" => {
-                self.globals.insert(text, "spec");
+            "spec" | "def" => {
+                let kind = if prev == "def" { "function" } else { "spec" };
+                self.globals.insert(text, kind);
                 self.parameters.insert(text, BTreeSet::new());
                 self.scope = Some(text);
                 self.header = true;
@@ -108,7 +123,7 @@ impl<'a> Names<'a> {
         known.or_else(|| match next {
             "(" => self.parts.contains(text).then_some("function"),
             // A name that a heading gives.
-            _ => (self.data && self.depth > 0).then_some("parameter"),
+            _ => ((self.data || self.defines) && self.depth > 0).then_some("parameter"),
         })
     }
 

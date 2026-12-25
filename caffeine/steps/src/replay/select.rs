@@ -12,6 +12,8 @@ const LIMIT: &str =
 
 pub(super) enum Citation<'a> {
     Rule(Term<'a>),
+    /// What is defined, at these values.
+    Definition(Term<'a>),
     Local,
 }
 
@@ -20,6 +22,8 @@ type Placed<'a> = (usize, Origin<'a>, Vec<Notice>);
 struct LineCheck<'p, 'a> {
     target: &'p Formula<'a>,
     reason: &'p Formula<'a>,
+    // What the definitions of its predicates say.
+    says: Option<&'p Formula<'a>>,
     citation: Citation<'a>,
     span: &'p Span,
 }
@@ -29,12 +33,18 @@ impl<'a> Proof<'a> {
         &mut self,
         target: Formula<'a>,
         reason: Formula<'a>,
+        says: Option<Formula<'a>>,
         citation: Citation<'a>,
         span: &Span,
     ) -> Result<()> {
-        let source = match citation {
-            Citation::Rule(_) => Reason::Rule(&reason),
-            Citation::Local => Reason::Local(&reason),
+        let source = match (&citation, &says) {
+            (_, Some(says)) => Reason::Defined {
+                says,
+                written: &reason,
+                known: matches!(citation, Citation::Local),
+            },
+            (Citation::Local, None) => Reason::Local(&reason),
+            _ => Reason::Rule(&reason),
         };
         let leaves = self.leaves();
         let mut work = LINE;
@@ -45,6 +55,7 @@ impl<'a> Proof<'a> {
         let line = LineCheck {
             target: &target,
             reason: &reason,
+            says: says.as_ref(),
             citation,
             span,
         };
@@ -53,7 +64,11 @@ impl<'a> Proof<'a> {
             let message = line.refusal(self, &leaves, &answers)?;
             return fail("open", span.clone(), message);
         }
-        let rule = matches!(line.citation, Citation::Rule(_)).then(|| reason.clone());
+        let rule = match (&line.citation, line.says) {
+            (_, Some(says)) => Some(says.clone()),
+            (Citation::Local, None) => None,
+            _ => Some(reason.clone()),
+        };
         self.publish(&line, rule.as_ref(), plans)
     }
 
@@ -273,11 +288,14 @@ impl<'a> LineCheck<'_, 'a> {
         approval: Approval,
     ) -> Origin<'a> {
         match &self.citation {
-            Citation::Rule(reason) => Origin::Application {
-                reason: reason.clone(),
-                partners,
-                approval,
-            },
+            Citation::Rule(reason) | Citation::Definition(reason) => {
+                let known = cited.into_iter().map(|row| vec![row]);
+                Origin::Application {
+                    reason: reason.clone(),
+                    partners: known.chain(partners).collect(),
+                    approval,
+                }
+            }
             Citation::Local => Origin::Selected {
                 reading,
                 citation: self.label(),
@@ -290,7 +308,7 @@ impl<'a> LineCheck<'_, 'a> {
 
     fn label(&self) -> String {
         match &self.citation {
-            Citation::Rule(rule) => rule.to_string(),
+            Citation::Rule(rule) | Citation::Definition(rule) => rule.to_string(),
             Citation::Local => self.reason.to_string(),
         }
     }
@@ -303,6 +321,21 @@ impl<'a> LineCheck<'_, 'a> {
             .flat_map(|&id| proof.facts[id].views())
             .collect();
         let label = self.label();
+        if let Citation::Definition(_) = self.citation {
+            let known = formulas.iter().any(|f| f.same_key(self.reason));
+            let (target, hint) = (self.target, proof.forms.hint(self.target));
+            return match (self.says, known) {
+                (None, _) => {
+                    format!("The definition alone does not give {target} by `{label}`{hint}")
+                }
+                (Some(_), true) => {
+                    format!("`{label}` and its definition do not give {target}{hint}")
+                }
+                (Some(_), false) => format!(
+                    "`{label}` is not known here, and its definition alone does not give {target}{hint}"
+                ),
+            };
+        }
         let mut tail = self.reason;
         let mut missing = None;
         while let Formula::Implies(head, body) = tail {

@@ -1,5 +1,6 @@
 mod blocks;
 mod data;
+mod definitions;
 mod patterns;
 use crate::read::Reader;
 use crate::replay::{Book, Proof};
@@ -54,7 +55,7 @@ impl<'a> Program<'a> {
                 format!("Missing proof or postulate for `{}`", spec.name),
             );
         }
-        if self.proofs.is_empty() {
+        if self.proofs.is_empty() && self.book.definitions.is_empty() {
             return fail("open", p.here(), "No proof submitted");
         }
         Ok(())

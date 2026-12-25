@@ -18,10 +18,15 @@ impl<'a> Core<'a> {
         source: &Source,
         work: &mut usize,
     ) -> Result<Option<Proof>, Exhausted> {
-        let (Reason::Rule(reason) | Reason::Local(reason)) = line.reason;
-        let Formula::Or(sides) = reason else {
+        let Formula::Or(sides) = line.reason.written() else {
             return Ok(None);
         };
+        // What definitions say holds beside each side.
+        let mut says = vec![];
+        if let Reason::Defined { says: formula, .. } = line.reason {
+            let lit = self.db.formula(formula);
+            says = self.db.parts(lit);
+        }
         let level = place(source, floor);
         let row = source.seeds.iter().find_map(|seed| seed.row);
         let (mut plain, mut used) = (0, NEVER);
@@ -29,7 +34,12 @@ impl<'a> Core<'a> {
         for side in sides {
             let lit = self.db.formula(side);
             let seeds = self.db.parts(lit).into_iter();
-            let seeds: Vec<_> = seeds.map(|lit| Seed { lit, level, row }).collect();
+            let mut seeds: Vec<_> = seeds.map(|lit| Seed { lit, level, row }).collect();
+            seeds.extend(says.iter().map(|&lit| Seed {
+                lit,
+                level: floor,
+                row: None,
+            }));
             let ask = Question {
                 seeds: &seeds,
                 floor,
@@ -81,7 +91,7 @@ impl<'a> Core<'a> {
         source: &Source,
         work: &mut usize,
     ) -> Result<Option<Proof>, Exhausted> {
-        let (Reason::Rule(reason) | Reason::Local(reason)) = line.reason;
+        let reason = line.reason.written();
         let Formula::Or(sides) = reason else {
             return Ok(None);
         };

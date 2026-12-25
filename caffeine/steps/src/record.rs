@@ -19,9 +19,9 @@ type Outcome<T> = Result<T, String>;
 impl Program<'_> {
     /// The record of a fully checked program.
     pub fn record(&self, source: &str) -> Outcome<String> {
-        if !self.book.signature.forms.is_empty() {
+        if !(self.book.signature.forms.is_empty() && self.book.definitions.is_empty()) {
             return Err(
-                "This file declares data types. The second checker does not \
+                "This file has data types or definitions. The second checker does not \
                         know them yet, so there is no record of it."
                     .to_owned(),
             );

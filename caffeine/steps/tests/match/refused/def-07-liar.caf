@@ -1,0 +1,4 @@
+sort Thing
+data Nat { Zero, Succ(prev: Nat) }
+data List { Empty, Cons(head: Thing, tail: List) }
+def Liar(t: List) { Liar(Empty) Liar(Cons(x, r)) iff not Liar(Cons(x, r)) }

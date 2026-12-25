@@ -1,0 +1,9 @@
+sort Key
+predicate Lt(Key, Key)
+data Tree { Leaf, Node(left: Tree, key: Key, right: Tree) }
+def insert(j: Key, t: Tree) -> Tree {
+ insert(j, Leaf) = Node(Leaf, j, Leaf)
+ Lt(j, k) implies insert(j, Node(a, k, b)) = Node(insert(j, a), k, b)
+ else Lt(k, j) implies insert(j, Node(a, k, b)) = Node(a, k, insert(j, b))
+ else insert(j, Node(a, k, b)) = Node(a, k, b)
+}

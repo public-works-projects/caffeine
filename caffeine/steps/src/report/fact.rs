@@ -46,7 +46,7 @@ impl Program<'_> {
             Origin::Application {
                 reason, partners, ..
             } => {
-                let rule = &self.book.specs[reason.name];
+                let rule = self.book.place_of(reason.name);
                 let mut inputs = vec![];
                 let mut witnesses = vec![];
                 for w in partners.iter().flatten() {
@@ -54,7 +54,7 @@ impl Program<'_> {
                     inputs.push(input("premise", &f.span));
                     witnesses.push(f.formula.to_string());
                 }
-                inputs.push(input("rule", &rule.span));
+                inputs.push(input("rule", rule));
                 return json!({"formula":fact.formula.to_string(), "span":range(&fact.span),
                     "reason_kind":"application","reason":reason.to_string(),"inputs":inputs,
                     "needed":witnesses,"witnesses":witnesses});
@@ -64,7 +64,7 @@ impl Program<'_> {
             "reason_kind":kind,"reason":reason, "inputs":inputs,"witnesses":[]});
         if let Some(rule) = proof.lifted_rule(fact) {
             let inputs = row["inputs"].as_array_mut().expect("a list");
-            inputs.push(input("rule", &self.book.specs[rule.name].span));
+            inputs.push(input("rule", self.book.place_of(rule.name)));
             row["rule"] = Value::from(rule.long(&proof.sees(fact.scope)).to_string());
         }
         row

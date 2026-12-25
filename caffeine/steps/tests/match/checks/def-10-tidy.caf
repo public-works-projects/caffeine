@@ -1,0 +1,43 @@
+// A small optimiser: "e + 0" becomes "e". A form inside a form, a condition on a part, and the rest.
+sort Name
+sort State
+sort Number
+function zero -> Number
+function plus(Number, Number) -> Number
+function read(State, Name) -> Number
+postulate spec plusZero(n: Number) { plus(n, zero) = n }
+data Expr {
+    Num(number: Number),
+    Var(name: Name),
+    Add(left: Expr, right: Expr)
+}
+def eval(e: Expr, s: State) -> Number {
+    eval(Num(n), s) = n
+    eval(Var(x), s) = read(s, x)
+    eval(Add(a, b), s) = plus(eval(a, s), eval(b, s))
+}
+def tidy(e: Expr) -> Expr {
+    n = zero implies tidy(Add(a, Num(n))) = a
+    else tidy(e) = e
+}
+spec same(e: Expr, s: State) { eval(tidy(e), s) = eval(e, s) }
+proof same {
+    match e {
+        Add(a, Num(n)) {
+            if n = zero {
+                tidy(e) = a by tidy(e)
+                eval(e, s) = plus(eval(a, s), eval(Num(n), s)) by eval(e, s)
+                eval(Num(n), s) = zero by eval(Num(n), s)
+                eval(tidy(e), s) = eval(e, s) by plusZero(eval(a, s))
+            } else {
+                tidy(e) = e by tidy(e)
+                eval(tidy(e), s) = eval(e, s) by tidy(e) = e
+            }
+        }
+        else {
+            tidy(e) = e by tidy(e)
+            eval(tidy(e), s) = eval(e, s) by tidy(e) = e
+        }
+    }
+    close
+}

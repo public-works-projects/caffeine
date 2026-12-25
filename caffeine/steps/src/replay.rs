@@ -21,7 +21,7 @@ use crate::core::Approval;
 use crate::forms::Forms;
 use crate::guard::{Guard, Need};
 use crate::standing::Standing;
-use crate::syntax::{Atom, Formula, Line, Spec, Term};
+use crate::syntax::{Atom, Formula, Line, Parameter, Spec, Term};
 use crate::{Result, Span, fail};
 pub(crate) use context::{Witness, ids};
 use context::{discharge_at, rows};
@@ -33,9 +33,27 @@ use std::rc::Rc;
 pub(crate) struct Book<'a> {
     pub signature: Signature<'a>,
     pub specs: BTreeMap<&'a str, Spec<'a>>,
+    pub definitions: BTreeMap<&'a str, Definition<'a>>,
     pub standing: Standing<'a>,
     // The specs that the present proof may cite.
     pub offered: BTreeSet<&'a str>,
+}
+
+/// A checked definition: what its lines say of the inputs, as one rule.
+pub(crate) struct Definition<'a> {
+    pub params: Vec<Parameter<'a>>,
+    pub says: Formula<'a>,
+    pub span: Span,
+}
+
+impl Book<'_> {
+    /// Where the rule or definition of this name is written.
+    pub fn place_of(&self, name: &str) -> &Span {
+        match self.definitions.get(name) {
+            Some(definition) => &definition.span,
+            None => &self.specs[name].span,
+        }
+    }
 }
 
 pub(crate) struct Fact<'a> {
@@ -392,14 +410,67 @@ impl<'a> Proof<'a> {
                 if !book.signature.symbols.contains_key(rule.name) =>
             {
                 let instance = self.specialize(book, &rule, span, fuel)?;
-                self.select(formula, instance, Citation::Rule(rule), span)
+                self.select(formula, instance, None, Citation::Rule(rule), span)
+            }
+            Formula::Atomic(Atom::Predicate(call))
+                if book.signature.symbols[call.name].output.is_some()
+                    && !(book.definitions.is_empty() && self.forms.is_empty()) =>
+            {
+                let says = self.defined(book, &call, span, fuel)?;
+                self.select(formula, says, None, Citation::Definition(call), span)
             }
             reason => {
                 book.signature
                     .formula(&reason, &book.specs[self.name].params, span)?;
-                self.select(formula, reason, Citation::Local, span)
+                let mut calls = vec![];
+                reason.predicates(&mut calls);
+                calls.retain(|call| book.definitions.contains_key(call.name));
+                calls.sort_unstable();
+                calls.dedup();
+                let says = calls
+                    .iter()
+                    .map(|call| self.defined(book, call, span, fuel));
+                let mut says = says.collect::<Result<Vec<_>>>()?;
+                let citation = match &reason {
+                    Formula::Atomic(Atom::Predicate(call)) if !says.is_empty() => {
+                        Citation::Definition(call.clone())
+                    }
+                    _ => Citation::Local,
+                };
+                let says = match says.len() {
+                    0 | 1 => says.pop(),
+                    _ => Some(Formula::And(says)),
+                };
+                self.select(formula, reason, says, citation, span)
             }
         }
+    }
+
+    // The lines of a definition at these values.
+    fn defined(
+        &self,
+        book: &Book<'a>,
+        call: &Term<'a>,
+        span: &Span,
+        fuel: &mut usize,
+    ) -> Result<Formula<'a>> {
+        let name = call.name;
+        let Some(definition) = book.definitions.get(name) else {
+            let message = match self.forms.named(name) {
+                Some(_) => format!("`{name}` is a form. It is no reason"),
+                None => format!("`{name}` has no definition"),
+            };
+            return fail("invalid", span.clone(), message);
+        };
+        let args = call.args.as_deref().unwrap_or_default();
+        arity(call, args.len(), definition.params.len(), span)?;
+        let locals = &book.specs[self.name].params;
+        let mut values = BTreeMap::new();
+        for (param, arg) in definition.params.iter().zip(args) {
+            book.signature.check(arg, locals, Some(param.sort), span)?;
+            values.insert(param.name, arg);
+        }
+        definition.says.instantiate(&values, fuel, span)
     }
 
     fn specialize(
