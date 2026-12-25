@@ -212,6 +212,9 @@ impl Search<'_, '_> {
     /// Find cases that two rules rule out between them.
     pub fn refute(&self, state: &mut State, goal: F) -> Result<bool, Stop> {
         let mut cases = vec![];
+        if self.direct.get() {
+            return Ok(false);
+        }
         if let Node::Not(inner) = self.forms.node(goal) {
             cases.push(inner);
         }

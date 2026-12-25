@@ -63,7 +63,7 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
             }));
         }
         if self.unwind == Unwind::No && !self.bare {
-            rows = arranged(rows, &ORDER[self.first]);
+            rows = arranged(&self.asker.forms, rows, &ORDER[self.first]);
         }
         let end = body.end;
         self.found.push(Gap::new(end, rows));

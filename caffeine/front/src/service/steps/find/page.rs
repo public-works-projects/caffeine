@@ -1,5 +1,6 @@
 //! Lines and blocks of a found proof, before they become text.
 use super::form::{F, FALSE, Forms, Node};
+use super::key::Key;
 use super::link::Instance;
 use super::plan::Shape;
 use super::style::price;
@@ -179,6 +180,31 @@ pub(super) fn walk<'r>(rows: &'r [Row], visit: &mut impl FnMut(&'r Row)) {
 /// nothing, so they may come anywhere above their use.
 pub(super) fn rules_of(rows: &mut Vec<Row>, inside: bool, rules: &mut Vec<Row>) {
     take_rules(rows, inside, None, rules);
+}
+
+/// What each line and each list of cases rests on, in their order.
+pub(super) fn uses(forms: &Forms, rows: &[Row]) -> Vec<Vec<Key>> {
+    let mut used = vec![];
+    walk(rows, &mut |row| {
+        let facts: Vec<F> = match row {
+            Row::Line(line) => {
+                let cited = line.cites.iter().map(|cite| match cite {
+                    Cite::Fact(f) | Cite::Clash(f) => *f,
+                    Cite::Rule(rule) => rule.form,
+                });
+                cited.chain(line.from.iter().copied()).collect()
+            }
+            Row::Block(block) => {
+                let guards: Vec<_> = block.arms.iter().map(|arm| arm.guard).collect();
+                vec![forms.any(&guards)]
+            }
+            _ => vec![],
+        };
+        let parts = facts.iter().flat_map(|&f| forms.parts(f).to_vec());
+        let all = facts.iter().copied().chain(parts);
+        used.push(all.map(|f| forms.key(f)).collect());
+    });
+    used
 }
 
 /// `keep` is what the case has to say itself.

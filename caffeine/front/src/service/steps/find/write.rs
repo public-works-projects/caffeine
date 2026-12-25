@@ -269,6 +269,10 @@ impl<'w, 's, 'a> Writer<'w, 's, 'a> {
                 }
                 self.facts(state, &keys, page);
                 let form = state.facts[keys[0]].form;
+                // Everything follows from a row that says `false`.
+                if form == FALSE {
+                    return;
+                }
                 let on = match self.search.forms.node(form) {
                     Node::Not(inner) => inner,
                     _ => form,

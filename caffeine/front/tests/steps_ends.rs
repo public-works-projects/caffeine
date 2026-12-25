@@ -119,11 +119,10 @@ fn one_or_leads_to_the_next() {
 }
 
 #[test]
-fn a_block_says_for_itself_what_it_is_the_reason_of() {
-    let text = proof(&["D iff not A", "D implies A"], "A", "");
-    assert!(
-        text.contains("A by r1") && text.contains("false by"),
-        "{text}"
+fn a_yes_or_no_comes_before_refuting_one_side() {
+    assert_eq!(
+        proof(&["D iff not A", "D implies A"], "A", ""),
+        "D iff not A by r0 if D { A by r1 } else { A by not D }"
     );
 }
 
@@ -316,4 +315,52 @@ fn a_file_with_data_types_is_left_alone_and_told_so() {
             "{told}"
         );
     }
+}
+
+#[test]
+fn an_assume_can_go_before_the_first_block() {
+    let rules = ["(A and B) implies C", "(not A and B) implies C"];
+    let blocks = "    if A {\n    } else {\n    }\n";
+    for body in [blocks, "    if A {\n    }\n"] {
+        assert_eq!(
+            proof(&rules, "B implies C", body),
+            "assume B if A { C by r0 } else { C by r1 }"
+        );
+    }
+    let body = "    if not C {\n    }\n";
+    proof(&["C implies B"], "not B implies (C implies not A)", body);
+}
+
+#[test]
+fn an_or_that_the_cases_need_is_stated_before_them() {
+    let rules = ["A or B", "A implies C", "B implies C"];
+    let body = "    cases {\n        A { C by r1 }\n        B { C by r2 }\n    }\n";
+    assert_eq!(
+        proof(&rules, "D implies C", &format!("    assume D\n{body}")),
+        "assume D A or B by r0 cases { A { C by r1 } B { C by r2 } }"
+    );
+}
+
+#[test]
+fn a_goal_that_is_there_is_not_shown_again() {
+    let text = proof(&["B", "B implies not A"], "(A and C) implies B", "");
+    assert_eq!(text, "B by r0 assume A and C");
+    let text = proof(&["A or C"], "C or A or B", "");
+    assert_eq!(text, "A or C by r0 C or A or B by A or C");
+}
+
+#[test]
+fn what_both_cases_reach_ends_the_proof_once() {
+    let rules = ["B implies A", "not B implies A"];
+    let text = proof(&rules, "A or C", "");
+    assert_eq!(text, "if B { A by r0 } else { A by r1 }");
+}
+
+#[test]
+fn a_rule_that_two_equal_terms_break_is_filled_in() {
+    let text = asked("r(x: T, y: T) { not x = y }", "(a: T) { P(a) }", &[]);
+    assert!(text.contains("\nfalse by r(a, a)\nclose"), "{text}");
+    let rule = "r(x: T, y: T) { (x = x or P(y)) implies not P(f(x)) }";
+    let text = asked(rule, "(a: T) { not P(f(a)) }", &["requested (r0 v0)"]);
+    assert!(text.contains("not P(f(a)) by r(a, a)"), "{text}");
 }

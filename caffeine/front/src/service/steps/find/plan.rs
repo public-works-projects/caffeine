@@ -1,9 +1,10 @@
 //! Close a goal from what is known, or split into cases. Among splits
 //! that work, the one that reads best is kept.
 use super::cases::Needs;
-use super::form::F;
+use super::form::{F, Node};
 use super::key::Key;
 use super::state::{Fact, How, Join, State};
+use super::used::Used;
 use super::write::price_of;
 use super::{Search, Stop};
 use std::rc::Rc;
@@ -48,7 +49,11 @@ struct Best {
 impl Best {
     fn offer(&mut self, search: &Search, plan: Plan) {
         let price = price_of(search, &plan);
-        if self.plan.is_none() || price < self.price {
+        // Of two that cost the same, the one without cases at its end goes on
+        // once after a block.
+        let last = matches!(plan.end, End::Split(..));
+        let same = !last && price <= self.price + 1e-9;
+        if self.plan.is_none() || same || price < self.price {
             (self.price, self.plan) = (price, Some(plan));
         }
     }
@@ -73,12 +78,19 @@ impl Search<'_, '_> {
 
     fn prove(&self, mut state: State, goal: F, depth: usize) -> Result<Option<Plan>, Stop> {
         self.close(&mut state, goal)?;
-        if state.clash.is_some() {
-            let end = End::Clash;
-            return Ok(Some(Plan { state, goal, end }));
-        }
-        if let (Some(true), keys) = self.truth(&state, goal) {
-            let end = End::Known(keys);
+        let known = match self.truth(&state, goal) {
+            (Some(true), keys) => Some(keys),
+            _ => self.narrower(&state, goal).map(|key| vec![key]),
+        };
+        // A goal that is there needs no clash.
+        let clash = state.cost(&state.clashing());
+        let end = match known {
+            Some(keys) if state.clash.is_none() || state.cost(&keys) <= clash => {
+                Some(End::Known(keys))
+            }
+            _ => state.clash.map(|_| End::Clash),
+        };
+        if let Some(end) = end {
             return Ok(Some(Plan { state, goal, end }));
         }
         if depth == 0 {
@@ -124,6 +136,18 @@ impl Search<'_, '_> {
             self.hopeless.borrow_mut().insert(place);
         }
         Ok(best.plan)
+    }
+
+    /// `A or C`, for the goal `C or A or B`.
+    fn narrower(&self, state: &State, goal: F) -> Option<Key> {
+        let forms = self.forms;
+        let Node::Or(sides) = forms.node(forms.plain(goal)) else {
+            return None;
+        };
+        let sides: Vec<_> = sides.iter().map(|&f| forms.key(f)).collect();
+        let mut ors = self.open_ors(state).into_iter();
+        let within = |ors: &[F]| ors.iter().all(|&f| sides.contains(&forms.key(f)));
+        ors.find(|(_, ors)| within(ors)).map(|(key, _)| key)
     }
 
     fn arms(
@@ -199,7 +223,9 @@ impl Search<'_, '_> {
                 shared.push((costs.fold(0.0, f64::max), f));
             }
         }
-        shared.sort_by(|a, b| a.0.total_cmp(&b.0));
+        // `A` before `A or C`, which costs the same.
+        let size = |f| self.forms.atoms(f).len();
+        shared.sort_by(|a, b| a.0.total_cmp(&b.0).then(size(a.1).cmp(&size(b.1))));
         let first = shared.first().is_none_or(|&(_, f)| f == goal);
         if first {
             return Ok(false);
@@ -329,20 +355,42 @@ impl Search<'_, '_> {
         goal: F,
         deepest: usize,
     ) -> Result<Option<Plan>, Stop> {
+        let mut state = root.clone();
+        state.level += usize::from(!suppose.is_empty());
+        for &f in suppose {
+            self.suppose(&mut state, f);
+        }
         for banned in [self.forms.key(goal).abs(), 0] {
             self.banned.set(banned);
             self.hopeless.borrow_mut().clear();
             for depth in 0..=deepest {
-                let mut state = root.clone();
-                state.level += usize::from(!suppose.is_empty());
-                for &f in suppose {
-                    self.suppose(&mut state, f);
-                }
-                if let Some(plan) = self.prove(state, goal, depth)? {
-                    return Ok(Some(plan));
+                if let Some(plan) = self.prove(state.clone(), goal, depth)? {
+                    let split = matches!(plan.end, End::Split(..));
+                    let more = depth < deepest && !split && Used::by(self, &plan).refuted;
+                    return match more {
+                        true => self.direct(state, plan, depth + 1).map(Some),
+                        false => Ok(Some(plan)),
+                    };
                 }
             }
         }
         Ok(None)
+    }
+
+    /// `if A { .. } else { .. }` may read better than to refute A first. One
+    /// side of a known "or" is refuted all the same.
+    fn direct(&self, state: State, plan: Plan, depth: usize) -> Result<Plan, Stop> {
+        let goal = plan.goal;
+        let mut best = Best::default();
+        best.offer(self, plan);
+        self.direct.set(true);
+        self.hopeless.borrow_mut().clear();
+        let other = self.prove(state, goal, depth);
+        self.direct.set(false);
+        let plain = |end: &End| !matches!(end, End::Split(_, split) if split.shape == Shape::Cases);
+        if let Some(other) = other?.filter(|other| plain(&other.end)) {
+            best.offer(self, other);
+        }
+        Ok(best.plan.expect("one was offered"))
     }
 }
