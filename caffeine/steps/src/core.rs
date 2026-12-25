@@ -16,9 +16,11 @@ mod letters;
 mod lift;
 mod places;
 mod seeds;
+mod sizes;
 mod state;
 mod sweep;
 mod table;
+mod tested;
 mod trace;
 
 use crate::forms::Forms;
@@ -27,6 +29,7 @@ use crate::syntax::Formula;
 pub(crate) use approval::Approval;
 #[cfg(test)]
 pub(crate) use approval::deaf;
+use ask::Allowance;
 pub use classes::explain;
 pub(crate) use cover::{ArmEvidence, Cover};
 pub(crate) use forms::{Cases, Shape};
@@ -34,6 +37,7 @@ use letters::{Letters, Lit, TRUE};
 pub(crate) use lift::{Finish, Lifted, Shared};
 use places::{Export, Place, Posted};
 use seeds::Need;
+pub(crate) use sizes::Sizes;
 use state::{Level, NEVER, State};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
@@ -51,6 +55,28 @@ pub(crate) enum Reason<'p, 'a> {
     Rule(&'p Formula<'a>),
     /// A written formula must be available from the rows.
     Local(&'p Formula<'a>),
+    /// A written formula with what definitions say. The rows need not give
+    /// a formula that only names one of them.
+    Defined {
+        says: &'p Formula<'a>,
+        written: &'p Formula<'a>,
+        known: bool,
+    },
+}
+
+impl<'p, 'a> Reason<'p, 'a> {
+    fn written(self) -> &'p Formula<'a> {
+        let (Self::Rule(written) | Self::Local(written) | Self::Defined { written, .. }) = self;
+        written
+    }
+
+    /// The cases that the author named, if this is an `or`.
+    fn cases(self) -> Option<&'p [Formula<'a>]> {
+        match (self, self.written()) {
+            (Self::Local(_) | Self::Defined { .. }, Formula::Or(sides)) => Some(sides),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -127,6 +153,7 @@ pub(crate) struct Core<'a> {
     // Rows true by form, which say nothing to the forcing.
     truths: Vec<(usize, Key<'a>, RowId)>,
     matched: usize,
+    pub allowance: Allowance,
     charged: usize,
 }
 
@@ -146,7 +173,7 @@ impl<'a> Core<'a> {
         line: Line<'_, 'a>,
         work: &mut usize,
     ) -> Result<Vec<Answer>, Exhausted> {
-        self.ask(|core| core.judged(leaves, line, work))
+        self.ask(line.floor, |core| core.judged(leaves, line, work))
     }
 
     fn judged(
@@ -156,14 +183,15 @@ impl<'a> Core<'a> {
         work: &mut usize,
     ) -> Result<Vec<Answer>, Exhausted> {
         let claim = self.db.formula(line.claim);
-        let (Reason::Rule(reason) | Reason::Local(reason)) = line.reason;
+        let reason = line.reason.written();
         self.db.formula(reason);
-        if let (Reason::Local(_), Formula::Or(sides)) = (line.reason, reason) {
-            // A row under a case shows its implication once that is written.
-            for side in sides {
-                let side = !self.db.formula(side);
-                self.db.or(vec![side, claim]);
-            }
+        if let Reason::Defined { says, .. } = line.reason {
+            self.db.formula(says);
+        }
+        // A row under a case shows its implication once that is written.
+        for side in line.reason.cases().unwrap_or_default() {
+            let side = !self.db.formula(side);
+            self.db.or(vec![side, claim]);
         }
         self.match_new();
         self.charge(work)?;
@@ -193,10 +221,7 @@ impl<'a> Core<'a> {
     ) -> Result<Answer, Exhausted> {
         let floor = state.path.iter().position(|&p| p == line.floor);
         let floor = floor.expect("the brace is on the path");
-        let split = match (line.reason, reason) {
-            (Reason::Local(_), Formula::Or(sides)) => Some((sides.as_slice(), reason, claim)),
-            _ => None,
-        };
+        let split = line.reason.cases().map(|sides| (sides, reason, claim));
         // The author named every case, so show the proof of each.
         let mut cover = None;
         if let Some(split) = split
@@ -273,11 +298,15 @@ impl<'a> Core<'a> {
         (line, floor): (Line<'_, 'a>, Level),
         work: &mut usize,
     ) -> Result<(Verdict, bool), Exhausted> {
-        let need = match line.reason {
-            Reason::Rule(_) => Need::Rule,
-            Reason::Local(_) => Need::Written,
+        let within = (floor, line.usable);
+        let source = match line.reason {
+            Reason::Rule(_) => self.source(state, reason, Need::Rule, within, work)?,
+            Reason::Local(_) => self.source(state, reason, Need::Written, within, work)?,
+            Reason::Defined { says, known, .. } => {
+                self.defined(state, (says, reason, known), within, work)?
+            }
         };
-        let Some(source) = self.source(state, reason, need, (floor, line.usable), work)? else {
+        let Some(source) = source else {
             return Ok((Verdict::Absent, false));
         };
         let ask = Question {
@@ -323,8 +352,7 @@ impl<'a> Core<'a> {
     // citation states that same claim, and nothing else helps it.
     fn restated(&self, state: &State, floor: usize, line: Line<'_, 'a>) -> Verdict {
         let claim = Key::of(line.claim);
-        let (Reason::Rule(reason) | Reason::Local(reason)) = line.reason;
-        let same = Key::of(reason) == claim;
+        let same = Key::of(line.reason.written()) == claim;
         let place = state.path[floor];
         if let Reason::Rule(_) = line.reason {
             return match same {
@@ -354,7 +382,7 @@ impl<'a> Core<'a> {
         supplied: bool,
         work: &mut usize,
     ) -> Result<Option<Held>, Exhausted> {
-        self.ask(|core| core.held(home, line, supplied, work))
+        self.ask(home, |core| core.held(home, line, supplied, work))
     }
 
     fn held(
@@ -365,7 +393,7 @@ impl<'a> Core<'a> {
         work: &mut usize,
     ) -> Result<Option<Held>, Exhausted> {
         let claim = self.db.formula(line.claim);
-        let (Reason::Rule(rule) | Reason::Local(rule)) = line.reason;
+        let rule = line.reason.written();
         self.db.formula(rule);
         self.match_new();
         self.charge(work)?;
@@ -452,17 +480,21 @@ impl<'a> Core<'a> {
         for (row, premise) in premises.iter().enumerate() {
             core.post(0, premise, row);
         }
-        let claim = core.db.formula(claim);
-        core.charge(work)?;
-        let mut state = core.visit(0)?;
-        let ask = Question {
-            seeds: &[],
-            floor: 0,
-            mark_denial: false,
-            usable: &|_, _| true,
-        };
-        let proof = Trial::new(&mut state, &ask, work).prove(&mut core.db, claim)?;
-        Ok(proof.plain < NEVER)
+        core.ask(0, |core| {
+            let claim = core.db.formula(claim);
+            core.charge(work)?;
+            core.allowance.0 = *work;
+            let mut state = core.visit(0)?;
+            *work = core.allowance.0;
+            let ask = Question {
+                seeds: &[],
+                floor: 0,
+                mark_denial: false,
+                usable: &|_, _| true,
+            };
+            let proof = Trial::new(&mut state, &ask, work).prove(&mut core.db, claim)?;
+            Ok(proof.plain < NEVER)
+        })
     }
 }
 

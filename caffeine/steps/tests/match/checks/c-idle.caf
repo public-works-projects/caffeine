@@ -1,0 +1,13 @@
+sort D
+data T { Leaf, Node(l: T, r: T) }
+spec s(a: T, c: T) { not false }
+proof s {
+    if Leaf = c {
+        if a = c {
+            if c = Node(Leaf, a) {
+                false by a = c
+            }
+        }
+    }
+    close
+}

@@ -1,0 +1,29 @@
+// Working a function out, one named call at a time. No induction: the list is written out.
+sort Thing
+data Nat {
+    Zero,
+    Succ(prev: Nat)
+}
+data List {
+    Empty,
+    Cons(head: Thing, tail: List)
+}
+def length(t: List) -> Nat {
+    length(Empty) = Zero
+    length(Cons(x, r)) = Succ(length(r))
+}
+spec two(a: Thing, b: Thing) { length(Cons(a, Cons(b, Empty))) = Succ(Succ(Zero)) }
+proof two {
+    length(Empty) = Zero by length(Empty)
+    length(Cons(b, Empty)) = Succ(length(Empty)) by length(Cons(b, Empty))
+    length(Cons(a, Cons(b, Empty))) = Succ(length(Cons(b, Empty))) by length(Cons(a, Cons(b, Empty)))
+    close
+}
+spec notEmpty(t: List) { not length(t) = Zero implies t is Cons }
+proof notEmpty {
+    match t {
+        Empty { length(t) = Zero or t is Cons by length(t) }
+        Cons(x, r) { length(t) = Zero or t is Cons by t = Cons(x, r) }
+    }
+    close
+}

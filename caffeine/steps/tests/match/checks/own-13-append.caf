@@ -1,0 +1,23 @@
+// WHERE A MATCH STOPS. Adding an empty list at the end changes nothing.
+// The Empty branch is a plain match. The Cons branch needs the same statement about the part r.
+sort Thing
+data List {
+    Empty,
+    Cons(head: Thing, tail: List)
+}
+def append(p: List, q: List) -> List {
+    append(Empty, q) = q
+    append(Cons(x, r), q) = Cons(x, append(r, q))
+}
+spec appendEmpty(t: List) { append(t, Empty) = t }
+proof appendEmpty {
+    decreases t
+    match t {
+        Empty { append(t, Empty) = t by append(t, Empty) }
+        Cons(x, r) {
+            append(r, Empty) = r by appendEmpty(r)
+            append(t, Empty) = t by append(t, Empty)
+        }
+    }
+    close
+}

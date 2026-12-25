@@ -200,8 +200,21 @@ impl State {
         for &id in &db.units {
             state.fire(db, id, work)?;
         }
+        for &(lit, _) in &db.tested.given {
+            state.put(lit, 0, Why::Truth, Slot::Given);
+        }
         state.run(db, None, work)?;
         Ok(state)
+    }
+
+    /// The tests that count on this path, for a state that is still empty.
+    pub fn take_tests(&mut self, db: &Letters, path: &[usize]) {
+        self.make_room(db);
+        let shared = db.tested.path.iter().zip(path);
+        let shared = shared.take_while(|(a, b)| a == b).count();
+        for &(lit, level) in db.tested.given.iter().filter(|given| given.1 < shared) {
+            self.put(lit, level, Why::Truth, Slot::Given);
+        }
     }
 
     fn make_room(&mut self, db: &Letters) {

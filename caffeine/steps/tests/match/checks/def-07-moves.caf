@@ -1,0 +1,69 @@
+// Moves of a machine, each with its own data. After every allowed move,
+// a closure that is held still points at a running call.
+sort Call
+function top -> Call
+predicate WasRunning(Call)
+predicate WasHeld(Call, Call)
+predicate Older(Call, Call)
+data Move {
+    Enter(call: Call),
+    Return,
+    Hold(holder: Call, target: Call)
+}
+def Running(m: Move, x: Call) {
+    Running(Enter(c), x) iff (WasRunning(x) or x = c)
+    Running(Return, x) iff (WasRunning(x) and not x = top)
+    Running(Hold(h, t), x) iff WasRunning(x)
+}
+def Held(m: Move, x: Call, y: Call) {
+    Held(Enter(c), x, y) iff WasHeld(x, y)
+    Held(Return, x, y) iff (WasHeld(x, y) and not x = top)
+    Held(Hold(h, t), x, y) iff (WasHeld(x, y) or (x = h and y = t))
+}
+def Allowed(m: Move) {
+    Allowed(Hold(h, t)) iff (WasRunning(h) and WasRunning(t))
+    else Allowed(m)
+}
+postulate spec before(x: Call, y: Call) { WasHeld(x, y) implies (WasRunning(x) and WasRunning(y) and Older(y, x)) }
+postulate spec newest(x: Call) { WasRunning(x) implies Older(x, top) }
+postulate spec same(x: Call, y: Call) { (Older(x, y) and Older(y, x)) implies x = y }
+
+spec stillGood(m: Move, x: Call, y: Call) {
+    (Allowed(m) and Held(m, x, y)) implies (Running(m, x) and Running(m, y))
+}
+proof stillGood {
+    WasHeld(x, y) implies (WasRunning(x) and WasRunning(y) and Older(y, x)) by before(x, y)
+    WasRunning(x) implies Older(x, top) by newest(x)
+    (Older(x, top) and Older(top, x)) implies x = top by same(x, top)
+
+    assume Allowed(m) and Held(m, x, y)
+    match m {
+        Enter(c) {
+            WasHeld(x, y) by Held(m, x, y)
+            WasRunning(x) and WasRunning(y) by WasHeld(x, y)
+            Running(m, x) by Running(m, x)
+            Running(m, y) by Running(m, y)
+        }
+        Return {
+            WasHeld(x, y) and not x = top by Held(m, x, y)
+            WasRunning(x) and WasRunning(y) and Older(y, x) by WasHeld(x, y)
+            Running(m, x) by Running(m, x)
+            if y = top {
+                x = top by Older(y, x)
+                false by x = top
+            }
+            Running(m, y) by Running(m, y)
+        }
+        Hold(h, t) {
+            WasHeld(x, y) or (x = h and y = t) by Held(m, x, y)
+            WasRunning(h) and WasRunning(t) by Allowed(m)
+            cases {
+                WasHeld(x, y) { WasRunning(x) and WasRunning(y) by WasHeld(x, y) }
+                x = h and y = t { WasRunning(x) and WasRunning(y) by x = h and y = t }
+            }
+            Running(m, x) by Running(m, x)
+            Running(m, y) by Running(m, y)
+        }
+    }
+    close
+}

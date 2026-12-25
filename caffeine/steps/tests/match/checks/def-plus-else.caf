@@ -1,0 +1,7 @@
+data N { Z, S(prev: N) }
+
+def plus(a: N, b: N) -> N decreases a {
+ plus(a, Z) = a
+ plus(Z, b) = b
+ else plus(S(k), b) = S(plus(k, b))
+}

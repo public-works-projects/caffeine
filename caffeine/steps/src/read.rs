@@ -15,6 +15,8 @@ pub(crate) struct Reader<'a> {
     pub forms: Rc<Forms<'a>>,
     // The names that the headings around this place give, with their meaning.
     pub short: Vec<(&'a str, Term<'a>)>,
+    /// Whether they are all the names there are.
+    pub strict: bool,
     written_out: usize,
 }
 
@@ -55,6 +57,7 @@ impl<'a> Reader<'a> {
             heads: Default::default(),
             forms: Rc::default(),
             short: vec![],
+            strict: false,
             written_out: 0,
         })
     }
@@ -168,6 +171,13 @@ impl<'a> Reader<'a> {
             let meaning = known.1.clone();
             self.write_out(&meaning)?;
             return Ok(meaning);
+        } else if self.strict {
+            let span = self.tokens[self.index - 1].clone();
+            return fail(
+                "invalid",
+                span,
+                format!("`{name}` means nothing here. Name it on the left side of this line"),
+            );
         } else {
             None
         };
@@ -189,6 +199,28 @@ impl<'a> Reader<'a> {
             );
         }
         Ok(())
+    }
+
+    /// A formula that stops at `implies` or `iff`.
+    pub fn side(&mut self) -> Result<Formula<'a>> {
+        self.disjunction(0)
+    }
+
+    /// The number of a line, as people count them.
+    pub fn line_of(&self, offset: usize) -> usize {
+        let before = self.source[..offset].replace("\r\n", "\n");
+        1 + before.matches(['\n', '\r']).count()
+    }
+
+    /// `decreases` is an ordinary name if something is called so.
+    pub fn decreases(&mut self) -> bool {
+        !self.heads.contains_key("decreases") && self.eat("decreases")
+    }
+
+    pub fn number(&mut self) -> Option<u64> {
+        let number = self.current().parse().ok()?;
+        self.index += 1;
+        Some(number)
     }
 
     /// One value, as after `match`.
@@ -351,7 +383,7 @@ impl<'a> Reader<'a> {
         Ok(operand)
     }
 
-    fn end_relation(&self) -> Result<()> {
+    pub fn end_relation(&self) -> Result<()> {
         if matches!(self.current(), "implies" | "iff") {
             return fail(
                 "unsupported",
@@ -519,6 +551,17 @@ impl<'a> Reader<'a> {
                     return fail("invalid", span, "A case belongs in `cases { .. }`");
                 }
                 self.expect("by")?;
+                if self.current() == "def"
+                    && !self.heads.contains_key("def")
+                    && self.heads.contains_key(self.next())
+                {
+                    let name = self.next();
+                    return fail(
+                        "invalid",
+                        self.here(),
+                        format!("Write `by {name}(..)`, without `def`"),
+                    );
+                }
                 if self.at_block() {
                     let block = self.current();
                     return fail(
@@ -549,7 +592,7 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// Whether some `data T {` stands outside all braces.
+    /// Whether some `data T {` or `def f` stands outside all braces.
     pub fn declares_data(&self) -> bool {
         let mut depth = 0_usize;
         self.tokens.windows(3).any(|next| {
@@ -559,11 +602,12 @@ impl<'a> Reader<'a> {
                 "}" => depth = depth.saturating_sub(1),
                 _ => (),
             }
-            depth == 0
-                && text == "data"
-                && brace == "{"
-                && name.starts_with(crate::lex::word)
-                && !reserved(name)
+            let first = match text {
+                "data" => brace == "{",
+                "def" => matches!(brace, "(" | "->" | "{" | "decreases"),
+                _ => false,
+            };
+            depth == 0 && first && name.starts_with(crate::lex::word) && !reserved(name)
         })
     }
 
@@ -582,6 +626,7 @@ impl<'a> Reader<'a> {
         let kind = match self.current() {
             "sort" => "sort",
             "data" => "data",
+            "def" => "def",
             "function" | "predicate" => "symbol",
             "postulate" if self.next() != "spec" => "postulate",
             "spec" | "postulate" => "spec",

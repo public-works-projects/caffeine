@@ -162,3 +162,22 @@ proof goal {
          false by back(p) = Empty and back(p) = Cons(h, back(t)) } }"
     );
 }
+
+#[test]
+fn a_proof_with_definitions_is_left_alone_and_told_so() {
+    let source = "data List { Empty, More(rest: List) }
+def same(p: List) -> List {
+    same(Empty) = Empty
+    same(More(r)) = More(same(r))
+}
+spec goal(p: List) { same(p) = p }
+proof goal {
+    close
+}
+";
+    let raw = suggest_steps_source(source, |_| panic!("asked Z3"));
+    let reply: Value = serde_json::from_str(&raw).unwrap();
+    assert!(reply["proposal"].is_null());
+    let told = reply["error"].as_str().unwrap_or_else(|| panic!("{reply}"));
+    assert!(told.starts_with("The finder does not know `def`"), "{told}");
+}

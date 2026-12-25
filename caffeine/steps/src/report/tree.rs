@@ -118,8 +118,22 @@ pub(super) fn scope(
     tree["facts"] = Value::Array(rows.tree);
     tree["placements"] = Value::Array(rows.placements.into_iter().map(Placement::row).collect());
     tree["goals"] = Value::Array(tree_goals);
+    if !proof.awaited.is_empty() {
+        tree["terminates"] = awaited(proof, offset);
+    }
     result["tree"] = tree;
     result
+}
+
+// What each `terminates` shows. Its branch must end before it can be told.
+fn awaited(proof: &Proof, offset: usize) -> Value {
+    let above = proof.awaited.iter().filter(|one| one.span.end <= offset);
+    let row = |one: &crate::replay::Awaited| {
+        let message = one.answer.as_ref().and_then(|answer| answer.as_ref().err());
+        json!({"use": one.call.to_string(), "span": range(&one.span),
+            "met": matches!(one.answer, Some(Ok(()))), "message": message})
+    };
+    above.map(row).collect()
 }
 
 // The blocks begun before the cursor, also one that has no branch yet.
@@ -318,7 +332,7 @@ impl Facts {
                 let arm = proof.scopes[frame].arm.as_ref().unwrap();
                 let end = arm.end.unwrap_or(prefix.facts).min(prefix.facts);
                 let can = prefix.arm == Some(frame) && {
-                    let core = core.get_or_insert_with(|| proof.core_at(end));
+                    let core = core.get_or_insert_with(|| proof.core_shown(end));
                     proof
                         .destination(core, id, end, &mut work)
                         .flatten()
@@ -353,7 +367,7 @@ fn goals(proof: &Proof, prefix: &Prefix, spec: &Spec) -> (Vec<Value>, Vec<Value>
     for &id in &prefix.goals {
         let goal = &proof.goals[id];
         let wanted = (goal.scope, &goal.formula);
-        let core = core.get_or_insert_with(|| proof.core_at(prefix.facts));
+        let core = core.get_or_insert_with(|| proof.core_shown(prefix.facts));
         let usage = proof.goal_support(core, wanted, prefix.facts, &mut work);
         let mut limited = usage.is_err();
         let mut used = usage.unwrap_or_default();

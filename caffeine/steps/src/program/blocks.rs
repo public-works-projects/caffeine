@@ -24,6 +24,19 @@ pub(super) fn statement<'a>(
             p.here(),
             "Write finder settings outside blocks",
         ),
+        "decreases" if book.defines() && !p.heads.contains_key("decreases") => fail(
+            "invalid",
+            p.here(),
+            "`decreases` must be the first line of the proof",
+        ),
+        "terminates" if book.defines() && !p.heads.contains_key("terminates") => {
+            let start = p.here().start;
+            p.expect("terminates")?;
+            let call = p.value()?;
+            let span = p.through(start);
+            p.end_line()?;
+            proof.await_use(book, call, span)
+        }
         "close" if depth > 0 => fail(
             "invalid",
             p.here(),
@@ -84,6 +97,7 @@ fn block<'a>(
         }
         let end = p.here();
         p.expect("}")?;
+        proof.settle_uses(book);
         proof.seal(end)?;
         p.short.truncate(outer);
         let more = match form {

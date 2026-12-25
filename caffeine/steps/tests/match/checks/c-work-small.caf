@@ -1,0 +1,10 @@
+data T { Leaf, Node(l: T, r: T) }
+spec s(a: T, b: T, c: T, e: T) { not false }
+proof s {
+    if a = Node(Leaf, c) {
+        if e = Node(c, b) {
+            not c = Node(Node(a, a), Node(Leaf, e)) by e = Node(c, b)
+        }
+    }
+    close
+}

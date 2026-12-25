@@ -303,7 +303,7 @@ impl<'a> Proof<'a> {
             return fail(
                 "unsupported",
                 span.clone(),
-                "Steps export work limit exceeded",
+                Self::limit(&self.core, "Steps export work limit exceeded"),
             );
         };
         self.charge(LINE - work, span)?;

@@ -184,7 +184,8 @@ impl<'a> Proof<'a> {
                 e
             })?
             else {
-                return fail("open", span.clone(), self.unmet(goal));
+                let lacking = self.lacking(core, goal, work);
+                return fail("open", span.clone(), self.unmet(goal) + &lacking);
             };
             if self.bindings(goal.scope, &ids, work).is_none() {
                 return fail(
@@ -211,6 +212,33 @@ impl<'a> Proof<'a> {
                     self.forms.hint(statement)
                 ),
             ),
+        }
+    }
+
+    // The branches of the last block that do not show a goal, if others do.
+    // Only in files with data types.
+    fn lacking(&self, core: &mut Core<'a>, goal: &Goal<'a>, work: &mut usize) -> String {
+        let arms = self.scopes.iter().enumerate().filter_map(|(at, scope)| {
+            let arm = scope.arm.as_ref()?;
+            (scope.parent == Some(goal.scope)).then_some((at, arm))
+        });
+        let last = arms.clone().map(|(_, arm)| arm.block).max();
+        let arms: Vec<_> = arms.filter(|(_, arm)| Some(arm.block) == last).collect();
+        if self.forms.is_empty() {
+            return String::new();
+        }
+        let shows = |&&(at, _): &&(usize, &Arm)| {
+            let end = self.facts.len();
+            matches!(self.met(core, (at, &goal.formula), end, work), Ok(Some(_)))
+        };
+        let (shown, open): (Vec<_>, Vec<_>) = arms.iter().partition(shows);
+        let headings = open.iter().map(|(_, arm)| format!("`{}`", arm.heading));
+        let headings: Vec<_> = headings.collect();
+        match headings.as_slice() {
+            _ if shown.is_empty() => String::new(),
+            [] => String::new(),
+            [one] => format!(". The branch {one} does not show it"),
+            _ => format!(". The branches {} do not show it", headings.join(", ")),
         }
     }
 

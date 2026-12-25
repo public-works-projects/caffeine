@@ -1,0 +1,7 @@
+sort Thing
+data List { Empty, Cons(head: Thing, tail: List) }
+
+def interleave(p: List, q: List) -> List decreases multiset(p, q) {
+ interleave(Empty, q) = q
+ interleave(Cons(x, r), q) = Cons(x, interleave(q, r))
+}

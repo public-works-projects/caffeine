@@ -108,6 +108,55 @@ impl<'a> Core<'a> {
         Ok(Some(source))
     }
 
+    /// What definitions say holds everywhere, and a formula that names what
+    /// they define counts too, where it is known. A longer reason must be
+    /// known, but the definitions may be what gives it.
+    pub(super) fn defined(
+        &mut self,
+        state: &mut State,
+        (says, written, known): (&Formula<'a>, &Formula<'a>, bool),
+        (floor, usable): (Level, Usable),
+        work: &mut usize,
+    ) -> Result<Option<Source>, Exhausted> {
+        let within = (floor, usable);
+        let says = self.source(state, says, Need::Rule, within, work)?;
+        let mut source = says.unwrap_or_default();
+        if let Some(own) = self.source(state, written, Need::Written, within, work)? {
+            source.seeds.extend(own.seeds);
+            source.evidence.include(&own.evidence);
+            return Ok(Some(source));
+        }
+        if !known {
+            return Ok(Some(source));
+        }
+        let says = source.seeds.clone();
+        let ask = Question {
+            seeds: &says,
+            floor,
+            usable,
+            ..BLANK
+        };
+        let whole = self.db.formula(written);
+        for part in self.db.parts(whole) {
+            let mut rows = Evidence::default();
+            let mut level = self.stands(state, part, usable, &mut rows, work)?;
+            if level == NEVER {
+                let proof = Trial::new(state, &ask, work).prove(&mut self.db, part)?;
+                (level, rows) = (proof.level, proof.evidence);
+            }
+            if level == NEVER {
+                return Ok(None);
+            }
+            source.evidence.include(&rows);
+            source.seeds.push(Seed {
+                lit: part,
+                level,
+                row: None,
+            });
+        }
+        Ok(Some(source))
+    }
+
     // Look at the lines first, then at what the finished blocks show.
     pub(super) fn stands(
         &mut self,

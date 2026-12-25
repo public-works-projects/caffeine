@@ -10,6 +10,7 @@ mod highlight;
 pub mod inspection;
 mod key;
 mod lex;
+mod measure;
 mod offers;
 mod program;
 mod read;

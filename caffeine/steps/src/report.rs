@@ -63,6 +63,9 @@ impl Program<'_> {
             "postulate_forms":self.postulates, "error": error.map(diagnostic),
             "offer_error": repair.err().map(diagnostic),
         });
+        if status == "checked" && !self.book.definitions.is_empty() {
+            reply["definitions"] = self.book.definitions.keys().copied().collect();
+        }
         reply["scope"] = self.scope(source, offset).unwrap_or(Value::Null);
         reply
     }

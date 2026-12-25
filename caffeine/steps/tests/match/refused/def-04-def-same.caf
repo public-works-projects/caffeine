@@ -1,0 +1,4 @@
+sort Thing
+data Nat { Zero, Succ(prev: Nat) }
+data List { Empty, Cons(head: Thing, tail: List) }
+def bad(n: Nat) -> Nat { bad(Zero) = Zero bad(Succ(m)) = Succ(bad(Succ(m))) }

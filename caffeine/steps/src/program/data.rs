@@ -1,4 +1,4 @@
-//! A file with data types is read twice: first what it declares, in any
+//! A file with data types or definitions is read twice: first what it declares, in any
 //! order, then each proof from top to bottom. What the declarations say is
 //! read here, not whether it holds.
 use super::*;
@@ -19,7 +19,7 @@ impl<'a> Program<'a> {
         let mut of = |kind| places.remove(kind).unwrap_or_default();
         let (sorts, data) = (of("sort"), of("data"));
         let (symbols, specs) = (of("symbol"), of("spec"));
-        let (postulates, proofs) = (of("postulate"), of("proof"));
+        let (postulates, proofs, defs) = (of("postulate"), of("proof"), of("def"));
         for at in sorts {
             let start = p.go(at);
             self.signature(p, start)?;
@@ -56,6 +56,11 @@ impl<'a> Program<'a> {
             let start = p.go(at);
             self.signature(p, start)?;
         }
+        let mut heads = vec![];
+        for at in defs {
+            p.go(at);
+            heads.push(self.definition_head(p)?);
+        }
         for at in specs.into_iter().chain(postulates) {
             let start = p.go(at);
             self.statement(p, start)?;
@@ -69,6 +74,7 @@ impl<'a> Program<'a> {
                 );
             }
         }
+        self.definitions(p, heads)?;
         p.go(end);
         Ok(proofs)
     }
