@@ -6,10 +6,16 @@ use super::letters::{Letters, Shape};
 use super::state::State;
 use super::{Core, Exhausted};
 
-// What the rows force by themselves is not charged to a line: a long proof
-// would pay for each row again at each line. The limits on the source and
-// the letters bound it, and this is far beyond both.
-const KEPT: usize = 1 << 28;
+/// The work left for what the rows and their equations give by themselves.
+/// It is not charged to a line, for a long proof would pay for each row again
+/// at each line. One limit for all proofs of a file keeps it to seconds.
+pub(crate) struct Allowance(pub usize);
+
+impl Default for Allowance {
+    fn default() -> Self {
+        Self(1 << 25)
+    }
+}
 
 /// Where the letters stood before a question.
 struct Mark<'a> {
@@ -90,8 +96,11 @@ impl<'a> Core<'a> {
     /// What holds at a place, once the letters of a question are written.
     pub(super) fn visit(&mut self, place: usize) -> Result<State, Exhausted> {
         let path = self.path(place);
-        let mut state = self.enter(State::default(), &path, &mut KEPT.clone())?;
-        state.join(&mut self.db, &mut KEPT.clone())?;
+        // Nothing is left once it did not suffice.
+        let mut left = std::mem::take(&mut self.allowance.0);
+        let mut state = self.enter(State::default(), &path, &mut left)?;
+        state.join(&mut self.db, &mut left)?;
+        self.allowance.0 = left;
         Ok(state)
     }
 }

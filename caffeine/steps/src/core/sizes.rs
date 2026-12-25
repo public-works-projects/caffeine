@@ -72,7 +72,11 @@ impl<'a> Core<'a> {
         for (row, premise) in premises.iter().enumerate() {
             core.post(0, premise, row);
         }
-        core.sizes(0, ask, work)
+        let before = *work;
+        core.allowance.0 = before;
+        let sizes = core.sizes(0, ask, work);
+        *work = work.saturating_sub(before - core.allowance.0);
+        sizes
     }
 
     fn sized(

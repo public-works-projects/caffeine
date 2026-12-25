@@ -110,7 +110,7 @@ impl<'a> Proof<'a> {
             kind: &|term| book.signature.kind(term, params),
         };
         let sizes = self.with_core(|_, core| core.sizes(place, &ask, work));
-        let mut sizes = sizes.map_err(|_| self.exhausted())?;
+        let mut sizes = sizes.map_err(|_| self.exhausted(&self.core))?;
         let table: Table = sizes
             .iter()
             .map(|row| row.iter().map(|cell| cell.relation).collect())

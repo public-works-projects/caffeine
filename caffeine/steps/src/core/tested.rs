@@ -108,6 +108,9 @@ impl Core<'_> {
             });
             given.extend(found.min().map(|level| (*lit, level)));
         }
+        let seen = self.db.tested.tests.iter().map(|test| 1 + test.2.len());
+        let seen = seen.sum::<usize>() + levels.len() * path.len();
+        self.allowance.0 = self.allowance.0.saturating_sub(seen);
         self.db.tested.given = given;
         self.db.tested.path = path;
         self.db.tested.asking = true;

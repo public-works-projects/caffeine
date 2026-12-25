@@ -142,7 +142,8 @@ fn a_verdict_does_not_depend_on_earlier_questions() {
         ANEW.set(anew);
         let mut program = Program::default();
         let error = program.run(source).err().map(|e| (e.span, e.message));
-        let left = |p: &crate::replay::Proof| (p.facts.len(), p.work, p.lifting);
+        let left =
+            |p: &crate::replay::Proof| (p.facts.len(), p.work, p.lifting, p.core.allowance.0);
         let left: Vec<_> = program.proofs.iter().map(left).collect();
         let at = source.rfind("close").unwrap_or(source.len());
         let reply = crate::check_source(source, at);
@@ -154,5 +155,49 @@ fn a_verdict_does_not_depend_on_earlier_questions() {
         assert_eq!(kept.0, anew.0, "{source}");
         assert_eq!(kept.1, anew.1, "{source}");
         assert!(kept.2 == anew.2, "{source}\n{}\n{}", kept.2, anew.2);
+    }
+}
+
+// Nested terms that all come to be equal. What this costs is counted, and
+// one allowance is shared by all proofs of a file.
+#[test]
+fn many_equal_terms_stay_cheap_and_one_limit_holds_for_the_file() {
+    let mut lines = String::new();
+    for i in 0..60 {
+        let (a, b, c) = (i % 7, (i * 3 + 1) % 7, (i * 5 + 2) % 7);
+        lines += &format!(
+            "Q(g(f(x{a}), g(x{b}, x{c})), f(f(x{b}))) by q(g(f(x{a}), g(x{b}, x{c})), f(f(x{b})))\n"
+        );
+        lines += &format!("g(x{a}, f(x{b})) = x{c} by e(g(x{a}, f(x{b})), x{c})\n");
+    }
+    let source = format!(
+        "sort S function f(S) -> S function g(S, S) -> S predicate Q(S, S)
+        postulate spec e(x: S, y: S) {{ x = y }} postulate spec q(x: S, y: S) {{ Q(x, y) }}
+        spec t(x0: S, x1: S, x2: S, x3: S, x4: S, x5: S, x6: S) {{ x0 = x0 }}
+        proof t {{
+{lines}close }}
+        spec u(x: S) {{ f(x) = x }} proof u {{ f(x) = x by e(f(x), x)
+        close }}"
+    );
+    let mut program = Program::default();
+    let error = program.run(&source).err();
+    assert!(error.is_none(), "{:?}", error.map(|e| e.message));
+    let left = |at: usize| program.proofs[at].core.allowance.0;
+    let whole = crate::core::Core::default().allowance.0;
+    assert!(whole - left(0) < 4_000_000, "{}", whole - left(0));
+    assert!(left(1) < left(0));
+    let mut core = crate::core::Core::default();
+    core.place((None, None), &[]);
+    core.allowance.0 = 1;
+    let claim = crate::syntax::Formula::False;
+    let line = || crate::core::Line {
+        claim: &claim,
+        reason: crate::core::Reason::Local(&claim),
+        floor: 0,
+        usable: &|_, _| true,
+    };
+    for _ in 0..2 {
+        assert!(core.judge(&[0], line(), &mut 1000).is_err());
+        assert!(crate::replay::Proof::limit(&core, "").starts_with("This file"));
     }
 }
