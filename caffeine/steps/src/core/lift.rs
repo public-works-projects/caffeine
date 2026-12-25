@@ -51,7 +51,7 @@ impl<'a> Core<'a> {
         work: &mut usize,
     ) -> Result<Finish, Exhausted> {
         self.db.formula(question);
-        let mut state = self.visit(parent, work)?;
+        let mut state = self.visit(parent)?;
         // No answer lies outside the innermost brace.
         let floor = state.path.iter().position(|&p| p == floor);
         let floor = floor.expect("the brace is on the path");

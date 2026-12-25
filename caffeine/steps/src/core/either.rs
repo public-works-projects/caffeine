@@ -75,7 +75,7 @@ impl<'a> Core<'a> {
 
     pub(super) fn either_row(
         &mut self,
-        state: &State,
+        state: &mut State,
         claim: Lit,
         (line, floor): (Line<'_, 'a>, Level),
         source: &Source,

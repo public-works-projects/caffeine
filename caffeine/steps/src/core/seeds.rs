@@ -108,9 +108,36 @@ impl<'a> Core<'a> {
         Ok(Some(source))
     }
 
+    // Look at the lines first, then at what the finished blocks show.
+    pub(super) fn stands(
+        &mut self,
+        state: &mut State,
+        part: Lit,
+        usable: Usable,
+        used: &mut Evidence,
+        work: &mut usize,
+    ) -> Result<Level, Exhausted> {
+        let level = self.stated_here(state, part, usable, used, work)?;
+        if level < NEVER {
+            return Ok(level);
+        }
+        let mut parts = vec![part];
+        let mut at = 0;
+        while let Some(&part) = parts.get(at) {
+            parts.extend(self.db.divisions(part));
+            at += 1;
+        }
+        let before = state.seen_rows;
+        self.recall(state, &parts, work)?;
+        if state.seen_rows == before {
+            return Ok(NEVER);
+        }
+        self.stated_here(state, part, usable, used, work)
+    }
+
     // Prefer a line, then a piece of one, then an implication shown by a
     // deeper line. Otherwise every division must stand by itself.
-    pub(super) fn stands(
+    fn stated_here(
         &mut self,
         state: &State,
         part: Lit,
@@ -143,7 +170,7 @@ impl<'a> Core<'a> {
             return Ok(NEVER);
         }
         for division in divisions {
-            level = level.max(self.stands(state, division, usable, used, work)?);
+            level = level.max(self.stated_here(state, division, usable, used, work)?);
             if level == NEVER {
                 break;
             }

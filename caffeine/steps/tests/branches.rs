@@ -465,3 +465,48 @@ fn a_plain_arrow_is_turned_by_a_line() {
         shared("not not P or R", line, "R");
     }
 }
+
+#[test]
+fn a_block_opens_as_the_row_it_shows() {
+    let file = |known: &str, line: &str| {
+        let source = format!(
+            "predicate A predicate B predicate C predicate G\n\
+             postulate spec e {{ B implies G }}\npostulate spec nb {{ not B implies A }}\n\
+             spec t {{ not A implies G }}\nproof t {{\nB implies G by e\n{known}\n\
+             if not A {{ {line} }}\nclose\n}}\n"
+        );
+        let doc: Value = serde_json::from_str(&check_source(&source, 0)).unwrap();
+        doc["checked"] == true
+    };
+    for (line, checks) in [
+        ("G by B", true),
+        ("G or C by B or C", true),
+        ("G by C", false),
+    ] {
+        for known in ["not B implies A by nb", "if B { } else { A by nb }"] {
+            assert_eq!(file(known, line), checks, "{known}\n{line}");
+        }
+    }
+}
+
+// What the rows and their equations give anew is not paid for at each line.
+#[test]
+fn many_lines_after_many_equations() {
+    let terms: Vec<_> = (0..=70).map(|i| format!("x{i}: S")).collect();
+    let mut source = format!(
+        "sort S predicate G predicate Q(S, S)\npostulate spec eo(x: S, y: S) {{ x = y or G }}\n\
+         postulate spec q(x: S, y: S) {{ Q(x, y) }}\npostulate spec nq(x: S, y: S) {{ not Q(x, y) }}\n\
+         spec t({}) {{ G or not G }}\nproof t {{\n",
+        terms.join(", ")
+    );
+    for i in 1..=70 {
+        let j = 70 - i;
+        source += &format!(
+            "Q(x{i}, x0) by q(x{i}, x0)\nnot Q(x0, x{i}) by nq(x0, x{i})\nx{i} = x{j} or G by eo(x{i}, x{j})\n"
+        );
+    }
+    source += &"G or not G by lem(G)\n".repeat(40);
+    source += "close\n}\n";
+    let doc: Value = serde_json::from_str(&check_source(&source, 0)).unwrap();
+    assert_eq!(doc["checked"], true, "{}", doc["error"]);
+}
