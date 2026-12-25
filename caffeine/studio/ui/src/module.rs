@@ -9,7 +9,7 @@ use std::{
 use futures::channel::oneshot;
 use js_sys::{Object, Reflect};
 use wasm_bindgen::{JsCast, JsValue, closure::Closure};
-use web_sys::{ErrorEvent, MessageEvent, Worker, WorkerOptions, WorkerType, console};
+use web_sys::{Event, MessageEvent, Worker, WorkerOptions, WorkerType, console};
 
 /// The worker's reply JSON for one request, or why there is none.
 pub type Outcome = Result<String, String>;
@@ -46,45 +46,85 @@ impl Ask {
 
 pub struct Module {
     name: &'static str,
-    worker: Worker,
+    worker: RefCell<Worker>,
     pending: Pending,
     next_id: Cell<u32>,
-    _on_message: Closure<dyn FnMut(MessageEvent)>,
-    _on_error: Closure<dyn FnMut(ErrorEvent)>,
+    /// The worker reported an error: it may never have loaded, and is not
+    /// asked again. The next request starts another in its place.
+    failed: Rc<Cell<bool>>,
+    on_message: Closure<dyn FnMut(MessageEvent)>,
+    on_error: Closure<dyn FnMut(Event)>,
 }
+
+/// What a request is told when its worker fails before answering.
+const LOST: &str = "its worker could not be loaded or has stopped";
 
 impl Module {
     /// Start `worker.js` as a module worker; its name tells it what to load.
     pub fn start(name: &'static str) -> Result<Self, JsValue> {
-        let options = WorkerOptions::new();
-        options.set_type(WorkerType::Module);
-        options.set_name(name);
-        let worker = Worker::new_with_options("./worker.js", &options)?;
         let pending = Pending::default();
-
         let waiting = pending.clone();
         let on_message =
             Closure::new(move |event: MessageEvent| deliver(name, &waiting, &event.data()));
-        worker.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
 
-        let waiting = pending.clone();
-        let on_error = Closure::new(move |event: ErrorEvent| {
-            let message = format!("{name} worker failed: {}", event.message());
-            console::error_1(&message.as_str().into());
+        let failed = Rc::new(Cell::new(false));
+        let (waiting, lost) = (pending.clone(), failed.clone());
+        // A worker whose script did not load reports a bare event, one
+        // that threw an event with a message.
+        let on_error = Closure::new(move |event: Event| {
+            let said = field(&event, "message").and_then(|message| message.as_string());
+            let said = said.unwrap_or_else(|| "no script was loaded".to_owned());
+            console::error_1(&format!("{name} worker failed: {said}").into());
+            lost.set(true);
             for (_, sender) in waiting.borrow_mut().drain() {
-                let _ = sender.send(Err(message.clone()));
+                let _ = sender.send(Err(LOST.to_owned()));
             }
         });
-        worker.set_onerror(Some(on_error.as_ref().unchecked_ref()));
-
+        let worker = RefCell::new(Self::worker(name, &on_message, &on_error)?);
         Ok(Self {
             name,
             worker,
             pending,
             next_id: Cell::new(1),
-            _on_message: on_message,
-            _on_error: on_error,
+            failed,
+            on_message,
+            on_error,
         })
+    }
+
+    fn worker(
+        name: &str,
+        on_message: &Closure<dyn FnMut(MessageEvent)>,
+        on_error: &Closure<dyn FnMut(Event)>,
+    ) -> Result<Worker, JsValue> {
+        let options = WorkerOptions::new();
+        options.set_type(WorkerType::Module);
+        options.set_name(name);
+        let worker = Worker::new_with_options("./worker.js", &options)?;
+        worker.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
+        worker.set_onerror(Some(on_error.as_ref().unchecked_ref()));
+        Ok(worker)
+    }
+
+    /// Stop the worker, whatever it is doing. Every request still waiting
+    /// is told it was lost, and the next one starts another worker.
+    pub fn stop(&self) {
+        self.worker.borrow().terminate();
+        self.failed.set(true);
+        for (_, sender) in self.pending.borrow_mut().drain() {
+            let _ = sender.send(Err(LOST.to_owned()));
+        }
+        console::log_1(&format!("studio-ui: {} worker stopped", self.name).into());
+    }
+
+    /// Put a new worker in place of one that failed or was stopped.
+    fn renew(&self) {
+        self.worker.borrow().terminate();
+        if let Ok(worker) = Self::worker(self.name, &self.on_message, &self.on_error) {
+            self.worker.replace(worker);
+            self.failed.set(false);
+            console::log_1(&format!("studio-ui: {} worker started again", self.name).into());
+        }
     }
 
     /// Send `source` to one entry of the module; the receiver yields its reply.
@@ -99,6 +139,9 @@ impl Module {
         source: &str,
         offset: Option<usize>,
     ) -> oneshot::Receiver<Outcome> {
+        if self.failed.get() {
+            self.renew();
+        }
         let id = self.next_id.replace(self.next_id.get().wrapping_add(1));
         let (sender, receiver) = oneshot::channel();
         console::log_1(
@@ -128,7 +171,7 @@ impl Module {
         if let Some(offset) = offset {
             Reflect::set(&message, &"offset".into(), &(offset as u32).into())?;
         }
-        self.worker.post_message(&message)
+        self.worker.borrow().post_message(&message)
     }
 }
 
@@ -136,7 +179,7 @@ impl Module {
 /// with it every request still waiting.
 impl Drop for Module {
     fn drop(&mut self) {
-        self.worker.terminate();
+        self.worker.borrow().terminate();
         console::log_1(&format!("studio-ui: {} worker terminated", self.name).into());
     }
 }

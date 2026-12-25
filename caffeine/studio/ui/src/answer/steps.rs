@@ -2,7 +2,7 @@
 //! and what they assume.
 
 use gpui_kit::{
-    component::{ActiveTheme, scroll::ScrollableElement},
+    component::{ActiveTheme, Sizable, button::Button, scroll::ScrollableElement},
     prelude::*,
     *,
 };
@@ -34,7 +34,10 @@ fn place(source: &str, offset: usize) -> (usize, usize) {
 pub fn waiting(document: &Document) -> Option<(String, Tone)> {
     match document.stepping()? {
         Ok(()) => Some(("Checking with Steps…".to_owned(), Tone::Muted)),
-        Err(message) => Some((format!("Steps unavailable: {message}"), Tone::Danger)),
+        Err(message) => Some((
+            format!("Steps has not checked this text: {message}."),
+            Tone::Danger,
+        )),
     }
 }
 
@@ -86,6 +89,16 @@ impl AnswerEditor {
         if stale {
             notes.push(("stale: from an older text".to_owned(), Tone::Warning));
         }
+        // A checker that failed to answer is asked again by any edit, and
+        // by this.
+        let again = matches!(document.stepping(), Some(Err(_))).then(|| {
+            let again = cx.listener(|this, _, _, cx| {
+                this.document
+                    .update(cx, |document, cx| document.step_again(cx));
+            });
+            let button = Button::new("step-again").xsmall().label("Try again");
+            div().flex().px_2().pb_1().child(button.on_click(again))
+        });
         let mut after = Notes::new();
         let verdict = stepped.as_ref().map(|stepped| {
             let reply = stepped.reply;
@@ -174,6 +187,7 @@ impl AnswerEditor {
             .when(!notes.is_empty(), |pane| {
                 pane.child(cases::block(notes, cx).border_b_0())
             })
+            .children(again)
             .children(verdict)
             .when(!after.is_empty(), |pane| {
                 pane.child(cases::block(after, cx).border_b_0())

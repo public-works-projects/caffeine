@@ -305,7 +305,7 @@ impl Tree {
         let scope = body.and_then(|body| self.scopes.iter().find(|scope| scope.id == body.scope));
         let formula = &conditional.formula;
         match scope {
-            Some(scope) if scope.kind == "arm" => format!("{formula} (from the block above)"),
+            Some(scope) if scope.kind == "arm" => format!("{formula} (from the block)"),
             Some(scope) => format!("{formula} (shown under {})", self.supposed(scope)),
             None => formula.clone(),
         }
@@ -398,6 +398,11 @@ impl Tree {
             }
             _ => typed.clone(),
         };
+        // What a line cites is a row when a row it used has that formula,
+        // or a block shows it. A line may cite what is no row: the checker
+        // then says which rows it used instead, and those are named.
+        let cited_row =
+            !cited.is_empty() || (used(&fact.cited).iter()).any(|row| row.fact.formula == *reason);
         let head = match fact.fact.reason_kind.as_str() {
             "opened" if opened.is_some() => {
                 format!("holds under {}", opened.map_or("", |by| self.supposed(by)))
@@ -413,7 +418,9 @@ impl Tree {
                     whole.map_or("", |fact| &fact.fact.formula)
                 )
             }
-            "wide" => format!("follows from {typed}"),
+            "wide" if cited_row => format!("follows from {typed}"),
+            // Said below, once the rows the line used are known.
+            "wide" => String::new(),
             "unrestrict" => "lifted out of its braces by unrestrict".to_owned(),
             "cover" => format!("by cases on {typed}"),
             "application" => format!("got by the rule {typed}"),
@@ -422,10 +429,13 @@ impl Tree {
         };
         // What the line named is in the words above already.
         let named = |id: &usize| {
-            (matches!(
-                fact.fact.reason_kind.as_str(),
-                "wide" | "unrestrict" | "unpack"
-            ) && fact.cited.contains(id))
+            let row = |id: &usize| self.fact(*id).map(|row| &row.fact.formula);
+            (matches!(fact.fact.reason_kind.as_str(), "unrestrict" | "unpack")
+                && fact.cited.contains(id))
+                || (fact.fact.reason_kind == "wide"
+                    && cited_row
+                    && fact.cited.contains(id)
+                    && row(id) == Some(reason))
                 || opened.is_some_and(|by| by.supposed().contains(id))
                 || (got.is_some() && fact.discharged.contains(id))
                 || (got.is_some()
@@ -442,9 +452,11 @@ impl Tree {
         let with: Vec<String> = with
             .chain(other.iter().map(|conditional| self.shown(conditional)))
             .collect();
-        let how = match with.is_empty() {
-            true => head,
-            false => format!("{head} · with {}", with.join(", ")),
+        let how = match (head.is_empty(), with.is_empty()) {
+            (true, true) => format!("accepted as written, by {typed}"),
+            (true, false) => format!("follows from {} (written: by {typed})", with.join(", ")),
+            (false, true) => head,
+            (false, false) => format!("{head} · with {}", with.join(", ")),
         };
         let how = match fact.gray {
             true => format!("{how} · always true, whatever the iff says"),
@@ -641,7 +653,7 @@ impl Status {
             Self::Checked => "Checked",
             Self::Open => "Open",
             Self::Invalid => "Rejected",
-            Self::Unsupported => "Steps does not support this yet",
+            Self::Unsupported => "Steps has not checked this text",
             Self::Unknown => "Steps gave a status Studio does not know",
         }
     }

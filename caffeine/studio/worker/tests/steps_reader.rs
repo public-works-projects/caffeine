@@ -153,7 +153,7 @@ fn what_steps_does_not_read_is_not_a_rejection() {
     assert_eq!(reply.status(), Status::Unsupported);
     assert_eq!(
         Status::Unsupported.headline(),
-        "Steps does not support this yet"
+        "Steps has not checked this text"
     );
 }
 
@@ -640,8 +640,8 @@ fn a_line_by_cases_says_its_cases_and_the_rows_it_used() {
     );
     assert_eq!(
         how(&cases, "C"),
-        "follows from A() or (not A() and B()) or (not A() and not B()) · with A implies C, \
-         not A and B implies C, not A and not B implies C"
+        "follows from A implies C, not A and B implies C, not A and not B implies C \
+         (written: by A() or (not A() and B()) or (not A() and not B()))"
     );
     let routing = include_str!("../../../examples/steps/routing.caf");
     assert_eq!(
@@ -654,15 +654,15 @@ fn a_line_by_cases_says_its_cases_and_the_rows_it_used() {
     );
     assert_eq!(
         how(&lem, "C"),
-        "follows from lem(A()) · with A implies C, not A implies C"
-    ); // The checker writes the name out; the words keep it as typed.
+        "follows from A implies C, not A implies C (written: by lem(A()))"
+    ); // What is cited is no row: the rows used are named, and the reason as typed.
     let lnc = "predicate B()\npredicate X()\npostulate spec r1() { B() implies X() }\n\
                postulate spec r2() { B() implies not X() }\nspec t { not B() }\nproof t {\n  \
                B() implies X() by r1()\n  B() implies not X() by r2()\n  \
                not B() by lnc(  X() )\n  close\n}\n";
     assert_eq!(
         how(lnc, "not B"),
-        "follows from lnc( X() ) · with B implies X, B implies not X"
+        "follows from B implies X, B implies not X (written: by lnc( X() ))"
     );
 }
 
@@ -902,7 +902,7 @@ fn unpacked_rows_and_closed_suppositions_say_where_they_came_from() {
                   close\n}\n";
     let said = hows(nested);
     assert!(said.contains(&row("Q implies (P and Q)", false, "from Q giving P and Q")));
-    let outer = "from P giving Q implies (P and Q) (from the block above)";
+    let outer = "from P giving Q implies (P and Q) (from the block)";
     assert!(said.contains(&row("P implies (Q implies (P and Q))", false, outer)));
     // The outer arm is gray, and no iff gave it anything.
     assert!(said.contains(&row("P", true, "")));
@@ -952,10 +952,7 @@ fn a_block_used_as_an_implication_is_said_as_one() {
          R by P implies R\n close\n}}\n"
     );
     let (how, from) = said(&block, "R");
-    assert_eq!(
-        how,
-        "follows from P implies R (from the block above) · with P"
-    );
+    assert_eq!(how, "follows from P implies R (from the block) · with P");
     assert_eq!(from, ["R by qr", "P {", "P by p"]);
 
     let flat = format!(
@@ -971,6 +968,30 @@ fn a_block_used_as_an_implication_is_said_as_one() {
          close\n}}\n"
     );
     let (how, from) = said(&goal, "P implies R");
-    assert_eq!(how, "by P implies R (from the block above)");
+    assert_eq!(how, "by P implies R (from the block)");
     assert_eq!(from, ["R by qr", "P {"]);
+}
+
+/// A line may cite a formula that is no row. The words then name the row
+/// the checker says it used, and give the reason as it was written.
+#[test]
+fn a_cited_formula_that_is_no_row_is_not_said_to_be_one() {
+    let source = "predicate Ada()\npredicate Bo()\n\
+                  postulate spec adaSays { Ada() iff (not Ada() or not Bo()) }\n\
+                  spec island { Ada() and not Bo() }\nproof island {\n  \
+                  Ada() iff (not Ada() or not Bo()) by adaSays\n  \
+                  if Ada() {\n    not Bo() by Ada()\n  } else {\n    false by Ada() and Bo()\n  }\n  \
+                  Ada() and not Bo() by Ada()\n  close\n}\n";
+    let scope = read(source, source.rfind("close").unwrap()).scope.unwrap();
+    let rows = scope.tree.as_ref().unwrap().detailed(source);
+    let how = |formula: &str| {
+        let found = rows
+            .iter()
+            .find(|(row, _)| matches!(row, Row::Fact(_, found, _) if *found == formula));
+        found.unwrap().1.as_ref().unwrap().how.clone()
+    };
+    assert_eq!(
+        how("Ada and not Bo"),
+        "follows from Ada iff not Ada or not Bo (written: by Ada())"
+    );
 }

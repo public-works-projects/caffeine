@@ -14,6 +14,13 @@ pub fn subject(document: &Document) -> Option<SharedString> {
     Some(scope.spec.clone().into())
 }
 
+/// The proof the writer's reply is about, as a header says it: the one
+/// its lines would go into, wherever the cursor is.
+pub fn written_subject(document: &Document) -> Option<SharedString> {
+    let case = document.observed()?.reply.cases.first()?;
+    Some(case.theorem.clone().into())
+}
+
 /// What the preprocessing view says: the checker asks nothing of Z3; the
 /// finder of missing lines asks it once, and its reply has no stages of
 /// that call.
@@ -86,6 +93,16 @@ pub fn standing(document: &Document) -> Notes {
             let scope = stepped
                 .as_ref()
                 .and_then(|stepped| stepped.reply.scope.as_ref());
+            // The proof at the cursor is the unfinished one when what
+            // Steps still wants is in it.
+            let wanted = stepped
+                .as_ref()
+                .and_then(|stepped| stepped.reply.error.as_ref());
+            let scope = scope.filter(|scope| {
+                wanted.is_some_and(|wanted| {
+                    scope.span.start <= wanted.span.start && wanted.span.end <= scope.span.end
+                })
+            });
             let tree = scope.and_then(|scope| scope.tree.as_ref());
             if tree.is_some_and(|tree| tree.has_arms()) {
                 let blocks = "Lines are not proposed for a proof with if or cases blocks.";

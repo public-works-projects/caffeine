@@ -53,7 +53,7 @@ impl Editor for QueryEditor {
     }
 
     fn subject(&self, cx: &App) -> Option<SharedString> {
-        cases::subject(self.document.read(cx))
+        cases::written_subject(self.document.read(cx))
     }
 
     fn controls(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Vec<Control> {

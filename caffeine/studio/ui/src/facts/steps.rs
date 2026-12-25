@@ -5,7 +5,7 @@
 
 use gpui_kit::{component::ActiveTheme, prelude::*, *};
 
-use super::FactsEditor;
+use super::{FactsEditor, Key};
 use crate::{
     answer,
     cases::{self, Notes, Tone},
@@ -24,13 +24,7 @@ impl FactsEditor {
         }
         let (span, with) = (fact.span, fact.inputs());
         let pointed = self.document.read(cx).pointed() == Some(span);
-        let from = with.clone();
-        let over = cx.listener(move |this, over: &bool, _, cx| {
-            this.over.0 = over.then_some(span);
-            let (span, with) = (this.over.0, if *over { &from[..] } else { &[] });
-            this.document
-                .update(cx, |document, cx| document.hover_with(span, with, cx));
-        });
+        let over = self.pointing(("step", at), span, with.clone(), cx);
         let keep = cx.listener(move |this, _, _, cx| {
             this.document
                 .update(cx, |document, cx| document.pin_with(span, &with, cx));
@@ -80,47 +74,56 @@ impl FactsEditor {
         reason.flex().gap_x_1().child("by").child(name)
     }
 
+    /// What the row `key` does as the pointer comes over it and leaves:
+    /// it points out `span` in the text and, more faintly, the places in
+    /// `with`. The row the pointer goes to is told before the row it
+    /// leaves, so a row lets go only of what is still its own.
+    fn pointing(
+        &self,
+        key: Key,
+        span: Span,
+        with: Vec<Span>,
+        cx: &mut Context<Self>,
+    ) -> Box<dyn Fn(&bool, &mut Window, &mut App)> {
+        Box::new(cx.listener(move |this, over: &bool, _, cx| {
+            let (span, with) = match (*over, this.over == Some(key)) {
+                (true, _) => (Some(span), &with[..]),
+                (false, true) => (None, &[][..]),
+                (false, false) => return,
+            };
+            this.over = over.then_some(key);
+            this.document
+                .update(cx, |document, cx| document.hover_with(span, with, cx));
+        }))
+    }
+
     /// A row that is a place in the text: it points the place out under
     /// the pointer and puts the source cursor there when clicked.
     pub(super) fn leading(
         &self,
-        row: Stateful<Div>,
+        key: Key,
         span: Option<Span>,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        self.leading_with(row, span, Vec::new(), cx)
-    }
-
-    /// The same, pointing out more faintly the places in `with`.
-    pub(super) fn leading_with(
-        &self,
-        row: Stateful<Div>,
-        span: Option<Span>,
-        with: Vec<Span>,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let to = span.map_or(0, |span| span.start);
-        self.leading_to(row, span, to, with, cx)
+        self.leading_to(key, span, to, Vec::new(), cx)
     }
 
-    /// The same, putting the source cursor at the byte `to` when clicked.
+    /// The same, pointing out more faintly the places in `with` and
+    /// putting the source cursor at the byte `to` when clicked.
     pub(super) fn leading_to(
         &self,
-        row: Stateful<Div>,
+        key: Key,
         span: Option<Span>,
         to: usize,
         with: Vec<Span>,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
+        let row = div().id(key).flex().flex_wrap().gap_x_2();
         let Some(span) = span else {
             return row;
         };
-        let over = cx.listener(move |this, over: &bool, _, cx| {
-            this.over.0 = over.then_some(span);
-            let (span, with) = (this.over.0, if *over { &with[..] } else { &[] });
-            this.document
-                .update(cx, |document, cx| document.hover_with(span, with, cx));
-        });
+        let over = self.pointing(key, span, with, cx);
         let go = cx.listener(move |this, _, _, cx| {
             this.document
                 .update(cx, |document, cx| document.go_to_offset(to, cx));
@@ -134,17 +137,13 @@ impl FactsEditor {
 
     /// The row of a goal that is met: it points out what meets it under
     /// the pointer, and keeps pointing when clicked.
-    fn met(&self, row: Stateful<Div>, spans: Vec<Span>, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn met(&self, key: Key, spans: Vec<Span>, cx: &mut Context<Self>) -> Stateful<Div> {
+        let row = div().id(key).flex().flex_wrap().gap_x_2();
         let Some((&first, rest)) = spans.split_first() else {
             return row;
         };
-        let (rest, more) = (rest.to_vec(), rest.to_vec());
-        let over = cx.listener(move |this, over: &bool, _, cx| {
-            this.over.0 = over.then_some(first);
-            let (span, with) = (this.over.0, if *over { &rest[..] } else { &[] });
-            this.document
-                .update(cx, |document, cx| document.hover_with(span, with, cx));
-        });
+        let more = rest.to_vec();
+        let over = self.pointing(key, first, rest.to_vec(), cx);
         let keep = cx.listener(move |this, _, _, cx| {
             this.document
                 .update(cx, |document, cx| document.pin_with(first, &more, cx));
@@ -203,7 +202,7 @@ impl FactsEditor {
             (theme.mono_font_family.clone(), theme.muted_foreground)
         };
         let formula = div().font_family(mono.clone()).child(goal.formula.clone());
-        let row = div().id(("goal", at)).flex().flex_wrap().gap_x_2();
+        let row = ("goal", at);
         if !goal.met {
             return (self.leading(row, lead.filter(|_| current), cx))
                 .child(icons::icon("kind", Kind::Goal))
@@ -229,7 +228,7 @@ impl FactsEditor {
             (theme.mono_font_family.clone(), theme.muted_foreground)
         };
         let variables = scope.parameters.iter().enumerate().map(|(at, parameter)| {
-            let row = div().id(("variable", at)).flex().flex_wrap().gap_x_2();
+            let row = ("variable", at);
             (self.leading(row, parameter.span.filter(|_| current), cx))
                 .font_family(mono.clone())
                 .child(format!("{}:", parameter.name))
@@ -239,7 +238,7 @@ impl FactsEditor {
         // What an `allow` offers to the search at the cursor, each
         // leading to its `allow`.
         let allows = scope.allows.iter().enumerate().map(|(at, allow)| {
-            let row = div().id(("allow", at)).flex().flex_wrap().gap_x_2();
+            let row = ("allow", at);
             (self.leading(row, Some(allow.span).filter(|_| current), cx))
                 .child(icons::icon("kind", Kind::Allowed))
                 .child(div().font_family(mono.clone()).child(allow.name.clone()))

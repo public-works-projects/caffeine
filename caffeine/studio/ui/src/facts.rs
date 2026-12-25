@@ -11,15 +11,17 @@ use crate::{
     cases,
     document::Document,
     editor::{Editor, EditorCtx},
-    focus::Span,
 };
+
+/// A row's name: its list's, and its place in the list.
+type Key = (&'static str, usize);
 
 pub struct FactsEditor {
     document: Entity<Document>,
     focus: FocusHandle,
-    /// The places of the row and of the link in it that the pointer is
-    /// over. The link's is the one pointed out while it is over both.
-    over: (Option<Span>, Option<Span>),
+    /// The row the pointer is over, by the name of its list and its place
+    /// in it.
+    over: Option<Key>,
     _changes: Subscription,
 }
 
@@ -31,7 +33,7 @@ impl Editor for FactsEditor {
         Self {
             document: ctx.document.clone(),
             focus: cx.focus_handle(),
-            over: (None, None),
+            over: None,
             _changes: cx.observe(&ctx.document, |_, _, cx| cx.notify()),
         }
     }

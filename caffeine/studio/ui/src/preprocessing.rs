@@ -34,7 +34,7 @@ impl Editor for PreprocessingEditor {
     }
 
     fn subject(&self, cx: &App) -> Option<SharedString> {
-        cases::subject(self.document.read(cx))
+        cases::written_subject(self.document.read(cx))
     }
 }
 

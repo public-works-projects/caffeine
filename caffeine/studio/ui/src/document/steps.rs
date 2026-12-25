@@ -4,22 +4,30 @@
 
 use std::time::Duration;
 
+use futures::future::Either;
+
 use gpui_kit::{Context, SharedString, Task};
 use web_sys::console;
 
 use super::{DEBOUNCE, Discovery, Document, SETTLE};
+
+/// Steps answers in milliseconds. One that has not answered after this
+/// long is stopped with its worker, and the next question starts another.
+const STEP_LIMIT: Duration = Duration::from_secs(15);
 use crate::{focus::Span, module::Ask, steps::Reply};
 
 /// Steps' latest reply and whether the text has changed since.
 pub struct Stepped<'a> {
     pub reply: &'a Reply,
     pub stale: bool,
+    /// The text the reply was read for, which its places are places in.
+    pub source: &'a SharedString,
 }
 
 #[derive(Default)]
 pub(super) struct Stepping {
-    /// The latest reply and the revision it was read for.
-    answered: Option<(Reply, u64)>,
+    /// The latest reply, and the revision and text it was read for.
+    answered: Option<(Reply, u64, SharedString)>,
     /// A question is on its way.
     waiting: bool,
     failed: Option<String>,
@@ -33,10 +41,11 @@ pub(super) struct Stepping {
 impl Document {
     /// What Steps last said.
     pub fn stepped(&self) -> Option<Stepped<'_>> {
-        let (reply, revision) = self.stepping.answered.as_ref()?;
+        let (reply, revision, source) = self.stepping.answered.as_ref()?;
         Some(Stepped {
             reply,
             stale: *revision != self.revision,
+            source,
         })
     }
 
@@ -113,6 +122,12 @@ impl Document {
         self.set_source(edited.into(), cx);
     }
 
+    /// Ask Steps again at once, after it failed to answer.
+    pub fn step_again(&mut self, cx: &mut Context<Self>) {
+        self.stepping.failed = None;
+        self.step_after(Duration::ZERO, cx);
+    }
+
     /// Ask Steps about the text and the cursor as they stand after `delay`.
     /// One question covers both, and a newer one abandons it.
     pub(super) fn step_after(&mut self, delay: Duration, cx: &mut Context<Self>) {
@@ -130,10 +145,20 @@ impl Document {
             }) else {
                 return;
             };
-            let outcome = module
-                .request_at(Ask::Steps, &source, Some(cursor))
-                .await
-                .unwrap_or_else(|_| Err("the worker dropped the request".to_owned()));
+            let asked = module.request_at(Ask::Steps, &source, Some(cursor));
+            let limit = std::pin::pin!(cx.background_executor().timer(STEP_LIMIT));
+            let outcome = match futures::future::select(asked, limit).await {
+                Either::Left((outcome, _)) => {
+                    outcome.unwrap_or_else(|_| Err("its worker dropped the question".to_owned()))
+                }
+                Either::Right(_) => {
+                    module.stop();
+                    let seconds = STEP_LIMIT.as_secs();
+                    Err(format!(
+                        "it did not answer within {seconds} seconds and was stopped"
+                    ))
+                }
+            };
             let _ = this.update(cx, |this, cx| {
                 // Asked for this text and this cursor, or it is dropped.
                 let same = this.revision == revision && this.cursor() == cursor;
@@ -144,7 +169,7 @@ impl Document {
                 match outcome.and_then(|json| Reply::parse(&json)) {
                     Ok(reply) => {
                         let unfinished = reply.can_suggest();
-                        this.stepping.answered = Some((reply, revision));
+                        this.stepping.answered = Some((reply, revision, source.clone()));
                         this.stepping.failed = None;
                         if this.stepping.written != Some(revision) {
                             this.stepping.written = Some(revision);

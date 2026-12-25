@@ -22,9 +22,12 @@ impl FactsEditor {
             let theme = cx.theme();
             (theme.mono_font_family.clone(), theme.muted_foreground)
         };
+        // The text the tree was read for: its places are places in that
+        // one, also while a newer text waits to be read.
         let (source, cursor) = {
             let document = self.document.read(cx);
-            (document.source().clone(), document.cursor())
+            let read = document.stepped().map(|stepped| stepped.source.clone());
+            (read.unwrap_or_default(), document.cursor())
         };
         let rows = tree.detailed(&source);
         // The arm the cursor is in, when the tree is of the text as it is.
@@ -100,14 +103,13 @@ impl FactsEditor {
                 }))
             });
             let remarks: Vec<_> = remarks.collect();
-            let row = div().id(("tree", at)).flex().flex_wrap().gap_x_2();
             let span = span.filter(|_| current);
             // An arm leads to just inside its opening brace, where the
             // tree still has its row; any other row to where it begins.
             let arm = detail.as_ref().and_then(|detail| detail.arm);
             let to = arm.map(|arm| arm.start + 1).or(span.map(|span| span.start));
             (self.leading_to(
-                row,
+                ("tree", at),
                 span,
                 to.unwrap_or_default(),
                 from.unwrap_or_default(),
@@ -121,7 +123,11 @@ impl FactsEditor {
             .when(here, |row| row.bg(primary.opacity(0.16)))
         });
         let drawn: Vec<_> = drawn.collect();
-        let heading = format!("Facts and goals ({facts} facts · {unmet} goals outstanding)");
+        // The tree is the proof as far as the cursor, not the whole of it:
+        // a proof Steps has checked still has its goal outstanding before
+        // its `close`.
+        let heading =
+            format!("Facts and goals at the cursor ({facts} facts · {unmet} goals outstanding)");
         self.section(heading, drawn, cx)
     }
 }
