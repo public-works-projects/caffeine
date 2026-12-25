@@ -114,33 +114,6 @@ impl<'a> Proof<'a> {
         })
     }
 
-    // Keep the one-opening-per-layer rule on a borrowed chain. Numeric
-    // scope order is meaningful only after mapping to the destination.
-    pub(super) fn mapped_cursor<'p>(
-        &'p self,
-        mut f: &'p Fact<'a>,
-        scope: usize,
-        work: &mut usize,
-    ) -> Option<usize> {
-        if f.cursor == 0 || self.ancestor(f.scope, scope) {
-            return Some(f.cursor);
-        }
-        let mut cursor = 0;
-        while f.cursor != 0 {
-            *work = work.checked_sub(1)?;
-            match f.origin {
-                Origin::Opened { source, assumption } => {
-                    let b = *self.scopes[scope].context.get(&self.label(assumption))?;
-                    cursor = cursor.max(self.facts[b].scope);
-                    f = &self.facts[source];
-                }
-                Origin::Part { source, .. } => f = &self.facts[source],
-                _ => return None,
-            }
-        }
-        Some(cursor)
-    }
-
     // Deduplicate placements of THIS written line only. Distinct proofs
     // under different sets of hypotheses must remain independently usable.
     pub(super) fn duplicate_site(&mut self, fact: &Fact) -> Result<bool> {

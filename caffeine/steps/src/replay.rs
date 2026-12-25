@@ -6,15 +6,14 @@ mod cases;
 pub(crate) use blocks::Arm;
 mod conditional;
 mod context;
-mod demand;
 mod gap;
 mod iff;
 mod index;
 mod judge;
 mod select;
-mod special;
 mod tree;
 use crate::check::{Signature, arity};
+use crate::core::Approval;
 use crate::standing::Standing;
 use crate::syntax::{Atom, Formula, Line, Spec, Term};
 use crate::{Result, Span, fail};
@@ -59,6 +58,9 @@ pub(crate) enum Notice {
     },
 }
 
+/// How a row came to be. What states something new carries the approval of
+/// the judge. The others only suppose, split, or restate as an implication.
+#[expect(dead_code, reason = "an approval is only held, never read")]
 pub(crate) enum Origin<'a> {
     Conditional {
         body: usize,
@@ -72,18 +74,20 @@ pub(crate) enum Origin<'a> {
     Opened {
         source: usize,
         assumption: usize,
+        approval: Approval,
     },
-    Refl,
+    Refl(Approval),
     Selected {
         reading: &'static str,
-        premise_rebinding: Option<[usize; 2]>,
         citation: String,
         cited: Vec<Witness>,
         partners: Vec<Vec<Witness>>,
+        approval: Approval,
     },
     Application {
         reason: Term<'a>,
         partners: Vec<Vec<Witness>>,
+        approval: Approval,
     },
 }
 
@@ -94,7 +98,7 @@ impl Fact<'_> {
     fn inputs(&self) -> Vec<Witness> {
         use Origin::*;
         match &self.origin {
-            Refl | Assume => vec![],
+            Refl(_) | Assume => vec![],
             Conditional { body, guards } => vec![Witness {
                 id: *body,
                 under: guards.clone(),
@@ -107,7 +111,9 @@ impl Fact<'_> {
                 .cloned()
                 .collect(),
             Part { source, .. } => rows(&[*source]),
-            Opened { source, assumption } => rows(&[*source, *assumption]),
+            Opened {
+                source, assumption, ..
+            } => rows(&[*source, *assumption]),
             Application { partners, .. } => partners.iter().flatten().cloned().collect(),
         }
     }
@@ -331,7 +337,11 @@ impl<'a> Proof<'a> {
                 name: "refl",
                 args: None,
             })) => {
-                if !matches!(formula.atom(), Some(Atom::Equal(s,t)) if s == t) {
+                let approval = match formula.atom() {
+                    Some(Atom::Equal(..)) => self.confirm(&[], &formula, span)?,
+                    _ => None,
+                };
+                let Some(approval) = approval else {
                     return fail(
                         "invalid",
                         span.clone(),
@@ -339,8 +349,8 @@ impl<'a> Proof<'a> {
                             "refl requires the same term on both sides of `=`, found {formula}"
                         ),
                     );
-                }
-                self.record(self.active, formula, Origin::Refl, span)
+                };
+                self.record(self.active, formula, Origin::Refl(approval), span)
             }
             Formula::Atomic(Atom::Predicate(rule))
                 if !book.signature.symbols.contains_key(rule.name) =>

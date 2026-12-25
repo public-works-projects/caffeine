@@ -10,19 +10,21 @@ use crate::syntax::Formula;
 use std::collections::BTreeSet;
 
 pub(super) struct Place {
-    parent: Option<usize>,
+    pub(super) parent: Option<usize>,
+    // The block it is a case of.
+    pub(super) block: Option<usize>,
     // Each part of a supposition, with the row that states it.
     pub(super) own: Vec<(Lit, RowId)>,
     // Parts that the others make redundant.
     pub(super) loose: Vec<(Lit, RowId)>,
     // The part of every supposition on the path.
     all: BTreeSet<Lit>,
-    whole: Lit,
+    pub(super) whole: Lit,
 }
 
 pub(super) struct Posted {
-    part: Lit,
-    known: Known,
+    pub part: Lit,
+    pub known: Known,
 }
 
 /// A row under suppositions, filed by a member of its denied result.
@@ -35,7 +37,11 @@ pub(super) struct Export {
 
 impl<'a> Core<'a> {
     /// Open the next place. The caller numbers places consecutively.
-    pub fn place(&mut self, parent: Option<usize>, suppositions: &[(&Formula<'a>, RowId)]) {
+    pub fn place(
+        &mut self,
+        (parent, block): (Option<usize>, Option<usize>),
+        suppositions: &[(&Formula<'a>, RowId)],
+    ) {
         let mut own = vec![];
         let mut loose = vec![];
         for (formula, row) in suppositions {
@@ -50,6 +56,7 @@ impl<'a> Core<'a> {
         let whole = self.db.and(own.iter().map(|part| part.0).collect());
         self.places.push(Place {
             parent,
+            block,
             own,
             loose,
             all,
@@ -293,6 +300,18 @@ impl Core<'_> {
         self.enter(state, &path, work)
     }
 
+    /// The same, from one open path that has its rows already.
+    pub(super) fn below(
+        &mut self,
+        state: &State,
+        place: usize,
+        work: &mut usize,
+    ) -> Result<State, Exhausted> {
+        let path = self.path(place);
+        spend(work, state.forced.len())?;
+        self.enter(state.clone(), &path, work)
+    }
+
     fn enter(
         &mut self,
         mut state: State,
@@ -349,6 +368,47 @@ impl Core<'_> {
         spend(work, self.posted.len() - state.seen_rows)?;
         state.seen_rows = self.posted.len();
         Ok(state)
+    }
+
+    /// R-STEPS-33. `A implies B` is asked by supposing A. A row that needs
+    /// only A besides what holds here is then as good as one stated here.
+    /// So a line of a finished block can be cited for what the block shows.
+    pub(super) fn reach(
+        &self,
+        state: &mut State,
+        claim: Lit,
+        work: &mut usize,
+    ) -> Result<Vec<(Lit, Option<Known>)>, Exhausted> {
+        let supposed: BTreeSet<_> = self.db.sides(claim).iter().map(|&l| !l).collect();
+        let level = |place: &Place| {
+            let mut rest = place.all.clone();
+            rest.retain(|lit| !supposed.contains(lit));
+            let helps = rest.len() < place.all.len();
+            let path = || state.path.iter();
+            let level = helps.then(|| path().position(|&p| rest.is_subset(&self.places[p].all)));
+            level.flatten().unwrap_or(NEVER)
+        };
+        spend(work, self.places.len())?;
+        let levels: Vec<_> = self.places.iter().map(level).collect();
+        let mut hidden = vec![];
+        if levels.iter().all(|&level| level == NEVER) {
+            return Ok(hidden);
+        }
+        spend(work, self.posted.len())?;
+        for posted in &self.posted {
+            let level = levels[posted.known.place];
+            let old = state.rows.get(&posted.part).copied();
+            if level < old.map_or(NEVER, |known| known.level) {
+                let known = Known {
+                    level,
+                    foreign: true,
+                    ..posted.known
+                };
+                hidden.push((posted.part, old));
+                state.rows.insert(posted.part, known);
+            }
+        }
+        Ok(hidden)
     }
 
     /// Use a stated row as evidence. One from a sibling place also needs

@@ -379,8 +379,28 @@ impl<'a> Proof<'a> {
                     _ => {}
                 }
             }
-            self.record(scope, result, Origin::Opened { source, assumption }, span)?;
+            self.record_opened(scope, result, (source, assumption), span)?;
         }
         Ok(())
+    }
+
+    // Opening only reads what the row and the supposition give together.
+    // The judge says whether they do.
+    pub(super) fn record_opened(
+        &mut self,
+        scope: usize,
+        result: Formula<'a>,
+        (source, assumption): (usize, usize),
+        span: &Span,
+    ) -> Result<()> {
+        let Some(approval) = self.confirm(&[source, assumption], &result, span)? else {
+            return Ok(());
+        };
+        let origin = Origin::Opened {
+            source,
+            assumption,
+            approval,
+        };
+        self.record(scope, result, origin, span)
     }
 }

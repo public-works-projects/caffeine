@@ -66,11 +66,11 @@ impl World {
         for place in 0..4 {
             let parent = world.above[place].last().copied();
             if parent.is_none() {
-                world.core.place(None, &[]);
+                world.core.place((None, None), &[]);
                 continue;
             }
             let f = random.formula(1);
-            world.core.place(parent, &[(&f, world.rows.len())]);
+            world.core.place((parent, None), &[(&f, world.rows.len())]);
             world.rows.push((place, f));
         }
         for _ in 0..2 + random.below(4) {
@@ -154,6 +154,7 @@ fn every_proven_line_is_true_at_its_place_from_the_listed_rows_alone() {
                     place,
                     mut cited,
                     partners,
+                    ..
                 } = answer.verdict
                 {
                     proven += 1;

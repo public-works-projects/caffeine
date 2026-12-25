@@ -86,6 +86,27 @@ impl<'a> Proof<'a> {
             .collect()
     }
 
+    // For every open scope, the first visible row written like this.
+    fn stated(
+        &mut self,
+        span: &Span,
+        written: impl Fn(&Formula) -> bool,
+    ) -> Result<Vec<Option<usize>>> {
+        let hits = self.facts.iter().enumerate();
+        let hits: Vec<_> = hits.filter(|(_, f)| written(&f.formula)).collect();
+        let hits: Vec<_> = hits.into_iter().map(|(id, _)| id).collect();
+        let mut found = vec![None; self.scopes.len()];
+        for (scope, found) in found.iter_mut().enumerate() {
+            if self.scopes[scope].frame == self.active {
+                let ids = self.rows_at(scope, &hits, span)?.into_iter();
+                *found = ids
+                    .min_by_key(|row| (row.away, row.scope, row.id))
+                    .map(|row| row.id);
+            }
+        }
+        Ok(found)
+    }
+
     pub(super) fn unpack(
         &mut self,
         book: &Book<'a>,
@@ -99,7 +120,7 @@ impl<'a> Proof<'a> {
             .formula(&formula, &book.specs[self.name].params, span)?;
         let citation = formula.to_string();
         self.charge(self.facts.len().saturating_mul(1 + citation.len()), span)?;
-        let hits = self.query(span, |f| {
+        let hits = self.stated(span, |f| {
             matches!(f, Formula::Iff(a, b)
                 if (a == left && b == right) || (a == right && b == left))
         })?;
@@ -118,12 +139,20 @@ impl<'a> Proof<'a> {
         );
         for scope in self.highest(&eligible) {
             for output in [&positive, &negative] {
+                let source = hits[scope].expect("an eligible scope");
+                let Some(approval) = self.confirm(&[source], output, span)? else {
+                    return fail(
+                        "open",
+                        span.clone(),
+                        format!("{output} does not follow from {formula}"),
+                    );
+                };
                 let origin = Origin::Selected {
                     reading: "unpack",
                     citation: citation.clone(),
-                    cited: hits[scope].clone().unwrap(),
+                    cited: rows(&[source]),
                     partners: vec![],
-                    premise_rebinding: None,
+                    approval,
                 };
                 self.record(scope, output.clone(), origin, span)?;
             }

@@ -65,9 +65,9 @@ impl<'a> Core<'a> {
                     (known.level, Some(known.row))
                 }
                 _ => {
-                    let rows = &mut source.evidence;
-                    let mut level = self.stands(state, part, usable, rows, work)?;
-                    if let (NEVER, Need::Split) = (level, need) {
+                    let mut rows = Evidence::default();
+                    let mut level = self.stands(state, part, usable, &mut rows, work)?;
+                    if level > floor && matches!(need, Need::Split) {
                         let ask = Question {
                             floor,
                             mark_denial: true,
@@ -75,9 +75,12 @@ impl<'a> Core<'a> {
                             ..BLANK
                         };
                         let proof = Trial::new(state, &ask, work).prove(&mut self.db, part)?;
-                        rows.include(&proof.evidence);
-                        level = proof.level;
+                        if proof.level < level {
+                            rows = proof.evidence;
+                            level = proof.level;
+                        }
                     }
+                    source.evidence.include(&rows);
                     (level, None)
                 }
             };

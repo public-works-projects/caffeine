@@ -225,7 +225,10 @@ impl Facts {
             if !matches!(fact.origin, Origin::Opened { .. } | Origin::Part { .. }) {
                 rows.place(&fact.span, row_id);
             }
-            if let Origin::Opened { source, assumption } = fact.origin {
+            if let Origin::Opened {
+                source, assumption, ..
+            } = fact.origin
+            {
                 // Keep earlier evidence addressable. Only a direct opening
                 // represents the parent fact without extra assumptions.
                 let base = proof.facts[source].scope;

@@ -74,26 +74,4 @@ impl Key<'_> {
     pub(crate) fn projects(&self, target: &Self) -> bool {
         self == target || matches!(self, Self::And(xs) if xs.binary_search(target).is_ok())
     }
-
-    // Subtract sorted sets without enumerating orientations. An
-    // empty residual would be an implicit conflict, never a citation.
-    pub(crate) fn removed(&self, target: &Self) -> Option<Vec<&Self>> {
-        let Self::Or(source) = self else { return None };
-        let keep = match target {
-            Self::Or(xs) if xs.is_empty() => return None,
-            Self::Or(xs) => xs.as_slice(),
-            _ => std::slice::from_ref(target),
-        };
-        if keep.len() >= source.len() {
-            return None;
-        }
-        let mut todo = keep.iter().peekable();
-        let mut removed = vec![];
-        for item in source {
-            if todo.next_if_eq(&item).is_none() {
-                removed.push(item);
-            }
-        }
-        todo.next().is_none().then_some(removed)
-    }
 }

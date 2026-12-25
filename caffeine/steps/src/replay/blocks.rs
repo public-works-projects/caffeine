@@ -19,6 +19,7 @@ pub(crate) struct Arm {
 pub(crate) struct Outside {
     pub scope: usize,
     pub rows: Vec<usize>,
+    approval: Approval,
 }
 
 impl<'a> Proof<'a> {
@@ -93,12 +94,7 @@ impl<'a> Proof<'a> {
                         &proof.facts[source].formula,
                         &proof.facts[assumption].formula,
                     ) {
-                        proof.record(
-                            frame,
-                            result,
-                            Origin::Opened { source, assumption },
-                            &span,
-                        )?;
+                        proof.record_opened(frame, result, (source, assumption), &span)?;
                     }
                 }
             }
@@ -150,14 +146,18 @@ impl<'a> Proof<'a> {
         };
         let supplied = fact.rule.is_some();
         let found = core.holds(fact.scope, line, supplied, work).ok()?;
-        let Some((scope, rows)) = found.filter(|found| found.0 < frame) else {
+        let Some(held) = found.filter(|held| held.place < frame) else {
             return Some(None);
         };
         *work = work.checked_sub(end.saturating_mul(1 + fact.formula.to_string().len()))?;
         let known = self.facts[..end]
             .iter()
-            .any(|f| self.ancestor(f.scope, scope) && f.formula == fact.formula);
-        Some((!known).then_some(Outside { scope, rows }))
+            .any(|f| self.ancestor(f.scope, held.place) && f.formula == fact.formula);
+        Some((!known).then_some(Outside {
+            scope: held.place,
+            rows: held.rows,
+            approval: held.approval,
+        }))
     }
 
     pub(super) fn lift(&mut self, formula: Formula<'a>, span: &Span) -> Result<()> {
@@ -190,13 +190,18 @@ impl<'a> Proof<'a> {
             );
         };
         self.charge(LINE - work, span)?;
-        let Some((Outside { scope, rows }, id)) = found else {
+        let Some((outside, id)) = found else {
             return fail(
                 "open",
                 span.clone(),
                 format!("Need an earlier {formula} held here only by braces"),
             );
         };
+        let Outside {
+            scope,
+            rows,
+            approval,
+        } = outside;
         // The line's own proof can use a brace that the formula never
         // needed. Then the rows found outside carry the export.
         let inner = self.facts[id].support.iter().copied();
@@ -210,9 +215,9 @@ impl<'a> Proof<'a> {
         let origin = Origin::Selected {
             reading: "unrestrict",
             citation: formula.to_string(),
-            premise_rebinding: None,
             cited: vec![Witness { id, under }],
             partners,
+            approval,
         };
         self.record(scope, formula, origin, span)
     }

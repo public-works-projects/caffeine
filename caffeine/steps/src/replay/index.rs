@@ -58,11 +58,11 @@ impl<'a> Proof<'a> {
 // A row seen from one scope. Lines come before conditionals, and rows
 // from further out before others.
 #[derive(Eq, Ord, PartialEq, PartialOrd)]
-struct Seen {
+pub(super) struct Seen {
     conditional: bool,
-    away: bool,
-    scope: usize,
-    id: usize,
+    pub away: bool,
+    pub scope: usize,
+    pub id: usize,
 }
 
 impl<'a> Proof<'a> {
@@ -84,7 +84,12 @@ impl<'a> Proof<'a> {
         Some(found)
     }
 
-    fn rows_at(&mut self, scope: usize, ids: &[usize], span: &Span) -> Result<Vec<Seen>> {
+    pub(super) fn rows_at(
+        &mut self,
+        scope: usize,
+        ids: &[usize],
+        span: &Span,
+    ) -> Result<Vec<Seen>> {
         let mut work = self.work;
         let Some(found) = self.seen(scope, ids, &mut work) else {
             return fail(
@@ -126,33 +131,5 @@ impl<'a> Proof<'a> {
         let ids = self.hits(key, None);
         let rows = self.rows_at(scope, &ids, span)?;
         Ok(rows.into_iter().map(|row| row.id).collect())
-    }
-
-    /// For every open scope, the row that gives a cited formula: a whole
-    /// row if there is one, or else a piece of a row.
-    pub(super) fn cited(
-        &mut self,
-        instance: &Formula<'a>,
-        span: &Span,
-    ) -> Result<Vec<Option<Vec<Witness>>>> {
-        self.charge(self.scopes.len() + instance.to_string().len(), span)?;
-        let key = Key::of(instance);
-        let forms = [Form::Whole, Form::Piece].map(|form| self.hits(&key, Some(form)));
-        let mut found = vec![None; self.scopes.len()];
-        for (scope, found) in found.iter_mut().enumerate() {
-            if self.scopes[scope].frame != self.active {
-                continue;
-            }
-            for ids in &forms {
-                let rows = self.rows_at(scope, ids, span)?.into_iter();
-                *found = rows
-                    .min_by_key(|row| (row.away, row.scope, row.id))
-                    .map(|row| super::rows(&[row.id]));
-                if found.is_some() {
-                    break;
-                }
-            }
-        }
-        Ok(found)
     }
 }
