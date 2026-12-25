@@ -66,20 +66,43 @@ impl<'a> Body<'a> {
 
 impl Body<'_> {
     /// Whether new lines in an arm may mend what is refused at this byte: a
-    /// line below a block, which may rest on what the arms have in common.
+    /// line that may rest on what the arms of a block above it share, or one
+    /// in an arm that may rest on a finished arm above.
     pub(super) fn rests_on_arms(&self, at: usize) -> bool {
-        let mut below = false;
-        self.items.iter().any(|item| match item {
+        let mut blocks = 0;
+        self.items.iter().enumerate().any(|(i, item)| match item {
             Item::Block { arms, .. } => {
-                below = true;
-                arms.iter().any(|arm| arm.body.rests_on_arms(at))
+                blocks = i + 1;
+                let mut arms = arms.iter().enumerate();
+                arms.any(|(n, arm)| n > 0 && arm.body.says(at) || arm.body.rests_on_arms(at))
             }
-            item => below && item.span().start == at,
+            item => {
+                let here = blocks > 0 && item.span().start == at;
+                here && (blocks == i || item.cites_a_fact())
+            }
+        })
+    }
+
+    fn says(&self, at: usize) -> bool {
+        self.items.iter().any(|item| match item {
+            Item::Block { arms, .. } => arms.iter().any(|arm| arm.body.says(at)),
+            item => item.span().start == at,
         })
     }
 }
 
 impl Item<'_> {
+    /// Not a rule, nor `lem(X)` or `lnc(X)`.
+    fn cites_a_fact(&self) -> bool {
+        let Self::Line { rule, reason, .. } = self else {
+            return false;
+        };
+        // The reader has already spelled both forms out as `X or not X`.
+        let form = matches!(reason, Formula::Or(sides)
+            if matches!(&sides[..], [x, Formula::Not(y)] if x == &**y));
+        rule.is_none() && !form
+    }
+
     pub fn span(&self) -> &Span {
         match self {
             Self::Line { span, .. }
@@ -199,7 +222,7 @@ impl<'a> Program<'a> {
             }
             Line::Assume(formula) => Some(Item::Assume { formula, span }),
             Line::Unrestrict(formula) => Some(Item::Lifted { formula, span }),
-            Line::Unpack(_) | Line::Close | Line::ByCases(..) => None,
+            Line::Unpack(_) | Line::Close => None,
         }
     }
 

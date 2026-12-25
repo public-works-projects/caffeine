@@ -32,6 +32,9 @@ impl Common {
             return;
         }
         said.extend(forms_of(guards));
+        // An "and" is also had part by part.
+        let parts = said.iter().flat_map(|&f| forms.parts(f).to_vec());
+        said = said.iter().copied().chain(parts).collect();
         self.shared = Some(match self.shared.take() {
             None => said,
             Some(old) => {
@@ -61,7 +64,8 @@ impl<'a> Gaps<'_, '_, 'a> {
         let mut known = forms_of(assumed);
         known.extend(had.iter().map(|had| had.form));
         let Some(slot) = block.slot else {
-            return Ok(self.left_out(&known, &block.headings).is_none());
+            let whole = self.left_out(&known, &block.headings).is_none();
+            return Ok(whole && block.headings.len() > 1);
         };
         let mut rows = vec![];
         while let Some(mut there) = self.left_out(&known, &block.headings) {
@@ -99,7 +103,8 @@ impl<'a> Gaps<'_, '_, 'a> {
         if !rows.is_empty() {
             self.found.push(Gap { end: slot, rows });
         }
-        Ok(true)
+        // A block of one case lifts nothing.
+        Ok(block.headings.len() > 1)
     }
 
     fn left_out(&self, known: &[F], headings: &[F]) -> Option<Vec<F>> {

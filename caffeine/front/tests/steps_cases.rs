@@ -94,6 +94,11 @@ fn an_empty_case_is_filled_where_it_stands() {
             "cases { A { F by a } B { } else { F by c } }",
             "cases { A { F by a } B { F by b } else { F by c } }",
         ),
+        // The second case rests on the first, so it is refused for now.
+        (
+            "cases { A { } B { F by b } else { F by c } }",
+            "cases { A { F by a } B { F by b } else { F by c } }",
+        ),
         (
             "cases { A { F by a } else B { } else { } }",
             "cases { A { F by a } else B { F by b } else { F by c } }",
@@ -112,11 +117,14 @@ fn an_empty_case_is_filled_where_it_stands() {
 }
 
 #[test]
-fn a_case_that_ends_in_an_earlier_one_is_finished() {
+fn what_the_cases_share_already_is_gone_on_from() {
     let rules = ["ab: A or B", "a: A implies F", "ba: B implies A"];
     let cut = "A or B by ab\ncases {\nA { }\nB { A by ba }\n}\n";
     let new = proof(&rules, cut);
-    assert_eq!(new, "A or B by ab cases { A { F by a } B { A by ba } }");
+    assert_eq!(
+        new,
+        "A or B by ab cases { A { } B { A by ba } } A implies F by a F by A"
+    );
 }
 
 #[test]
