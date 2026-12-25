@@ -7,6 +7,7 @@ pub(crate) use blocks::Arm;
 mod conditional;
 mod context;
 mod demand;
+mod gap;
 mod iff;
 mod index;
 mod judge;

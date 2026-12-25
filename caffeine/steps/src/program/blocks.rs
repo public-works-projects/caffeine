@@ -36,9 +36,10 @@ pub(super) fn statement<'a>(
                     let params = &book.specs[proof.name].params;
                     book.signature.formula(&claim, params, &span)?;
                     let mut block = Block::new(p, proof, Some(&claim), depth)?;
+                    let word = p.here();
                     block.read(p, book, proof, fuel)?;
                     p.end_line()?;
-                    block.conclude(p, book, proof, fuel, at)
+                    block.conclude(p, book, proof, fuel, (at, word))
                 }
                 line => proof.step(book, line, p.through(at), fuel),
             }
@@ -192,10 +193,10 @@ impl<'c, 'a> Block<'c, 'a> {
         proof: &mut Proof<'a>,
         fuel: &mut usize,
     ) -> Result<()> {
-        let at = p.here().start;
+        let word = p.here();
         let mut block = Block::new(p, proof, self.claim, self.depth + 1)?;
         block.list(p, book, proof, fuel)?;
-        block.conclude(p, book, proof, fuel, at)
+        block.conclude(p, book, proof, fuel, (word.start, word))
     }
 
     // The line that the block stands for.
@@ -205,7 +206,7 @@ impl<'c, 'a> Block<'c, 'a> {
         book: &Book<'a>,
         proof: &mut Proof<'a>,
         fuel: &mut usize,
-        at: usize,
+        (at, word): (usize, Span),
     ) -> Result<()> {
         let claim = self.claim.expect("a claim").clone();
         let mut cases: Vec<_> = self.arms.iter().map(|&arm| proof.path(arm)).collect();
@@ -214,6 +215,8 @@ impl<'c, 'a> Block<'c, 'a> {
             _ => Formula::Or(cases),
         };
         let line = Line::By(claim, cases.clone(), p.through(self.block_id));
-        proof.step(book, line, p.through(at), fuel)
+        proof
+            .step(book, line, p.through(at), fuel)
+            .map_err(|error| proof.missing_case(self.parent, &cases, word, error))
     }
 }

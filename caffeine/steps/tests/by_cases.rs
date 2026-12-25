@@ -81,6 +81,9 @@ fn a_case_holds_exactly_its_heading() {
     let told = refused("A or B by ab\nF by cases { B { F by bnf } A { F by af } }");
     assert_eq!(told, "bnf needs not A");
     checks("A or B by ab\nF by cases { A { F by af } else B { F by bnf } }");
+    // The denial that `else` adds has to be covered too.
+    let told = refused("B or C by bc\nF by cases { B { F by bf } else A { F by af } }");
+    assert!(told.contains("Missing: C, not B, not A"), "{told}");
 }
 
 #[test]
@@ -144,4 +147,43 @@ fn the_reply_shows_the_block_as_the_reason() {
         .unwrap();
     assert_eq!(end["scope"], 2);
     assert_eq!(end["conditional_inputs"][0]["formula"], "A implies F");
+}
+
+#[test]
+fn a_missing_case_is_named() {
+    let three = "A or B by ab\nB or C by bc\nC or A by ca\n";
+    let pairs = "A and B { F by abf } B and C { F by bcf }";
+    let told = refused(&format!("{three}F by cases {{ {pairs} }}"));
+    assert_eq!(
+        told,
+        "The cases do not cover everything. Missing: A, C, not B"
+    );
+    checks(&format!(
+        "{three}F by cases {{ {pairs} C and A {{ F by caf }} }}"
+    ));
+    assert!(refused("F by if A { F by af }").ends_with("Missing: not A"));
+}
+
+#[test]
+fn cases_that_need_a_question_are_not_called_incomplete() {
+    // Neither case is about C or D, but only they show that one must hold.
+    let said = [
+        ("w", "A or C or D"),
+        ("x", "A or C or not D"),
+        ("y", "B or not C or D"),
+        ("z", "B or not C or not D"),
+    ];
+    let rules = said.map(|(name, says)| format!("postulate spec {name} {{ {says} }}\n"));
+    let known = said.map(|(name, says)| format!("{says} by {name}\n"));
+    let told = |cases: &str| {
+        let proof = format!("{}F by cases {{ {cases} }}", known.concat());
+        let new = format!("predicate D\n{}spec t", rules.concat());
+        let src = source(&proof).replacen("spec t", &new, 1);
+        let doc: Value = serde_json::from_str(&check_source(&src, 0)).unwrap();
+        doc["error"]["message"].as_str().map(str::to_owned)
+    };
+    let cases = "A { F by af } B { F by bf }";
+    let hint = told(cases).unwrap();
+    assert!(hint.contains("Add `C { }` and `else { }`"), "{hint}");
+    assert_eq!(told(&format!("{cases} C {{ }} else {{ }}")), None);
 }
