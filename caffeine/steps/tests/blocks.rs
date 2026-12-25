@@ -150,14 +150,22 @@ fn the_barber_can_discharge_its_one_armed_refutation() {
             || row["formula"] == "not Shaves(b, b) implies Shaves(b, b)"
     }));
     let missing = BARBER.replace("    not Barber(b) by Barber(b) implies false\n", "");
-    expect(&missing, "open");
+    let r = expect(&missing, "checked");
+    assert!(!root_fact(&r, "not Barber(b)"));
 }
 
 #[test]
 fn ordered_guards_and_nested_covers_use_the_same_parent_context() {
     expect(ROUTE, "checked");
     let no_nested_cover = ROUTE.replace("            F by lem(C)\n", "");
-    expect(&no_nested_cover, "open");
+    // The written outer step can use both nested conditional proofs
+    // by ordinary propagation. It must not create a direct F in B.
+    let derived = expect(&no_nested_cover, "checked");
+    assert!(
+        !facts(&derived)
+            .iter()
+            .any(|f| f["formula"] == "F" && f["scope"] == 2)
+    );
     let omitted_parent_export =
         ROUTE.replace("    F by A or (not A and B) or (not A and not B)\n", "");
     let reply = expect(&omitted_parent_export, "open");
@@ -166,7 +174,17 @@ fn ordered_guards_and_nested_covers_use_the_same_parent_context() {
         "F by A or (not A and B) or (not A and not B)",
         "F by A or B or (not A and not B)",
     );
-    expect(&wrong_ordered_paths, "open");
+    let reply = expect(&wrong_ordered_paths, "checked");
+    let step = facts(&reply).last().unwrap();
+    assert_eq!(step["reading"], "wide");
+    let inputs = step["conditional_inputs"].as_array().unwrap();
+    assert!(
+        inputs
+            .iter()
+            .any(|f| f["formula"] == "not A and B implies F")
+    );
+    assert!(!inputs.iter().any(|f| f["formula"] == "B implies F"));
+    expect(&wrong_ordered_paths.replace("F by fallback", ""), "open");
 }
 
 #[test]
@@ -201,7 +219,7 @@ proof t {
 }
 
 #[test]
-fn sibling_arms_from_unrelated_blocks_do_not_make_a_cover() {
+fn an_earlier_conditional_can_reopen_in_a_later_compatible_arm() {
     let src = r#"predicate A
 predicate F
 postulate spec yes { A implies F }
@@ -214,7 +232,13 @@ proof t {
     close
 }
 "#;
-    expect(src, "open");
+    let r = expect(src, "checked");
+    let reopened = facts(&r)
+        .iter()
+        .find(|f| f["scope"] == 3 && f["formula"] == "F")
+        .unwrap();
+    assert_eq!(reopened["conditional_inputs"][0]["body"], 1);
+    expect(&src.replace("    F by lem(A)\n", ""), "open");
     let joined = src.replace(
         "    if A { F by yes } else {}\n    if A {} else { F by no }",
         "    if A { F by yes } else { F by no }",
@@ -359,4 +383,43 @@ proof t {
     };
     assert_eq!(gray(&before), [false, true]);
     assert_eq!(gray(&after), [false, false]);
+}
+
+#[test]
+fn island_can_cite_the_unit_clause_of_the_iff_with_or_without_arms() {
+    let src = r#"// Knights always tell the truth, knaves always lie. Ada and Bo live on the island.
+// Ada() means "Ada is a knight". Bo says: "Ada and I are the same kind."
+// Ada says: "At least one of us is a knave."
+predicate Ada()
+predicate Bo()
+
+postulate spec boSays { Bo() iff (Ada() iff Bo()) }
+postulate spec adaSays { Ada() iff (not Ada() or not Bo()) }
+
+spec island { Ada() and not Bo() }
+proof island {
+    Ada() iff (not Ada() or not Bo()) by adaSays
+
+    if Ada() {
+      not Bo() by Ada()
+    } else {
+      false by Ada() and Bo()
+    }
+
+    Ada() and not Bo() by Ada()
+    close
+}
+"#;
+    let reply = expect(src, "checked");
+    let conclusion = &facts(&reply)[7];
+    assert_eq!(conclusion["formula"], "Ada and not Bo");
+    assert_eq!(conclusion["cited"], serde_json::json!([0]));
+    assert_eq!(conclusion["sources"], serde_json::json!([0]));
+    let mut shorter = src.to_string();
+    shorter.replace_range(
+        src.find("if Ada").unwrap()..src.find("Ada() and not Bo() by").unwrap(),
+        "",
+    );
+    let direct = expect(&shorter, "checked");
+    assert_eq!(facts(&direct)[1]["cited"], serde_json::json!([0]));
 }

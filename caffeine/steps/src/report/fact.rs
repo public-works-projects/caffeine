@@ -1,4 +1,4 @@
-use super::range;
+use super::{occurrences::Occurrences, range};
 use crate::Span;
 use crate::program::Program;
 use crate::replay::ids;
@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 impl Program<'_> {
     pub(super) fn fact(&self, proof: &Proof, fact: &Fact) -> Value {
         let (kind, reason, inputs) = match &fact.origin {
+            Origin::Conditional { .. } => unreachable!("private proof input"),
             Origin::Part { source, ordinal } => {
                 let parent = &proof.facts[*source];
                 return json!({"formula":fact.formula.to_string(), "span":range(&fact.span),
@@ -88,18 +89,18 @@ fn input(kind: &str, span: &Span) -> Value {
     json!({"kind":kind, "start":span.start, "end":span.end})
 }
 
-fn notices(fact: &Fact) -> Vec<Value> {
+fn notices(fact: &Fact, public: &Occurrences) -> Vec<Value> {
     fact.notices.iter().map(|notice|match notice{
         Notice::Already(ids)=>json!({"code":"already_in_scope","severity":"info",
           "message":format!("{} is already in scope",fact.formula),
-          "span":range(&fact.span),"witnesses":ids}),
+          "span":range(&fact.span),"witnesses":public.list(ids)}),
         Notice::IdleCover{assumptions,witnesses}=>json!({"code":"vacuous_cover","severity":"warning",
           "message":format!("Both cases use the earlier proof of {}. Neither assumption is needed.",fact.formula),
-          "span":range(&fact.span),"assumptions":assumptions,"witnesses":witnesses}),
+          "span":range(&fact.span),"assumptions":public.list(assumptions),"witnesses":public.list(witnesses)}),
     }).collect()
 }
 
-pub(super) fn evidence(row: &mut Value, fact: &Fact) {
+pub(super) fn evidence(row: &mut Value, fact: &Fact, public: &Occurrences, proof: &Proof) {
     use Origin::*;
     let mut cited = vec![];
     let mut partners = vec![];
@@ -112,7 +113,7 @@ pub(super) fn evidence(row: &mut Value, fact: &Fact) {
             ..
         } => {
             if let Some(binding) = premise_rebinding {
-                row["premise_rebinding"] = json!(binding);
+                row["premise_rebinding"] = json!(binding.map(|id| public.id(id)));
             }
             cited = ids(uses);
             partners.extend(groups.iter().map(|g| ids(g)));
@@ -131,10 +132,15 @@ pub(super) fn evidence(row: &mut Value, fact: &Fact) {
             partners.push(vec![*input]);
         }
         Refl | Assume => (),
-        Part { .. } | Opened { .. } => return,
+        Part { .. } | Opened { .. } | Conditional { .. } => return,
     }
-    row["notices"] = Value::Array(notices(fact));
+    row["notices"] = Value::Array(notices(fact, public));
     row["reading"] = reading;
-    row["cited"] = json!(cited);
-    row["partners"] = json!(partners);
+    row["cited"] = json!(public.witnesses(proof, &cited));
+    row["partners"] = Value::Array(
+        partners
+            .iter()
+            .map(|g| json!(public.witnesses(proof, g)))
+            .collect(),
+    );
 }

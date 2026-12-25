@@ -3,6 +3,7 @@
 //! edge. Every implication use cites evidence in one scope.
 mod blocks;
 pub(crate) use blocks::Arm;
+mod conditional;
 mod context;
 mod demand;
 mod iff;
@@ -53,6 +54,10 @@ pub(crate) enum Notice {
 }
 
 pub(crate) enum Origin<'a> {
+    Conditional {
+        body: usize,
+        guards: Vec<usize>,
+    },
     Part {
         source: usize,
         ordinal: usize,
@@ -92,6 +97,10 @@ impl Fact<'_> {
         use Origin::*;
         match &self.origin {
             Refl | Assume => vec![],
+            Conditional { body, guards } => vec![Witness {
+                id: *body,
+                under: guards.clone(),
+            }],
             Selected {
                 cited, partners, ..
             } => cited
@@ -129,6 +138,8 @@ pub(crate) struct Proof<'a> {
     pub name: &'a str,
     pub span: Span,
     pub facts: Vec<Fact<'a>>,
+    private_count: usize,
+    conditionals: BTreeMap<(usize, String, Vec<usize>), usize>,
     pub offers: crate::offers::Offers<'a>,
     pub close: Option<Span>,
     pub dependencies: BTreeSet<&'a str>,
@@ -146,6 +157,8 @@ impl<'a> Proof<'a> {
             name,
             span: span.clone(),
             facts: vec![],
+            private_count: 0,
+            conditionals: BTreeMap::new(),
             offers: Default::default(),
             close: None,
             dependencies: BTreeSet::new(),
@@ -198,15 +211,19 @@ impl<'a> Proof<'a> {
     ) -> Result<()> {
         let active = self.active;
         let blocks = self.has_blocks;
+        let private_count = self.private_count;
         let before = self.facts.len();
         let scopes = self.scopes.len();
         let goals = self.goals.len();
         let deps = self.dependencies.clone();
         let result = transition(self)
             .and_then(|_| self.expand(before, scopes, span))
+            .and_then(|_| self.publish_conditionals(before, span))
             .and_then(|_| {
                 // Bound every possible cursor projection, including open proofs.
-                let cost = self.statement_bytes.saturating_mul(self.facts.len());
+                let cost = self
+                    .statement_bytes
+                    .saturating_mul(self.facts.len() - self.private_count);
                 if cost > 1_048_576
                     || self.facts.len() + self.goals.len() + self.scopes.len() > 65_536
                 {
@@ -221,6 +238,8 @@ impl<'a> Proof<'a> {
         if result.is_err() {
             self.active = active;
             self.has_blocks = blocks;
+            self.private_count = private_count;
+            self.conditionals.retain(|_, id| *id < before);
             self.dependencies = deps;
             self.facts.truncate(before);
             self.scopes.truncate(scopes);

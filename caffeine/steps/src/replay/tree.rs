@@ -270,7 +270,8 @@ impl<'a> Proof<'a> {
     // Each new fact meets the existing path. Each new edge also sees old
     // facts. Results retain the last consumed edge, even through projections.
     pub(super) fn expand(&mut self, before: usize, prior_scopes: usize, span: &Span) -> Result<()> {
-        let mut id = if prior_scopes == self.scopes.len() {
+        let mut id = if prior_scopes == self.scopes.len() || self.scopes[prior_scopes].arm.is_some()
+        {
             before
         } else {
             0
@@ -346,6 +347,24 @@ impl<'a> Proof<'a> {
             consumed[edge] = true;
             if edge < start {
                 continue;
+            }
+            // Reuse an existing flat proof in an equivalent context. A
+            // sealed arm's body fails this test and needs a fresh use.
+            if let Origin::Conditional { body, .. } = self.facts[source].origin {
+                let mut work = self.work;
+                let reuse = self.visible(&self.facts[body], scope, &mut work);
+                self.work = work;
+                match reuse {
+                    Some(true) => continue,
+                    None => {
+                        return fail(
+                            "unsupported",
+                            span.clone(),
+                            "Steps opening work limit exceeded",
+                        );
+                    }
+                    _ => {}
+                }
             }
             self.record(scope, result, Origin::Opened { source, assumption }, span)?;
         }

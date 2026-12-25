@@ -3,19 +3,6 @@
 use super::*;
 
 impl<'a> Proof<'a> {
-    fn path(&self, child: usize) -> Formula<'a> {
-        let guards = &self.scopes[child].arm.as_ref().unwrap().guards;
-        if let [a] = guards.as_slice() {
-            return self.facts[*a].formula.clone();
-        }
-        Formula::And(
-            guards
-                .iter()
-                .map(|&a| self.facts[a].formula.clone())
-                .collect(),
-        )
-    }
-
     fn sealed(
         &mut self,
         child: usize,
