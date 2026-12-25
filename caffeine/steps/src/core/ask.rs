@@ -88,10 +88,10 @@ impl<'a> Core<'a> {
     }
 
     /// What holds at a place, once the letters of a question are written.
-    pub(super) fn visit(&mut self, place: usize, work: &mut usize) -> Result<State, Exhausted> {
+    pub(super) fn visit(&mut self, place: usize) -> Result<State, Exhausted> {
         let path = self.path(place);
         let mut state = self.enter(State::default(), &path, &mut KEPT.clone())?;
-        state.join(&mut self.db, work)?;
+        state.join(&mut self.db, &mut KEPT.clone())?;
         Ok(state)
     }
 }

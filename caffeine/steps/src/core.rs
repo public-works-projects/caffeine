@@ -168,7 +168,7 @@ impl<'a> Core<'a> {
         self.match_new();
         self.charge(work)?;
         let answers = leaves.iter().map(|&leaf| {
-            let mut state = self.visit(leaf, work)?;
+            let mut state = self.visit(leaf)?;
             self.answer(&mut state, claim, reason, line, work)
         });
         answers.collect()
@@ -369,7 +369,7 @@ impl<'a> Core<'a> {
         self.db.formula(rule);
         self.match_new();
         self.charge(work)?;
-        let mut state = self.visit(home, work)?;
+        let mut state = self.visit(home)?;
         let source = match supplied {
             true => self.source(&mut state, rule, Need::Rule, (0, line.usable), work)?,
             false => None,
@@ -454,7 +454,7 @@ impl<'a> Core<'a> {
         }
         let claim = core.db.formula(claim);
         core.charge(work)?;
-        let mut state = core.visit(0, work)?;
+        let mut state = core.visit(0)?;
         let ask = Question {
             seeds: &[],
             floor: 0,
