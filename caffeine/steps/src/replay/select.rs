@@ -14,6 +14,8 @@ pub(super) enum Citation<'a> {
     Rule(Term<'a>),
     /// What is defined, at these values.
     Definition(Term<'a>),
+    /// The statement itself at smaller values, and what it says there.
+    Own(Term<'a>, Formula<'a>),
     Local,
 }
 
@@ -288,7 +290,7 @@ impl<'a> LineCheck<'_, 'a> {
         approval: Approval,
     ) -> Origin<'a> {
         match &self.citation {
-            Citation::Rule(reason) | Citation::Definition(reason) => {
+            Citation::Rule(reason) | Citation::Definition(reason) | Citation::Own(reason, _) => {
                 let known = cited.into_iter().map(|row| vec![row]);
                 Origin::Application {
                     reason: reason.clone(),
@@ -308,7 +310,9 @@ impl<'a> LineCheck<'_, 'a> {
 
     fn label(&self) -> String {
         match &self.citation {
-            Citation::Rule(rule) | Citation::Definition(rule) => rule.to_string(),
+            Citation::Rule(rule) | Citation::Definition(rule) | Citation::Own(rule, _) => {
+                rule.to_string()
+            }
             Citation::Local => self.reason.to_string(),
         }
     }
@@ -336,7 +340,10 @@ impl<'a> LineCheck<'_, 'a> {
                 ),
             };
         }
-        let mut tail = self.reason;
+        let mut tail = match &self.citation {
+            Citation::Own(_, says) => says,
+            _ => self.reason,
+        };
         let mut missing = None;
         while let Formula::Implies(head, body) = tail {
             for part in head.parts() {
@@ -351,7 +358,8 @@ impl<'a> LineCheck<'_, 'a> {
                 return format!("{label} needs {f}");
             }
         }
-        if matches!(self.citation, Citation::Rule(_)) && !tail.same_key(self.target) {
+        let rule = matches!(self.citation, Citation::Rule(_) | Citation::Own(..));
+        if rule && !tail.same_key(self.target) {
             return format!(
                 "{label} concludes {tail}. The available facts do not establish {} here.{}",
                 self.target,

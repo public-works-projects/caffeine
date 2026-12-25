@@ -1,0 +1,46 @@
+// evalAgree.caf in Steps: states that agree on the variables of e give e the same value.
+sort Name
+sort Op
+sort State
+sort Value
+function read(State, Name) -> Value
+function apply(Op, Value, Value) -> Value
+data Expr {
+    Num(number: Value),
+    Var(name: Name),
+    Binary(op: Op, left: Expr, right: Expr)
+}
+def eval(e: Expr, s: State) -> Value {
+    eval(Num(n), s) = n
+    eval(Var(x), s) = read(s, x)
+    eval(Binary(o, a, b), s) = apply(o, eval(a, s), eval(b, s))
+}
+def Agree(e: Expr, s: State, t: State) {
+    Agree(Num(n), s, t)
+    Agree(Var(x), s, t) iff read(s, x) = read(t, x)
+    Agree(Binary(o, a, b), s, t) iff (Agree(a, s, t) and Agree(b, s, t))
+}
+spec evalAgree(e: Expr, s: State, t: State) { Agree(e, s, t) implies eval(e, s) = eval(e, t) }
+proof evalAgree {
+    decreases e
+    assume Agree(e, s, t)
+    match e {
+        Num(n) {
+            eval(e, s) = n by eval(e, s)
+            eval(e, s) = eval(e, t) by eval(e, t)
+        }
+        Var(x) {
+            read(s, x) = read(t, x) by Agree(e, s, t)
+            eval(e, s) = read(s, x) by eval(e, s)
+            eval(e, s) = eval(e, t) by eval(e, t)
+        }
+        Binary(o, a, b) {
+            Agree(a, s, t) and Agree(b, s, t) by Agree(e, s, t)
+            eval(a, s) = eval(a, t) by evalAgree(a, s, t)
+            eval(b, s) = eval(b, t) by evalAgree(b, s, t)
+            eval(e, s) = apply(o, eval(a, s), eval(b, s)) by eval(e, s)
+            eval(e, s) = eval(e, t) by eval(e, t)
+        }
+    }
+    close
+}

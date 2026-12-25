@@ -208,6 +208,11 @@ impl<'a> Reader<'a> {
         1 + before.matches(['\n', '\r']).count()
     }
 
+    /// `decreases` is an ordinary name if something is called so.
+    pub fn decreases(&mut self) -> bool {
+        !self.heads.contains_key("decreases") && self.eat("decreases")
+    }
+
     pub fn number(&mut self) -> Option<u64> {
         let number = self.current().parse().ok()?;
         self.index += 1;

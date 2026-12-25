@@ -17,10 +17,14 @@ struct Names<'a> {
     forms: bool,
     list: bool,
     parts: BTreeSet<&'a str>,
+    // The first word of a proof in such a file, and what `decreases` lists.
+    first: bool,
+    measure: bool,
 }
 
 impl<'a> Names<'a> {
     fn kind(&mut self, prev: &str, text: &'a str, next: &str) -> Option<&'static str> {
+        self.first = prev == "{" && self.depth == 1 && (self.data || self.defines) && !self.forms;
         match text {
             "}" => {
                 self.depth = self.depth.saturating_sub(1);
@@ -38,6 +42,7 @@ impl<'a> Names<'a> {
                 return Some("keyword");
             }
             "{" => {
+                self.measure = false;
                 self.depth += 1;
                 self.header = false;
                 return None;
@@ -56,14 +61,21 @@ impl<'a> Names<'a> {
                 self.defines = true;
                 return Some("keyword");
             }
-            "decreases" if self.defines && self.header && !self.known(text) => {
+            "decreases" if (self.header && self.defines || self.first) && !self.known(text) => {
+                self.measure = true;
                 return Some("keyword");
             }
-            "rank" if self.defines && self.header && !self.known(text) => {
+            "rank" if self.measure && next.starts_with(|c: char| c.is_ascii_digit()) => {
+                self.measure = false;
                 return Some("keyword");
             }
-            "max" | "min" | "multiset" if self.defines && self.header && next == "(" => {
+            "max" | "min" | "multiset" if self.measure && next == "(" => {
                 return Some("function");
+            }
+            "terminates"
+                if (self.data || self.defines) && self.known(next) && !self.known(text) =>
+            {
+                return Some("keyword");
             }
             "match" if self.data && self.depth > 0 && !self.known(text) => {
                 return Some("keyword");

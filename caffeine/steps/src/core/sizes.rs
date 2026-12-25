@@ -21,7 +21,6 @@ use std::rc::Rc;
 pub(crate) struct Size<'a> {
     pub relation: Relation,
     /// Equations and tests that together give it.
-    #[cfg_attr(not(test), expect(dead_code, reason = "a proof shows it"))]
     pub because: Vec<Formula<'a>>,
 }
 
@@ -51,8 +50,17 @@ struct Walk<'q, 'a> {
 }
 
 impl<'a> Core<'a> {
-    /// Where only these formulas are known: one row for each value of a use,
-    /// one column for each value given.
+    /// One row for each value of a use, one column for each value given.
+    pub fn sizes(
+        &mut self,
+        place: usize,
+        ask: &Sizes<'_, 'a>,
+        work: &mut usize,
+    ) -> Result<Vec<Vec<Size<'a>>>, Exhausted> {
+        self.ask(|core| core.sized(place, ask, work))
+    }
+
+    /// The same where only these formulas are known.
     pub fn sizes_under(
         forms: &Rc<Forms<'a>>,
         premises: &[&Formula<'a>],

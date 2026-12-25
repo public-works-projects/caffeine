@@ -19,7 +19,7 @@ type Outcome<T> = Result<T, String>;
 impl Program<'_> {
     /// The record of a fully checked program.
     pub fn record(&self, source: &str) -> Outcome<String> {
-        if !(self.book.signature.forms.is_empty() && self.book.definitions.is_empty()) {
+        if self.book.defines() {
             return Err(
                 "This file has data types or definitions. The second checker does not \
                         know them yet, so there is no record of it."

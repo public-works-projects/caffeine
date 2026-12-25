@@ -7,6 +7,16 @@ pub struct Parameter<'a> {
     pub span: Span,
 }
 
+impl<'a> Parameter<'a> {
+    pub(crate) fn local(&self) -> Term<'a> {
+        Term {
+            name: self.name,
+            args: None,
+            short: None,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Term<'a> {
     pub name: &'a str,

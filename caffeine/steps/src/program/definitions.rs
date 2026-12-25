@@ -61,14 +61,6 @@ fn all<'a>(mut parts: Vec<Formula<'a>>) -> Option<Formula<'a>> {
     }
 }
 
-fn local<'a>(param: &Parameter<'a>) -> Term<'a> {
-    Term {
-        name: param.name,
-        args: None,
-        short: None,
-    }
-}
-
 impl std::fmt::Display for Answer<'_> {
     fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -133,7 +125,8 @@ impl<'a> Entry<'a> {
 
 impl<'a> Body<'a> {
     fn call(&self) -> Term<'a> {
-        Term::call(self.head.name, self.head.params.iter().map(local).collect())
+        let inputs = self.head.params.iter().map(Parameter::local);
+        Term::call(self.head.name, inputs.collect())
     }
 
     // The inputs that some line asks for their form.
@@ -219,7 +212,7 @@ impl<'a> Book<'a> {
                 );
             }
         }
-        let measure = match p.eat("decreases") {
+        let measure = match p.decreases() {
             true => {
                 let forms = &self.signature.forms;
                 Some(Measure::read(p, &head.params, &|sort| forms.is_kind(sort))?)
@@ -397,7 +390,7 @@ impl<'a> Book<'a> {
         }
         let (mut shapes, mut names, mut tests) = (vec![], vec![], vec![]);
         for (arg, param) in args.iter().zip(&head.params) {
-            let value = local(param);
+            let value = param.local();
             let (term, shape) = self.pattern(arg, &value, param.sort, (p, &[]), &mut names)?;
             if matches!(shape, Shape::Form(..)) {
                 tests.push(Formula::Atomic(Atom::Equal(value, term)));
@@ -532,7 +525,7 @@ impl<'a> Book<'a> {
                 );
             }
             let params = &body.head.params;
-            let given: Vec<_> = params.iter().map(local).collect();
+            let given: Vec<_> = params.iter().map(Parameter::local).collect();
             let sizes = Sizes {
                 args: call.call.args.as_deref().unwrap_or_default(),
                 given: &given,

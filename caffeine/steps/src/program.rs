@@ -2,6 +2,7 @@ mod blocks;
 mod data;
 mod definitions;
 mod patterns;
+use crate::measure::Measure;
 use crate::read::Reader;
 use crate::replay::{Book, Proof};
 use crate::{Result, Span, fail};
@@ -177,6 +178,11 @@ impl<'a> Program<'a> {
         if let Some(previous) = self.proofs.last() {
             proof.work = previous.work;
             proof.lifting = previous.lifting;
+        }
+        if self.book.defines() && p.decreases() {
+            let (params, forms) = (&self.book.specs[name].params, &self.book.signature.forms);
+            let measure = Measure::read(p, params, &|sort| forms.is_kind(sort))?;
+            proof.group.insert(name, measure);
         }
         self.proofs.push(proof);
         let proof = self.proofs.last_mut().unwrap();

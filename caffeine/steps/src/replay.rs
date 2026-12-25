@@ -12,6 +12,8 @@ mod iff;
 mod index;
 mod judge;
 mod names;
+mod own;
+pub(crate) use own::Awaited;
 mod select;
 #[cfg(test)]
 mod tests;
@@ -20,6 +22,7 @@ use crate::check::{Signature, arity};
 use crate::core::Approval;
 use crate::forms::Forms;
 use crate::guard::{Guard, Need};
+use crate::measure::Measure;
 use crate::standing::Standing;
 use crate::syntax::{Atom, Formula, Line, Parameter, Spec, Term};
 use crate::{Result, Span, fail};
@@ -47,6 +50,12 @@ pub(crate) struct Definition<'a> {
 }
 
 impl Book<'_> {
+    /// Whether the file has data types or definitions. The words that come
+    /// with them mean nothing special in any other file.
+    pub fn defines(&self) -> bool {
+        !(self.signature.forms.is_empty() && self.definitions.is_empty())
+    }
+
     /// Where the rule or definition of this name is written.
     pub fn place_of(&self, name: &str) -> &Span {
         match self.definitions.get(name) {
@@ -198,6 +207,10 @@ pub(crate) struct Proof<'a> {
     pub checked: bool,
     // The specs cited as rules.
     pub dependencies: BTreeSet<&'a str>,
+    /// The statements proved together with this one, itself included, and
+    /// what gets smaller in each. Empty if this proof has no `decreases`.
+    pub group: BTreeMap<&'a str, Measure>,
+    pub awaited: Vec<Awaited<'a>>,
     pub scopes: Vec<Scope>,
     pub blocks: Vec<Block<'a>>,
     pub forms: Rc<Forms<'a>>,
@@ -234,6 +247,8 @@ impl<'a> Proof<'a> {
             close: None,
             checked: false,
             dependencies: BTreeSet::new(),
+            group: BTreeMap::new(),
+            awaited: vec![],
             active: 0,
             has_blocks: false,
             blocks: vec![],
@@ -373,7 +388,10 @@ impl<'a> Proof<'a> {
                     error
                 })
             }
-            Line::Close => self.finish(&spec.statement, span),
+            Line::Close => {
+                self.settle_uses(book);
+                self.finish(&spec.statement, span)
+            }
         }
     }
 
@@ -407,14 +425,20 @@ impl<'a> Proof<'a> {
                 self.record(self.active, formula, Origin::Refl(approval), span)
             }
             Formula::Atomic(Atom::Predicate(rule))
+                if self.group.contains_key(rule.name)
+                    || rule.name == self.name && book.defines() =>
+            {
+                let (says, instance) = self.itself(book, &rule, span, fuel)?;
+                self.select(formula, instance, None, Citation::Own(rule, says), span)
+            }
+            Formula::Atomic(Atom::Predicate(rule))
                 if !book.signature.symbols.contains_key(rule.name) =>
             {
                 let instance = self.specialize(book, &rule, span, fuel)?;
                 self.select(formula, instance, None, Citation::Rule(rule), span)
             }
             Formula::Atomic(Atom::Predicate(call))
-                if book.signature.symbols[call.name].output.is_some()
-                    && !(book.definitions.is_empty() && self.forms.is_empty()) =>
+                if book.signature.symbols[call.name].output.is_some() && book.defines() =>
             {
                 let says = self.defined(book, &call, span, fuel)?;
                 self.select(formula, says, None, Citation::Definition(call), span)
@@ -480,7 +504,6 @@ impl<'a> Proof<'a> {
         span: &Span,
         fuel: &mut usize,
     ) -> Result<Formula<'a>> {
-        let locals = &book.specs[self.name].params;
         let known = book.standing.postulated(reason.name) || book.standing.proved(reason.name);
         if known && !book.offered.contains(reason.name) {
             let (own, name) = (self.name, reason.name);
@@ -500,6 +523,20 @@ impl<'a> Proof<'a> {
                 ),
             );
         }
+        let instance = self.instance(book, reason, span, fuel)?;
+        self.dependencies.insert(book.specs[reason.name].name);
+        Ok(instance)
+    }
+
+    // What a statement says at the values given to it.
+    fn instance(
+        &self,
+        book: &Book<'a>,
+        reason: &Term<'a>,
+        span: &Span,
+        fuel: &mut usize,
+    ) -> Result<Formula<'a>> {
+        let locals = &book.specs[self.name].params;
         let rule = &book.specs[reason.name];
         let Some(args) = &reason.args else {
             return fail(
@@ -514,8 +551,6 @@ impl<'a> Proof<'a> {
             book.signature.check(arg, locals, Some(param.sort), span)?;
             substitution.insert(param.name, arg);
         }
-        let instance = rule.statement.instantiate(&substitution, fuel, span)?;
-        self.dependencies.insert(rule.name);
-        Ok(instance)
+        rule.statement.instantiate(&substitution, fuel, span)
     }
 }

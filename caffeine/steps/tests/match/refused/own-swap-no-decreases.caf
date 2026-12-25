@@ -1,0 +1,40 @@
+// What gets smaller, three times: one input, two inputs in order, two inputs together. All shown by the forms alone.
+data N { Z, S(prev: N) }
+function plus(N, N) -> N
+postulate spec plusZ { plus(Z, Z) = Z }
+postulate spec plusS(k: N) { plus(k, Z) = k implies plus(S(k), Z) = S(k) }
+spec plusNothing(n: N) { plus(n, Z) = n }
+proof plusNothing {
+    decreases n
+    match n {
+        Z { plus(n, Z) = n by plusZ }
+        S(k) {
+            plus(k, Z) = k by plusNothing(k)
+            plus(n, Z) = n by plusS(k)
+        }
+    }
+    close
+}
+
+// n may grow whenever m gets smaller
+def ack(m: N, n: N) -> N decreases m, n {
+    ack(Z, n) = S(n)
+    ack(S(a), Z) = ack(a, S(Z))
+    ack(S(a), S(b)) = ack(a, ack(S(a), b))
+}
+
+// take one from the first pile, then swap the piles (swap.caf)
+predicate finishes(N, N)
+postulate spec stop(m: N) { finishes(Z, m) }
+postulate spec turn(k: N, m: N) { finishes(m, k) implies finishes(S(k), m) }
+spec countdown(n: N, m: N) { finishes(n, m) }
+proof countdown {
+    match n {
+        Z { finishes(n, m) by stop(m) }
+        S(k) {
+            finishes(m, k) by countdown(m, k)
+            finishes(n, m) by turn(k, m)
+        }
+    }
+    close
+}

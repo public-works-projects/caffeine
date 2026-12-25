@@ -1,0 +1,6 @@
+sort Thing
+data List { Empty, Cons(head: Thing, tail: List) }
+function a -> Thing
+spec bang(t: List) { false }
+proof bang { decreases t match Cons(a, t) { Empty { false by Cons(a, t) = Empty } Cons(x, r) { false by bang(r) } }
+close }
