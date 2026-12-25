@@ -1,7 +1,7 @@
-//! The suggestions: the lines the Steps writer
+//! The suggestions: the lines the writer
 //! proposes for a proof that is still open. On each line what Z3 reported
 //! and what Caffeine made of it are kept apart, each under the icon of
-//! who did it; that Steps checked the whole proposal is said once, by the
+//! who did it; that Caffeine checked the whole proposal is said once, by the
 //! action that inserts it.
 
 use gpui_kit::{
@@ -166,7 +166,7 @@ fn heading(case: &Case, proof: String, cx: &App) -> Div {
 }
 
 impl SuggestionsEditor {
-    /// The action that inserts the lines, when Steps has checked the text
+    /// The action that inserts the lines, when Caffeine has checked the text
     /// with them and the reply is for the text as it stands; otherwise
     /// why there is nothing to insert, in the checker's own words.
     fn step_outcome(&self, reply: &Suggestion, stale: bool, cx: &mut Context<Self>) -> Div {
@@ -176,7 +176,7 @@ impl SuggestionsEditor {
             let said = reply.diagnostic.as_ref().map(|diagnostic| {
                 let at = format!("line {}, column {}", diagnostic.line, diagnostic.column);
                 format!(
-                    "Nothing to propose. Steps says at {at}: {}",
+                    "Nothing to propose. Caffeine says at {at}: {}",
                     diagnostic.message
                 )
             });
@@ -186,11 +186,11 @@ impl SuggestionsEditor {
         let checked = match reply.explained {
             Some(false) => div().text_color(theme.warning).child(
                 "Not explained: the finder could only list the rule instances. \
-                 Steps checked the text with these lines.",
+                 The text was checked with these lines.",
             ),
             _ => div()
                 .text_color(theme.success)
-                .child("Steps checked the text with these lines."),
+                .child("The text was checked with these lines."),
         };
         let row = row.child(checked);
         if stale {

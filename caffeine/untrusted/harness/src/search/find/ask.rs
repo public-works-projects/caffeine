@@ -76,7 +76,7 @@ impl<'q, 'a> Asker<'q, 'a> {
             return Ok(answer.clone());
         }
         self.trace.case(Some(self.pages.len()));
-        let step = self.trace.start("steps_query", json!({"goal":goal}));
+        let step = self.trace.start("query", json!({"goal":goal}));
         let opened = task.opening.into_iter().flat_map(|f| f.parts());
         let known = opened.chain(task.facts.iter().map(|Known { formula, .. }| formula));
         page["facts"] = json!(known.map(ToString::to_string).collect::<Vec<_>>());

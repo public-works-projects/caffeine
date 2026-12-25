@@ -1,4 +1,4 @@
-//! The interface's reader of the Steps checker's reply, built here because
+//! The interface's reader of the checker's reply, built here because
 //! the interface itself builds only for the browser. The reader is the
 //! interface's own file, and the checker's own replies are put to it.
 
@@ -134,18 +134,18 @@ fn a_broken_proof_says_what_is_wrong_and_where() {
 }
 
 #[test]
-fn what_steps_does_not_read_is_not_a_rejection() {
+fn what_is_not_read_is_not_a_rejection() {
     let old = include_str!("../../../untrusted/view/tests/older.caf");
     let reply = read(old, 0);
     assert_eq!(reply.status(), Status::Unsupported);
     assert_eq!(
         Status::Unsupported.headline(),
-        "Steps has not checked this text"
+        "Caffeine has not checked this text"
     );
 }
 
 #[test]
-fn a_reply_of_another_checker_is_not_read_as_steps() {
+fn a_reply_of_another_checker_is_not_read() {
     let other = r#"{"checker":"default","checked":true,"status":"checked","error":null}"#;
     assert!(Reply::parse(other).is_err());
     assert!(Reply::parse(r#"{"checked":true,"status":"checked"}"#).is_err());
@@ -203,7 +203,7 @@ fn a_tree_is_read_leniently() {
     let rows = plain(scope.tree.as_ref().unwrap());
     // With no place in the text it comes last under its supposition.
     assert_eq!(rows.last(), Some(&Row::Goal(1, "R(a)", false, None)));
-    let bare = r#"{"checker":"steps","checked":false,"status":"open","scope":{"spec":"s","span":{"start":0,"end":1},"goal":null,"tree":{}}}"#;
+    let bare = r#"{"checker":"caffeine","checked":false,"status":"open","scope":{"spec":"s","span":{"start":0,"end":1},"goal":null,"tree":{}}}"#;
     let scope = Reply::parse(bare).unwrap().scope.unwrap();
     assert!(plain(&scope.tree.unwrap()).is_empty());
 }
@@ -391,10 +391,10 @@ fn an_allow_is_listed_where_it_is_in_force() {
     assert_eq!(offer.span.start, line);
 }
 
-/// The words of a Steps proof are keywords in Steps' own tokens, which
+/// The words of a proof are keywords in Caffeine's own tokens, which
 /// are the ones the source is coloured by.
 #[test]
-fn the_words_of_a_steps_proof_are_keywords_in_its_own_tokens() {
+fn the_words_of_a_proof_are_keywords_in_its_own_tokens() {
     let keywords = |source: &str| -> Vec<String> {
         let reply: serde_json::Value =
             serde_json::from_str(&caffeine_view::tokens_json(source)).unwrap();
@@ -432,7 +432,7 @@ fn the_words_of_a_steps_proof_are_keywords_in_its_own_tokens() {
         2,
         "{found:?}"
     );
-    // The words Steps keeps for itself though no example has them yet.
+    // The words Caffeine keeps for itself though no example has them yet.
     let kept = open.replace("    close\n", "    if else\n    close\n");
     let found = keywords(&kept);
     for word in ["if", "else", "close"] {
@@ -1132,7 +1132,7 @@ fn rows_that_were_cut_say_so() {
     };
     let cut = r##","cut":true,"reason_kind":"cut","reason":"","inputs":[],"sources":[]"##;
     let json = format!(
-        r##"{{"checker":"steps","checked":true,"status":"checked","error":null,"scope":{{"spec":"t",
+        r##"{{"checker":"caffeine","checked":true,"status":"checked","error":null,"scope":{{"spec":"t",
         "span":{{"start":0,"end":1}},"cut":1,"tree":{{"root":0,"scopes":[{{"id":0}}],"facts":[{}]}}}}}}"##,
         row(0, cut)
     );

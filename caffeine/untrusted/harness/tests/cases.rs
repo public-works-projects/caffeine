@@ -2,7 +2,7 @@
 //! Several cases for one goal: how the finder writes them, and how it goes
 //! on from a block of the author's that is not finished.
 use caffeine_harness::Observation;
-use caffeine_harness::suggest_steps_source;
+use caffeine_harness::suggest_source;
 use caffeine_view::check_source;
 use serde_json::Value;
 
@@ -21,7 +21,7 @@ fn source(rules: &[&str], body: &str) -> String {
 }
 
 fn reply(source: &str) -> Value {
-    let raw = suggest_steps_source(source, |_| {
+    let raw = suggest_source(source, |_| {
         Ok(Observation {
             output: "unsat\n".into(),
             ..Default::default()

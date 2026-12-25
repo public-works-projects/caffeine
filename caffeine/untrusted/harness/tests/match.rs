@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 //! Goals about data types: when a proof needs a `match`, and how it reads.
 use caffeine_harness::Observation;
-use caffeine_harness::suggest_steps_source;
+use caffeine_harness::suggest_source;
 use caffeine_view::check_source;
 use serde_json::Value;
 
@@ -26,7 +26,7 @@ const ASKED: [&str; 3] = [
 /// The reply, and what was sent to Z3.
 fn asked(source: &str, events: &[&str]) -> (Value, String) {
     let mut sent = String::new();
-    let raw = suggest_steps_source(source, |script| {
+    let raw = suggest_source(source, |script| {
         sent += &script;
         Ok(Observation {
             output: "unsat\n".into(),
@@ -175,7 +175,7 @@ proof goal {
     close
 }
 ";
-    let raw = suggest_steps_source(source, |_| panic!("asked Z3"));
+    let raw = suggest_source(source, |_| panic!("asked Z3"));
     let reply: Value = serde_json::from_str(&raw).unwrap();
     assert!(reply["proposal"].is_null());
     let told = reply["error"].as_str().unwrap_or_else(|| panic!("{reply}"));
@@ -319,7 +319,7 @@ proof goal {
     close
 }
 ";
-    let raw = suggest_steps_source(source, |_| panic!("asked Z3"));
+    let raw = suggest_source(source, |_| panic!("asked Z3"));
     let reply: Value = serde_json::from_str(&raw).unwrap();
     assert!(reply["proposal"].is_null());
     let told = reply["error"].as_str().unwrap_or_else(|| panic!("{reply}"));

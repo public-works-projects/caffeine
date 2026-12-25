@@ -269,7 +269,7 @@ impl<'g, 'q, 'a> Gaps<'g, 'q, 'a> {
             return Ok(site.guard.is_none().then(|| bare(forms, rows, site)));
         }
         let step = self.asker.trace.start(
-            "steps_writer",
+            "writer",
             serde_json::json!({"goal":site.goal.map(|f| forms.show(f)),"instances":rows.len()}),
         );
         let rows = &forms.near(rows, site.goal);

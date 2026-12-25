@@ -20,6 +20,6 @@ fn solve(script: String) -> Result<Observation, String> {
 
 /// Suggest explicit lines in a disposable solver host. The ordinary checker
 /// replays the full proposed source without solver access.
-pub fn suggest_steps_source(source: &str) -> String {
-    caffeine_harness::suggest_steps_source(source, solve)
+pub fn suggest_source(source: &str) -> String {
+    caffeine_harness::suggest_source(source, solve)
 }

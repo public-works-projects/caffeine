@@ -28,7 +28,7 @@ const SIDE: u32 = 16;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
-    /// What a Steps proof supposes with `assume` or in an arm.
+    /// What a proof supposes with `assume` or in an arm.
     Supposition,
     /// An arm whose rows so far add nothing to what it supposes.
     Idle,

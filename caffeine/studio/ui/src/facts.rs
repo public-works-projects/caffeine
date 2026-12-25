@@ -1,5 +1,5 @@
 //! The facts editor: what is in scope where the source cursor is, as
-//! Steps reports it for that cursor.
+//! Caffeine reports it for that cursor.
 
 mod steps;
 mod tree;

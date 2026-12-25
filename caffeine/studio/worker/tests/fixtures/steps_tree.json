@@ -1,5 +1,5 @@
 {
-  "checker": "steps",
+  "checker": "caffeine",
   "checked": false,
   "status": "open",
   "can_suggest": false,

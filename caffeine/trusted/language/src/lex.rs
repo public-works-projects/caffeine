@@ -44,7 +44,7 @@ pub fn reserved(text: &str) -> bool {
 
 pub fn tokens(source: &str, mut comment: impl FnMut(Span)) -> Result<Vec<Span>> {
     if source.len() > crate::MAX_SOURCE_BYTES {
-        return fail("unsupported", 0..0, "Steps accepts at most 65536 bytes");
+        return fail("unsupported", 0..0, "Caffeine accepts at most 65536 bytes");
     }
     let mut tokens: Vec<Span> = Vec::new();
     // An empty argument list has no semantic tokens. The byte limit
@@ -72,11 +72,7 @@ pub fn tokens(source: &str, mut comment: impl FnMut(Span)) -> Result<Vec<Span>> 
             count += 1;
         }
         if count > 8192 + usize::from(c == '(') || end - start > 128 {
-            return fail(
-                "unsupported",
-                start..end,
-                "Steps token or name limit exceeded",
-            );
+            return fail("unsupported", start..end, "Token or name limit exceeded");
         }
         tokens.push(start..end);
     }

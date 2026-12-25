@@ -17,15 +17,15 @@ pub fn of(kind: &str) -> (Kind, &str) {
 fn words(kind: &str) -> &str {
     match kind {
         "solver" => "Asked Z3",
-        "steps_check" => "Checked the text with Steps",
-        "steps_query" => "Built the query",
-        "steps_writer" => "Wrote lines from what Z3 reported",
-        "steps_instance" => "Read an instance Z3 reported",
-        "steps_apply" => "Worked out a line",
-        "steps_equality" => "Worked out an equation",
-        "steps_replay" => "Checked the whole proposal with Steps",
-        "steps_branch" => "Worked on a goal under what it supposes",
-        "steps_cases" => "Tried a split into two sides",
+        "check" => "Checked the text",
+        "query" => "Built the query",
+        "writer" => "Wrote lines from what Z3 reported",
+        "instance" => "Read an instance Z3 reported",
+        "apply" => "Worked out a line",
+        "equality" => "Worked out an equation",
+        "replay" => "Checked the whole proposal",
+        "branch" => "Worked on a goal under what it supposes",
+        "cases" => "Tried a split into two sides",
         other => other,
     }
 }

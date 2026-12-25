@@ -1,4 +1,4 @@
-//! What the views of the Steps writer's one call to Z3 share: the lines
+//! What the views of the writer's one call to Z3 share: the lines
 //! that say where its data stands.
 
 use gpui_kit::{component::ActiveTheme, prelude::*, *};
@@ -48,7 +48,7 @@ pub fn no_stages(focus: &FocusHandle, document: &Document, cx: &App) -> AnyEleme
         (_, false) => "The finder of missing lines has not asked Z3 for this proof.",
     };
     let notes = vec![
-        ("The Steps checker does not use Z3.".to_owned(), Tone::Plain),
+        ("The checker does not use Z3.".to_owned(), Tone::Plain),
         (finder.to_owned(), Tone::Muted),
     ];
     div()
@@ -89,7 +89,7 @@ pub fn standing(document: &Document) -> Notes {
         (Discovery::Answered(_), _) => {}
         (Discovery::Idle, None) => notes.extend(crate::answer::steps_waiting(document)),
         (Discovery::Idle, Some(crate::steps::Status::Checked)) => {
-            let checked = "Steps checked the text: no line is missing.";
+            let checked = "The text is checked: no line is missing.";
             notes.push((checked.to_owned(), Tone::Muted));
         }
         (Discovery::Idle, Some(_)) => {
@@ -127,7 +127,7 @@ pub fn standing(document: &Document) -> Notes {
         match stalled {
             true => notes.push((error.clone(), Tone::Muted)),
             false => {
-                notes.push(("Steps writer".to_owned(), Tone::Danger));
+                notes.push(("Writer".to_owned(), Tone::Danger));
                 notes.push((error.clone(), Tone::Plain));
             }
         }

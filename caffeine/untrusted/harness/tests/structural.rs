@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 use caffeine_harness::Observation;
-use caffeine_harness::suggest_steps_source;
+use caffeine_harness::suggest_source;
 use serde_json::{Value, json};
 
 const OPEN: &str = include_str!("../../../examples/parts.open.caf");
@@ -13,7 +13,7 @@ const PARTS: &str = "    P(a) implies (Q(a) and R(a)) by pair(a)
 ";
 
 fn run(src: &str, events: &[&str]) -> Value {
-    let raw = suggest_steps_source(src, |_| {
+    let raw = suggest_source(src, |_| {
         Ok(Observation {
             events: events.iter().map(|s| s.to_string()).collect(),
             output: "unsat\n(:rlimit-count 22)".into(),

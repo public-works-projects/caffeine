@@ -154,7 +154,7 @@ impl<'a> View<'_, 'a> {
             return caffeine_language::fail(
                 "unsupported",
                 p.here(),
-                "Steps block nesting limit exceeded",
+                "Block nesting limit exceeded",
             );
         }
         loop {

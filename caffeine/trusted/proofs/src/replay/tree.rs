@@ -192,7 +192,7 @@ impl<'a> Proof<'a> {
                 return fail(
                     "unsupported",
                     span.clone(),
-                    "Could not bind goal inputs within the Steps work limit",
+                    "Could not bind goal inputs within the work limit",
                 );
             }
         }
@@ -315,7 +315,7 @@ impl<'a> Proof<'a> {
             return fail(
                 "unsupported",
                 span.clone(),
-                "Could not bind proof inputs within the Steps work limit",
+                "Could not bind proof inputs within the work limit",
             );
         };
         self.work = work;

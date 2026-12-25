@@ -123,7 +123,7 @@ fn rule_must_have_a_justification_somewhere() {
     );
     rejected(
         &TWICE.replace("postulate spec", "todo spec"),
-        "Expected a Steps",
+        "Expected a declaration",
     );
     rejected(
         "predicate P()\npostulate spec p { P() }",
@@ -159,7 +159,7 @@ spec s { A() implies B() }\nproof s {\nassume A()\nB() by r()\nclose\n}";
 #[test]
 fn bounded_reader_and_instance_limits_fail_without_acceptance() {
     rejected(&" ".repeat(MAX_SOURCE_BYTES + 1), "65536");
-    rejected(&"sort S ".repeat(4100), "token");
+    rejected(&"sort S ".repeat(4100), "Token");
     let nested = |n| format!("{}x{}", "f(".repeat(n), ")".repeat(n));
     rejected(
         &TWICE.replace("P(x)", &format!("P({})", nested(39))),
@@ -174,5 +174,5 @@ proof test {{\nassume Q(a)\nQ(a) by repeat({actual})\nclose\n}}",
         vec!["A"; 1850].join(","),
         vec!["x"; 1850].join(",")
     );
-    rejected(&expensive, "instantiation limit");
+    rejected(&expensive, "Instantiation limit");
 }

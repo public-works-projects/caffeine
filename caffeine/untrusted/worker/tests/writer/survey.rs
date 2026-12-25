@@ -64,7 +64,7 @@ pub fn survey(mut find: impl FnMut(&str) -> String) {
             .as_str()
             .unwrap_or_else(|| panic!("{name} {r}"));
         let replay: Value =
-            serde_json::from_str(&caffeine_harness::suggest_steps_source(proposal, |_| {
+            serde_json::from_str(&caffeine_harness::suggest_source(proposal, |_| {
                 panic!("unexpected solver call")
             }))
             .unwrap();

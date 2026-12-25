@@ -1,4 +1,4 @@
-//! The Steps checker's reply, as the worker serialises it. No language
+//! The checker's reply, as the worker serialises it. No language
 //! logic here: what a proof holds and why are the checker's to say.
 
 use std::collections::HashMap;
@@ -11,7 +11,7 @@ use crate::{
 };
 
 /// The name the checker gives itself in its reply.
-const NAME: &str = "steps";
+const NAME: &str = "caffeine";
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct Reply {
@@ -768,18 +768,18 @@ impl Status {
             Self::Checked => "Checked",
             Self::Open => "Open",
             Self::Invalid => "Rejected",
-            Self::Unsupported => "Steps has not checked this text",
-            Self::Unknown => "Steps gave a status Studio does not know",
+            Self::Unsupported => "Caffeine has not checked this text",
+            Self::Unknown => "Caffeine gave a status Studio does not know",
         }
     }
 }
 
 impl Reply {
-    /// A reply that does not name Steps as its checker is not read: what
-    /// is shown as Steps' must be Steps'.
+    /// A reply that does not name Caffeine as its checker is not read: what
+    /// is shown as Caffeine's must be Caffeine's.
     pub fn parse(json: &str) -> Result<Self, String> {
         let mut reply: Self =
-            serde_json::from_str(json).map_err(|err| format!("unreadable Steps reply: {err}"))?;
+            serde_json::from_str(json).map_err(|err| format!("unreadable reply: {err}"))?;
         if let Some(scope) = &mut reply.scope
             && let Some(tree) = &mut scope.tree
         {
@@ -787,7 +787,9 @@ impl Reply {
         }
         match reply.checker.as_str() {
             NAME => Ok(reply),
-            other => Err(format!("the reply names the checker `{other}`, not Steps")),
+            other => Err(format!(
+                "the reply names the checker `{other}`, not Caffeine"
+            )),
         }
     }
 

@@ -1,4 +1,4 @@
-//! Untrusted Steps discovery. A single goal with an incoming scope is the
+//! Untrusted discovery. A single goal with an incoming scope is the
 //! unit of search. Only the document adapter chooses the edit.
 mod find;
 mod query;
@@ -32,12 +32,12 @@ struct Known<'a> {
 /// As with suggest_source, checked and diagnostic refer to the submission.
 /// A non-null proposal is the complete document with the first open proof
 /// finished. A fresh replay has checked that proof and all above it.
-pub fn suggest_steps_source(
+pub fn suggest_source(
     source: &str,
     mut solve: impl FnMut(String) -> Result<Observation, String>,
 ) -> String {
     let trace = Trace::default();
-    let check = trace.start("steps_check", json!({"bytes":source.len()}));
+    let check = trace.start("check", json!({"bytes":source.len()}));
     let (mut submitted, prefix) = inspection::inspect(source);
     check.finish(submitted["status"].as_str().unwrap(), Value::Null);
     if let Some(at) = submitted["error"]["span"]["start"].as_u64() {
@@ -48,7 +48,7 @@ pub fn suggest_steps_source(
         submitted["error"]["column"] = json!(left.rsplit('\n').next().unwrap().chars().count() + 1);
     }
     let mut reply = json!({
-        "checker":"steps","can_suggest":submitted["can_suggest"],"checked":submitted["checked"],"status":submitted["status"],
+        "checker":"caffeine","can_suggest":submitted["can_suggest"],"checked":submitted["checked"],"status":submitted["status"],
         "diagnostic":submitted["error"],"proposal":null,"edit":null,"lines":[],
         "solver_failed":false,"error":submitted["offer_error"]["message"],
         "offer_error":submitted["offer_error"],"cases":[]

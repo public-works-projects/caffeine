@@ -1,5 +1,5 @@
 //! The run editor: everything one run did, in the order it did it. A run
-//! is one asking of the Steps writer about the text, and the language
+//! is one asking of the writer about the text, and the language
 //! records each step of it: the query put to Z3 and every routine of its
 //! own. A read-only list onto that record.
 //!

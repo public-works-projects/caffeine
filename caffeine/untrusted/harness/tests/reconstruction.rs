@@ -1,20 +1,20 @@
 #![forbid(unsafe_code)]
 
 use caffeine_harness::Observation;
-use caffeine_harness::suggest_steps_source;
+use caffeine_harness::suggest_source;
 use caffeine_view::check_source;
 use serde_json::{Value, json};
 
 // The rows written so far already force the goal. No request is made.
 fn closes(source: &str) {
-    let raw = suggest_steps_source(source, |_| panic!("nothing is left to find"));
+    let raw = suggest_source(source, |_| panic!("nothing is left to find"));
     let r: Value = serde_json::from_str(&raw).unwrap();
     assert_eq!(r["checked"], true, "{r}");
 }
 
 fn run(source: &str, events: &[&str]) -> Value {
     let mut calls = 0;
-    let raw = suggest_steps_source(source, |_| {
+    let raw = suggest_source(source, |_| {
         calls += 1;
         Ok(Observation {
             output: "unsat\n".into(),

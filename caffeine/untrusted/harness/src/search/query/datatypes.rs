@@ -1,5 +1,5 @@
 //! Data types for Z3 as its own. A part that several forms of a type share
-//! has one name in Steps. Z3 has one for each form, so a function stands for
+//! has one name in Caffeine. Z3 has one for each form, so a function stands for
 //! all of them, with one equation for each form.
 use super::{Names, Query};
 use caffeine_view::inspection::{Prefix, Shape};

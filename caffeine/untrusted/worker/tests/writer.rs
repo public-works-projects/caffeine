@@ -45,7 +45,7 @@ fn observe(script: &str) -> Observation {
 #[ignore = "requires native discovery build ID"]
 fn steps_writer_uses_fresh_processes_and_keeps_observed_argument_order() {
     let run = |source: &str| -> Value {
-        let raw = caffeine_harness::suggest_steps_source(source, |script| {
+        let raw = caffeine_harness::suggest_source(source, |script| {
             Ok(observe(script.strip_prefix("; caffeine-close\n").unwrap()))
         });
         serde_json::from_str(&raw).unwrap()
@@ -122,7 +122,7 @@ fn steps_equality_keeps_congruence_out_of_replay() {
         (include_str!("../../../examples/oneToOne.open.caf"), 3),
         (include_str!("../../../examples/transport.open.caf"), 5),
     ] {
-        let raw = caffeine_harness::suggest_steps_source(source, |script| {
+        let raw = caffeine_harness::suggest_source(source, |script| {
             Ok(observe(script.strip_prefix("; caffeine-close\n").unwrap()))
         });
         let reply: Value = serde_json::from_str(&raw).unwrap();
@@ -136,7 +136,7 @@ fn steps_equality_keeps_congruence_out_of_replay() {
 #[ignore = "requires native discovery build ID"]
 fn steps_splits_conjunctive_outputs_without_new_reasons() {
     let source = include_str!("../../../examples/parts.open.caf");
-    let raw = caffeine_harness::suggest_steps_source(source, |script| {
+    let raw = caffeine_harness::suggest_source(source, |script| {
         Ok(observe(script.strip_prefix("; caffeine-close\n").unwrap()))
     });
     let r: Value = serde_json::from_str(&raw).unwrap();
@@ -158,7 +158,7 @@ fn steps_exclusion_uses_one_fork_instance_and_no_synthetic_assumptions() {
     let proof = source.split_once("spec backwards").unwrap().0;
     let line = "not (P(a) and Q(a)) by excl(a)";
     let open = proof.replace(&format!("    {line}\n"), "");
-    let raw = caffeine_harness::suggest_steps_source(&open, |script| {
+    let raw = caffeine_harness::suggest_source(&open, |script| {
         Ok(observe(script.strip_prefix("; caffeine-close\n").unwrap()))
     });
     let r: Value = serde_json::from_str(&raw).unwrap();
@@ -176,7 +176,7 @@ mod survey;
 #[ignore = "requires native discovery build ID"]
 fn steps_from_scratch_survey() {
     survey::survey(|source| {
-        caffeine_harness::suggest_steps_source(source, |script| {
+        caffeine_harness::suggest_source(source, |script| {
             Ok(observe(script.strip_prefix("; caffeine-close\n").unwrap()))
         })
     });

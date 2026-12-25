@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 use caffeine_harness::Observation;
-use caffeine_harness::suggest_steps_source;
+use caffeine_harness::suggest_source;
 use caffeine_view::check_source;
 use serde_json::{Value, json};
 
@@ -19,7 +19,7 @@ fn check(source: &str, at: usize) -> Value {
 
 fn find(source: &str, events: &[&str]) -> Value {
     let mut calls = 0;
-    let raw = suggest_steps_source(source, |_| {
+    let raw = suggest_source(source, |_| {
         calls += 1;
         Ok(Observation {
             output: "unsat\n".into(),
@@ -136,7 +136,7 @@ fn unused_counts_neither_written_citations_nor_those_in_the_final_edit() {
 fn bad_offers_and_solver_failures_get_distinct_diagnostics() {
     for name in ["trial", "unknown", "later"] {
         let source = format!("{BASE}allow {name}\nclose }} postulate spec later {{ Q() }}");
-        let r: Value = serde_json::from_str(&suggest_steps_source(&source, |_| panic!())).unwrap();
+        let r: Value = serde_json::from_str(&suggest_source(&source, |_| panic!())).unwrap();
         assert!(r["error"].as_str().unwrap().contains(name));
         let checked = check(&source, 0);
         assert_eq!(r["cases"], json!([]));
@@ -149,8 +149,7 @@ fn bad_offers_and_solver_failures_get_distinct_diagnostics() {
         let reset = source.replace("close", ".\nclose");
         assert_eq!(find(&reset, &[])["can_suggest"], true);
     }
-    let r: Value =
-        serde_json::from_str(&suggest_steps_source(NONE, |_| Err("offline".into()))).unwrap();
+    let r: Value = serde_json::from_str(&suggest_source(NONE, |_| Err("offline".into()))).unwrap();
     assert_eq!(r["error"], "offline");
     assert_eq!(r["solver_failed"], true);
     assert!(r["cases"][0]["unused_allows"].is_null());

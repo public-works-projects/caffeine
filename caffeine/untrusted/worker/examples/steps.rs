@@ -3,8 +3,7 @@
 use serde_json::{Value, json};
 
 fn suggest(source: &str) -> Value {
-    let reply: Value =
-        serde_json::from_str(&caffeine_worker::suggest_steps_source(source)).unwrap();
+    let reply: Value = serde_json::from_str(&caffeine_worker::suggest_source(source)).unwrap();
     assert_eq!(reply["checked"], false, "{reply}");
     assert_eq!(reply["solver_failed"], false, "{reply}");
     assert_eq!(reply["cases"].as_array().unwrap().len(), 1);
@@ -27,7 +26,7 @@ fn main() {
 
 #[cfg(target_os = "emscripten")]
 fn additional(twice: &str) {
-    survey::survey(caffeine_worker::suggest_steps_source);
+    survey::survey(caffeine_worker::suggest_source);
     let parts = suggest(include_str!("../../../examples/parts.open.caf"));
     assert!(parts["proposal"].is_string(), "{parts}");
     equality();
@@ -65,7 +64,7 @@ fn additional(twice: &str) {
     let invalid = twice.replace("P(x) implies P(f(x))", "P(f(x)) implies P(x)");
     let reply = suggest(&invalid);
     assert!(reply["proposal"].is_null(), "{reply}");
-    println!("Steps writer replayed twice, both, and two-sorted swap. Reverse rule left open.");
+    println!("The writer replayed twice, both, and two-sorted swap. Reverse rule left open.");
 }
 
 #[cfg(target_os = "emscripten")]
@@ -78,7 +77,7 @@ fn equality() {
         assert!(reply["proposal"].is_string(), "{reply}");
         assert_eq!(reply["lines"].as_array().unwrap().len(), count, "{reply}");
     }
-    println!("Replayed Steps oneToOne and transport.");
+    println!("Replayed oneToOne and transport.");
 }
 
 #[cfg(target_os = "emscripten")]

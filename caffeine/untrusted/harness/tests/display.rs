@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 use caffeine_harness::Observation;
-use caffeine_harness::suggest_steps_source;
+use caffeine_harness::suggest_source;
 use caffeine_view::check_source;
 use serde_json::{Value, json};
 
@@ -25,7 +25,7 @@ fn twice() -> String {
 
 fn suggest(source: &str, events: &[&str]) -> Value {
     let mut sent = None;
-    let raw = suggest_steps_source(source, |script| {
+    let raw = suggest_source(source, |script| {
         sent.get_or_insert(script);
         Ok(Observation {
             output: "unsat".into(),
@@ -122,7 +122,7 @@ fn implicit_condition_and_nested_goal_keep_exact_utf8_ranges_even_on_solver_fail
         spec trial(x:T) { α( x ) // α implies β
           implies (β(x) implies α(x)) } proof trial {}";
     let reply: Value =
-        serde_json::from_str(&suggest_steps_source(source, |_| Err("stopped".into()))).unwrap();
+        serde_json::from_str(&suggest_source(source, |_| Err("stopped".into()))).unwrap();
     assert_eq!(reply["solver_failed"], true);
     let page = &reply["cases"][0];
     assert_eq!(slices(source, page), ["α( x )", "(β(x) implies α(x))"]);

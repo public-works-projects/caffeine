@@ -375,11 +375,7 @@ impl<'a> Term<'a> {
 
 fn charge(fuel: &mut usize, span: &Span) -> Result<()> {
     if *fuel == 0 {
-        return fail(
-            "unsupported",
-            span.clone(),
-            "Steps instantiation limit exceeded",
-        );
+        return fail("unsupported", span.clone(), "Instantiation limit exceeded");
     }
     *fuel -= 1;
     Ok(())

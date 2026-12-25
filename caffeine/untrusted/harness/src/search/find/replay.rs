@@ -29,7 +29,7 @@ pub(in super::super) struct Found {
 const STEPS: usize = 80;
 /// Replays spent on leaving out instances that nothing needs.
 const TRIMS: usize = 200;
-const REFUSED: &str = "The complete edited document did not pass Steps replay";
+const REFUSED: &str = "The complete edited document did not pass the check";
 
 pub(in super::super) fn find(asker: &mut Asker) -> Result<Found, String> {
     let work = Cell::new(WORK);
@@ -210,13 +210,13 @@ fn judge(asker: &Asker, mut gaps: Vec<Gap>, style: Style) -> Result<Found, Halt>
     for _ in 0..STEPS {
         let edit = layout.edit(&gaps);
         if source.len() + edit.text.len() > caffeine_view::MAX_SOURCE_BYTES {
-            let text = "Proposed proof exceeds the Steps source limit";
+            let text = "Proposed proof exceeds the source limit";
             return Err(Halt::Open(text.into()));
         }
         let mut proposal = source.to_owned();
         proposal.replace_range(edit.start..edit.end, &edit.text);
         let bytes = json!({"bytes":proposal.len()});
-        let step = asker.trace.start("steps_replay", bytes);
+        let step = asker.trace.start("replay", bytes);
         let replay = step.id();
         let judged = caffeine_view::check_source(&proposal, edit.start);
         let judged: Value =

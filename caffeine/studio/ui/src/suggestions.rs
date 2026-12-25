@@ -1,5 +1,5 @@
-//! The suggestions editor: the lines the Steps writer proposes for a proof
-//! that is still open, and one button that inserts them when Steps checked
+//! The suggestions editor: the lines the writer proposes for a proof
+//! that is still open, and one button that inserts them when Caffeine checked
 //! the text with them.
 
 use gpui_kit::{component::ActiveTheme, prelude::*, *};

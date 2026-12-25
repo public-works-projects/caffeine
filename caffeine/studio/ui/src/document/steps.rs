@@ -1,4 +1,4 @@
-//! The document's dealings with the Steps checker. Steps is asked once for
+//! The document's dealings with the checker. Caffeine is asked once for
 //! each text and cursor, about both at once, when they have been still for
 //! a moment.
 
@@ -11,12 +11,12 @@ use web_sys::console;
 
 use super::{DEBOUNCE, Discovery, Document, SETTLE};
 
-/// Steps answers in milliseconds. One that has not answered after this
+/// Caffeine answers in milliseconds. One that has not answered after this
 /// long is stopped with its worker, and the next question starts another.
 const STEP_LIMIT: Duration = Duration::from_secs(15);
 use crate::{focus::Span, module::Ask, steps::Reply};
 
-/// Steps' latest reply and whether the text has changed since.
+/// Caffeine's latest reply and whether the text has changed since.
 pub struct Stepped<'a> {
     pub reply: &'a Reply,
     pub stale: bool,
@@ -32,14 +32,14 @@ pub(super) struct Stepping {
     waiting: bool,
     failed: Option<String>,
     /// The revision the writer was last considered for: it is asked once
-    /// for each text Steps leaves open, never for a move of the cursor.
+    /// for each text Caffeine leaves open, never for a move of the cursor.
     written: Option<u64>,
     /// The question in flight. Replacing it abandons the older one.
     _task: Option<Task<()>>,
 }
 
 impl Document {
-    /// What Steps last said.
+    /// What Caffeine last said.
     pub fn stepped(&self) -> Option<Stepped<'_>> {
         let (reply, revision, source) = self.stepping.answered.as_ref()?;
         Some(Stepped {
@@ -49,7 +49,7 @@ impl Document {
         })
     }
 
-    /// Where Steps stands when it has not answered for the text as it is:
+    /// Where Caffeine stands when it has not answered for the text as it is:
     /// still asked, or out of reach.
     pub fn stepping(&self) -> Option<Result<(), &str>> {
         if let Some(failed) = &self.stepping.failed {
@@ -59,7 +59,7 @@ impl Document {
         (self.stepping.waiting && behind).then_some(Ok(()))
     }
 
-    /// Where Steps' diagnostic is, when it is one for the text as it stands.
+    /// Where Caffeine's diagnostic is, when it is one for the text as it stands.
     pub(super) fn step_error(&self) -> Option<Span> {
         let stepped = self.stepped().filter(|stepped| !stepped.stale)?;
         stepped.reply.error.as_ref().map(|error| error.span)
@@ -84,9 +84,9 @@ impl Document {
         self.step_after(delay, cx);
     }
 
-    /// Steps has answered for a new text. When it says its writer has a
+    /// Caffeine has answered for a new text. When it says its writer has a
     /// place to add lines, the writer is asked for them; the writer asks
-    /// Z3, and Steps checks what it writes.
+    /// Z3, and Caffeine checks what it writes.
     fn write(
         &mut self,
         unfinished: bool,
@@ -122,13 +122,13 @@ impl Document {
         self.set_source(edited.into(), cx);
     }
 
-    /// Ask Steps again at once, after it failed to answer.
+    /// Ask Caffeine again at once, after it failed to answer.
     pub fn step_again(&mut self, cx: &mut Context<Self>) {
         self.stepping.failed = None;
         self.step_after(Duration::ZERO, cx);
     }
 
-    /// Ask Steps about the text and the cursor as they stand after `delay`.
+    /// Ask Caffeine about the text and the cursor as they stand after `delay`.
     /// One question covers both, and a newer one abandons it.
     pub(super) fn step_after(&mut self, delay: Duration, cx: &mut Context<Self>) {
         let Some(module) = self.module.clone() else {
@@ -145,7 +145,7 @@ impl Document {
             }) else {
                 return;
             };
-            let asked = module.request_at(Ask::Steps, &source, Some(cursor));
+            let asked = module.request_at(Ask::Check, &source, Some(cursor));
             let limit = std::pin::pin!(cx.background_executor().timer(STEP_LIMIT));
             let outcome = match futures::future::select(asked, limit).await {
                 Either::Left((outcome, _)) => {

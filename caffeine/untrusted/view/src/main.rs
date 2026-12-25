@@ -18,7 +18,7 @@ fn read(path: &Path) -> io::Result<String> {
     if bytes.len() > MAX_SOURCE_BYTES {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            format!("Steps accepts at most {MAX_SOURCE_BYTES} bytes"),
+            format!("Caffeine accepts at most {MAX_SOURCE_BYTES} bytes"),
         ));
     }
     String::from_utf8(bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
@@ -45,7 +45,7 @@ fn main() -> ExitCode {
         }
     };
     let json = caffeine_view::check_source(&source, cursor.unwrap_or(source.len()));
-    let reply: Value = serde_json::from_str(&json).expect("Steps reply");
+    let reply: Value = serde_json::from_str(&json).expect("a reply");
     if cursor.is_some() {
         println!("{json}");
     } else {
@@ -86,8 +86,8 @@ fn display(path: &str, source: &str, reply: &Value) {
         let line = prefix.matches('\n').count() + 1;
         let col = prefix.rsplit('\n').next().unwrap().chars().count() + 1;
         eprintln!(
-            "{path}:{line}:{col}: Steps {}: {message}",
-            reply["status"].as_str().unwrap()
+            "{path}:{line}:{col}: {}: {message}",
+            capital(reply["status"].as_str().unwrap())
         );
         for proof in reply["proofs"].as_array().unwrap() {
             if let Some(waits) = proof["waits"].as_array() {
@@ -108,7 +108,7 @@ fn display(path: &str, source: &str, reply: &Value) {
     }
     for spec in reply["specs"].as_array().unwrap() {
         println!(
-            "Steps checked {}  {}",
+            "Checked {}  {}",
             spec["name"].as_str().unwrap(),
             spec["statement"].as_str().unwrap()
         );
@@ -122,4 +122,9 @@ fn display(path: &str, source: &str, reply: &Value) {
             println!("  Assumes {}", names.join(", "));
         }
     }
+}
+
+fn capital(word: &str) -> String {
+    let (first, rest) = word.split_at(1);
+    first.to_uppercase() + rest
 }

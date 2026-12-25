@@ -119,7 +119,7 @@ impl<'a> Proof<'a> {
         };
         let sizes = self.with_core(|_, core| core.sizes(place, &ask, work));
         let Ok(mut sizes) = sizes else {
-            let message = Self::limit(&self.core, "Steps comparison work limit exceeded");
+            let message = Self::limit(&self.core, "Comparison work limit exceeded");
             return fail("unsupported", self.span.clone(), message);
         };
         let table: Table = sizes

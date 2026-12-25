@@ -14,7 +14,7 @@ mod words;
 
 #[cfg(all(unix, not(target_family = "wasm")))]
 pub use process::solve;
-pub use search::suggest_steps_source;
+pub use search::suggest_source;
 pub use sexpr::SExpr;
 
 #[derive(Default, Debug)]

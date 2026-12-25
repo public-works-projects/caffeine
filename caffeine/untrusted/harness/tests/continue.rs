@@ -2,7 +2,7 @@
 //! Half-written proofs: what is on the page stays, and only what is
 //! missing is added, in the arm or at the end where it is missing.
 use caffeine_harness::Observation;
-use caffeine_harness::suggest_steps_source;
+use caffeine_harness::suggest_source;
 use caffeine_view::check_source;
 use serde_json::{Value, json};
 
@@ -18,7 +18,7 @@ proof goal {
 
 fn run(body: &str) -> (String, Value) {
     let source = format!("{RULES}{body}}}\n");
-    let raw = suggest_steps_source(&source, |_| {
+    let raw = suggest_source(&source, |_| {
         Ok(Observation {
             output: "unsat\n".into(),
             ..Default::default()

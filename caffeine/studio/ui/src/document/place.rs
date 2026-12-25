@@ -23,7 +23,7 @@ pub(super) struct Place {
 }
 
 impl Document {
-    /// Where Steps' diagnostic is, in the text as it stands.
+    /// Where Caffeine's diagnostic is, in the text as it stands.
     pub fn stopped(&self) -> Option<Span> {
         self.step_error()
     }
@@ -69,7 +69,7 @@ impl Document {
         }
     }
 
-    /// The cursor of the source editor in use, at a place Steps can be
+    /// The cursor of the source editor in use, at a place Caffeine can be
     /// asked about: within the text and between two characters.
     pub fn cursor(&self) -> usize {
         let mut cursor = self.place.cursor.min(self.source.len());

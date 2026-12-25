@@ -18,7 +18,7 @@ impl<'a> Program<'a> {
         fail(
             "unsupported",
             span,
-            "Steps found a mistake of its own: what this proof cites does not fit what it is \
+            "Caffeine found a mistake of its own: what this proof cites does not fit what it is \
              said to assume. Nothing in this file counts as proved. Please report it",
         )
     }

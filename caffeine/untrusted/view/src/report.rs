@@ -65,7 +65,7 @@ impl View<'_, '_> {
         let can_suggest = matches!(repair, Ok(Some(_)));
         let diagnostic = |e: Diagnostic| json!({"message":e.message,"span":range(&e.span)});
         let mut reply = json!({
-            "checker":"steps", "can_suggest":can_suggest, "status":status, "checked":status == "checked",
+            "checker":"caffeine", "can_suggest":can_suggest, "status":status, "checked":status == "checked",
             "specs":proved, "proofs":proofs, "postulates":self.book.standing.assumed().collect::<Vec<_>>(),
             "postulate_forms":self.postulates, "error": error.map(diagnostic),
             "offer_error": repair.err().map(diagnostic),

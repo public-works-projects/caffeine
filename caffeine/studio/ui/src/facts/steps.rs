@@ -1,5 +1,5 @@
 //! The facts: the state coming into the cursor
-//! as Steps reports it. What holds comes first and where it came from
+//! as Caffeine reports it. What holds comes first and where it came from
 //! after it; a fact points out its own line and, more faintly, what it
 //! was got from.
 
@@ -162,7 +162,7 @@ impl FactsEditor {
             Some(scope) => {
                 let named = cases::subject(document);
                 let named = named.map_or_else(|| scope.spec.clone(), |named| named.to_string());
-                notes.push((format!("Steps · proof of {named}"), Tone::Plain));
+                notes.push((format!("Proof of {named}"), Tone::Plain));
                 if scope.cut > 0 {
                     let rows = match scope.cut {
                         1 => "1 row is".to_owned(),
@@ -173,11 +173,11 @@ impl FactsEditor {
                 }
             }
             None if reached => {
-                let outside = "Steps · the cursor is outside every proof Steps reached.";
+                let outside = "The cursor is outside every proof that was reached.";
                 notes.push((outside.to_owned(), Tone::Muted));
                 if failed {
                     let stopped =
-                        "Steps stops at the first thing wrong: proofs after it are not read.";
+                        "Checking stops at the first thing wrong: proofs after it are not read.";
                     notes.push((stopped.to_owned(), Tone::Muted));
                 }
             }

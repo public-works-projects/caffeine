@@ -2,8 +2,8 @@
 // settings (exceptions, memory, stack) come from ../build-emscripten.sh.
 const SHARED: &str = "_main,_caffeine_alloc,_caffeine_release";
 const MODULES: &[(&str, &str)] = &[
-    ("checker", "_caffeine_steps,_caffeine_steps_tokens"),
-    ("solver", "_caffeine_suggest_steps"),
+    ("checker", "_caffeine_check,_caffeine_tokens"),
+    ("solver", "_caffeine_suggest"),
 ];
 
 fn main() {

@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 use caffeine_harness::Observation;
-use caffeine_harness::suggest_steps_source;
+use caffeine_harness::suggest_source;
 use caffeine_view::check_source;
 use serde_json::{Value, json};
 
@@ -26,7 +26,7 @@ const FIRST: &str = "requested (r0 v0)";
 const NEXT: &str = "requested (r0 (s1 v0))";
 
 fn run(source: &str, events: &[&str]) -> Value {
-    let raw = suggest_steps_source(source, |query| {
+    let raw = suggest_source(source, |query| {
         assert!(query.starts_with("; caffeine-close\n"));
         Ok(Observation {
             output: "unsat\n(:rlimit-count 80)".into(),
@@ -118,7 +118,7 @@ fn a_constant_that_z3_made_up_becomes_a_term_of_its_sort() {
 #[test]
 fn a_spec_below_that_nobody_proved_does_not_hold_the_edit_back() {
     let source = format!("{OPEN}\nspec another(a:A) {{ P(a) }}");
-    let raw = suggest_steps_source(&source, |_| {
+    let raw = suggest_source(&source, |_| {
         Ok(Observation {
             output: "unsat\n".into(),
             events: vec![FIRST.into(), NEXT.into()],
@@ -135,7 +135,7 @@ fn a_spec_below_that_nobody_proved_does_not_hold_the_edit_back() {
 #[test]
 fn solver_failure_is_separate_and_invalid_or_complete_text_skips_discovery() {
     let failed: Value =
-        serde_json::from_str(&suggest_steps_source(OPEN, |_| Err("stopped".into()))).unwrap();
+        serde_json::from_str(&suggest_source(OPEN, |_| Err("stopped".into()))).unwrap();
     assert_eq!(failed["solver_failed"], true);
     assert_eq!(failed["error"], "stopped");
     assert!(failed["proposal"].is_null());
@@ -144,7 +144,7 @@ fn solver_failure_is_separate_and_invalid_or_complete_text_skips_discovery() {
         "?",
         &OPEN.replace("close", "P(f(f(a))) by step(f(a))\nclose"),
     ] {
-        let reply: Value = serde_json::from_str(&suggest_steps_source(source, |_| {
+        let reply: Value = serde_json::from_str(&suggest_source(source, |_| {
             panic!("unexpected solver call")
         }))
         .unwrap();

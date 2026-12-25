@@ -1,4 +1,4 @@
-//! The answer: Steps' verdict on the whole text, the proofs it completed
+//! The answer: Caffeine's verdict on the whole text, the proofs it completed
 //! and what they assume.
 
 use gpui_kit::{
@@ -30,12 +30,12 @@ fn place(source: &str, offset: usize) -> (usize, usize) {
     (line, column)
 }
 
-/// Where Steps stands when it has no answer for the text as it is.
+/// Where Caffeine stands when it has no answer for the text as it is.
 pub fn waiting(document: &Document) -> Option<(String, Tone)> {
     match document.stepping()? {
-        Ok(()) => Some(("Checking with Steps…".to_owned(), Tone::Muted)),
+        Ok(()) => Some(("Checking…".to_owned(), Tone::Muted)),
         Err(message) => Some((
-            format!("Steps has not checked this text: {message}."),
+            format!("Caffeine has not checked this text: {message}."),
             Tone::Danger,
         )),
     }
@@ -48,7 +48,7 @@ fn headline(reply: &Reply, source: Option<&str>) -> String {
         // These two headlines name the checker themselves.
         Status::Unsupported => status.headline().to_owned(),
         Status::Unknown => format!("{}: {}", status.headline(), reply.status),
-        _ => format!("Steps · {}", status.headline()),
+        _ => status.headline().to_owned(),
     };
     match (&reply.error, source) {
         (Some(error), Some(source)) => {
@@ -171,7 +171,7 @@ impl AnswerEditor {
                 }
                 None => heading,
             };
-            // Every spec the reply lists has a proof Steps completed.
+            // Every spec the reply lists has a proof Caffeine completed.
             heading
                 .child(format!("spec {}", spec.heading_as(&name)))
                 .child(statement)

@@ -53,11 +53,7 @@ impl<'a> Program<'a> {
                 "spec" | "postulate" => self.statement(&mut p, start)?,
                 "proof" => self.proof(&mut p, start)?,
                 _ => {
-                    return fail(
-                        "unsupported",
-                        p.here(),
-                        "Expected a Steps declaration or proof",
-                    );
+                    return fail("unsupported", p.here(), "Expected a declaration or proof");
                 }
             }
         }

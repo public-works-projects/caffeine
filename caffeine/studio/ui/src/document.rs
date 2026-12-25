@@ -1,4 +1,4 @@
-//! The shared document: the source text, what Steps last said of it and,
+//! The shared document: the source text, what Caffeine last said of it and,
 //! for an open proof, what its writer proposes.
 //!
 //! It is owned by the workspace, outside every area. Editors are views onto
@@ -23,9 +23,9 @@ const DEBOUNCE: Duration = Duration::from_millis(250);
 /// The cursor rests this long before the language is asked about it.
 const SETTLE: Duration = Duration::from_millis(60);
 
-/// What the Steps writer has said about the current text.
+/// What the writer has said about the current text.
 pub enum Discovery {
-    /// The writer has no place to add lines, or Steps has not answered yet.
+    /// The writer has no place to add lines, or Caffeine has not answered yet.
     Idle,
     Pending,
     Answered(Suggestion),
@@ -60,7 +60,7 @@ pub struct Document {
     /// Counts changes of `source`, so a view can tell whether it is behind.
     revision: u64,
     stepping: steps::Stepping,
-    /// The worker Steps runs in.
+    /// The worker Caffeine runs in.
     module: Option<Rc<Module>>,
     discovery: Discovery,
     /// The reply for an older text, kept until a newer one arrives.

@@ -1,5 +1,5 @@
 //! The preprocessing editor: the assertions as Z3 held them at each stage
-//! of a call. The Steps checker asks nothing of Z3 and its writer's reply
+//! of a call. The checker asks nothing of Z3 and its writer's reply
 //! has no stages, so the view says so.
 
 use gpui_kit::*;

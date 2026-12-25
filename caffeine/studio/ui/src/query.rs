@@ -1,4 +1,4 @@
-//! The query editor: what the Steps writer sends Z3, as Caffeine text or as the
+//! The query editor: what the writer sends Z3, as Caffeine text or as the
 //! SMT-LIB script itself. A read-only view onto the solver's reply.
 
 use std::rc::Rc;

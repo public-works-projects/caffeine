@@ -1,4 +1,4 @@
-//! The document's dealings with the Steps writer and its solver: how a
+//! The document's dealings with the writer and its solver: how a
 //! query is cancelled, and what happens to the writer's reply.
 
 use std::mem;
@@ -56,7 +56,7 @@ impl Document {
         self._discover = None;
     }
 
-    /// Ask the Steps writer about `source`, which Steps has just left open.
+    /// Ask the writer about `source`, which Caffeine has just left open.
     pub(super) fn write_steps(
         &mut self,
         source: SharedString,

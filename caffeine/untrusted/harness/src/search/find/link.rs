@@ -82,7 +82,7 @@ impl<'a> Linker<'_, 'a> {
                 unnamed.push((i, term.clone()));
                 continue;
             }
-            let step = trace.start("steps_instance", json!({"event":i}));
+            let step = trace.start("instance", json!({"event":i}));
             match self.instance(event, i, &mut fuel) {
                 Some(row) => {
                     step.finish("linked", row.observed.clone());

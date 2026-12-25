@@ -8,13 +8,13 @@ use crate::{focus::Span, trace::Trace};
 pub struct Suggestion {
     #[serde(default)]
     pub cases: Vec<Case>,
-    /// What Steps makes of the submitted text when it is not checked.
+    /// What Caffeine makes of the submitted text when it is not checked.
     /// Apart from any proposal.
     pub diagnostic: Option<Diagnostic>,
     /// The proposal as one replacement in the submitted text, sent only
-    /// when Steps checked the text with it.
+    /// when Caffeine checked the text with it.
     pub edit: Option<Edit>,
-    /// The Steps writer's lines, each with what Z3 reported for it and
+    /// The writer's lines, each with what Z3 reported for it and
     /// what Caffeine made, in the writer's order.
     #[serde(default)]
     pub lines: Vec<Written>,
@@ -46,7 +46,7 @@ pub struct Edit {
     pub text: String,
 }
 
-/// A line the Steps writer proposes.
+/// A line the writer proposes.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Written {
     pub text: String,
@@ -89,7 +89,7 @@ pub struct Case {
     pub name: String,
     /// The part of the submitted text the page is about.
     pub source_range: Option<Span>,
-    /// What the Steps writer was to reach, as Steps writes it.
+    /// What the writer was to reach, as Caffeine writes it.
     pub goal: Option<String>,
     /// What Z3 said, in words; empty when it was not asked.
     #[serde(default)]
@@ -110,7 +110,7 @@ pub struct Case {
     pub declaration_origins: Vec<String>,
     /// The `allow` lines the proposal did not need; none before a proposal.
     pub unused_allows: Option<Vec<Allow>>,
-    /// The rules the Steps search could have used and was not offered.
+    /// The rules the search could have used and was not offered.
     #[serde(default)]
     pub not_offered: Vec<String>,
 }

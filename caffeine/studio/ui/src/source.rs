@@ -169,7 +169,7 @@ impl SourceEditor {
         let document = self.document.read(cx);
         // The proof the cursor is in, when it was read for the text as it
         // stands; `None` when it was read for an older one, and nothing
-        // when Steps has said nothing. Steps says no more of the line.
+        // when Caffeine has said nothing. Caffeine says no more of the line.
         let read = match document.stepped() {
             Some(stepped) if stepped.stale => None,
             Some(stepped) => {

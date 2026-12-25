@@ -72,7 +72,7 @@ impl DocumentRangeSemanticTokensProvider for WorkerTokens {
         _: &mut Window,
         cx: &mut App,
     ) -> Task<Result<SemanticTokens>> {
-        let reply = self.checker.request(Ask::StepsTokens, &text.to_string());
+        let reply = self.checker.request(Ask::Tokens, &text.to_string());
         cx.spawn(async move |_| {
             let json = reply.await?.map_err(|message| anyhow!(message))?;
             let reply: Reply = serde_json::from_str(&json)?;

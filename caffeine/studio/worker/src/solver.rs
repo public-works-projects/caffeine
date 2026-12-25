@@ -1,4 +1,4 @@
-//! The solver module: the Steps writer with Z3 linked in. It is large and a query
+//! The solver module: the writer with Z3 linked in. It is large and a query
 //! can run long, so the page keeps it in a worker of its own that it can
 //! terminate. Only source crosses the boundary, never SMT.
 
@@ -15,20 +15,20 @@ static CALLED: AtomicBool = AtomicBool::new(false);
 
 fn main() {}
 
-/// The lines the Steps writer proposes for the source in `ptr[..len]`,
+/// The lines the writer proposes for the source in `ptr[..len]`,
 /// freeing that buffer. Returns the JSON of
-/// `caffeine_worker::suggest_steps_source`, with the first solver call of
+/// `caffeine_worker::suggest_source`, with the first solver call of
 /// this module marked in its trace.
 ///
 /// # Safety
 /// `ptr` must come from `caffeine_alloc(len)` and must not be used again.
 #[cfg(target_os = "emscripten")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn caffeine_suggest_steps(ptr: *mut u8, len: usize) -> *mut std::ffi::c_char {
+pub unsafe extern "C" fn caffeine_suggest(ptr: *mut u8, len: usize) -> *mut std::ffi::c_char {
     // SAFETY: the caller upholds the contract of `reply`.
     unsafe {
         abi::reply(ptr, len, |source| {
-            first::mark(caffeine_worker::suggest_steps_source(source), &CALLED)
+            first::mark(caffeine_worker::suggest_source(source), &CALLED)
         })
     }
 }

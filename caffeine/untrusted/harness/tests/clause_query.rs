@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 use caffeine_harness::Observation;
-use caffeine_harness::suggest_steps_source;
+use caffeine_harness::suggest_source;
 use caffeine_view::check_source;
 use serde_json::{Value, json};
 
@@ -25,7 +25,7 @@ fn observed_exclusion() -> Observation {
 
 #[test]
 fn whole_exclusion_citation_keeps_the_authored_denial() {
-    let raw = suggest_steps_source(NEVER, |smt| {
+    let raw = suggest_source(NEVER, |smt| {
         assert!(
             smt.contains("(assert (forall ((v0 t0)) (! (=> (s0 v0) (=> (s1 v0) false)) :qid r0)))"),
             "{smt}"
@@ -55,7 +55,7 @@ fn whole_exclusion_citation_keeps_the_authored_denial() {
 #[test]
 fn a_request_for_exclusion_does_not_supply_a_different_denial() {
     let source = NEVER.replace("not (P(a) and Q(a))", "not (P(a) or Q(a))");
-    let raw = suggest_steps_source(&source, |_| Ok(observed_exclusion()));
+    let raw = suggest_source(&source, |_| Ok(observed_exclusion()));
     let reply: Value = serde_json::from_str(&raw).unwrap();
     assert_eq!(reply["status"], "open", "{reply}");
     assert!(reply["proposal"].is_null(), "{reply}");

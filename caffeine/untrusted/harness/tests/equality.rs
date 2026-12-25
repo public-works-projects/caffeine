@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 use caffeine_harness::Observation;
-use caffeine_harness::suggest_steps_source;
+use caffeine_harness::suggest_source;
 use serde_json::{Value, json};
 
 const SYM: &str = include_str!("../../../examples/symmetry.open.caf");
@@ -10,7 +10,7 @@ const A: &str = "requested (r0 v0)";
 const B: &str = "requested (r0 v1)";
 
 fn run(source: &str, events: &[&str]) -> Value {
-    let raw = suggest_steps_source(source, |_| {
+    let raw = suggest_source(source, |_| {
         Ok(Observation {
             output: "unsat\n(:rlimit-count 1)".into(),
             events: events.iter().map(|e| e.to_string()).collect(),
@@ -31,7 +31,7 @@ fn run(source: &str, events: &[&str]) -> Value {
 
 #[test]
 fn symmetry_closes_without_the_finder() {
-    let reply: Value = serde_json::from_str(&suggest_steps_source(SYM, |_| {
+    let reply: Value = serde_json::from_str(&suggest_source(SYM, |_| {
         panic!("the checker closes this file by itself")
     }))
     .unwrap();

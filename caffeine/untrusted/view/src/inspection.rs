@@ -198,7 +198,7 @@ impl<'a> Prefix<'a> {
     }
 }
 
-/// Use bare nullary calls in a verified Steps source excerpt for display.
+/// Use bare nullary calls in a verified Caffeine source excerpt for display.
 /// Keep comments, including comments inside an empty argument list. Proof
 /// coordinates and edits always refer to the original buffer.
 pub fn bare_calls(source: &str) -> String {

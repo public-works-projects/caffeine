@@ -1,4 +1,4 @@
-//! The facts and goals of a proof as Steps holds them: a tree of
+//! The facts and goals of a proof as Caffeine holds them: a tree of
 //! suppositions. What rests on nothing comes first; each supposition is
 //! a row, with the facts and goals that rest on it set in beneath it.
 
@@ -123,7 +123,7 @@ impl FactsEditor {
         });
         let drawn: Vec<_> = drawn.collect();
         // The tree is the proof as far as the cursor, not the whole of it:
-        // a proof Steps has checked still has its goal outstanding before
+        // a proof Caffeine has checked still has its goal outstanding before
         // its `close`.
         let heading =
             format!("Facts and goals at the cursor ({facts} facts · {unmet} goals outstanding)");

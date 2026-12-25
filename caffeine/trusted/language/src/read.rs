@@ -146,15 +146,11 @@ impl<'a> Reader<'a> {
             return fail(
                 "unsupported",
                 self.here(),
-                format!("Steps does not yet support `{}` here", self.current()),
+                format!("Caffeine does not yet support `{}` here", self.current()),
             );
         }
         if depth >= 40 {
-            return fail(
-                "unsupported",
-                self.here(),
-                "Steps term nesting limit exceeded",
-            );
+            return fail("unsupported", self.here(), "Term nesting limit exceeded");
         }
         let name = self.name()?;
         let rank = self.heads.get(name).copied();
@@ -231,11 +227,7 @@ impl<'a> Reader<'a> {
     pub fn pattern(&mut self, depth: usize) -> Result<Pattern<'a>> {
         let start = self.here().start;
         if depth >= 40 {
-            return fail(
-                "unsupported",
-                self.here(),
-                "Steps term nesting limit exceeded",
-            );
+            return fail("unsupported", self.here(), "Term nesting limit exceeded");
         }
         let name = self.name()?;
         let args = match self.current() {
@@ -298,11 +290,7 @@ impl<'a> Reader<'a> {
     fn primary(&mut self, depth: usize) -> Result<Formula<'a>> {
         self.deepest = self.deepest.max(depth);
         if depth >= 40 {
-            return fail(
-                "unsupported",
-                self.here(),
-                "Steps formula nesting limit exceeded",
-            );
+            return fail("unsupported", self.here(), "Formula nesting limit exceeded");
         }
         if self.eat("not") {
             return Ok(Formula::Not(Box::new(self.primary(depth + 1)?)));
@@ -375,7 +363,7 @@ impl<'a> Reader<'a> {
                 return fail(
                     "unsupported",
                     self.through(from),
-                    "Steps formula nesting limit exceeded",
+                    "Formula nesting limit exceeded",
                 );
             }
         }
@@ -447,14 +435,14 @@ impl<'a> Reader<'a> {
             return fail(
                 "unsupported",
                 self.here(),
-                "Write one formula in a Steps spec. Use `implies` for a premise.",
+                "Write one formula in a spec. Use `implies` for a premise.",
             );
         }
         let formula = self.here().start;
         let first = self.index;
         let statement = self.formula(0)?;
         if self.current() != "}" {
-            return fail("unsupported", self.here(), "Steps expects one formula");
+            return fail("unsupported", self.here(), "Caffeine expects one formula");
         }
         let statement_span = self.through(formula);
         let (head_span, conclusion_span) = self.sides(first, &statement, &statement_span);
@@ -551,7 +539,7 @@ impl<'a> Reader<'a> {
                 return fail(
                     "unsupported",
                     self.here(),
-                    "Steps expects `assume F`, `F by rule(args)`, `F by G`, `t = t by refl` or `close`",
+                    "Caffeine expects `assume F`, `F by rule(args)`, `F by G`, `t = t by refl` or `close`",
                 );
             }
             _ => {
@@ -713,7 +701,7 @@ impl<'a> Reader<'a> {
                 return fail(
                     "unsupported",
                     self.here(),
-                    "Expected a Steps declaration or proof",
+                    "Expected a declaration or proof",
                 );
             }
         };

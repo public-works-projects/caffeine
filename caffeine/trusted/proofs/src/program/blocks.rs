@@ -58,11 +58,7 @@ fn block<'a>(
     depth: usize,
 ) -> Result<()> {
     if depth >= 32 {
-        return fail(
-            "unsupported",
-            p.here(),
-            "Steps block nesting limit exceeded",
-        );
+        return fail("unsupported", p.here(), "Block nesting limit exceeded");
     }
     let start = p.here().start;
     let form = match p.current() {

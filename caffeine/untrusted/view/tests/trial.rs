@@ -23,7 +23,7 @@ fn slice<'a>(source: &'a str, span: &Value) -> &'a str {
 #[test]
 fn exact_owner_example_and_first_order_origins() {
     let doc = at(TWICE, "close");
-    assert_eq!(doc["checker"], "steps");
+    assert_eq!(doc["checker"], "caffeine");
     assert_eq!(doc["status"], "checked", "{doc}");
     assert_eq!(doc["checked"], true);
     assert_eq!(doc["specs"][0]["postulates"], json!(["step"]));
