@@ -6,6 +6,8 @@ use super::letters::{Lit, Shape, TRUE};
 use super::state::{Known, Level, NEVER, Slot, State, Why};
 use super::sweep::{Evidence, Question, Seed, Trial};
 use super::{Core, Exhausted, Usable};
+use crate::syntax::Formula;
+use std::collections::BTreeSet;
 
 #[derive(Clone, Copy)]
 pub(super) enum Need {
@@ -30,19 +32,29 @@ const BLANK: Question = Question {
     usable: &|_, _| true,
 };
 
-impl Core<'_> {
+impl<'a> Core<'a> {
     pub(super) fn source(
         &mut self,
         state: &mut State,
-        reason: Lit,
+        reason: &Formula<'a>,
         need: Need,
         (floor, usable): (Level, Usable),
         work: &mut usize,
     ) -> Result<Option<Source>, Exhausted> {
         let mut source = Source::default();
-        for part in self.db.parts(reason) {
-            // A vacuous part is available and marks nothing.
+        let whole = self.db.formula(reason);
+        let parts = self.db.parts(whole);
+        // A part that the others make redundant can be used as well.
+        let spare = self.absorbed(reason, whole);
+        let kept = parts.len();
+        for (at, part) in parts.into_iter().chain(spare).enumerate() {
+            // A part true by form is available. It meets only its denial.
             if part == TRUE {
+                source.seeds.push(Seed {
+                    lit: part,
+                    level: floor,
+                    row: None,
+                });
                 continue;
             }
             let stated = state.rows.get(&part).filter(|known| !known.shown);
@@ -70,7 +82,10 @@ impl Core<'_> {
                 }
             };
             if level == NEVER {
-                return Ok(None);
+                if at < kept {
+                    return Ok(None);
+                }
+                continue;
             }
             source.seeds.push(Seed {
                 lit: part,
@@ -130,7 +145,7 @@ impl Core<'_> {
         Ok(proof.plain < NEVER)
     }
 
-    // One row alone, such as one alternative of a choice or, by the
+    // One row alone, such as some alternatives of a choice or, by the
     // definitions, one direction of an iff. The outermost and earliest row wins.
     fn piece(
         &mut self,
@@ -141,8 +156,21 @@ impl Core<'_> {
         let wanted = self.db.atoms(part);
         let member = match self.db.shape(part) {
             Shape::And(group) if part.negative() => {
-                let stated = group.iter().filter_map(|&m| state.rows.get(&!m));
-                stated.min().copied()
+                let sides: BTreeSet<_> = group.iter().map(|&m| !m).collect();
+                // The row `false` has no side, and supplies no choice.
+                let within = |&(&lit, _): &(&Lit, &Known)| {
+                    lit != part && lit != !TRUE && self.db.sides(lit).is_subset(&sides)
+                };
+                let few = state.rows.iter().filter(within).map(|row| *row.1);
+                // `C and D` is filed as two parts of one row.
+                let one = sides.iter().filter_map(|&side| {
+                    let parts = self.db.parts(side).into_iter();
+                    let rows: Option<Vec<_>> = parts.map(|p| state.rows.get(&p)).collect();
+                    let rows = rows?;
+                    let same = rows.iter().all(|known| known.row == rows[0].row);
+                    rows.into_iter().max().filter(|_| same).copied()
+                });
+                few.chain(one).min()
             }
             _ => None,
         };

@@ -10,6 +10,10 @@ fn check(src: &str) -> Value {
 
 // State the rows from postulates, then `claim by reason`.
 fn line(rows: &[&str], claim: &str, reason: &str) -> Value {
+    lines(rows, claim, &format!("{claim} by {reason}"))
+}
+
+fn lines(rows: &[&str], claim: &str, proof: &str) -> Value {
     let mut src = "predicate A predicate B predicate C predicate R\n".to_owned();
     for (i, row) in rows.iter().enumerate() {
         writeln!(src, "postulate spec r{i} {{ {row} }}").unwrap();
@@ -18,7 +22,7 @@ fn line(rows: &[&str], claim: &str, reason: &str) -> Value {
     for (i, row) in rows.iter().enumerate() {
         writeln!(src, "{row} by r{i}").unwrap();
     }
-    writeln!(src, "{claim} by {reason}\nclose }}").unwrap();
+    writeln!(src, "{proof}\nclose }}").unwrap();
     check(&src)
 }
 
@@ -91,4 +95,39 @@ fn without_forcing_each_side_needs_one_row_of_its_own() {
     let rows = [&chain[..], &["A implies not C", "B implies not C"]].concat();
     let doc = line(&rows, "R", "A or B");
     assert_eq!(doc["status"], "open", "{doc}");
+}
+
+#[test]
+fn a_part_the_others_make_redundant_can_still_be_used() {
+    let rows = ["A implies B", "B implies C", "A implies not C"];
+    let proof = "assume A\nassume B\nA implies C by A implies B implies C\n\
+                 C by A implies C\nfalse by lnc(C)";
+    let doc = lines(&rows, "not A", proof);
+    assert_eq!(doc["checked"], true, "{doc}");
+}
+
+#[test]
+fn a_row_with_fewer_alternatives_supplies_a_wider_choice_but_false_does_not() {
+    let gives = ["A implies R", "B implies R", "C implies R"];
+    let wide = [&gives[..], &["A or B"]].concat();
+    let doc = line(&wide, "R", "A or B or C");
+    assert_eq!(doc["status"], "checked", "{doc}");
+    let absurd = [&gives[..], &["false"]].concat();
+    let doc = line(&absurd, "R", "A or B or C");
+    assert_eq!(doc["status"], "open", "{doc}");
+}
+
+#[test]
+fn one_row_with_both_parts_supplies_an_implication_to_them() {
+    for given in ["A or B", "A", "not A"] {
+        let rule = format!("({given}) implies (C and R)");
+        // The rule itself is never stated as a row. Its condition is known
+        // before it is supposed, so nothing is discharged.
+        let doc = check(&format!(
+            "predicate A predicate B predicate C predicate R\n\
+             postulate spec g {{ {given} }}\npostulate spec r {{ {rule} }}\nspec t {{ {rule} }}\nproof t {{\n\
+             {given} by g\nassume {given}\nC and R by r\nC and R by {rule}\nclose }}"
+        ));
+        assert_eq!(doc["checked"], true, "{doc}");
+    }
 }

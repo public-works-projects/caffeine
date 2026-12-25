@@ -99,7 +99,7 @@ impl<'a> Core<'a> {
     ) -> Result<Vec<Answer>, Exhausted> {
         let claim = self.db.formula(line.claim);
         let (Reason::Rule(reason) | Reason::Local(reason)) = line.reason;
-        let reason = self.db.formula(reason);
+        self.db.formula(reason);
         self.match_new();
         self.charge(work)?;
         self.align(leaves, work)?;
@@ -127,7 +127,7 @@ impl<'a> Core<'a> {
         &mut self,
         state: &mut State,
         claim: letters::Lit,
-        reason: letters::Lit,
+        reason: &Formula<'a>,
         line: Line<'_, 'a>,
         work: &mut usize,
     ) -> Result<Answer, Exhausted> {
@@ -250,7 +250,7 @@ impl<'a> Core<'a> {
     ) -> Result<Option<(usize, Vec<RowId>)>, Exhausted> {
         let claim = self.db.formula(line.claim);
         let (Reason::Rule(rule) | Reason::Local(rule)) = line.reason;
-        let rule = self.db.formula(rule);
+        self.db.formula(rule);
         self.match_new();
         if self.db.full() {
             return Err(Exhausted);

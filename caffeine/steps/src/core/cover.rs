@@ -34,7 +34,7 @@ impl<'a> Core<'a> {
         work: &mut usize,
     ) -> Result<Option<Cover>, Exhausted> {
         let (Reason::Rule(split) | Reason::Local(split)) = line.reason;
-        let split = self.db.formula(split);
+        self.db.formula(split);
         let claim = self.db.formula(line.claim);
         let negated: Vec<_> = parts.iter().map(|p| !self.db.formula(p)).collect();
         let needed: Vec<_> = negated
