@@ -3,6 +3,7 @@
 //! R-STEPS-26. Idempotence follows from the two Boolean truth tables.
 //! Contract comparison keys only. Keep authored operands for replay.
 
+mod same;
 use crate::syntax::{Atom, Formula};
 
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd)]

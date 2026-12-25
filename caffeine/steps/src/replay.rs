@@ -37,6 +37,8 @@ pub(crate) struct Book<'a> {
 pub(crate) struct Fact<'a> {
     identity: bool,
     key: crate::key::Key<'a>,
+    // The key that the judge would give it.
+    same: crate::key::Key<'a>,
     directions: Vec<crate::key::Key<'a>>,
     iff_views: Vec<Formula<'a>>,
     // The instance of the named rule on this line, kept for `unrestrict`.

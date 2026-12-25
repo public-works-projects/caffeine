@@ -114,3 +114,22 @@ fn contracting_an_opposite_group_exposes_its_surrounding_connective() {
     assert!(Key::of(&nested) == Key::of(&flat));
     assert!(Key::of(&not(nested)) == Key::of(&flat).negated());
 }
+
+#[test]
+fn the_judge_does_not_tell_these_spellings_apart() {
+    let iff = |a, b| Formula::Iff(Box::new(a), Box::new(b));
+    let (p, q, r) = (atom("P"), atom("Q"), atom("R"));
+    let same = |left: &Formula<'static>, right: &Formula<'static>| {
+        Key::of(left).same() == Key::of(right).same()
+    };
+    assert!(same(&iff(p.clone(), q.clone()), &iff(q.clone(), p.clone())));
+    let turned = iff(not(q.clone()), p.clone());
+    assert!(same(&iff(p.clone(), not(q.clone())), &turned));
+    assert!(same(&not(iff(p.clone(), q.clone())), &turned));
+    assert!(!same(&iff(p.clone(), q.clone()), &turned));
+    assert!(same(&iff(p.clone(), not(Formula::False)), &p));
+    assert!(same(&iff(Formula::False, p.clone()), &not(p.clone())));
+    let both = Formula::And(vec![p.clone(), q.clone()]);
+    assert!(same(&Formula::Or(vec![both.clone(), p.clone()]), &p));
+    assert!(!same(&Formula::Or(vec![both, r.clone()]), &r));
+}

@@ -78,3 +78,16 @@ fn a_repeated_supposition_does_not_hide_the_outer_one() {
     );
     assert!(!lines.is_empty());
 }
+
+#[test]
+fn a_supposition_written_the_other_way_is_part_of_the_evidence() {
+    let source = "sort S predicate A predicate B\n\
+        postulate spec ac(x: S, y: S) { not x = y implies A }\n\
+        postulate spec ba { B or A }\n\
+        spec t(a: S, b: S) { not false }\nproof t {\n\
+        if a = b { } else { A by ac(a, b)\nB or A by ba }\n\
+        if not b = a { if B { if not A { false by not a = b } else { } } }\n\
+        close\n}\n";
+    let record = record_source(source).unwrap();
+    assert!(record.contains("end "), "{record}");
+}
