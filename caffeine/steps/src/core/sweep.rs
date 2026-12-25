@@ -103,8 +103,8 @@ impl<'t, 'q> Trial<'t, 'q> {
         let mut cuts = vec![];
         for part in db.parts(claim) {
             match db.directions(part) {
-                Some(both) => cuts.extend(both),
-                None => cuts.push(part),
+                Some(both) if self.copied(part).is_none() => cuts.extend(both),
+                _ => cuts.push(part),
             }
         }
         self.state.catch_up(db, self.work)?;
@@ -112,14 +112,8 @@ impl<'t, 'q> Trial<'t, 'q> {
         let mut marked = NEVER;
         let mut found = vec![];
         for cut in cuts {
-            // A copied part has the best answer there is.
             let floor = self.ask.floor;
-            let copied = self
-                .ask
-                .seeds
-                .iter()
-                .find(|s| s.lit == cut && s.level <= floor);
-            if let Some(seed) = copied {
+            if let Some(seed) = self.copied(cut) {
                 plain = plain.max(floor);
                 marked = marked.min(floor);
                 found.push(Found::copied(floor, seed.row));
@@ -159,6 +153,13 @@ impl<'t, 'q> Trial<'t, 'q> {
             evidence,
             plain_evidence,
         })
+    }
+
+    // A part the citation states outright has the best answer there is.
+    fn copied(&self, part: Lit) -> Option<Seed> {
+        let floor = self.ask.floor;
+        let same = |seed: &&Seed| seed.lit == part && seed.level <= floor;
+        self.ask.seeds.iter().find(same).copied()
     }
 
     fn sweep(
