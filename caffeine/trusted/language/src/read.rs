@@ -108,7 +108,11 @@ impl<'a> Reader<'a> {
 
     pub fn name(&mut self) -> Result<&'a str> {
         let text = self.current();
-        if reserved(text) || !text.starts_with(|c: char| c.is_alphabetic() || c == '_') {
+        if reserved(text) {
+            let message = format!("Expected a name. `{text}` is a reserved word");
+            return fail("invalid", self.here(), message);
+        }
+        if !text.starts_with(|c: char| c.is_alphabetic() || c == '_') {
             return fail("invalid", self.here(), "Expected a name");
         }
         self.index += 1;
@@ -248,7 +252,14 @@ impl<'a> Reader<'a> {
     }
 
     fn atom(&mut self) -> Result<Atom<'a>> {
+        let start = self.here().start;
         let left = self.term(0)?;
+        if self.current() == "!" && self.next() == "=" {
+            self.index += 2;
+            let right = self.term(0)?;
+            let message = format!("Write `not {left} = {right}`");
+            return fail("invalid", self.through(start), message);
+        }
         if self.eat("=") {
             Ok(Atom::Equal(left, self.term(0)?))
         } else if self.at_test() {
@@ -549,6 +560,11 @@ impl<'a> Reader<'a> {
                 if self.current() == "{" {
                     return fail("invalid", span, "A case belongs in `cases { .. }`");
                 }
+                if matches!(self.current(), "" | "}") || (self.current() != "by" && self.newline())
+                {
+                    let message = "This line has no reason. Write `by` and what gives it";
+                    return fail("invalid", span, message);
+                }
                 self.expect("by")?;
                 if self.current() == "def"
                     && !self.heads.contains_key("def")
@@ -651,7 +667,10 @@ impl<'a> Reader<'a> {
                 "spec" => _ = declared.insert(text(at + 1)),
                 "postulate" if text(at + 1) != "spec" => stands.push((text(at + 1), None)),
                 "postulate" if at + 2 < self.tokens.len() => stands.push((text(at + 2), None)),
-                "proof" => stands.push((text(at + 1), Some(at + 2))),
+                "proof" => {
+                    let place = (at + 2).min(self.tokens.len() - 1);
+                    stands.push((text(at + 1), Some(place)));
+                }
                 _ => (),
             }
         }

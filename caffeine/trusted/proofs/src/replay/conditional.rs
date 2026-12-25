@@ -36,7 +36,10 @@ impl<'a> Proof<'a> {
     /// has none, and opening a row takes one away.
     pub(super) fn headings(&self, id: usize) -> usize {
         match self.facts[id].origin {
-            Origin::Conditional { body, .. } => 1 + self.headings(body),
+            Origin::Conditional { body, ref guards } => {
+                let again = |&a: &usize| self.scopes[self.facts[a].scope].again.is_some();
+                usize::from(!guards.iter().any(again)) + self.headings(body)
+            }
             Origin::Opened { source, .. } => self.headings(source).saturating_sub(1),
             _ => 0,
         }

@@ -285,7 +285,7 @@ proof goal {
 }
 
 #[test]
-fn an_empty_case_that_helps_nothing_is_left_as_it_is() {
+fn an_empty_case_is_filled_under_one_part_of_the_goal() {
     let source = "predicate A
 predicate B
 predicate D
@@ -303,7 +303,10 @@ proof goal {
 }
 ";
     let found = proof(source, &[]);
-    assert!(found.starts_with("cases { A { } } "), "{found}");
+    let filled = "assume not E cases { A { (D or not B) implies not A by r2 not D by A } else { ";
+    assert!(found.starts_with(filled), "{found}");
+    // The other part has a block of its own, below both suppositions.
+    assert!(found.contains(" assume not D if E { "), "{found}");
 }
 
 #[test]

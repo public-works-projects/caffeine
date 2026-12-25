@@ -50,9 +50,8 @@ impl<'a> Proof<'a> {
         self.scopes
             .iter()
             .filter(|s| s.arm.is_none() && s.frame == self.active)
-            .filter_map(|s| s.assumption)
-            .find(|&a| self.facts[a].key == key)
-            .unwrap_or(self.facts.len())
+            .find(|s| s.assumption.is_some_and(|a| self.facts[a].key == key))
+            .map_or(self.facts.len(), |s| s.label)
     }
 
     pub(super) fn label(&self, a: usize) -> usize {

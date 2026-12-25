@@ -309,6 +309,7 @@ impl<'a> Spec<'a> {
     }
 }
 
+#[derive(Clone)]
 pub enum Line<'a> {
     Assume(Formula<'a>),
     Unrestrict(Formula<'a>),

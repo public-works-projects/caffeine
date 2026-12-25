@@ -187,6 +187,9 @@ impl<'a> Headings<'a> {
         }
         let heading_span = p.through(start);
         let body_span = p.here().start..proof.span.end;
+        if rest && p.current() == "if" {
+            return fail("invalid", p.here(), "Write `else { if .. { .. } }`");
+        }
         p.expect("{")?;
         let branch = Branch {
             heading,

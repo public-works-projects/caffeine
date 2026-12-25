@@ -47,6 +47,8 @@ pub struct Arm {
     pub body_span: Span,
     pub guards: Vec<usize>,
     pub end: Option<usize>,
+    // Whether it supposes again the open paths around the block.
+    pub(super) again: bool,
 }
 
 /// Where a formula held by braces is true without them, and why.
@@ -58,7 +60,8 @@ pub struct Outside {
 
 impl<'a> Proof<'a> {
     // A single flat path can enclose a block. With incomparable paths,
-    // use their common ancestor, never the union of their assumptions.
+    // use their common ancestor, never the union of their assumptions. A
+    // branch can suppose those paths again, see `again.rs`.
     fn block_parent(&mut self, span: &Span) -> Result<usize> {
         self.charge(self.scopes.len(), span)?;
         let mut children = vec![vec![]; self.scopes.len()];
@@ -107,6 +110,7 @@ impl<'a> Proof<'a> {
             body_span: branch.body_span,
             guards: vec![],
             end: None,
+            again: false,
         };
         let parent = self.blocks[block].parent;
         self.blocks[block].branches.push(self.scopes.len());
@@ -131,6 +135,7 @@ impl<'a> Proof<'a> {
                 arm: Some(arm),
                 parent: Some(parent),
                 assumption: Some(first),
+                again: None,
                 span: span.clone(),
             });
             proof.active = frame;
@@ -138,40 +143,52 @@ impl<'a> Proof<'a> {
             for guard in guards {
                 proof.record(frame, guard, Origin::Assume, &span)?;
             }
-            let end = proof.facts.len();
+            let guards: Vec<_> = (first..proof.facts.len()).collect();
             // Freeze both sides of the join before opening anything.
             // In particular, a consequent iff waits for a later edge.
             let visible = proof.visible_ids(parent, &span)?;
-            for source in visible.into_iter().filter(|&id| id < first) {
-                let formula = &proof.facts[source].formula;
-                if matches!(
-                    formula,
-                    Formula::Atomic(_) | Formula::And(_) | Formula::Or(_)
-                ) {
+            let visible: Vec<_> = visible.into_iter().filter(|&id| id < first).collect();
+            proof.open_heading(frame, &visible, &guards, &span)
+        })
+    }
+
+    /// What the heading opens at this scope among the rows before it.
+    pub(super) fn open_heading(
+        &mut self,
+        scope: usize,
+        visible: &[usize],
+        heading: &[usize],
+        span: &Span,
+    ) -> Result<()> {
+        for &source in visible {
+            let formula = &self.facts[source].formula;
+            if matches!(
+                formula,
+                Formula::Atomic(_) | Formula::And(_) | Formula::Or(_)
+            ) {
+                continue;
+            }
+            let width = formula.to_string().len();
+            self.charge(1 + width, span)?;
+            let ways = self.facts[source].ways();
+            for &assumption in heading {
+                self.charge(1, span)?;
+                let supposed = &self.facts[assumption].same;
+                let Some((_, result)) = ways.iter().find(|(head, _)| head == supposed) else {
                     continue;
-                }
-                let width = formula.to_string().len();
-                proof.charge(1 + width, &span)?;
-                let ways = proof.facts[source].ways();
-                for assumption in first..end {
-                    proof.charge(1, &span)?;
-                    let supposed = &proof.facts[assumption].same;
-                    let Some((_, result)) = ways.iter().find(|(head, _)| head == supposed) else {
-                        continue;
-                    };
-                    // What a deeper line shows can come many times over. An
-                    // implication from a line is kept, as `assume` needs it.
-                    let shown = match result {
-                        Formula::Implies(..) => proof.headings(source) > 1,
-                        _ => proof.facts[source].conditional(),
-                    };
-                    if !(shown && proof.stands(frame, result, &span)?) {
-                        proof.record_opened(frame, result.clone(), (source, assumption), &span)?;
-                    }
+                };
+                // What a deeper line shows can come many times over. An
+                // implication from a line is kept, as `assume` needs it.
+                let shown = match result {
+                    Formula::Implies(..) => self.headings(source) > 1,
+                    _ => self.facts[source].conditional(),
+                };
+                if !(shown && self.stands(scope, result, span)?) {
+                    self.record_opened(scope, result.clone(), (source, assumption), span)?;
                 }
             }
-            Ok(())
-        })
+        }
+        Ok(())
     }
 }
 
@@ -236,7 +253,12 @@ impl<'a> Proof<'a> {
         };
         let supplied = fact.rule.is_some();
         let found = core.holds(fact.scope, line, supplied, work).ok()?;
-        let Some(held) = found.filter(|held| held.place < frame) else {
+        let mut found = found.filter(|held| held.place < frame);
+        // It may need the path that the branch supposes again.
+        if let (None, Some(path)) = (&found, self.scopes[fact.scope].again) {
+            found = core.holds(path, line, supplied, work).ok()?;
+        }
+        let Some(held) = found else {
             return Some(None);
         };
         Some(Some(Outside {
@@ -282,7 +304,8 @@ impl<'a> Proof<'a> {
         self.charge(self.facts.len().saturating_mul(size), span)?;
         let mut work = LINE;
         let found = self.with_core(|proof, core| {
-            let mut found: Option<(Outside, usize)> = None;
+            // The outermost places, as for a line: one on each path.
+            let mut found: Vec<(Outside, usize)> = vec![];
             for (id, f) in proof.facts.iter().enumerate() {
                 if f.conditional()
                     || proof.scopes[f.scope].frame != proof.active
@@ -292,9 +315,12 @@ impl<'a> Proof<'a> {
                 }
                 let next = proof.held_outside(core, id, &mut work)?;
                 if let Some(next) = next
-                    && found.as_ref().is_none_or(|(old, _)| next.scope < old.scope)
+                    && !found
+                        .iter()
+                        .any(|(old, _)| proof.ancestor(old.scope, next.scope))
                 {
-                    found = Some((next, id));
+                    found.retain(|(old, _)| !proof.ancestor(next.scope, old.scope));
+                    found.push((next, id));
                 }
             }
             Some(found)
@@ -307,7 +333,7 @@ impl<'a> Proof<'a> {
             );
         };
         self.charge(LINE - work, span)?;
-        let Some((outside, id)) = found else {
+        if found.is_empty() {
             if let Some(row) = self.said_outside(&formula, span)? {
                 return self.repeat(row, span);
             }
@@ -316,7 +342,19 @@ impl<'a> Proof<'a> {
                 span.clone(),
                 format!("Need an earlier {formula} held here only by braces"),
             );
-        };
+        }
+        for one in found {
+            self.publish_outside(&formula, one, span)?;
+        }
+        Ok(())
+    }
+
+    fn publish_outside(
+        &mut self,
+        formula: &Formula<'a>,
+        (outside, id): (Outside, usize),
+        span: &Span,
+    ) -> Result<()> {
         let Outside {
             scope,
             rows,
@@ -340,10 +378,12 @@ impl<'a> Proof<'a> {
             approval,
         };
         // It may hold there already, as a row that a block lifted.
-        let notices = self.prior_notice(scope, &Key::of(&formula), span)?;
+        let notices = self.prior_notice(scope, &Key::of(formula), span)?;
         let row = self.facts.len();
-        self.record(scope, formula, origin, span)?;
-        self.facts[row].notices = notices;
+        self.record(scope, formula.clone(), origin, span)?;
+        if let Some(row) = self.facts.get_mut(row) {
+            row.notices = notices;
+        }
         Ok(())
     }
 }

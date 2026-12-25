@@ -5,6 +5,7 @@ mod blocks;
 mod branches;
 pub use blocks::{Arm, Block, Branch};
 pub use branches::Note;
+mod again;
 mod conditional;
 mod context;
 mod gap;
@@ -185,6 +186,8 @@ pub struct Scope {
     context: BTreeMap<usize, usize>,
     pub parent: Option<usize>,
     pub assumption: Option<usize>,
+    // The path that a branch supposes again here.
+    again: Option<usize>,
     pub span: Span,
 }
 
@@ -275,6 +278,7 @@ impl<'a> Proof<'a> {
                 context: BTreeMap::new(),
                 parent: None,
                 assumption: None,
+                again: None,
                 span: span.start..span.start,
             }],
             goals: vec![],
@@ -302,7 +306,7 @@ impl<'a> Proof<'a> {
         span: Span,
         fuel: &mut usize,
     ) -> Result<()> {
-        self.atomic(&span, |proof| proof.transition(book, line, &span, fuel))
+        self.on_paths(book, line, &span, fuel)
     }
 
     fn atomic(

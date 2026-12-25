@@ -48,9 +48,8 @@ impl<'a> Proof<'a> {
             (Citation::Local, None) => Reason::Local(&reason),
             _ => Reason::Rule(&reason),
         };
-        let leaves = self.leaves();
         let mut work = LINE;
-        let Ok(answers) = self.judge(&leaves, &target, source, &mut work) else {
+        let Ok((leaves, answers)) = self.ask_paths(&target, source, &mut work) else {
             return fail("unsupported", span.clone(), Self::limit(&self.core, LIMIT));
         };
         self.charge(LINE - work, span)?;

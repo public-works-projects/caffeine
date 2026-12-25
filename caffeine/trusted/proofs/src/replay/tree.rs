@@ -45,8 +45,10 @@ impl<'a> Proof<'a> {
                 groups.entry(f.scope).or_default();
             }
         }
+        self.licences_again(head, groups);
         for edge in &self.scopes {
             if edge.arm.is_none()
+                && edge.again.is_none()
                 && let (Some(parent), Some(a)) = (edge.parent, edge.assumption)
                 && self.facts[a].formula == *head
             {
@@ -121,6 +123,7 @@ impl<'a> Proof<'a> {
                 context,
                 parent: Some(parent),
                 assumption: Some(self.facts.len()),
+                again: None,
                 span: span.clone(),
             });
             self.record(child, head.clone(), Origin::Assume, span)?;
