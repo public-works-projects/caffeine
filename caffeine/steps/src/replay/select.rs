@@ -54,12 +54,6 @@ impl<'a> Proof<'a> {
         span: &Span,
     ) -> Result<()> {
         let local = matches!(citation, Citation::Local);
-        let mut diagnostic = None;
-        let mut replacements = if local {
-            self.rewrites(&target, &reason, span, &mut diagnostic)?
-        } else {
-            BTreeMap::new()
-        };
         let mut work = LINE;
         let openings = local && self.scopes.len() > 1;
         // Copying a known formula never needs case elimination.
@@ -94,16 +88,15 @@ impl<'a> Proof<'a> {
             failure: None,
             idle: None,
         };
-        let mut plans = self.placements(&mut line, &ids, &mut replacements)?;
+        let mut plans = self.placements(&mut line, &ids)?;
         if plans.is_empty() && local && matches!(reason, Formula::Or(_)) {
             line.thorough = true;
-            plans = self.placements(&mut line, &ids, &mut replacements)?;
+            plans = self.placements(&mut line, &ids)?;
         }
         self.charge(LINE - line.work, span)?;
         if plans.is_empty() {
             let message = line
                 .idle
-                .or(diagnostic)
                 .or(line.failure)
                 .or(line.issue)
                 .unwrap_or_else(|| format!("Still need {reason} before using it"));
@@ -118,7 +111,6 @@ impl<'a> Proof<'a> {
         &mut self,
         line: &mut LineCheck<'_, 'a>,
         ids: &[Option<Vec<Witness>>],
-        replacements: &mut BTreeMap<usize, Origin<'a>>,
     ) -> Result<Vec<Placed<'a>>> {
         let mut covered = vec![false; self.scopes.len()];
         let mut plans = vec![];
@@ -130,10 +122,7 @@ impl<'a> Proof<'a> {
                 covered[scope] = true;
                 continue;
             }
-            let replacement = replacements.remove(&scope);
-            if let Some((origin, notices)) =
-                line.at(self, scope, evidence.as_deref(), replacement)?
-            {
+            if let Some((origin, notices)) = line.at(self, scope, evidence.as_deref())? {
                 covered[scope] = true;
                 plans.push((scope, origin, notices));
             }
@@ -167,34 +156,6 @@ impl<'a> Proof<'a> {
             }
         }
         Ok(())
-    }
-
-    fn rewrites(
-        &mut self,
-        target: &Formula<'a>,
-        reason: &Formula<'a>,
-        span: &Span,
-        diagnostic: &mut Option<String>,
-    ) -> Result<BTreeMap<usize, Origin<'a>>> {
-        let result = match reason {
-            Formula::Atomic(atom @ Atom::Equal(..))
-                if target.atom().is_some() && !target.same_key(reason) =>
-            {
-                self.place_replacement(target, atom, span)
-            }
-            Formula::Iff(..) if !target.same_key(reason) => {
-                self.place_equivalence(target, reason, span)
-            }
-            _ => return Ok(BTreeMap::new()),
-        };
-        match result {
-            Ok(plans) => Ok(plans.into_iter().collect()),
-            Err(e) if e.status == "open" => {
-                *diagnostic = Some(e.message);
-                Ok(BTreeMap::new())
-            }
-            Err(e) => Err(e),
-        }
     }
 
     fn prior_notice(&mut self, scope: usize, key: &Key<'a>, span: &Span) -> Result<Vec<Notice>> {
@@ -254,13 +215,9 @@ impl<'a> LineCheck<'_, 'a> {
         proof: &mut Proof<'a>,
         scope: usize,
         evidence: Option<&[Witness]>,
-        replacement: Option<Origin<'a>>,
     ) -> Result<Placement<'a>> {
         proof.charge(1 + self.target.to_string().len(), self.span)?;
         let mut notices = proof.prior_notice(scope, &Key::of(self.target), self.span)?;
-        if let Some(origin) = replacement {
-            return Ok(Some((origin, notices)));
-        }
         // Retained proof constructors need a whole source. A forced clash
         // may have used just one clause and cannot license a discharge.
         let direct = match self.citation {

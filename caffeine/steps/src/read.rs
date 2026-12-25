@@ -180,14 +180,13 @@ impl<'a> Reader<'a> {
             self.expect(")")?;
             return Ok(part);
         }
-        let start = self.here().start;
         if self.eat("iff") {
             self.expect("(")?;
             let left = self.formula(depth + 1)?;
             self.expect(",")?;
             let right = self.formula(depth + 1)?;
             self.expect(")")?;
-            return equivalent_operands(left, right, self.through(start));
+            return Ok(Formula::Iff(Box::new(left), Box::new(right)));
         }
         Ok(Formula::Atomic(self.atom()?))
     }
@@ -207,35 +206,18 @@ impl<'a> Reader<'a> {
         Ok(Formula::Or(parts))
     }
 
-    pub fn formula(&mut self, depth: usize) -> Result<Formula<'a>> {
-        self.relation(depth, true)
-    }
-
     // R-STEPS-17/21. Implication associates to the right, below "or".
     // Keep mixed or repeated infix equivalences explicitly grouped.
-    fn relation(&mut self, depth: usize, allow_implies: bool) -> Result<Formula<'a>> {
-        let start = self.here().start;
+    pub fn formula(&mut self, depth: usize) -> Result<Formula<'a>> {
         let mut tail = self.disjunction(depth)?;
         if self.eat("iff") {
             let right = self.disjunction(depth)?;
             self.end_relation()?;
-            return equivalent_operands(tail, right, self.through(start));
-        }
-        if !allow_implies {
-            return Ok(tail);
+            return Ok(Formula::Iff(Box::new(tail), Box::new(right)));
         }
         let mut heads = Vec::new();
-        let mut from = start;
-        while self.current() == "implies" {
-            if !tail.condition() {
-                return fail(
-                    "unsupported",
-                    self.through(from),
-                    "Steps does not accept an implication inside a condition",
-                );
-            }
-            self.index += 1;
-            from = self.here().start;
+        while self.eat("implies") {
+            let from = self.here().start;
             let next = self.next_operand(depth + heads.len(), from)?;
             heads.push(tail);
             tail = next;
@@ -271,7 +253,7 @@ impl<'a> Reader<'a> {
             return fail(
                 "unsupported",
                 self.here(),
-                "Use parentheses to group a chain containing `iff`",
+                "Group one side in parentheses, as in `(A implies B) iff C` or `A implies (B iff C)`",
             );
         }
         Ok(())
@@ -417,7 +399,7 @@ impl<'a> Reader<'a> {
             }
             "assume" => {
                 self.expect("assume")?;
-                Line::Assume(self.relation(0, false)?)
+                Line::Assume(self.formula(0)?)
             }
             "use" | "show" | "arith" | "match" | "if" | "induction" => {
                 return fail(
@@ -427,32 +409,48 @@ impl<'a> Reader<'a> {
                 );
             }
             _ => {
+                let start = self.here().start;
                 let written = self.formula(0)?;
+                let span = self.through(start);
+                if self.current() == "{" {
+                    return fail(
+                        "invalid",
+                        span,
+                        "A case belongs in `F by cases { .. }`, after the lines of its block",
+                    );
+                }
                 self.expect("by")?;
+                if self.at_block() {
+                    return Ok(Line::ByCases(written, span));
+                }
                 let start = self.here().start;
                 Line::By(written, self.reason()?, self.through(start))
             }
         };
+        self.end_line()?;
+        Ok(line)
+    }
+
+    /// Whether an `if` or `cases` block starts here. `cases` is otherwise
+    /// an ordinary name.
+    pub fn at_block(&self) -> bool {
+        self.current() == "if" || (self.current() == "cases" && self.next() == "{")
+    }
+
+    /// Whether a case starts here, a heading and its brace.
+    pub fn at_case(&mut self) -> bool {
+        let here = (self.index, self.deepest);
+        let found = self.current() == "else" || (self.formula(0).is_ok() && self.current() == "{");
+        (self.index, self.deepest) = here;
+        found
+    }
+
+    pub fn end_line(&self) -> Result<()> {
         if !matches!(self.current(), "" | "}") && !self.newline() {
             return fail("invalid", self.here(), "Expected the end of a proof line");
         }
-        Ok(line)
+        Ok(())
     }
-}
-
-fn equivalent_operands<'a>(
-    left: Formula<'a>,
-    right: Formula<'a>,
-    span: Span,
-) -> Result<Formula<'a>> {
-    if !left.condition() || !right.condition() {
-        return fail(
-            "unsupported",
-            span,
-            "Steps does not accept an implication inside an `iff` operand",
-        );
-    }
-    Ok(Formula::Iff(Box::new(left), Box::new(right)))
 }
 
 #[cfg(test)]

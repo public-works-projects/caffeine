@@ -1,7 +1,10 @@
-//! Only the proof's final close checks goals. Braces seal local evidence.
+//! R-STEPS-33. A block holds exactly its heading. The word `else` adds that
+//! no heading above it in the same list holds. A finished block is its
+//! implication, also for the blocks below. `F by cases { .. }` means those
+//! blocks and then `F by` the `or` of their headings.
 use super::*;
 use crate::replay::Arm;
-use crate::syntax::Formula;
+use crate::syntax::{Formula, Line};
 
 pub(super) fn statement<'a>(
     p: &mut Reader<'a>,
@@ -11,39 +14,9 @@ pub(super) fn statement<'a>(
     depth: usize,
 ) -> Result<()> {
     match p.current() {
-        "if" | "cases" if p.current() == "if" || p.next() == "{" => {
-            if depth >= 32 {
-                return fail(
-                    "unsupported",
-                    p.here(),
-                    "Steps block nesting limit exceeded",
-                );
-            }
-            let block_id = p.here().start;
-            let parent = proof.block_parent(&p.here())?;
-            let mut block = Block {
-                block_id,
-                parent,
-                form: if p.eat("if") { "if" } else { "cases" },
-                failed: vec![],
-            };
-            if block.form == "if" {
-                block.arm(p, book, proof, fuel, depth)?;
-                if p.current() == "else" {
-                    block.arm(p, book, proof, fuel, depth)?;
-                }
-            } else {
-                p.expect("cases")?;
-                p.expect("{")?;
-                loop {
-                    let last = block.arm(p, book, proof, fuel, depth)?;
-                    if last || p.current() == "}" {
-                        break;
-                    }
-                }
-                p.expect("}")?;
-            }
-            Ok(())
+        _ if p.at_block() => {
+            let mut block = Block::new(p, proof, None, depth)?;
+            block.read(p, book, proof, fuel)
         }
         "allow" | "." if depth == 0 => proof.offers.read(p),
         "allow" | "." => fail(
@@ -58,48 +31,130 @@ pub(super) fn statement<'a>(
         ),
         _ => {
             let at = p.here().start;
-            let line = p.line()?;
-            proof.step(book, line, p.through(at), fuel)
+            match p.line()? {
+                Line::ByCases(claim, span) => {
+                    let params = &book.specs[proof.name].params;
+                    book.signature.formula(&claim, params, &span)?;
+                    let mut block = Block::new(p, proof, Some(&claim), depth)?;
+                    let word = p.here();
+                    block.read(p, book, proof, fuel)?;
+                    p.end_line()?;
+                    block.conclude(p, book, proof, fuel, (at, word))
+                }
+                line => proof.step(book, line, p.through(at), fuel),
+            }
         }
     }
 }
 
-struct Block<'a> {
+struct Block<'c, 'a> {
     block_id: usize,
     parent: usize,
     form: &'static str,
+    depth: usize,
+    // What every case must give, if the block is a reason.
+    claim: Option<&'c Formula<'a>>,
     failed: Vec<Formula<'a>>,
+    arms: Vec<usize>,
 }
 
-impl<'a> Block<'a> {
+impl<'c, 'a> Block<'c, 'a> {
+    fn new(
+        p: &Reader<'a>,
+        proof: &mut Proof<'a>,
+        claim: Option<&'c Formula<'a>>,
+        depth: usize,
+    ) -> Result<Self> {
+        if depth >= 32 {
+            return fail(
+                "unsupported",
+                p.here(),
+                "Steps block nesting limit exceeded",
+            );
+        }
+        Ok(Self {
+            block_id: p.here().start,
+            parent: proof.block_parent(&p.here())?,
+            form: if p.current() == "if" { "if" } else { "cases" },
+            depth,
+            claim,
+            failed: vec![],
+            arms: vec![],
+        })
+    }
+
+    fn read(
+        &mut self,
+        p: &mut Reader<'a>,
+        book: &Book<'a>,
+        proof: &mut Proof<'a>,
+        fuel: &mut usize,
+    ) -> Result<()> {
+        if p.eat("if") {
+            self.arm(p, book, proof, fuel)?;
+            if p.current() == "else" {
+                self.arm(p, book, proof, fuel)?;
+            }
+            return Ok(());
+        }
+        p.expect("cases")?;
+        p.expect("{")?;
+        self.list(p, book, proof, fuel)?;
+        p.expect("}")
+    }
+
+    fn list(
+        &mut self,
+        p: &mut Reader<'a>,
+        book: &Book<'a>,
+        proof: &mut Proof<'a>,
+        fuel: &mut usize,
+    ) -> Result<()> {
+        loop {
+            let last = self.arm(p, book, proof, fuel)?;
+            if last || p.current() == "}" {
+                return Ok(());
+            }
+        }
+    }
+
+    // Say whether nothing can follow this case.
     fn arm(
         &mut self,
         p: &mut Reader<'a>,
         book: &Book<'a>,
         proof: &mut Proof<'a>,
         fuel: &mut usize,
-        depth: usize,
     ) -> Result<bool> {
         let start = p.here().start;
         let otherwise = p.eat("else");
-        let mut guards = self.failed.clone();
-        let heading = if otherwise {
-            if guards.is_empty() {
-                return fail("invalid", p.through(start), "Write a guard before else");
-            }
-            "else".to_owned()
-        } else {
+        if otherwise && self.failed.is_empty() {
+            return fail("invalid", p.through(start), "Write a guard before else");
+        }
+        let mut guards = match otherwise {
+            true => self.failed.clone(),
+            false => vec![],
+        };
+        let rest = otherwise && (self.form == "if" || p.current() == "{");
+        let mut heading = if otherwise { "else" } else { "" }.to_owned();
+        if !rest {
             let test = p.formula(0)?;
-            if !test.condition() {
-                return fail("invalid", p.through(start), "Expected an arm condition");
+            let params = &book.specs[proof.name].params;
+            book.signature.formula(&test, params, &p.through(start))?;
+            if self.form == "cases" && p.current() == "by" {
+                return fail(
+                    "invalid",
+                    p.through(start),
+                    "Only a case can stand here, a condition and then `{ .. }`",
+                );
             }
-            book.signature
-                .formula(&test, &book.specs[proof.name].params, &p.through(start))?;
-            let heading = test.to_string();
+            if otherwise {
+                heading.push(' ');
+            }
+            heading += &test.to_string();
             self.failed.push(Formula::Not(Box::new(test.clone())));
             guards.push(test);
-            heading
-        };
+        }
         let heading_span = p.through(start);
         let body_span = p.here().start..proof.span.end;
         p.expect("{")?;
@@ -113,12 +168,55 @@ impl<'a> Block<'a> {
             end: None,
         };
         proof.enter(self.parent, arm, guards, p.through(start))?;
+        self.arms.push(proof.scopes.len() - 1);
         while !matches!(p.current(), "}" | "") {
-            statement(p, book, proof, fuel, depth + 1)?;
+            if self.claim.is_some() && !p.at_block() && p.at_case() {
+                self.further(p, book, proof, fuel)?;
+                break;
+            }
+            statement(p, book, proof, fuel, self.depth + 1)?;
         }
         let end = p.here();
         p.expect("}")?;
+        if let Some(claim) = self.claim {
+            proof.end_case(claim, &end)?;
+        }
         proof.seal(end)?;
-        Ok(otherwise)
+        Ok(rest)
+    }
+
+    // A case can end in cases of its own, for the same claim.
+    fn further(
+        &self,
+        p: &mut Reader<'a>,
+        book: &Book<'a>,
+        proof: &mut Proof<'a>,
+        fuel: &mut usize,
+    ) -> Result<()> {
+        let word = p.here();
+        let mut block = Block::new(p, proof, self.claim, self.depth + 1)?;
+        block.list(p, book, proof, fuel)?;
+        block.conclude(p, book, proof, fuel, (word.start, word))
+    }
+
+    // The line that the block stands for.
+    fn conclude(
+        &self,
+        p: &Reader<'a>,
+        book: &Book<'a>,
+        proof: &mut Proof<'a>,
+        fuel: &mut usize,
+        (at, word): (usize, Span),
+    ) -> Result<()> {
+        let claim = self.claim.expect("a claim").clone();
+        let mut cases: Vec<_> = self.arms.iter().map(|&arm| proof.path(arm)).collect();
+        let cases = match cases.len() {
+            1 => cases.remove(0),
+            _ => Formula::Or(cases),
+        };
+        let line = Line::By(claim, cases.clone(), p.through(self.block_id));
+        proof
+            .step(book, line, p.through(at), fuel)
+            .map_err(|error| proof.missing_case(self.parent, &cases, word, error))
     }
 }

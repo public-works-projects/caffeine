@@ -135,7 +135,7 @@ fn an_equation_under_a_known_supposition_still_needs_an_application() {
         .unwrap();
     assert_eq!(row["scope"], 0);
     assert_eq!(row["support"], json!([]));
-    assert_eq!(row["sources"], json!([3, 5]));
+    assert_eq!(row["sources"], json!([5, 3]));
     let seedless = check(&source.replace("P(x) by seed(x)", ""));
     assert_eq!(seedless["status"], "open", "{seedless}");
     // Without the root equation the last line holds under P(x) only.

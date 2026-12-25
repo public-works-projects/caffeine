@@ -70,64 +70,22 @@ pub(super) fn opened<'a>(formula: &Formula<'a>, head: &Formula<'a>) -> Option<Fo
     }
 }
 
-impl<'a> Proof<'a> {
-    pub(super) fn place_equivalence(
-        &mut self,
-        formula: &Formula<'a>,
-        reason: &Formula<'a>,
-        span: &Span,
-    ) -> Result<Plans<'a>> {
-        let Formula::Iff(left, right) = reason else {
-            unreachable!()
-        };
-        let size = 1 + formula.to_string().len() + reason.to_string().len();
-        self.charge(
-            self.scopes.len() + self.facts.len().saturating_mul(size),
-            span,
-        )?;
-        let equivalences = self.query(span, |f| f == reason)?;
-        if equivalences.iter().all(Option::is_none) {
-            return fail(
-                "open",
-                span.clone(),
-                format!("Still need {reason} before using it"),
-            );
-        }
-        let inputs = self.query_fact(span, |fact| {
-            fact.views()
-                .any(|f| f != reason && crate::replace::equivalent(f, formula, left, right))
-        })?;
-        let eligible: Vec<_> = equivalences
-            .iter()
-            .zip(&inputs)
-            .map(|(a, b)| a.is_some() && b.is_some())
-            .collect();
-        if !eligible.contains(&true) {
-            return fail(
-                "open",
-                span.clone(),
-                format!(
-                    "No earlier fact in the same scope gives {formula} by replacement with {reason}"
-                ),
-            );
-        }
-        let mut plans = vec![];
-        for scope in self.highest(&eligible) {
-            let origin = Origin::Equivalence {
-                input: inputs[scope].as_ref().unwrap()[0].id,
-                equivalence: equivalences[scope].as_ref().unwrap()[0].id,
-            };
-            plans.push((scope, origin));
-        }
-        Ok(plans)
-    }
-}
-
 // R-STEPS-34. [Gentzen1935I] §II.2.21, [Pfenning2023NaturalDeduction]
 // §§3–5 and p. 12. Project the selected direction. For the second,
 // assume ¬P and R, apply R → P, refute R, then discharge ¬P.
 // The author chooses orientation, never the source's visibility.
 impl<'a> Proof<'a> {
+    // R-STEPS-11. The outermost of the scopes that qualify, on each path.
+    fn highest(&self, eligible: &[bool]) -> Vec<usize> {
+        self.scopes
+            .iter()
+            .enumerate()
+            .filter_map(|(i, s)| {
+                (eligible[i] && !s.parent.is_some_and(|p| eligible[p])).then_some(i)
+            })
+            .collect()
+    }
+
     pub(super) fn unpack(
         &mut self,
         book: &Book<'a>,

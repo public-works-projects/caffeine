@@ -13,8 +13,6 @@ pub(super) enum Form {
 #[derive(Default)]
 pub(super) struct Index<'a> {
     rows: BTreeMap<Key<'a>, Vec<(usize, Form)>>,
-    // Rows that can replace a term or a formula in another row.
-    swaps: Vec<usize>,
 }
 
 impl<'a> Index<'a> {
@@ -25,13 +23,6 @@ impl<'a> Index<'a> {
         };
         let pieces = parts.iter().chain(&fact.directions);
         std::iter::once((&fact.key, Form::Whole)).chain(pieces.map(|key| (key, Form::Piece)))
-    }
-
-    fn swaps(fact: &Fact) -> bool {
-        matches!(
-            fact.formula,
-            Formula::Iff(..) | Formula::Atomic(Atom::Equal(..))
-        )
     }
 
     fn find(&self, key: &Key<'a>) -> &[(usize, Form)] {
@@ -50,9 +41,6 @@ impl<'a> Proof<'a> {
                 self.index.rows.insert(key.clone(), vec![(id, form)]);
             }
         }
-        if Index::swaps(&fact) {
-            self.index.swaps.push(id);
-        }
         self.facts.push(fact);
     }
 
@@ -64,7 +52,6 @@ impl<'a> Proof<'a> {
                 }
             }
         }
-        self.index.swaps.retain(|&id| id < end);
     }
 }
 
@@ -137,12 +124,6 @@ impl<'a> Proof<'a> {
         span: &Span,
     ) -> Result<Vec<usize>> {
         let ids = self.hits(key, None);
-        let rows = self.rows_at(scope, &ids, span)?;
-        Ok(rows.into_iter().map(|row| row.id).collect())
-    }
-
-    pub(super) fn swaps_at(&mut self, scope: usize, span: &Span) -> Result<Vec<usize>> {
-        let ids = self.index.swaps.clone();
         let rows = self.rows_at(scope, &ids, span)?;
         Ok(rows.into_iter().map(|row| row.id).collect())
     }

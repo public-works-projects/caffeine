@@ -42,6 +42,7 @@ impl Program<'_> {
                     "parameters":parameters(spec),
                     "statement":spec.statement.to_string(),
                     "spec_span":range(&spec.span),
+                    "proof_span":range(&proof.span),
                     "statement_span":range(&spec.statement_span),
                     "postulates":deps,
                 }));
