@@ -349,10 +349,10 @@ proof t {
 }
 "#;
     let reply = expect(src, "checked");
-    assert_eq!(placements_of(&reply, "F"), [2, 3, 1]);
-    // `close` forces the goal from both arms. It adds no row.
+    // The block lifts F to its own place, and the line says it again.
+    assert_eq!(placements_of(&reply, "F"), [2, 3, 1, 1]);
     let unwritten = expect(&src.replace("    F by lem(B)\n", ""), "checked");
-    assert_eq!(placements_of(&unwritten, "F"), [2, 3]);
+    assert_eq!(placements_of(&unwritten, "F"), [2, 3, 1]);
 }
 
 #[test]

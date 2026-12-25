@@ -16,49 +16,29 @@ fn tree(text: &str) -> Value {
     reply["scope"]["tree"].clone()
 }
 
-fn cases(tree: &Value) -> Vec<(&str, bool)> {
-    let goals = tree["goals"].as_array().unwrap().iter();
-    let cases = goals.filter(|goal| goal["case"] == true);
-    let cases = cases.map(|g| (g["formula"].as_str().unwrap(), g["met"] == true));
-    cases.collect()
-}
-
 #[test]
-fn a_case_wants_the_claim_of_its_block() {
-    for (text, wanted) in [
-        ("F by cases { A { ", vec![("F", false)]),
-        ("F by cases { A { F by af ", vec![("F", true)]),
-        ("F by cases { A { F by af } ", vec![]),
+fn an_unfinished_block_says_its_form_and_its_headings() {
+    for (text, form, headings) in [
+        ("cases { ", "cases", vec![]),
         (
-            "F by cases { B { A by cases { B { ",
-            vec![("A", false), ("F", false)],
-        ),
-        ("F by cases { B { A { ", vec![("F", false)]),
-        ("cases { A { ", vec![]),
-    ] {
-        assert_eq!(cases(&tree(text)), wanted, "{text}");
-    }
-}
-
-#[test]
-fn an_unfinished_block_says_its_claim_and_its_headings() {
-    for (text, claim, headings) in [
-        ("F by cases { ", json!("F"), vec![]),
-        ("cases { ", Value::Null, vec![]),
-        (
-            "F by cases { A { F by af } else B { ",
-            json!("F"),
+            "cases { A { F by af } else B { ",
+            "cases",
             vec!["A", "else B"],
         ),
-        ("cases { A { ", Value::Null, vec!["A"]),
+        ("if A { ", "if", vec!["A"]),
+        ("if A { F by af } else { ", "if", vec!["A", "else"]),
     ] {
         let tree = tree(text);
         let block = &tree["blocks"][0];
-        assert_eq!(block["claim"], claim, "{text}");
+        assert_eq!(block["form"], form, "{text}");
         assert_eq!(block["finished"], false);
+        assert_eq!(block["lifted"], json!([]));
+        assert_eq!(block["note"], Value::Null);
         let arms = block["arms"].as_array().unwrap().iter();
         let arms: Vec<_> = arms.map(|arm| arm["heading"].as_str().unwrap()).collect();
         assert_eq!(arms, headings, "{text}");
+        // No branch announces a claim, so only the goal of the spec is open.
+        assert_eq!(tree["goals"].as_array().unwrap().len(), 1);
     }
     let done = tree("cases { A { } B { } }\n");
     assert_eq!(done["blocks"][0]["finished"], true);

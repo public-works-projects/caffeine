@@ -409,15 +409,19 @@ impl<'a> Reader<'a> {
                 let written = self.formula(0)?;
                 let span = self.through(start);
                 if self.current() == "{" {
-                    return fail(
-                        "invalid",
-                        span,
-                        "A case belongs in `F by cases { .. }`, after the lines of its block",
-                    );
+                    return fail("invalid", span, "A case belongs in `cases { .. }`");
                 }
                 self.expect("by")?;
                 if self.at_block() {
-                    return Ok(Line::ByCases(written, span));
+                    let block = self.current();
+                    return fail(
+                        "invalid",
+                        self.here(),
+                        format!(
+                            "Write the block alone, `{block} ..` without `{written} by`. \
+                             What every branch shows is lifted out of it"
+                        ),
+                    );
                 }
                 let start = self.here().start;
                 Line::By(written, self.reason()?, self.through(start))
@@ -431,14 +435,6 @@ impl<'a> Reader<'a> {
     /// an ordinary name.
     pub fn at_block(&self) -> bool {
         self.current() == "if" || (self.current() == "cases" && self.next() == "{")
-    }
-
-    /// Whether a case starts here, a heading and its brace.
-    pub fn at_case(&mut self) -> bool {
-        let here = (self.index, self.deepest);
-        let found = self.current() == "else" || (self.formula(0).is_ok() && self.current() == "{");
-        (self.index, self.deepest) = here;
-        found
     }
 
     pub fn end_line(&self) -> Result<()> {

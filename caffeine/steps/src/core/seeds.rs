@@ -16,6 +16,8 @@ pub(super) enum Need {
     Written,
     /// A split may also be forced by the rows.
     Split,
+    /// The question of a finished block. It may be true without a split.
+    Cover,
 }
 
 #[derive(Default)]
@@ -67,17 +69,21 @@ impl<'a> Core<'a> {
                 _ => {
                     let mut rows = Evidence::default();
                     let mut level = self.stands(state, part, usable, &mut rows, work)?;
-                    if level > floor && matches!(need, Need::Split) {
+                    if level > floor && matches!(need, Need::Split | Need::Cover) {
                         let ask = Question {
                             floor,
-                            mark_denial: true,
+                            mark_denial: matches!(need, Need::Split),
                             usable,
                             ..BLANK
                         };
                         let proof = Trial::new(state, &ask, work).prove(&mut self.db, part)?;
-                        if proof.level < level {
-                            rows = proof.evidence;
-                            level = proof.level;
+                        let (at, found) = match need {
+                            Need::Cover => (proof.plain, proof.plain_evidence),
+                            _ => (proof.level, proof.evidence),
+                        };
+                        if at < level {
+                            rows = found;
+                            level = at;
                         }
                     }
                     source.evidence.include(&rows);
