@@ -151,8 +151,8 @@ fn smaller_is_smaller_for_every_value() {
     };
     let given = [name("x"), name("y")];
     let (mut said, mut met) = (0, 0);
-    for seed in 1..3000 {
-        let mut dice = Dice(seed * 0x9E37_79B9_7F4A_7C15);
+    for seed in 1..3000_u64 {
+        let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
         let rows: Vec<_> = (0..1 + dice.roll(4)).map(|_| dice.row(&forms, 1)).collect();
         let args: Vec<_> = (0..3).map(|_| dice.term(2)).collect();
         let ask = Sizes {
