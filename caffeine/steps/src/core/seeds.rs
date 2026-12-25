@@ -125,7 +125,7 @@ impl Core<'_> {
         if matches!(self.db.shape(lit), Shape::Atom) {
             return Ok(false);
         }
-        let mut blank = State::scratch(&self.db, work)?;
+        let mut blank = State::scratch(&mut self.db, work)?;
         let proof = Trial::new(&mut blank, &BLANK, work).prove(&mut self.db, lit)?;
         Ok(proof.plain < NEVER)
     }
@@ -160,9 +160,9 @@ impl Core<'_> {
             if !self.db.atoms(written).is_superset(&wanted) {
                 continue;
             }
-            let mut alone = State::scratch(&self.db, work)?;
+            let mut alone = State::scratch(&mut self.db, work)?;
             alone.put(written, 0, Why::Row(known.row), Slot::Given);
-            alone.run(&self.db, None, work)?;
+            alone.run(&mut self.db, None, work)?;
             let proof = Trial::new(&mut alone, &BLANK, work).prove(&mut self.db, part)?;
             if proof.plain < NEVER {
                 return Ok(Some(known));

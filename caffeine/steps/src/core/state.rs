@@ -4,7 +4,7 @@
 //! A mark follows what is forced from the citation. A letter put together
 //! from its own parts is never taken apart again. That keeps the marks of
 //! an idle citation away from the claim.
-use super::letters::{Letters, Lit, TRUE};
+use super::letters::{Letters, Lit, Shape, TRUE};
 use super::{Exhausted, RowId};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap};
@@ -109,6 +109,9 @@ pub(super) struct State {
     pub trial: bool,
     pub definitions_only: bool,
     pub(super) marking: bool,
+    // An atom was forced or marked since the terms were last compared.
+    moved: bool,
+    compared: usize,
     queue: BinaryHeap<Event>,
     arrivals: usize,
     // Written parts that can be cited here, with their row.
@@ -130,7 +133,12 @@ impl State {
     }
 
     /// Include letters and clauses written since the last use.
-    pub fn catch_up(&mut self, db: &Letters, work: &mut usize) -> Outcome {
+    pub fn catch_up(&mut self, db: &mut Letters, work: &mut usize) -> Outcome {
+        self.read_new(db, work)?;
+        self.run(db, None, work)
+    }
+
+    fn read_new(&mut self, db: &Letters, work: &mut usize) -> Outcome {
         self.make_room(db);
         if self.forced[TRUE.index()].level == NEVER {
             self.put(TRUE, 0, Why::Truth, Slot::Given);
@@ -145,11 +153,11 @@ impl State {
                 self.fire(db, id, work)?;
             }
         }
-        self.run(db, None, work)
+        Ok(())
     }
 
     /// A scratch state looks only at the definitions it meets.
-    pub fn scratch(db: &Letters, work: &mut usize) -> Result<Self, Exhausted> {
+    pub fn scratch(db: &mut Letters, work: &mut usize) -> Result<Self, Exhausted> {
         let mut state = Self {
             definitions_only: true,
             ..Self::default()
@@ -244,11 +252,33 @@ impl State {
             .min(stop.cap)
     }
 
-    pub fn run(&mut self, db: &Letters, stop: Option<Stop>, work: &mut usize) -> Outcome {
+    pub fn run(&mut self, db: &mut Letters, stop: Option<Stop>, work: &mut usize) -> Outcome {
+        while self.settle(db, stop, work)? && db.equality.active() {
+            // Only an atom that moved, or a new one, can add anything.
+            let size = db.equality.size();
+            if !std::mem::take(&mut self.moved) && self.compared == size {
+                break;
+            }
+            self.compared = size;
+            if !self.equate(db, work)? {
+                break;
+            }
+            self.read_new(db, work)?;
+        }
+        Ok(())
+    }
+
+    // False once nothing further can improve the answer.
+    fn settle(
+        &mut self,
+        db: &Letters,
+        stop: Option<Stop>,
+        work: &mut usize,
+    ) -> Result<bool, Exhausted> {
         while let Some(Reverse((level, _, _, lit, kind, why))) = self.queue.pop() {
             if stop.is_some_and(|stop| level >= self.limit(stop)) {
                 self.queue.clear();
-                break;
+                return Ok(false);
             }
             spend(work, 1)?;
             match kind {
@@ -256,7 +286,7 @@ impl State {
                 Kind::Mark(slot) => self.spread(db, lit, Cell { level, why }, slot, work)?,
             }
         }
-        Ok(())
+        Ok(stop.is_none_or(|stop| self.limit(stop) > stop.floor))
     }
 
     fn meet(&mut self, level: Level, lit: Lit, slot: Slot) {
@@ -295,6 +325,7 @@ impl State {
         if improved {
             self.note(Undo::Forced(lit, old));
             self.forced[lit.index()] = cell;
+            self.moved |= matches!(db.shape(lit), Shape::Atom);
             self.contradict(lit);
             self.meet_marks(lit, level, Slot::Given);
         }
@@ -336,6 +367,7 @@ impl State {
         }
         self.note(Undo::Mark(lit, slot, old));
         self.marks[lit.index()][slot as usize] = cell;
+        self.moved |= matches!(db.shape(lit), Shape::Atom);
         let opposite = match slot {
             Slot::Given => self.level(!lit),
             Slot::Built => self.given[(!lit).index()],

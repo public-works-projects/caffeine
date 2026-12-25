@@ -168,26 +168,24 @@ impl<'a> Proof<'a> {
         }
     }
 
-    fn prior_notice(&mut self, visible: &[usize], key: &Key, span: &Span) -> Result<Vec<Notice>> {
-        let size = key.formula().to_string().len() + 1;
-        self.charge(visible.len().saturating_mul(size), span)?;
+    fn prior_notice(&self, visible: &[usize], key: &Key) -> Vec<Notice> {
         if let Some(&id) = visible.iter().find(|&&i| self.facts[i].key == *key) {
-            return Ok(vec![Notice::Already(vec![id])]);
+            return vec![Notice::Already(vec![id])];
         }
         let Key::And(parts) = key else {
-            return Ok(vec![]);
+            return vec![];
         };
         let mut ids = BTreeSet::new();
         for part in parts {
             let Some(&id) = visible.iter().find(|&&i| self.facts[i].key == *part) else {
-                return Ok(vec![]);
+                return vec![];
             };
             ids.insert(id);
         }
         if ids.is_empty() {
-            return Ok(vec![]);
+            return vec![];
         }
-        Ok(vec![Notice::Already(ids.into_iter().collect())])
+        vec![Notice::Already(ids.into_iter().collect())]
     }
 
     pub(super) fn visible_ids(&mut self, scope: usize, span: &Span) -> Result<Vec<usize>> {
@@ -233,7 +231,8 @@ impl<'a> LineCheck<'_, 'a> {
         // Retained proof constructors need a whole source. A Wide clash
         // may have used just one clause and cannot license a discharge.
         let key = Key::of(self.target);
-        let mut notices = proof.prior_notice(&visible, &key, self.span)?;
+        proof.charge(proof.scan(Some(&visible), self.target), self.span)?;
+        let mut notices = proof.prior_notice(&visible, &key);
         if let Some(origin) = replacement {
             return Ok(Some((origin, notices)));
         }

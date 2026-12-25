@@ -26,7 +26,7 @@ impl State {
 
     pub(super) fn fire(&mut self, db: &Letters, id: usize, work: &mut usize) -> Outcome {
         let clause = &db.clauses[id];
-        if self.definitions_only && !matches!(clause.owner, Owner::Letter(_)) {
+        if self.definitions_only && matches!(clause.owner, Owner::Row { .. }) {
             return Ok(());
         }
         let peak = self.peak(db, id, work)?;
@@ -64,7 +64,7 @@ impl State {
     ) -> Outcome {
         let clause = &db.clauses[id];
         if (clause.owns(premise) && slot == Slot::Built)
-            || (self.definitions_only && !matches!(clause.owner, Owner::Letter(_)))
+            || (self.definitions_only && matches!(clause.owner, Owner::Row { .. }))
         {
             return Ok(());
         }

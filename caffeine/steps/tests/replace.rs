@@ -55,7 +55,6 @@ fn missing_facts_and_unrelated_changes_leave_the_step_open() {
             "No earlier fact gives R(y, x)",
         ),
         (FILE.replace(EQUATION, ""), "Still need x = y"),
-        (FILE.replace("by x = y", "by y = x"), "Still need y = x"),
         (
             FILE.replace("spec replace(x: A,", "spec replace(z: A, x: A,")
                 .replace(BOTH, "R(y, z) by x = y"),
@@ -78,6 +77,9 @@ fn missing_facts_and_unrelated_changes_leave_the_step_open() {
         );
         assert_eq!(doc["specs"], json!([]));
     }
+    // The sides of an equation have no order.
+    let turned = FILE.replace("by x = y", "by y = x");
+    assert_eq!(check(&turned)["checked"], true);
 }
 
 fn trial(eq: &str, before: &str, after: &str) -> String {
@@ -113,13 +115,13 @@ fn earlier_equations_nested_terms_and_both_directions() {
 }
 
 #[test]
-fn no_chaining_inside_a_replacement_or_change_of_predicate() {
-    for (before, after) in [
-        ("P(x)", "P(f(f(x)))"),
-        ("R(x, x)", "P(f(x))"),
-        ("P(f(f(x)))", "P(x)"),
+fn one_equation_may_be_used_repeatedly_but_not_change_the_predicate() {
+    for (before, after, status) in [
+        ("P(x)", "P(f(f(x)))", "checked"),
+        ("R(x, x)", "P(f(x))", "open"),
+        ("P(f(f(x)))", "P(x)", "checked"),
     ] {
-        assert_eq!(check(&trial("x = f(x)", before, after))["status"], "open");
+        assert_eq!(check(&trial("x = f(x)", before, after))["status"], status);
     }
     let src =
         trial("x = y", "P(x)", "Q(y)").replace("predicate P(A)", "predicate P(A)\npredicate Q(A)");
@@ -127,12 +129,16 @@ fn no_chaining_inside_a_replacement_or_change_of_predicate() {
 }
 
 #[test]
-fn no_equation_from_a_lone_equality_or_its_duplicate() {
-    for goal in ["x = x", "y = x", "f(x) = f(y)"] {
+fn an_equation_gives_its_consequences_but_not_an_identity() {
+    for (goal, status) in [
+        ("x = x", "open"),
+        ("y = x", "checked"),
+        ("f(x) = f(y)", "checked"),
+    ] {
         let duplicate = trial("x = y", "x = y", goal);
         let alone = duplicate.replace("x = y by prior(x, y)", "");
         for src in [duplicate, alone] {
-            assert_eq!(check(&src)["status"], "open", "{src}");
+            assert_eq!(check(&src)["status"], status, "{src}");
         }
     }
 }

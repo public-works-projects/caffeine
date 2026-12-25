@@ -30,20 +30,12 @@ fn run(source: &str, events: &[&str]) -> Value {
 }
 
 #[test]
-fn symmetry_needs_no_request_or_preprocessing_event() {
-    let reply = run(SYM, &[]);
-    assert_eq!(
-        reply["proposal"],
-        include_str!("../../examples/steps/refl.caf")
-    );
-    assert_eq!(reply["lines"][0]["constructed"]["kind"], "refl");
-    assert_eq!(
-        reply["lines"][1]["constructed"]["premises"],
-        json!(["x = x", "x = y"])
-    );
-    for line in reply["lines"].as_array().unwrap() {
-        assert!(line["observed"].is_null());
-    }
+fn symmetry_closes_without_the_finder() {
+    let reply: Value = serde_json::from_str(&suggest_steps_source(SYM, |_| {
+        panic!("the checker closes this file by itself")
+    }))
+    .unwrap();
+    assert_eq!(reply["checked"], true, "{reply}");
 }
 
 #[test]
@@ -110,7 +102,6 @@ fn nested_congruence_mixed_orientation_and_repeated_arguments() {
     for goal in [
         "a() = c()",
         "c() = a()",
-        "b() = b()",
         "P(f(c(),a()), c())",
         "f(f(a(),a()),a()) = f(f(c(),c()),c())",
     ] {

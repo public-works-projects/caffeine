@@ -61,7 +61,10 @@ fn a_refused_line_does_not_reach_the_next_block() {
         )
     };
     refused(&with("\n unpack A iff B"), "First establish A iff B");
-    refused(&with(""), "r concludes A. The available facts do not establish B here.");
+    refused(
+        &with(""),
+        "r concludes A. The available facts do not establish B here.",
+    );
 }
 
 // The irrelevant pairs may come first, last, or in an unused row.
@@ -167,8 +170,14 @@ fn close_needs_no_line_for_a_forced_goal() {
     checked(&arms);
     let goal = &check(&arms)["scope"]["tree"]["goals"][0];
     assert_eq!(goal["witnesses"].as_array().unwrap().len(), 4, "{goal}");
-    refused(&proof("R", "if P {\n R by p\n}"), "Still need R before close");
-    refused(&proof("Q", "if P {\n R by p\n}"), "Still need Q before close");
+    refused(
+        &proof("R", "if P {\n R by p\n}"),
+        "Still need R before close",
+    );
+    refused(
+        &proof("Q", "if P {\n R by p\n}"),
+        "Still need Q before close",
+    );
     // A written implication with two like sides is still no licence.
     refused(
         &proof("R", "P implies P by lem(P)\nassume P"),

@@ -3,7 +3,9 @@
 //! It knows places, rows and formulas. Messages, spans and binders stay
 //! with the caller. Nothing here searches for a citation or a case split.
 mod carry;
+mod classes;
 mod cover;
+mod equality;
 mod groups;
 mod history;
 mod letters;
@@ -14,6 +16,7 @@ mod sweep;
 mod table;
 mod trace;
 
+use crate::key::Key;
 use crate::syntax::Formula;
 pub(crate) use cover::{ArmEvidence, Cover};
 use letters::{Letters, TRUE};
@@ -76,6 +79,8 @@ pub(crate) struct Core<'a> {
     places: Vec<Place>,
     posted: Vec<Posted>,
     exports: BTreeMap<letters::Lit, Vec<Export>>,
+    // Rows true by form, which say nothing to the forcing.
+    truths: Vec<(usize, Key<'a>, RowId)>,
     matched: usize,
     states: Vec<State>,
     charged: usize,
@@ -128,6 +133,13 @@ impl<'a> Core<'a> {
             .iter()
             .position(|&p| p == line.floor)
             .expect("the brace is on the path");
+        if claim == TRUE {
+            let verdict = self.restated(state, floor, line);
+            return Ok(Answer {
+                verdict,
+                prior: vec![],
+            });
+        }
         let need = match line.reason {
             Reason::Rule(_) => Need::Rule,
             Reason::Local(_) => Need::Written,
@@ -145,7 +157,7 @@ impl<'a> Core<'a> {
             usable: line.usable,
         };
         let proof = Trial::new(state, &ask, work).prove(&mut self.db, claim)?;
-        if proof.level == NEVER && !(claim == TRUE && reason == TRUE) {
+        if proof.level == NEVER {
             let verdict = if proof.plain == NEVER {
                 Verdict::Stalled
             } else {
@@ -158,11 +170,7 @@ impl<'a> Core<'a> {
                 prior: vec![],
             });
         }
-        let level = if proof.level == NEVER {
-            floor
-        } else {
-            proof.level.max(floor)
-        };
+        let level = proof.level.max(floor);
         let mut cited = proof.evidence.cited;
         cited.extend(&source.evidence.rows);
         let mut partners = proof.evidence.rows;
@@ -175,6 +183,40 @@ impl<'a> Core<'a> {
             },
             prior: Self::stated(&self.db, state, claim, level),
         })
+    }
+
+    // Forcing adds nothing to a claim true by form. It stands if the
+    // citation states that same claim, and nothing else helps it.
+    fn restated(&self, state: &State, floor: usize, line: Line<'_, 'a>) -> Verdict {
+        let claim = Key::of(line.claim);
+        let (Reason::Rule(reason) | Reason::Local(reason)) = line.reason;
+        let same = Key::of(reason) == claim;
+        let place = state.path[floor];
+        if let Reason::Rule(_) = line.reason {
+            return match same {
+                true => Verdict::Proven {
+                    place,
+                    cited: vec![],
+                    partners: vec![],
+                },
+                false => Verdict::Idle { place },
+            };
+        }
+        if !same {
+            return Verdict::Idle { place };
+        }
+        let rows = self.truths.iter().filter_map(|(at, key, row)| {
+            let level = state.path.iter().position(|p| p == at)?;
+            (*key == claim && (line.usable)(*row, *at)).then_some((level.max(floor), *row))
+        });
+        match rows.min() {
+            Some((level, row)) => Verdict::Proven {
+                place: state.path[level],
+                cited: vec![row],
+                partners: vec![],
+            },
+            None => Verdict::Absent,
+        }
     }
 
     /// The outermost place on the path to `home` where a claim is true, and

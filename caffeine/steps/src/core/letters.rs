@@ -3,6 +3,7 @@
 //! clauses, so nothing is distributed. `and`, `or`, `implies` and `not`
 //! share one signed group. The defining clauses never carry evidence.
 use super::RowId;
+use super::equality::Equality;
 use crate::syntax::{Atom, Formula};
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -52,6 +53,8 @@ pub(super) enum Shape {
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub(super) enum Owner {
     Letter(usize),
+    // True by form of its terms.
+    Equality,
     Row {
         row: RowId,
         place: usize,
@@ -85,6 +88,7 @@ pub(super) struct Letters<'a> {
     pub work: usize,
     // A number for each letter's form, whatever was written before it.
     order: Vec<u64>,
+    pub(super) equality: Equality<'a>,
 }
 
 // More letters than any reviewed proof needs. Past it no line is judged.
@@ -104,6 +108,7 @@ impl Default for Letters<'_> {
             by_first: BTreeMap::new(),
             work: 0,
             order: vec![0],
+            equality: Equality::default(),
         }
     }
 }
@@ -172,12 +177,22 @@ impl<'a> Letters<'a> {
         }
     }
 
+    // `t = t` is true. The sides of an equation have no order.
     fn atom(&mut self, atom: &Atom<'a>) -> Lit {
+        let turned = match atom {
+            Atom::Equal(left, right) if left == right => return TRUE,
+            Atom::Equal(left, right) if left > right => {
+                Some(Atom::Equal(right.clone(), left.clone()))
+            }
+            _ => None,
+        };
+        let atom = turned.as_ref().unwrap_or(atom);
         if let Some(&lit) = self.atoms.get(atom) {
             return lit;
         }
         let lit = self.fresh(Shape::Atom, Some(atom));
         self.atoms.insert(atom.clone(), lit);
+        self.equality.add(lit, atom);
         lit
     }
 

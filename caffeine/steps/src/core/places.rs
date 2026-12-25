@@ -5,6 +5,7 @@
 use super::letters::{FALSE, Lit, Owner, Shape, TRUE};
 use super::state::{Known, Level, NEVER, Slot, State, Why, spend};
 use super::{Core, Exhausted, RowId, Usable};
+use crate::key::Key;
 use crate::syntax::Formula;
 use std::collections::BTreeSet;
 
@@ -36,6 +37,7 @@ impl<'a> Core<'a> {
         let mut own = vec![];
         for (formula, row) in suppositions {
             let lit = self.db.formula(formula);
+            self.keep_truths(self.places.len(), formula, *row);
             own.extend(self.db.parts(lit).into_iter().map(|part| (part, *row)));
         }
         let mut all = parent.map_or_else(BTreeSet::new, |p| self.places[p].all.clone());
@@ -64,9 +66,19 @@ impl<'a> Core<'a> {
         path
     }
 
+    // The parts of a row that are true by form.
+    fn keep_truths(&mut self, place: usize, formula: &Formula<'a>, row: RowId) {
+        for part in formula.parts() {
+            if self.db.formula(part) == TRUE {
+                self.truths.push((place, Key::of(part), row));
+            }
+        }
+    }
+
     pub fn post(&mut self, place: usize, formula: &Formula<'a>, row: RowId) {
         let lit = self.db.formula(formula);
         let parts = self.db.parts(lit);
+        self.keep_truths(place, formula, row);
         if parts.len() > 1 {
             // `(A or B) implies (C and D)` has no single division.
             self.export(place, lit, row);
@@ -211,7 +223,7 @@ impl Core<'_> {
     }
 
     /// A copy for one question at a place. The open paths keep theirs.
-    pub(super) fn visit(&self, place: usize, work: &mut usize) -> Result<State, Exhausted> {
+    pub(super) fn visit(&mut self, place: usize, work: &mut usize) -> Result<State, Exhausted> {
         let path = self.path(place);
         let shared = |s: &&State| s.path.iter().zip(&path).take_while(|(a, b)| a == b).count();
         let state = self.states.iter().max_by_key(shared);
@@ -221,7 +233,7 @@ impl Core<'_> {
     }
 
     fn enter(
-        &self,
+        &mut self,
         mut state: State,
         path: &[usize],
         work: &mut usize,
@@ -234,7 +246,7 @@ impl Core<'_> {
             state.leave(&self.db, shared);
             shared = state.path.len();
         }
-        state.catch_up(&self.db, work)?;
+        state.catch_up(&mut self.db, work)?;
         for (level, &place) in path.iter().enumerate().skip(shared) {
             state.path.push(place);
             for &(part, row) in &self.places[place].own {
@@ -249,7 +261,7 @@ impl Core<'_> {
                 state.rows.entry(part).or_insert(known);
             }
         }
-        state.run(&self.db, None, work)?;
+        state.run(&mut self.db, None, work)?;
         for place in state.levels.len()..self.places.len() {
             state.levels.push(self.level(&state, place));
         }

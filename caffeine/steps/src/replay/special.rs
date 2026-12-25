@@ -260,12 +260,9 @@ impl<'a> Site<'_, 'a> {
         if self.cited.is_empty() {
             return Ok(None);
         }
-        self.proof.charge(
-            visible
-                .len()
-                .saturating_mul(1 + self.reason.to_string().len() + self.target.to_string().len()),
-            self.span,
-        )?;
+        let cost = self.proof.scan(Some(visible), self.reason)
+            + self.proof.scan(Some(visible), self.target);
+        self.proof.charge(cost, self.span)?;
         if let Some(o) = self.replacement(visible) {
             return Ok(Some(o));
         }

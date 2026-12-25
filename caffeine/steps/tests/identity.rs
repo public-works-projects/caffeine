@@ -55,7 +55,11 @@ fn no_opening_from_a_written_identity_unless_it_is_the_goal() {
         assert_eq!(r["scope"]["tree"]["scopes"].as_array().unwrap().len(), 1);
     }
     // A goal is different: assuming its supposition states a row.
-    for goal in ["P() implies (P() and P())", "P() implies P()", "P() iff P()"] {
+    for goal in [
+        "P() implies (P() and P())",
+        "P() implies P()",
+        "P() iff P()",
+    ] {
         let r = check(goal, "assume P()");
         assert_eq!(r["checked"], true, "{r}");
         assert_eq!(r["scope"]["tree"]["facts"][0]["formula"], "P");

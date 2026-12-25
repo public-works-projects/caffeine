@@ -164,7 +164,7 @@ impl<'t, 'q> Trial<'t, 'q> {
 
     fn sweep(
         &mut self,
-        db: &Letters,
+        db: &mut Letters,
         denied: &[Lit],
         splits: &[Lit],
         limits: Limits,
@@ -236,7 +236,7 @@ impl<'t, 'q> Trial<'t, 'q> {
     // form, so the order of writing does not matter.
     fn split(
         &mut self,
-        db: &Letters,
+        db: &mut Letters,
         splits: &[Lit],
         bound: Level,
         limits: Limits,
