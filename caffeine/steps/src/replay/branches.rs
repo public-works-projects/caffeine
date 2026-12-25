@@ -122,18 +122,7 @@ impl<'a> Proof<'a> {
         let first = self.scopes[branch].assumption.expect("a branch supposes");
         let rows = self.facts.iter().enumerate();
         let rows = rows.take(end.unwrap_or(self.facts.len())).skip(first);
-        rows.filter(move |(id, fact)| fact.scope == branch && !self.deep(*id))
-    }
-
-    // Whether this is, or was opened from, what a block in a block shows.
-    fn deep(&self, id: usize) -> bool {
-        match self.facts[id].origin {
-            Origin::Conditional { body, .. } => self.facts[body].conditional() || self.deep(body),
-            Origin::Opened { source, .. } | Origin::Part { source, .. } => {
-                self.facts[id].implication() && self.deep(source)
-            }
-            _ => false,
-        }
+        rows.filter(move |(id, fact)| fact.scope == branch && self.headings(*id) < 2)
     }
 
     // Each new fact that all branches have, with its row in each of them.

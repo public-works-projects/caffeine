@@ -135,10 +135,14 @@ impl<'a> Proof<'a> {
             // In particular, a consequent iff waits for a later edge.
             let visible = proof.visible_ids(parent, &span)?;
             for source in visible.into_iter().filter(|&id| id < first) {
-                let width = match &proof.facts[source].formula {
-                    f @ (Formula::Implies(..) | Formula::Iff(..)) => f.to_string().len(),
-                    _ => continue,
-                };
+                let formula = &proof.facts[source].formula;
+                if matches!(
+                    formula,
+                    Formula::Atomic(_) | Formula::And(_) | Formula::Or(_)
+                ) {
+                    continue;
+                }
+                let width = formula.to_string().len();
                 proof.charge(1 + width, &span)?;
                 let ways = proof.facts[source].ways();
                 for assumption in first..end {
@@ -147,8 +151,12 @@ impl<'a> Proof<'a> {
                     let Some((_, result)) = ways.iter().find(|(head, _)| head == supposed) else {
                         continue;
                     };
-                    // What a deeper line shows can come many times over.
-                    let shown = proof.facts[source].conditional();
+                    // What a deeper line shows can come many times over. An
+                    // implication from a line is kept, as `assume` needs it.
+                    let shown = match result {
+                        Formula::Implies(..) => proof.headings(source) > 1,
+                        _ => proof.facts[source].conditional(),
+                    };
                     if !(shown && proof.stands(frame, result, &span)?) {
                         proof.record_opened(frame, result.clone(), (source, assumption), &span)?;
                     }
