@@ -14,7 +14,7 @@ fn either_input_records_the_selected_witnesses() {
     assert_eq!(doc["checked"], true, "{doc}");
     let rows = &doc["scope"]["tree"]["facts"];
     for (id, reading, cited, partner) in [
-        (4, "substitution", 3, 1),
+        (4, "wide", 3, 0),
         (6, "wide", 4, 5),
         (7, "wide", 6, 0),
     ] {
@@ -31,7 +31,7 @@ fn either_input_records_the_selected_witnesses() {
     let doc = check(&other);
     assert_eq!(doc["checked"], true, "{doc}");
     let rows = &doc["scope"]["tree"]["facts"];
-    assert_eq!(rows[4]["cited"], json!([1]));
+    assert_eq!(rows[4]["cited"], json!([0]));
     assert_eq!(rows[6]["partners"], json!([[4]]));
     assert_eq!(rows[7]["cited"], json!([0]));
     assert_eq!(rows[7]["partners"], json!([[6]]));
@@ -111,7 +111,7 @@ fn a_child_proof_can_be_applied_but_cannot_supply_its_own_premise() {
 }
 
 #[test]
-fn equivalence_input_preserves_written_grouping() {
+fn an_equivalence_acts_on_either_grouping_of_its_input() {
     let src = format!(
         "{DECL} postulate spec iff_rule {{ P() and Q() iff R() }}
         spec t {{ (P() and Q()) or P() implies (R() or P()) }} proof t {{
@@ -122,7 +122,7 @@ fn equivalence_input_preserves_written_grouping() {
     );
     let doc = check(&src);
     assert_eq!(doc["checked"], true, "{doc}");
-    assert_eq!(doc["scope"]["tree"]["facts"][2]["reading"], "equivalence");
+    assert_eq!(doc["scope"]["tree"]["facts"][2]["reading"], "wide");
     let reordered = check(&src.replace("by (P() and Q())", "by (Q() and P())"));
     assert_eq!(reordered["checked"], true, "{reordered}");
     assert_eq!(reordered["scope"]["tree"]["facts"][2]["reading"], "wide");
@@ -214,7 +214,7 @@ fn an_earlier_parent_result_does_not_hide_a_real_child_proof() {
 }
 
 #[test]
-fn one_line_can_have_different_readings_at_sibling_placements() {
+fn one_line_can_have_different_partners_at_sibling_placements() {
     let src = "sort T predicate L() predicate R() predicate F(T)
         postulate spec left(a:T,b:T) { L() implies a = b }
         postulate spec right(a:T,b:T) { R() implies (F(a) implies F(b)) }
@@ -231,11 +231,11 @@ fn one_line_can_have_different_readings_at_sibling_placements() {
     let doc = check(src);
     assert_eq!(doc["checked"], true, "{doc}");
     let rows = &doc["scope"]["tree"]["facts"];
-    for (id, scope, reading, partner) in [
-        (7, 1, "substitution", json!([[3]])),
-        (8, 2, "wide", json!([[5]])),
+    for (id, scope, partner) in [
+        (7, 1, json!([[3]])),
+        (8, 2, json!([[5]])),
     ] {
-        assert_eq!(rows[id]["reading"], reading);
+        assert_eq!(rows[id]["reading"], "wide");
         assert_eq!(rows[id]["scope"], scope);
         assert_eq!(rows[id]["partners"], partner);
         assert_eq!(rows[id]["cited"], json!([6]));

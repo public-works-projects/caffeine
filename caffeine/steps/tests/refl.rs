@@ -31,8 +31,9 @@ fn explicit_reflexivity_supports_both_derived_rules() {
     assert_eq!(facts[1]["reason_kind"], "reflexivity");
     assert_eq!(facts[1]["reason"], "refl");
     assert_eq!(facts[1]["inputs"], json!([]));
-    assert_eq!(slice(REFL, &facts[2]["inputs"][0]), "x = x by refl");
-    assert_eq!(slice(REFL, &facts[2]["inputs"][1]), "assume x = y");
+    // The identity says nothing that the equation needs.
+    assert_eq!(facts[2]["inputs"].as_array().unwrap().len(), 1);
+    assert_eq!(slice(REFL, &facts[2]["inputs"][0]), "assume x = y");
     for line in ["f(f(x)) = f(f(x)) by refl", "x = x by refl"] {
         // The equation gives the next line without this one.
         let shorter = check(&REFL.replace(line, ""));
@@ -76,16 +77,12 @@ fn one_to_one_uses_the_written_rule_and_equations() {
             "postulate spec undo(x: A) { g(f(x)) = x }"
         );
     }
-    for (i, prior, eq) in [(2, 1, 0), (5, 2, 3), (6, 5, 4)] {
-        let inputs = &facts[i]["inputs"];
-        assert_eq!(
-            slice(INVERSE, &inputs[0]),
-            slice(INVERSE, &facts[prior]["span"])
-        );
-        assert_eq!(
-            slice(INVERSE, &inputs[1]),
-            slice(INVERSE, &facts[eq]["span"])
-        );
+    // The cited equation first, then the line it changes.
+    for (i, used) in [(2, &[0][..]), (5, &[3, 2]), (6, &[4, 5])] {
+        let inputs = facts[i]["inputs"].as_array().unwrap();
+        let inputs = inputs.iter().map(|input| slice(INVERSE, input));
+        let used = used.iter().map(|&id: &usize| slice(INVERSE, &facts[id]["span"]));
+        assert!(inputs.eq(used), "{}", facts[i]);
     }
     // Only the two instances of the rule cannot be left out.
     for line in INVERSE.lines().filter(|line| line.contains(" by ")) {

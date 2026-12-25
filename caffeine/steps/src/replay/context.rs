@@ -146,10 +146,7 @@ impl<'a> Proof<'a> {
     pub(super) fn duplicate_site(&mut self, fact: &Fact) -> Result<bool> {
         if !matches!(
             fact.origin,
-            Origin::Application { .. }
-                | Origin::Selected { .. }
-                | Origin::Substitution { .. }
-                | Origin::Equivalence { .. }
+            Origin::Application { .. } | Origin::Selected { .. }
         ) {
             return Ok(false);
         }

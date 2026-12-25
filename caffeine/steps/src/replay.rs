@@ -9,7 +9,6 @@ mod demand;
 mod iff;
 mod index;
 mod judge;
-mod placement;
 mod select;
 mod special;
 mod tree;
@@ -21,8 +20,6 @@ pub(crate) use context::{Witness, ids};
 use context::{discharge_at, rows};
 use select::Citation;
 use std::collections::{BTreeMap, BTreeSet};
-
-type Plans<'a> = Vec<(usize, Origin<'a>)>;
 
 #[derive(Default)]
 pub(crate) struct Book<'a> {
@@ -86,14 +83,6 @@ pub(crate) enum Origin<'a> {
         reason: Term<'a>,
         partners: Vec<Vec<Witness>>,
     },
-    Substitution {
-        input: usize,
-        equation: usize,
-    },
-    Equivalence {
-        input: usize,
-        equivalence: usize,
-    },
 }
 
 impl Fact<'_> {
@@ -117,8 +106,6 @@ impl Fact<'_> {
                 .collect(),
             Part { source, .. } => rows(&[*source]),
             Opened { source, assumption } => rows(&[*source, *assumption]),
-            Substitution { input, equation } => rows(&[*input, *equation]),
-            Equivalence { input, equivalence } => rows(&[*input, *equivalence]),
             Application { partners, .. } => partners.iter().flatten().cloned().collect(),
         }
     }

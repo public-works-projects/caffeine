@@ -208,22 +208,15 @@ impl<'a> Proof<'a> {
         }
     }
 
+    /// For every open scope, the first visible row that passes.
     pub(super) fn query(
         &mut self,
         span: &Span,
         lookup: impl Fn(&Formula) -> bool,
     ) -> Result<Evidence> {
-        self.query_fact(span, |fact| lookup(&fact.formula))
-    }
-
-    pub(super) fn query_fact(
-        &mut self,
-        span: &Span,
-        lookup: impl Fn(&Fact) -> bool,
-    ) -> Result<Evidence> {
         let mut work = self.work;
         let mut results = vec![];
-        let hits: Vec<_> = self.facts.iter().map(lookup).collect();
+        let hits: Vec<_> = self.facts.iter().map(|f| lookup(&f.formula)).collect();
         for scope in 0..self.scopes.len() {
             if self.scopes[scope].frame != self.active {
                 results.push(None);

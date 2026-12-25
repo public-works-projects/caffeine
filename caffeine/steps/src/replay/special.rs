@@ -1,7 +1,6 @@
 //! Only proof constructors that need actual binders or replacement sites.
 use super::*;
 use crate::key::Key;
-use crate::replace::{equivalent, grouped, matches};
 
 pub(super) struct Site<'p, 'a> {
     pub proof: &'p mut Proof<'a>,
@@ -147,54 +146,6 @@ impl<'a> Site<'_, 'a> {
             e
         })
     }
-    // The comparison key cannot supply a syntactic replacement site.
-    // Both input and rewriting equation must be actual rows.
-    pub(super) fn replacement(&mut self) -> Result<Option<Origin<'a>>> {
-        let swaps = self.proof.swaps_at(self.scope, self.span)?;
-        if swaps.is_empty() {
-            return Ok(None);
-        }
-        let size = self.reason.to_string().len() + self.target.to_string().len();
-        self.proof
-            .charge(swaps.len().saturating_mul(size), self.span)?;
-        let key = Key::of(self.reason);
-        let stated = self.proof.rows_with(self.scope, &key, self.span)?;
-        let states = |&id: &usize| {
-            let mut views = self.proof.facts[id].views();
-            views.any(|view| grouped(view, self.reason))
-        };
-        let Some(input) = stated.into_iter().find(states) else {
-            return Ok(None);
-        };
-        for id in swaps {
-            let candidate = &self.proof.facts[id].formula;
-            if grouped(candidate, self.reason) {
-                continue;
-            }
-            let reading = match (candidate, self.reason.atom(), self.target.atom()) {
-                (Formula::Atomic(eq @ Atom::Equal(..)), Some(before), Some(after))
-                    if matches(before, after, eq) =>
-                {
-                    "substitution"
-                }
-                (Formula::Iff(left, right), _, _)
-                    if equivalent(self.reason, self.target, left, right) =>
-                {
-                    "equivalence"
-                }
-                _ => continue,
-            };
-            return Ok(Some(Origin::Selected {
-                premise_rebinding: None,
-                reading,
-                citation: self.reason.to_string(),
-                cited: rows(&[input]),
-                partners: vec![rows(&[id])],
-            }));
-        }
-        Ok(None)
-    }
-
     // Discharge only a real opening of the cited premise. No premise
     // may borrow its own proof from inside this child.
     pub(super) fn child(&mut self, reason: &Key) -> Result<Option<Origin<'a>>> {
@@ -269,9 +220,6 @@ impl<'a> Site<'_, 'a> {
         }
         if self.cited.is_empty() {
             return Ok(None);
-        }
-        if let Some(origin) = self.replacement()? {
-            return Ok(Some(origin));
         }
         self.child(&Key::of(self.reason))
     }
