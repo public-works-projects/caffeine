@@ -1,14 +1,13 @@
 //! R-STEPS-29. [Pfenning2023NaturalDeduction] §5. Apply disjunction
 //! elimination only to the author's alternatives, at one destination.
 use super::*;
-use wide::ArmEvidence;
+use crate::core::{ArmEvidence, Cover, Line};
 
 impl<'a> LineCheck<'_, 'a> {
     pub(super) fn cases(
         &mut self,
         proof: &mut Proof<'a>,
         scope: usize,
-        visible: &[usize],
         evidence: Option<&[Witness]>,
     ) -> Result<Option<Origin<'a>>> {
         let Formula::Or(parts) = self.reason else {
@@ -18,23 +17,7 @@ impl<'a> LineCheck<'_, 'a> {
             Citation::Rule(_) => return Ok(None),
             Citation::Local => self.reason.to_string(),
         };
-        let Views { formulas, sources } = Views::new(proof, visible);
-        let supplied = evidence.is_some();
-        let Some(result) = wide::coverage(
-            wide::Input {
-                prefixes: &proof.wide_cache,
-                scope,
-                ids: &sources,
-                rows: &formulas,
-            },
-            self.reason,
-            self.target,
-            supplied,
-            &mut self.budget,
-        ) else {
-            return fail("unsupported", self.span.clone(), super::LIMIT);
-        };
-        let wide::Coverage::Exhaustive { cited, arms } = result else {
+        let Some(Cover { cited, arms }) = self.cover(proof, scope, evidence.is_some())? else {
             self.failure.get_or_insert_with(|| {
                 format!(
                     "Could not establish that {label} covers every case here. \
@@ -44,7 +27,7 @@ impl<'a> LineCheck<'_, 'a> {
             return Ok(None);
         };
         let witnesses =
-            evidence.map_or_else(|| rows(&source_ids(&sources, cited)), <[Witness]>::to_vec);
+            evidence.map_or_else(|| proof.witnesses(scope, &cited), <[Witness]>::to_vec);
         let mut site = Site {
             proof,
             scope,
@@ -59,7 +42,7 @@ impl<'a> LineCheck<'_, 'a> {
         let mut remaining = parts.iter().zip(arms);
         while let Some((part, arm)) = remaining.next() {
             if let ArmEvidence::Rows(ids) = arm {
-                groups.push(rows(&source_ids(&sources, ids)));
+                groups.push(site.proof.witnesses(scope, &ids));
             } else if let Some(group) = site.arm(part)? {
                 groups.push(group);
             } else {
@@ -70,6 +53,28 @@ impl<'a> LineCheck<'_, 'a> {
             }
         }
         Ok(Some(site.selected("cover", label, groups)))
+    }
+
+    pub(super) fn cover(
+        &mut self,
+        proof: &mut Proof<'a>,
+        scope: usize,
+        supplied: bool,
+    ) -> Result<Option<Cover>> {
+        let Formula::Or(parts) = self.reason else {
+            return Ok(None);
+        };
+        let floor = proof.active;
+        let cover = proof.with_core(|proof, core| {
+            let line = Line {
+                claim: self.target,
+                reason: Reason::Local(self.reason),
+                floor,
+                usable: &|row, scope| proof.usable(row, scope),
+            };
+            core.cover(scope, parts, supplied, line, &mut self.work)
+        });
+        cover.or_else(|_| fail("unsupported", self.span.clone(), LIMIT))
     }
 }
 

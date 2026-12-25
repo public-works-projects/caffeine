@@ -1,7 +1,9 @@
 //! R-STEPS-33. [Gentzen1935I] §II.2.21, [Pfenning2023NaturalDeduction]
 //! §§3–5. One fresh label per hypothesis. A lexical wall is an additional
 //! restriction on reuse, independent of the set of free hypotheses.
+use super::judge::LINE;
 use super::*;
+use crate::core::{Core, Line, Reason};
 
 pub(crate) struct Arm {
     pub block_id: usize,
@@ -11,6 +13,12 @@ pub(crate) struct Arm {
     pub body_span: Span,
     pub guards: Vec<usize>,
     pub end: Option<usize>,
+}
+
+/// Where a formula held by braces is true without them, and why.
+pub(crate) struct Outside {
+    pub scope: usize,
+    pub rows: Vec<usize>,
 }
 
 impl<'a> Proof<'a> {
@@ -99,107 +107,93 @@ impl<'a> Proof<'a> {
     }
 }
 
-// [Pfenning2004Hypotheses] §2.3, theorem 2.1. The selected proof may
-// omit a hypothesis. Its remaining sources must be available outside.
-// A parent copy must be an actual export of that input, not a namesake.
+// R-STEPS-33. [Pfenning2004Hypotheses] §2.3, theorem 2.1. Ask the same
+// question further out: do the rows there, and the rule named on the line
+// itself, give the formula? The proof first found inside does not matter.
 impl<'a> Proof<'a> {
     pub(crate) fn destination(
         &self,
+        core: &mut Core<'a>,
         id: usize,
         end: usize,
         work: &mut usize,
-    ) -> Option<Option<usize>> {
+    ) -> Option<Option<Outside>> {
         let fact = &self.facts[id];
         let frame = self.scopes[fact.scope].frame;
         if frame == 0 || matches!(fact.origin, Origin::Assume) {
             return Some(None);
         }
-        let mut parent = self.scopes[frame].parent;
-        let mut best = None;
-        let inputs = fact.sources();
-        let width = 1 + fact.formula.to_string().len();
-        while let Some(scope) = parent {
-            *work = work.checked_sub(1 + fact.support.len() + inputs.len())?;
-            if !fact
-                .support
-                .iter()
-                .all(|&a| self.ancestor(self.facts[a].scope, scope))
-            {
-                break;
-            }
-            let mut available = true;
-            for &source in &inputs {
-                if self.visible(&self.facts[source], scope, work)? {
-                    continue;
-                }
-                *work = work.checked_sub(end)?;
-                if !self.facts[..end].iter().any(|f| {
-                    self.ancestor(f.scope, scope)
-                        && matches!(&f.origin,
-                        Origin::Selected{reading:"unrestrict",cited,..} if cited[0].id == source)
-                }) {
-                    available = false;
-                    break;
-                }
-            }
-            if !available {
-                break;
-            }
-            best = Some(scope);
-            parent = self.scopes[scope].parent;
-        }
-        let Some(dest) = best else { return Some(None) };
-        *work = work.checked_sub(end.saturating_mul(width))?;
-        if self.facts[..end]
-            .iter()
-            .any(|f| self.ancestor(f.scope, dest) && f.formula == fact.formula)
-        {
+        let line = Line {
+            claim: &fact.formula,
+            reason: Reason::Rule(fact.rule.as_ref().unwrap_or(&fact.formula)),
+            floor: 0,
+            usable: &|row, scope| self.usable(row, scope),
+        };
+        let supplied = fact.rule.is_some();
+        let found = core.holds(fact.scope, line, supplied, work).ok()?;
+        let Some((scope, rows)) = found.filter(|found| found.0 < frame) else {
             return Some(None);
-        }
-        Some(Some(dest))
+        };
+        *work = work.checked_sub(end.saturating_mul(1 + fact.formula.to_string().len()))?;
+        let known = self.facts[..end]
+            .iter()
+            .any(|f| self.ancestor(f.scope, scope) && f.formula == fact.formula);
+        Some((!known).then_some(Outside { scope, rows }))
     }
 
     pub(super) fn lift(&mut self, formula: Formula<'a>, span: &Span) -> Result<()> {
-        self.charge(
-            self.facts
-                .len()
-                .saturating_mul(1 + formula.to_string().len()),
-            span,
-        )?;
-        let mut work = self.work;
-        let mut found = None;
-        for (id, f) in self.facts.iter().enumerate() {
-            if f.conditional() || self.scopes[f.scope].frame != self.active || f.formula != formula
-            {
-                continue;
+        let size = 1 + formula.to_string().len();
+        self.charge(self.facts.len().saturating_mul(size), span)?;
+        let mut work = LINE;
+        let found = self.with_core(|proof, core| {
+            let mut found: Option<(Outside, usize)> = None;
+            for (id, f) in proof.facts.iter().enumerate() {
+                if f.conditional()
+                    || proof.scopes[f.scope].frame != proof.active
+                    || f.formula != formula
+                {
+                    continue;
+                }
+                let next = proof.destination(core, id, proof.facts.len(), &mut work)?;
+                if let Some(next) = next
+                    && found.as_ref().is_none_or(|(old, _)| next.scope < old.scope)
+                {
+                    found = Some((next, id));
+                }
             }
-            let Some(candidate) = self.destination(id, self.facts.len(), &mut work) else {
-                return fail(
-                    "unsupported",
-                    span.clone(),
-                    "Steps export work limit exceeded",
-                );
-            };
-            if let Some(dest) = candidate
-                && found.is_none_or(|(old, _)| dest < old)
-            {
-                found = Some((dest, id));
-            }
-        }
-        self.charge(self.work.saturating_sub(work), span)?;
-        let Some((scope, id)) = found else {
+            Some(found)
+        });
+        let Some(found) = found else {
+            return fail(
+                "unsupported",
+                span.clone(),
+                "Steps export work limit exceeded",
+            );
+        };
+        self.charge(LINE - work, span)?;
+        let Some((Outside { scope, rows }, id)) = found else {
             return fail(
                 "open",
                 span.clone(),
                 format!("Need an earlier {formula} held here only by braces"),
             );
         };
+        // The line's own proof can use a brace that the formula never
+        // needed. Then the rows found outside carry the export.
+        let inner = self.facts[id].support.iter().copied();
+        let under: Vec<_> = inner.filter(|&a| !self.usable(a, scope)).collect();
+        let partners = if under.is_empty() {
+            vec![]
+        } else {
+            let rows = self.witnesses(scope, &rows).into_iter();
+            rows.map(|w| vec![w]).collect()
+        };
         let origin = Origin::Selected {
             reading: "unrestrict",
             citation: formula.to_string(),
             premise_rebinding: None,
-            cited: rows(&[id]),
-            partners: vec![],
+            cited: vec![Witness { id, under }],
+            partners,
         };
         self.record(scope, formula, origin, span)
     }

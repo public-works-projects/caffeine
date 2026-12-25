@@ -2,16 +2,21 @@
 //! follows with the cited reason, and the outermost place where it does.
 //! It knows places, rows and formulas. Messages, spans and binders stay
 //! with the caller. Nothing here searches for a citation or a case split.
+mod cover;
+mod groups;
 mod history;
 mod letters;
 mod places;
 mod seeds;
 mod state;
 mod sweep;
+mod table;
 
 use crate::syntax::Formula;
+pub(crate) use cover::{ArmEvidence, Cover};
 use letters::{Letters, TRUE};
 use places::{Export, Place, Posted};
+use seeds::Need;
 use state::{NEVER, State};
 use std::collections::BTreeMap;
 use sweep::{Question, Trial};
@@ -36,8 +41,8 @@ pub(crate) enum Verdict {
     Absent,
     /// The claim does not follow by forcing.
     Stalled,
-    /// The claim follows, but the citation plays no part.
-    Idle,
+    /// The claim follows at this place, but the citation plays no part.
+    Idle { place: usize },
     Proven {
         place: usize,
         cited: Vec<RowId>,
@@ -71,6 +76,7 @@ pub(crate) struct Core<'a> {
     exports: BTreeMap<letters::Lit, Vec<Export>>,
     matched: usize,
     states: Vec<State>,
+    charged: usize,
 }
 
 impl<'a> Core<'a> {
@@ -81,20 +87,30 @@ impl<'a> Core<'a> {
         line: Line<'_, 'a>,
         work: &mut usize,
     ) -> Result<Vec<Answer>, Exhausted> {
-        let before = self.db.work;
         let claim = self.db.formula(line.claim);
         let (Reason::Rule(reason) | Reason::Local(reason)) = line.reason;
         let reason = self.db.formula(reason);
         self.match_new();
-        state::spend(work, self.db.work - before)?;
+        self.charge(work)?;
         self.align(leaves, work)?;
         let mut states = std::mem::take(&mut self.states);
         let answers = states
             .iter_mut()
             .map(|state| self.answer(state, claim, reason, line, work))
-            .collect();
+            .collect::<Result<_, _>>()?;
+        // A line that ran out of work leaves half a trial behind. Its
+        // states are dropped here, so it changes nothing.
         self.states = states;
-        answers
+        Ok(answers)
+    }
+
+    // Pay for the letters written since the last line.
+    fn charge(&mut self, work: &mut usize) -> Result<(), Exhausted> {
+        let due = self.db.work - std::mem::replace(&mut self.charged, self.db.work);
+        if self.db.full() {
+            return Err(Exhausted);
+        }
+        state::spend(work, due)
     }
 
     fn answer(
@@ -110,8 +126,11 @@ impl<'a> Core<'a> {
             .iter()
             .position(|&p| p == line.floor)
             .expect("the brace is on the path");
-        let given = matches!(line.reason, Reason::Rule(_));
-        let Some(source) = self.source(state, reason, given, floor, line.usable, work)? else {
+        let need = match line.reason {
+            Reason::Rule(_) => Need::Rule,
+            Reason::Local(_) => Need::Written,
+        };
+        let Some(source) = self.source(state, reason, need, (floor, line.usable), work)? else {
             return Ok(Answer {
                 verdict: Verdict::Absent,
                 prior: vec![],
@@ -128,7 +147,9 @@ impl<'a> Core<'a> {
             let verdict = if proof.plain == NEVER {
                 Verdict::Stalled
             } else {
-                Verdict::Idle
+                Verdict::Idle {
+                    place: state.path[proof.plain.max(floor)],
+                }
             };
             return Ok(Answer {
                 verdict,
@@ -154,10 +175,42 @@ impl<'a> Core<'a> {
         })
     }
 
+    /// The outermost place on the path to `home` where a claim is true, and
+    /// the rows it needs there. Without a supplied rule only rows count.
+    pub fn holds(
+        &mut self,
+        home: usize,
+        line: Line<'_, 'a>,
+        supplied: bool,
+        work: &mut usize,
+    ) -> Result<Option<(usize, Vec<RowId>)>, Exhausted> {
+        let claim = self.db.formula(line.claim);
+        let (Reason::Rule(rule) | Reason::Local(rule)) = line.reason;
+        let rule = self.db.formula(rule);
+        self.match_new();
+        if self.db.full() {
+            return Err(Exhausted);
+        }
+        let mut state = self.visit(home, work)?;
+        let source = match supplied {
+            true => self.source(&mut state, rule, Need::Rule, (0, line.usable), work)?,
+            false => None,
+        };
+        let ask = Question {
+            seeds: &source.unwrap_or_default().seeds,
+            floor: 0,
+            mark_denial: false,
+            usable: line.usable,
+        };
+        let proof = Trial::new(&mut state, &ask, work).prove(&mut self.db, claim)?;
+        let rows = proof.plain_evidence.rows.into_iter().collect();
+        Ok((proof.plain < NEVER).then(|| (state.path[proof.plain], rows)))
+    }
+
     fn stated(db: &Letters, state: &State, claim: letters::Lit, level: usize) -> Vec<RowId> {
         let rows = db.parts(claim).into_iter().map(|part| {
-            let &(at, row) = state.rows.get(&part)?;
-            (at <= level).then_some(row)
+            let known = state.rows.get(&part)?;
+            (known.level <= level).then_some(known.row)
         });
         let mut rows = rows.collect::<Option<Vec<_>>>().unwrap_or_default();
         rows.sort_unstable();
@@ -177,7 +230,7 @@ impl<'a> Core<'a> {
             core.post(0, premise, row);
         }
         let claim = core.db.formula(claim);
-        state::spend(work, core.db.work)?;
+        core.charge(work)?;
         core.align(&[0], work)?;
         let mut state = core.states.pop().expect("one path");
         let ask = Question {

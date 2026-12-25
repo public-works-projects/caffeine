@@ -7,6 +7,7 @@ mod conditional;
 mod context;
 mod demand;
 mod iff;
+mod judge;
 mod placement;
 mod select;
 mod special;
@@ -33,7 +34,8 @@ pub(crate) struct Fact<'a> {
     key: crate::key::Key<'a>,
     directions: Vec<crate::key::Key<'a>>,
     iff_views: Vec<Formula<'a>>,
-    units: std::cell::OnceCell<crate::wide::units::Units<'a>>,
+    // The instance of the named rule on this line, kept for `unrestrict`.
+    rule: Option<Formula<'a>>,
     pub formula: Formula<'a>,
     pub span: Span,
     pub reason_span: Option<Span>,
@@ -149,7 +151,8 @@ pub(crate) struct Proof<'a> {
     has_blocks: bool,
     pub goals: Vec<Goal<'a>>,
     pub(super) work: usize,
-    wide_cache: std::cell::RefCell<crate::wide::Prefixes<'a>>,
+    core: crate::core::Core<'a>,
+    judged: usize,
     statement_bytes: usize,
 }
 
@@ -177,7 +180,8 @@ impl<'a> Proof<'a> {
             }],
             goals: vec![],
             work: 1_048_576,
-            wide_cache: Default::default(),
+            core: Default::default(),
+            judged: 0,
             statement_bytes: statement.to_string().len(),
         };
         proof.add_goals(0, statement);

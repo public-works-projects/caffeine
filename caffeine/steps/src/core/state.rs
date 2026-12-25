@@ -33,6 +33,18 @@ pub(super) enum Why {
     },
 }
 
+/// A part that some row states here. A shown implication is a weaker
+/// source than the line that states the same.
+#[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
+pub(super) struct Known {
+    pub level: Level,
+    pub shown: bool,
+    // Not a place on this path, but one whose suppositions all hold here.
+    pub foreign: bool,
+    pub row: RowId,
+    pub place: usize,
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct Cell {
     pub level: Level,
@@ -100,7 +112,7 @@ pub(super) struct State {
     queue: BinaryHeap<Event>,
     arrivals: usize,
     // Written parts that can be cited here, with their row.
-    pub rows: BTreeMap<Lit, (Level, RowId)>,
+    pub rows: BTreeMap<Lit, Known>,
     pub seen_rows: usize,
     // Where each place's suppositions all hold on this path.
     pub levels: Vec<Level>,
@@ -297,6 +309,10 @@ impl State {
             self.mark(lit, level.max(marked), why, built);
         }
         Ok(())
+    }
+
+    pub(super) fn settled(&self) -> bool {
+        self.queue.is_empty()
     }
 
     fn limit(&self, stop: Stop) -> Level {

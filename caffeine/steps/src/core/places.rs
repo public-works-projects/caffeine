@@ -3,8 +3,8 @@
 //! Inside the place the clause acts as the result. Outside it acts as the
 //! implication it shows. Closing a brace therefore publishes nothing.
 use super::letters::{FALSE, Lit, Owner, Shape, TRUE};
-use super::state::{Level, NEVER, Slot, State, Why, spend};
-use super::{Core, Exhausted, RowId};
+use super::state::{Known, Level, NEVER, Slot, State, Why, spend};
+use super::{Core, Exhausted, RowId, Usable};
 use crate::syntax::Formula;
 use std::collections::BTreeSet;
 
@@ -18,9 +18,8 @@ pub(super) struct Place {
 }
 
 pub(super) struct Posted {
-    place: usize,
     part: Lit,
-    row: RowId,
+    known: Known,
 }
 
 /// A row under suppositions, filed by a member of its denied result.
@@ -67,23 +66,35 @@ impl<'a> Core<'a> {
 
     pub fn post(&mut self, place: usize, formula: &Formula<'a>, row: RowId) {
         let lit = self.db.formula(formula);
-        for part in self.db.parts(lit) {
+        let parts = self.db.parts(lit);
+        if parts.len() > 1 {
+            // `(A or B) implies (C and D)` has no single division.
+            self.export(place, lit, row);
+        }
+        for part in parts {
             if part != TRUE {
-                self.file(place, part, row);
+                self.file(place, part, row, false);
                 self.export(place, part, row);
             }
         }
         self.match_new();
     }
 
-    fn file(&mut self, place: usize, part: Lit, row: RowId) {
+    fn file(&mut self, place: usize, part: Lit, row: RowId, shown: bool) {
         let path = self.path(place);
         let whole = path.iter().map(|&p| self.places[p].whole);
         let mut lits: Vec<_> = whole.filter(|&h| h != TRUE).map(|h| !h).collect();
         let guards = lits.len();
         lits.push(part);
         self.db.clause(lits, Owner::Row { row, place, guards });
-        self.posted.push(Posted { place, part, row });
+        let known = Known {
+            level: NEVER,
+            shown,
+            foreign: true,
+            row,
+            place,
+        };
+        self.posted.push(Posted { part, known });
     }
 
     // A written implication that says what a deeper row shows is itself a
@@ -99,12 +110,15 @@ impl<'a> Core<'a> {
                 let rest: Vec<_> = rest.map(|&l| !l).collect();
                 if !rest.is_empty() {
                     let refuted = self.db.or(rest);
-                    self.file(outer, refuted, row);
+                    self.file(outer, refuted, row, true);
                 }
             }
             return;
         }
-        let denied: BTreeSet<_> = self.db.parts(!part).into_iter().collect();
+        let denied: BTreeSet<_> = match self.db.shape(part) {
+            Shape::And(_) if !part.negative() => BTreeSet::from([!part]),
+            _ => self.db.parts(!part).into_iter().collect(),
+        };
         let key = *denied.first().expect("a denied part");
         let export = Export { place, denied, row };
         for group in self.db.containing.get(&key).cloned().unwrap_or_default() {
@@ -154,7 +168,7 @@ impl<'a> Core<'a> {
                 .all(|l| members.contains(l))
         });
         if let Some(outer) = outer {
-            self.file(outer, !group, export.row);
+            self.file(outer, !group, export.row, true);
         }
     }
 }
@@ -196,6 +210,16 @@ impl Core<'_> {
         Ok(())
     }
 
+    /// A copy for one question at a place. The open paths keep theirs.
+    pub(super) fn visit(&self, place: usize, work: &mut usize) -> Result<State, Exhausted> {
+        let path = self.path(place);
+        let shared = |s: &&State| s.path.iter().zip(&path).take_while(|(a, b)| a == b).count();
+        let state = self.states.iter().max_by_key(shared);
+        let state = state.cloned().unwrap_or_default();
+        spend(work, state.forced.len())?;
+        self.enter(state, &path, work)
+    }
+
     fn enter(
         &self,
         mut state: State,
@@ -203,18 +227,26 @@ impl Core<'_> {
         work: &mut usize,
     ) -> Result<State, Exhausted> {
         let shared = state.path.iter().zip(path);
-        let shared = shared.take_while(|(a, b)| a == b).count();
+        let mut shared = shared.take_while(|(a, b)| a == b).count();
+        let moved = shared < state.path.len() || shared < path.len();
         if shared < state.path.len() {
             spend(work, state.forced.len())?;
             state.leave(&self.db, shared);
+            shared = state.path.len();
         }
         state.catch_up(&self.db, work)?;
-        let moved = state.levels.is_empty() || state.path.len() != path.len();
         for (level, &place) in path.iter().enumerate().skip(shared) {
             state.path.push(place);
             for &(part, row) in &self.places[place].own {
                 state.put(part, level, Why::Row(row), Slot::Given);
-                state.rows.entry(part).or_insert((level, row));
+                let known = Known {
+                    level,
+                    shown: false,
+                    foreign: false,
+                    row,
+                    place,
+                };
+                state.rows.entry(part).or_insert(known);
             }
         }
         state.run(&self.db, None, work)?;
@@ -229,17 +261,40 @@ impl Core<'_> {
             state.seen_rows = 0;
         }
         for posted in &self.posted[state.seen_rows..] {
-            let level = state.levels[posted.place];
+            let level = state.levels[posted.known.place];
             if level < NEVER {
-                let known = state.rows.entry(posted.part).or_insert((level, posted.row));
-                if level < known.0 {
-                    *known = (level, posted.row);
-                }
+                let known = Known {
+                    level,
+                    foreign: state.path[level] != posted.known.place,
+                    ..posted.known
+                };
+                let old = state.rows.entry(posted.part).or_insert(known);
+                *old = known.min(*old);
             }
         }
         spend(work, self.posted.len() - state.seen_rows)?;
         state.seen_rows = self.posted.len();
         Ok(state)
+    }
+
+    /// Use a stated row as evidence. One from a sibling place also needs
+    /// the rows that supply its suppositions here.
+    pub(super) fn admit(
+        &self,
+        state: &State,
+        known: Known,
+        usable: Usable,
+        out: &mut BTreeSet<RowId>,
+    ) {
+        out.insert(known.row);
+        if !known.foreign || usable(known.row, state.path[known.level]) {
+            return;
+        }
+        let wanted = &self.places[known.place].all;
+        for &place in &state.path[..=known.level] {
+            let own = self.places[place].own.iter();
+            out.extend(own.filter(|(l, _)| wanted.contains(l)).map(|(_, row)| row));
+        }
     }
 
     // The outermost place on the path that has all suppositions of another.

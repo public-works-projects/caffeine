@@ -2,13 +2,11 @@
 //! Only the placement layer interprets evidence IDs as actual binders.
 mod blocks;
 mod cover;
-mod direct;
-mod views;
+use super::judge::LINE;
 use super::special::Site;
 use super::*;
+use crate::core::{Answer, Core, Reason, Verdict};
 use crate::key::Key;
-use crate::wide::{self, Budget, Verdict};
-use views::{Views, source_ids};
 
 const LIMIT: &str =
     "Too much work for one step. State an intermediate result or divide the formula.";
@@ -23,7 +21,9 @@ struct LineCheck<'p, 'a> {
     reason: &'p Formula<'a>,
     citation: Citation<'a>,
     span: &'p Span,
-    budget: Budget,
+    work: usize,
+    leaves: Vec<usize>,
+    answers: Vec<Answer>,
     exhaustive: bool,
     issue: Option<String>,
     failure: Option<String>,
@@ -33,14 +33,11 @@ struct LineCheck<'p, 'a> {
 // R-STEPS-30. A split true by form needs no proof by discharge.
 // Never cite its own arm as the major premise via the identity A → A.
 // An actual earlier split row remains eligible for direct citation.
-fn split_by_form(reason: &Formula, budget: &mut Budget, span: &Span) -> Result<bool> {
+fn split_by_form(reason: &Formula, work: &mut usize, span: &Span) -> Result<bool> {
     if !matches!(reason, Formula::Or(_)) {
         return Ok(false);
     }
-    match wide::true_by_form(reason, budget) {
-        Some(valid) => Ok(valid),
-        None => fail("unsupported", span.clone(), LIMIT),
-    }
+    Core::follows(&[], reason, work).or_else(|_| fail("unsupported", span.clone(), LIMIT))
 }
 
 impl<'a> Proof<'a> {
@@ -58,23 +55,33 @@ impl<'a> Proof<'a> {
         } else {
             BTreeMap::new()
         };
-        let mut budget = Budget::default();
+        let mut work = LINE;
         let openings = local && self.scopes.len() > 1;
         // Copying a known formula never needs case elimination.
         // Keep exact witnesses ahead of potentially large distribution.
         let exhaustive =
-            openings && !target.same_key(&reason) && split_by_form(&reason, &mut budget, span)?;
+            openings && !target.same_key(&reason) && split_by_form(&reason, &mut work, span)?;
         let ids = if openings && !exhaustive {
             self.cited(&reason, span)?
         } else {
             vec![None; self.scopes.len()]
+        };
+        let leaves = self.leaves();
+        let source = match citation {
+            Citation::Rule(_) => Reason::Rule(&reason),
+            Citation::Local => Reason::Local(&reason),
+        };
+        let Ok(answers) = self.judge(&leaves, &target, source, &mut work) else {
+            return fail("unsupported", span.clone(), LIMIT);
         };
         let mut line = LineCheck {
             target: &target,
             reason: &reason,
             citation,
             span,
-            budget,
+            work,
+            leaves,
+            answers,
             exhaustive,
             issue: None,
             failure: None,
@@ -100,7 +107,7 @@ impl<'a> Proof<'a> {
                 plans.push((scope, origin, notices));
             }
         }
-        self.charge(line.budget.spent(), span)?;
+        self.charge(LINE - line.work, span)?;
         if plans.is_empty() {
             let message = line
                 .idle
@@ -110,13 +117,15 @@ impl<'a> Proof<'a> {
                 .unwrap_or_else(|| format!("Still need {reason} before using it"));
             return fail("open", span.clone(), message);
         }
-        self.publish(&target, span, plans)
+        let rule = matches!(line.citation, Citation::Rule(_)).then(|| reason.clone());
+        self.publish(&target, rule.as_ref(), span, plans)
     }
 
     // Commit only after every incomparable placement has been checked.
     fn publish(
         &mut self,
         target: &Formula<'a>,
+        rule: Option<&Formula<'a>>,
         span: &Span,
         plans: Vec<(usize, Origin<'a>, Vec<Notice>)>,
     ) -> Result<()> {
@@ -125,6 +134,7 @@ impl<'a> Proof<'a> {
             self.record(scope, target.clone(), origin, span)?;
             if let Some(row) = self.facts.get_mut(before) {
                 row.notices = notices;
+                row.rule = rule.cloned();
             }
         }
         Ok(())
@@ -237,7 +247,7 @@ impl<'a> LineCheck<'_, 'a> {
             None
         };
         let evidence = evidence.or(direct.as_deref());
-        if let Some(origin) = self.block_exit(proof, scope, &visible, evidence)? {
+        if let Some(origin) = self.block_exit(proof, scope, evidence)? {
             return Ok(Some((origin, notices)));
         }
         let mut site = Site {
@@ -255,88 +265,81 @@ impl<'a> LineCheck<'_, 'a> {
         {
             return Ok(Some((origin, notices)));
         }
-        // R-STEPS-31. One propagation database for all written reasons.
         // A real discharge above has priority over an indirect proof.
-        let origin = self.force(
-            proof,
-            scope,
-            &visible,
-            evidence,
-            key == reason_key,
-            &mut notices,
-        )?;
-        let origin = match origin {
+        let origin = match self.forced(proof, scope, &visible, &mut notices) {
             Some(origin) => Some(origin),
-            None => self.cases(proof, scope, &visible, evidence)?,
+            None => self.cases(proof, scope, evidence)?,
         };
         Ok(origin.map(|origin| (origin, notices)))
     }
 
-    fn force(
+    // The judge has answered for every open path. This scope takes the
+    // line if it is the outermost place of one of them.
+    fn forced(
         &mut self,
-        proof: &mut Proof<'a>,
+        proof: &Proof<'a>,
         scope: usize,
         visible: &[usize],
-        evidence: Option<&[Witness]>,
-        identity: bool,
         notices: &mut Vec<Notice>,
-    ) -> Result<Option<Origin<'a>>> {
-        let discharge = evidence.filter(|ws| ws.iter().any(|w| !w.under.is_empty()));
-        let supplied = discharge.is_some() || !matches!(self.citation, Citation::Local);
-        if discharge.is_none()
-            && !identity
-            && let Some(report) = self.direct(proof, visible)?
-        {
-            if notices.is_empty() && !report.prior.is_empty() {
-                notices.push(Notice::Already(report.prior));
+    ) -> Option<Origin<'a>> {
+        for at in 0..self.leaves.len() {
+            if !proof.ancestor(scope, self.leaves[at]) {
+                continue;
             }
-            return Ok(self.read(report.verdict, visible, None, &[]));
+            match &self.answers[at].verdict {
+                Verdict::Proven {
+                    place,
+                    cited,
+                    partners,
+                } if *place == scope => {
+                    if notices.is_empty() && !self.answers[at].prior.is_empty() {
+                        let prior = proof.witnesses(scope, &self.answers[at].prior);
+                        notices.push(Notice::Already(ids(&prior)));
+                    }
+                    let cited = proof.witnesses(scope, cited);
+                    let partners = proof.witnesses(scope, partners);
+                    return Some(self.origin(cited, partners));
+                }
+                Verdict::Idle { place } if *place == scope => self.report_idle(proof, visible),
+                Verdict::Stalled if self.leaves[at] == scope => {
+                    self.failure = Some(self.diagnose(proof, visible));
+                }
+                _ => {}
+            }
         }
-        let extra = if identity {
-            vec![]
-        } else {
-            proof.explicit_discharges(scope, self.reason, self.span)?
-        };
-        let additional: Vec<_> = extra.iter().map(|(f, _)| f).collect();
-        let Views { formulas, sources } = Views::new(proof, visible);
-        let Some(report) = wide::check(
-            wide::Input {
-                prefixes: &proof.wide_cache,
-                scope,
-                ids: &sources,
-                rows: &formulas,
-            },
-            &additional,
-            self.target,
-            self.reason,
-            supplied,
-            &mut self.budget,
-        ) else {
-            return fail("unsupported", self.span.clone(), LIMIT);
-        };
+        None
+    }
 
-        if notices.is_empty() && !report.prior.is_empty() {
-            notices.push(Notice::Already(source_ids(&sources, report.prior)));
+    fn report_idle(&mut self, proof: &Proof<'a>, visible: &[usize]) {
+        let known = visible
+            .iter()
+            .map(|&id| &proof.facts[id])
+            .any(|f| !f.conditional() && f.formula == *self.target);
+        let (label, target) = (self.label(), self.target);
+        self.idle.get_or_insert_with(|| {
+            if known {
+                format!("{target} is already in scope. {label} plays no part in reaching it.")
+            } else {
+                format!("{label} plays no part in reaching {target}.")
+            }
+        });
+    }
+
+    fn origin(&self, cited: Vec<Witness>, partners: Vec<Witness>) -> Origin<'a> {
+        let partners = partners.into_iter().map(|w| vec![w]).collect();
+        match &self.citation {
+            Citation::Rule(reason) => Origin::Application {
+                reason: reason.clone(),
+                partners,
+            },
+            Citation::Local => Origin::Selected {
+                premise_rebinding: None,
+                reading: "wide",
+                citation: self.label(),
+                cited,
+                partners,
+            },
         }
-        if matches!(report.verdict, Verdict::Idle)
-            && self.idle.is_none()
-            && visible
-                .iter()
-                .any(|&i| !proof.facts[i].conditional() && proof.facts[i].formula == *self.target)
-        {
-            self.idle = Some(format!(
-                "{} is already in scope. {} plays no part in reaching it.",
-                self.target,
-                self.label()
-            ));
-        }
-        if matches!(report.verdict, Verdict::Stalled) {
-            self.failure = Some(self.diagnose(&formulas));
-        }
-        // A completed marked proof is final. A second pass just to
-        // prefer another display could exhaust the proof's work limit.
-        let origin = self.read(report.verdict, &sources, discharge, &extra);
-        Ok(origin)
     }
 
     fn label(&self) -> String {
@@ -348,7 +351,11 @@ impl<'a> LineCheck<'_, 'a> {
 
     // Explain a failed direct application only after forcing has stalled.
     // This diagnostic never supplies evidence or chooses a placement.
-    fn diagnose(&self, formulas: &[&Formula]) -> String {
+    fn diagnose(&self, proof: &Proof<'a>, visible: &[usize]) -> String {
+        let formulas: Vec<_> = visible
+            .iter()
+            .flat_map(|&id| proof.facts[id].views())
+            .collect();
         let label = self.label();
         let mut tail = self.reason;
         let mut missing = None;
@@ -375,57 +382,5 @@ impl<'a> LineCheck<'_, 'a> {
             "The available facts do not establish {} by {label} here.",
             self.target
         )
-    }
-
-    fn read(
-        &mut self,
-        result: Verdict,
-        sources: &[usize],
-        discharge: Option<&[Witness]>,
-        extra: &[(Formula, Vec<Witness>)],
-    ) -> Option<Origin<'a>> {
-        let label = self.label();
-        let target = self.target;
-        match result {
-            Verdict::Absent => None,
-            Verdict::Idle => {
-                self.idle
-                    .get_or_insert_with(|| format!("{label} plays no part in reaching {target}."));
-                None
-            }
-            Verdict::Stalled => None,
-            Verdict::Proven { cited, partners } => {
-                let cited = discharge
-                    .map_or_else(|| rows(&source_ids(sources, cited)), <[Witness]>::to_vec);
-                let mut seen = cited
-                    .iter()
-                    .filter(|w| w.under.is_empty())
-                    .map(|w| w.id)
-                    .collect::<BTreeSet<_>>();
-                let partners = partners
-                    .into_iter()
-                    .filter_map(|i| {
-                        if let Some(&id) = sources.get(i) {
-                            seen.insert(id).then(|| rows(&[id]))
-                        } else {
-                            Some(extra[i - sources.len()].1.clone())
-                        }
-                    })
-                    .collect();
-                Some(match &self.citation {
-                    Citation::Rule(reason) => Origin::Application {
-                        reason: reason.clone(),
-                        partners,
-                    },
-                    Citation::Local => Origin::Selected {
-                        premise_rebinding: None,
-                        reading: "wide",
-                        citation: label,
-                        cited,
-                        partners,
-                    },
-                })
-            }
-        }
     }
 }

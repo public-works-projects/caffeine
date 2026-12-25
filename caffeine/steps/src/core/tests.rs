@@ -187,7 +187,7 @@ fn the_earlier_judge_agrees_except_on_idle_citations() {
         let old = old.unwrap().verdict;
         match (&old, &new) {
             (wide::Verdict::Proven { .. }, Verdict::Proven { .. }) => agreed += 1,
-            (wide::Verdict::Proven { .. }, Verdict::Idle) => idle += 1,
+            (wide::Verdict::Proven { .. }, Verdict::Idle { .. }) => idle += 1,
             (wide::Verdict::Proven { .. }, _) => {
                 let rows: Vec<_> = rows.iter().map(|f| format!("[{f}]")).collect();
                 lost.push(format!(

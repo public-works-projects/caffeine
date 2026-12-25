@@ -12,12 +12,19 @@ use std::collections::BTreeSet;
 pub(super) struct Evidence {
     pub rows: BTreeSet<RowId>,
     pub cited: BTreeSet<RowId>,
+    // The denials it rests on: the claim's, or one branch of a cut.
+    denials: BTreeSet<Lit>,
 }
 
 impl Evidence {
+    fn rests_on(&self, branch: &[Lit]) -> bool {
+        branch.iter().any(|lit| self.denials.contains(lit))
+    }
+
     pub fn include(&mut self, other: &Self) {
         self.rows.extend(&other.rows);
         self.cited.extend(&other.cited);
+        self.denials.extend(&other.denials);
     }
 }
 
@@ -58,9 +65,12 @@ pub(super) struct Proof {
     pub plain: Level,
     pub level: Level,
     pub evidence: Evidence,
+    pub plain_evidence: Evidence,
 }
 
-// One claim can need a product of cuts. The limit is explicit.
+// One claim can need a product of cuts. The limit is explicit. It counts
+// only cuts whose branches are used, so idle alternatives cost no more
+// than a line of work each.
 const CUTS: usize = 256;
 
 #[derive(Clone, Copy)]
@@ -75,6 +85,7 @@ pub(super) struct Trial<'t, 'q> {
     pub ask: &'t Question<'q>,
     pub work: &'t mut usize,
     allowance: usize,
+    denied: Vec<Lit>,
 }
 
 impl<'t, 'q> Trial<'t, 'q> {
@@ -84,6 +95,7 @@ impl<'t, 'q> Trial<'t, 'q> {
             ask,
             work,
             allowance: CUTS,
+            denied: vec![],
         }
     }
 
@@ -100,6 +112,20 @@ impl<'t, 'q> Trial<'t, 'q> {
         let mut marked = NEVER;
         let mut found = vec![];
         for cut in cuts {
+            // A copied part has the best answer there is.
+            let floor = self.ask.floor;
+            let copied = self
+                .ask
+                .seeds
+                .iter()
+                .find(|s| s.lit == cut && s.level <= floor);
+            if let Some(seed) = copied {
+                plain = plain.max(floor);
+                marked = marked.min(floor);
+                found.push(Found::copied(floor, seed.row));
+                continue;
+            }
+            self.allowance = CUTS;
             let mut splits = vec![];
             alternatives(db, !cut, &mut splits);
             let denial = self.ask.mark_denial;
@@ -115,19 +141,23 @@ impl<'t, 'q> Trial<'t, 'q> {
                     plain,
                     level: NEVER,
                     evidence: Evidence::default(),
+                    plain_evidence: Evidence::default(),
                 });
             }
             found.push(one);
         }
         let level = plain.max(marked);
         let mut evidence = Evidence::default();
+        let mut plain_evidence = Evidence::default();
         for one in &found {
             evidence.include(one.evidence(level));
+            plain_evidence.include(one.evidence(plain));
         }
         Ok(Proof {
             plain,
             level,
             evidence,
+            plain_evidence,
         })
     }
 
@@ -138,10 +168,11 @@ impl<'t, 'q> Trial<'t, 'q> {
         splits: &[Lit],
         limits: Limits,
     ) -> Result<Found, Exhausted> {
-        self.allowance = self.allowance.checked_sub(1).ok_or(Exhausted)?;
         let start = self.state.logged();
         let outer = (self.state.trial, self.state.clash, self.state.marked_clash);
         let floor = self.ask.floor;
+        let assumed = self.denied.len();
+        self.denied.extend(denied);
         self.state.trial = true;
         self.assert(denied);
         let stop = Stop {
@@ -156,6 +187,7 @@ impl<'t, 'q> Trial<'t, 'q> {
             self.split(db, splits, bound, limits, &mut found)?;
         }
         self.state.undo_to(db, start);
+        self.denied.truncate(assumed);
         (self.state.trial, self.state.clash, self.state.marked_clash) = outer;
         if !self.state.trial {
             self.state.end_marks();
@@ -198,7 +230,9 @@ impl<'t, 'q> Trial<'t, 'q> {
     }
 
     // Try each alternative of one remaining side of the denied claim. All
-    // must clash further out than the answer known so far.
+    // must clash further out than the answer known so far. A clash that
+    // does not rest on its branch needs no cut. Sides are taken by their
+    // form, so the order of writing does not matter.
     fn split(
         &mut self,
         db: &Letters,
@@ -210,11 +244,14 @@ impl<'t, 'q> Trial<'t, 'q> {
         let settled = |b: &Vec<Lit>| b.iter().all(|&l| self.state.level(l) < bound);
         let mut open = splits.to_vec();
         open.retain(|&side| !branches(db, side).iter().any(settled));
+        open.sort_by_key(|&side| db.rank(side));
         let Some((&side, rest)) = open.split_first() else {
             return Ok(());
         };
         let mut results = vec![];
-        for branch in branches(db, side) {
+        let mut choices = branches(db, side);
+        choices.sort_by_key(|branch| branch.iter().map(|&l| db.rank(l)).collect::<Vec<_>>());
+        for branch in choices {
             let mut next = rest.to_vec();
             for &lit in &branch {
                 alternatives(db, lit, &mut next);
@@ -227,26 +264,60 @@ impl<'t, 'q> Trial<'t, 'q> {
             if one.plain >= bound {
                 return Ok(());
             }
-            results.push(one);
+            if !one.plain_evidence.rests_on(&branch) {
+                found.adopt(one, &branch);
+                return Ok(());
+            }
+            self.allowance = self.allowance.checked_sub(1).ok_or(Exhausted)?;
+            results.push((branch, one));
         }
-        found.join(&results);
+        found.join(results);
         Ok(())
     }
 }
 
 impl Found {
-    fn join(&mut self, results: &[Self]) {
-        self.plain = results.iter().map(|r| r.plain).max().unwrap_or(0);
-        self.plain_evidence = Evidence::default();
-        for one in results {
-            self.plain_evidence.include(&one.plain_evidence);
+    fn copied(level: Level, row: Option<RowId>) -> Self {
+        let evidence = Evidence {
+            rows: row.into_iter().collect(),
+            cited: row.into_iter().collect(),
+            denials: BTreeSet::new(),
+        };
+        Self {
+            plain: level,
+            marked: level,
+            plain_evidence: evidence.clone(),
+            marked_evidence: evidence,
         }
-        let marked = results.iter().map(|r| r.marked).min().unwrap_or(NEVER);
-        let level = self.plain.max(marked);
-        if level < self.marked {
+    }
+
+    // The branch was not needed. Its result holds without the cut.
+    fn adopt(&mut self, one: Self, branch: &[Lit]) {
+        self.plain = one.plain;
+        self.plain_evidence = one.plain_evidence;
+        if one.marked < self.marked && !one.marked_evidence.rests_on(branch) {
+            self.marked = one.marked;
+            self.marked_evidence = one.marked_evidence;
+        }
+    }
+
+    fn join(&mut self, results: Vec<(Vec<Lit>, Self)>) {
+        self.plain = results.iter().map(|(_, r)| r.plain).max().unwrap_or(0);
+        self.plain_evidence = Evidence::default();
+        let marked = results.iter().map(|(_, r)| r.marked).min();
+        let level = self.plain.max(marked.unwrap_or(NEVER));
+        let better = level < self.marked;
+        if better {
             self.marked = level;
             self.marked_evidence = Evidence::default();
-            for one in results {
+        }
+        for (branch, mut one) in results {
+            for lit in &branch {
+                one.plain_evidence.denials.remove(lit);
+                one.marked_evidence.denials.remove(lit);
+            }
+            self.plain_evidence.include(&one.plain_evidence);
+            if better {
                 self.marked_evidence.include(one.evidence(level));
             }
         }
@@ -297,10 +368,15 @@ impl Trial<'_, '_> {
             spend(self.work, 1)?;
             let why = match slot {
                 Some(slot) => self.state.mark_of(lit, slot).why,
-                None => self.state.forced[lit.index()].why,
+                None if self.denied.contains(&lit) => Why::Denied,
+                None => match self.stated(lit, clash.level) {
+                    Some(row) => Why::Row(row),
+                    None => self.state.forced[lit.index()].why,
+                },
             };
             match why {
-                Why::Truth | Why::Denied | Why::Cited => {}
+                Why::Truth | Why::Cited => {}
+                Why::Denied => _ = out.denials.insert(lit),
                 Why::Row(row) => {
                     out.rows.insert(row);
                     if slot.is_some() {
@@ -326,6 +402,14 @@ impl Trial<'_, '_> {
             }
         }
         Ok(out)
+    }
+
+    // Prefer the line that states a letter to a derivation of it.
+    fn stated(&self, lit: Lit, bound: Level) -> Option<RowId> {
+        let known = self.state.rows.get(&lit)?;
+        let here = self.state.path.get(known.level)?;
+        let usable = known.level <= bound && !known.shown && (self.ask.usable)(known.row, *here);
+        usable.then_some(known.row)
     }
 
     fn premises(

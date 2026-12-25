@@ -224,7 +224,7 @@ impl<'a> Proof<'a> {
             key,
             directions,
             iff_views: iff::views(&formula),
-            units: Default::default(),
+            rule: None,
             scope,
             formula,
             origin,

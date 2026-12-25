@@ -32,7 +32,12 @@ impl State {
     }
 
     fn reset(&mut self, db: &Letters, lit: Lit, restore: bool) {
-        for &id in &db.falsifies[lit.index()] {
+        // Clauses written since the last use are read when catching up.
+        let known = self.lost.len();
+        for &id in db.falsifies[lit.index()]
+            .iter()
+            .take_while(|&&id| id < known)
+        {
             self.peaks[id] = None;
             self.lost[id] -= usize::from(restore);
         }
@@ -42,10 +47,15 @@ impl State {
         self.marking = false;
     }
 
-    /// Leave every place from `depth` inwards.
+    /// Leave every place from `depth` inwards. Queued work belongs to the
+    /// places being left, so none may cross a brace.
     pub fn leave(&mut self, db: &Letters, depth: Level) {
+        if self.trial || !self.settled() {
+            *self = Self::default();
+            return;
+        }
         self.path.truncate(depth);
-        self.rows.retain(|_, row| row.0 < depth);
+        self.rows.retain(|_, row| row.level < depth);
         self.clash = None;
         for index in 0..self.forced.len() {
             let lit = Lit::at(index);

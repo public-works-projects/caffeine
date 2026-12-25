@@ -36,7 +36,6 @@ impl<'a> LineCheck<'_, 'a> {
         &mut self,
         proof: &mut Proof<'a>,
         scope: usize,
-        visible: &[usize],
         evidence: Option<&[Witness]>,
     ) -> Result<Option<Origin<'a>>> {
         if !matches!(self.citation, Citation::Local) || !proof.has_blocks {
@@ -92,7 +91,7 @@ impl<'a> LineCheck<'_, 'a> {
             {
                 continue;
             }
-            return self.join(proof, scope, children, visible, evidence);
+            return self.join(proof, scope, children, evidence);
         }
         Ok(None)
     }
@@ -118,31 +117,15 @@ impl<'a> LineCheck<'_, 'a> {
         proof: &mut Proof<'a>,
         scope: usize,
         children: &[usize],
-        visible: &[usize],
         evidence: Option<&[Witness]>,
     ) -> Result<Option<Origin<'a>>> {
         let cited = if self.exhaustive {
             evidence.unwrap_or_default().to_vec()
         } else {
-            let Views { formulas, sources } = Views::new(proof, visible);
-            let Some(coverage) = wide::coverage(
-                wide::Input {
-                    prefixes: &proof.wide_cache,
-                    scope,
-                    ids: &sources,
-                    rows: &formulas,
-                },
-                self.reason,
-                self.target,
-                evidence.is_some(),
-                &mut self.budget,
-            ) else {
-                return fail("unsupported", self.span.clone(), LIMIT);
-            };
-            let wide::Coverage::Exhaustive { cited, .. } = coverage else {
+            let Some(cover) = self.cover(proof, scope, evidence.is_some())? else {
                 return Ok(None);
             };
-            evidence.map_or_else(|| rows(&source_ids(&sources, cited)), <[Witness]>::to_vec)
+            evidence.map_or_else(|| proof.witnesses(scope, &cover.cited), <[Witness]>::to_vec)
         };
         let mut partners = vec![];
         for &child in children {

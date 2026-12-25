@@ -5,6 +5,7 @@
 use super::RowId;
 use crate::syntax::{Atom, Formula};
 use std::collections::{BTreeMap, BTreeSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Not;
 
 /// A signed letter: twice the letter, plus one if negated.
@@ -71,7 +72,6 @@ impl Clause {
 
 pub(super) struct Letters<'a> {
     pub shapes: Vec<Shape>,
-    has_iff: Vec<bool>,
     atoms: BTreeMap<Atom<'a>, Lit>,
     groups: BTreeMap<Vec<Lit>, Lit>,
     iffs: BTreeMap<(Lit, Lit), Lit>,
@@ -81,14 +81,19 @@ pub(super) struct Letters<'a> {
     // Groups in order of creation, for matching earlier conditional rows.
     pub written: Vec<Lit>,
     pub containing: BTreeMap<Lit, Vec<Lit>>,
+    pub(super) by_first: BTreeMap<Lit, Vec<Lit>>,
     pub work: usize,
+    // A number for each letter's form, whatever was written before it.
+    order: Vec<u64>,
 }
+
+// More letters than any reviewed proof needs. Past it no line is judged.
+const LETTERS: usize = 65_536;
 
 impl Default for Letters<'_> {
     fn default() -> Self {
         Self {
             shapes: vec![Shape::And(vec![])],
-            has_iff: vec![false],
             atoms: BTreeMap::new(),
             groups: BTreeMap::new(),
             iffs: BTreeMap::new(),
@@ -96,32 +101,42 @@ impl Default for Letters<'_> {
             falsifies: vec![vec![], vec![]],
             written: vec![],
             containing: BTreeMap::new(),
+            by_first: BTreeMap::new(),
             work: 0,
+            order: vec![0],
         }
     }
 }
 
 impl<'a> Letters<'a> {
-    fn fresh(&mut self, shape: Shape) -> Lit {
+    fn fresh(&mut self, shape: Shape, name: Option<&Atom<'a>>) -> Lit {
         let lit = Lit::at(2 * self.shapes.len());
-        let has_iff = match &shape {
-            Shape::Atom => false,
-            Shape::Iff(..) => true,
-            Shape::And(parts) => parts.iter().any(|p| self.has_iff[p.letter()]),
+        let mut form = DefaultHasher::new();
+        let mut parts = match &shape {
+            Shape::Atom => vec![],
+            Shape::And(parts) => parts.iter().map(|&p| self.rank(p)).collect(),
+            Shape::Iff(left, right) => vec![(0, false), self.rank(*left), self.rank(*right)],
         };
+        parts.sort_unstable();
+        (name.map(ToString::to_string), parts).hash(&mut form);
+        self.order.push(form.finish());
         self.shapes.push(shape);
-        self.has_iff.push(has_iff);
         self.falsifies.extend([vec![], vec![]]);
         self.work += 1;
         lit
     }
 
-    pub fn shape(&self, lit: Lit) -> &Shape {
-        &self.shapes[lit.letter()]
+    /// Sorts letters by their form. Row and letter numbers play no part.
+    pub fn rank(&self, lit: Lit) -> (u64, bool) {
+        (self.order[lit.letter()], lit.negative())
     }
 
-    pub fn has_iff(&self, lit: Lit) -> bool {
-        self.has_iff[lit.letter()]
+    pub fn full(&self) -> bool {
+        self.shapes.len() > LETTERS
+    }
+
+    pub fn shape(&self, lit: Lit) -> &Shape {
+        &self.shapes[lit.letter()]
     }
 
     pub fn clause(&mut self, lits: Vec<Lit>, owner: Owner) {
@@ -161,7 +176,7 @@ impl<'a> Letters<'a> {
         if let Some(&lit) = self.atoms.get(atom) {
             return lit;
         }
-        let lit = self.fresh(Shape::Atom);
+        let lit = self.fresh(Shape::Atom, Some(atom));
         self.atoms.insert(atom.clone(), lit);
         lit
     }
@@ -192,35 +207,28 @@ impl<'a> Letters<'a> {
         if let Some(&lit) = self.groups.get(&group) {
             return lit;
         }
-        let lit = self.fresh(Shape::And(group.clone()));
+        let lit = self.fresh(Shape::And(group.clone()), None);
         self.groups.insert(group.clone(), lit);
         self.written.push(lit);
         for &part in &group {
             self.containing.entry(part).or_default().push(lit);
         }
+        if group
+            .iter()
+            .any(|part| group.binary_search(&!*part).is_ok())
+        {
+            self.clause(vec![!lit], Owner::Letter(lit.letter()));
+        }
         self.define(lit, &group);
-        self.divide(lit, &group);
+        if !self.full() {
+            self.divide(lit, &group);
+            self.nest(lit, &group);
+        }
         lit
     }
 
-    // [Tinelli2022Propositional], absorption: E and (A or E) is E.
-    fn absorb(&self, set: &mut BTreeSet<Lit>) {
-        let idle = set
-            .iter()
-            .copied()
-            .filter(|&part| {
-                part.negative()
-                    && matches!(self.shape(part), Shape::And(inner)
-                        if inner.iter().any(|&member| set.contains(&!member)))
-            })
-            .collect::<Vec<_>>();
-        for part in idle {
-            set.remove(&part);
-        }
-    }
-
     // The whole gives each part, and all the parts give the whole.
-    fn define(&mut self, lit: Lit, parts: &[Lit]) {
+    pub(super) fn define(&mut self, lit: Lit, parts: &[Lit]) {
         let owner = Owner::Letter(lit.letter());
         let parts: BTreeSet<_> = parts.iter().copied().collect();
         for &part in &parts {
@@ -230,41 +238,7 @@ impl<'a> Letters<'a> {
         self.clause(whole.collect(), owner);
     }
 
-    // The alternatives of `!lit` may themselves be groups. One of them
-    // also gives the division: A or (B and C) is (A or B) and (A or C).
-    // Several give only the parts they share, never their product.
-    fn divide(&mut self, lit: Lit, group: &[Lit]) {
-        let sides: Vec<_> = group
-            .iter()
-            .filter_map(|&part| Some((part, self.parts_of_group(!part)?)))
-            .collect();
-        if let [(side, parts)] = sides.as_slice() {
-            let rest: Vec<_> = group.iter().copied().filter(|p| p != side).collect();
-            let division: Vec<_> = parts
-                .iter()
-                .map(|&part| {
-                    let mut members = rest.clone();
-                    members.push(!part);
-                    !self.and(members)
-                })
-                .collect();
-            self.define(!lit, &division);
-            return;
-        }
-        let mut shared = BTreeMap::<Lit, Vec<Lit>>::new();
-        for (side, parts) in &sides {
-            for &part in parts {
-                shared.entry(part).or_default().push(*side);
-            }
-        }
-        for (part, holders) in shared.into_iter().filter(|(_, sides)| sides.len() > 1) {
-            let rest = group.iter().filter(|p| !holders.contains(p)).map(|&p| !p);
-            let lits = [lit, part].into_iter().chain(rest).collect();
-            self.clause(lits, Owner::Letter(lit.letter()));
-        }
-    }
-
-    fn iff(&mut self, left: Lit, right: Lit) -> Lit {
+    pub(super) fn iff(&mut self, left: Lit, right: Lit) -> Lit {
         let sign = left.negative() != right.negative();
         let (mut left, mut right) = (left.signed(left.negative()), right.signed(right.negative()));
         if left > right {
@@ -273,27 +247,21 @@ impl<'a> Letters<'a> {
         if left == TRUE {
             return right.signed(sign);
         }
-        // X iff (X iff Y) is Y. Letters alone would need a case split.
-        for (side, whole) in [(left, right), (right, left)] {
-            if let Shape::Iff(a, b) = *self.shape(whole)
-                && (a == side || b == side)
-            {
-                return (if a == side { b } else { a }).signed(sign);
-            }
-        }
         if let Some(&lit) = self.iffs.get(&(left, right)) {
             return lit.signed(sign);
         }
-        let lit = self.fresh(Shape::Iff(left, right));
+        let lit = self.fresh(Shape::Iff(left, right), None);
         self.iffs.insert((left, right), lit);
         for whole in [lit, !lit] {
             let parts = self.directions(whole).expect("iff letter");
             self.define(whole, &parts);
         }
+        self.associate(lit, left, right);
+        self.tabulate(lit);
         lit.signed(sign)
     }
 
-    fn parts_of_group(&self, lit: Lit) -> Option<Vec<Lit>> {
+    pub(super) fn parts_of_group(&self, lit: Lit) -> Option<Vec<Lit>> {
         match self.shape(lit) {
             Shape::And(parts) if !lit.negative() && !parts.is_empty() => Some(parts.clone()),
             _ => None,
@@ -303,6 +271,20 @@ impl<'a> Letters<'a> {
     /// The conjuncts of a claim or a row.
     pub fn parts(&self, lit: Lit) -> Vec<Lit> {
         self.parts_of_group(lit).unwrap_or_else(|| vec![lit])
+    }
+
+    /// The atoms below a letter.
+    pub fn atoms(&self, lit: Lit) -> BTreeSet<usize> {
+        let mut atoms = BTreeSet::new();
+        let mut todo = vec![lit];
+        while let Some(lit) = todo.pop() {
+            match self.shape(lit) {
+                Shape::Atom => _ = atoms.insert(lit.letter()),
+                Shape::And(parts) => todo.extend(parts),
+                Shape::Iff(left, right) => todo.extend([left, right]),
+            }
+        }
+        atoms
     }
 
     /// Both implications of a signed iff.

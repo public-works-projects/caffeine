@@ -304,10 +304,35 @@ fn budget_program(groups: usize) -> String {
         )
 }
 
+// Each pair is settled only by trying both its sides, and the last row
+// needs every pair at once. No order of cuts avoids the product.
+fn cut_program(pairs: usize) -> String {
+    let (mut head, mut rows) = (String::new(), String::new());
+    let (mut goal, mut all) = (vec![], vec![]);
+    for i in 0..pairs {
+        head += &format!(
+            "predicate A{i}() predicate B{i}() predicate P{i}()
+            postulate spec a{i} {{ A{i}() or P{i}() }}
+            postulate spec b{i} {{ B{i}() or P{i}() }}\n"
+        );
+        rows += &format!("A{i}() or P{i}() by a{i}()\nB{i}() or P{i}() by b{i}()\n");
+        goal.push(format!("(A{i}() and B{i}())"));
+        all.push(format!("P{i}()"));
+    }
+    let (goal, all) = (goal.join(" or "), all.join(" and "));
+    format!(
+        "{head} postulate spec z {{ not ({all}) }}
+        spec t {{ {goal} }} proof t {{ {rows} {goal} by z()
+        close }}"
+    )
+}
+
 #[test]
 fn exhausting_the_line_budget_never_publishes_a_partial_result() {
-    assert_eq!(check(&budget_program(2))["checked"], true);
-    let source = budget_program(12);
+    assert_eq!(check(&budget_program(12))["checked"], true);
+    let small = check(&cut_program(3));
+    assert_eq!(small["checked"], true, "{small}");
+    let source = cut_program(9);
     let report = check(&source);
     assert_eq!(report["status"], "unsupported", "{report}");
     assert_eq!(
@@ -316,8 +341,8 @@ fn exhausting_the_line_budget_never_publishes_a_partial_result() {
     );
     let start = report["error"]["span"]["start"].as_u64().unwrap() as usize;
     assert!(source[start..].starts_with("(A0() and B0())"));
-    assert_eq!(facts(&report).len(), 1);
-    assert_eq!(last(&report)["formula"], "R");
+    assert_eq!(facts(&report).len(), 18);
+    assert_eq!(last(&report)["formula"], "B8 or P8");
 }
 
 // With B alone true all postulates hold and R is false. A slice
@@ -399,6 +424,6 @@ fn oversized_premise_does_not_block_a_complete_independent_proof() {
     assert_eq!(copied["checked"], true, "{copied}");
     assert_eq!(last(&copied)["cited"], json!([0]));
     let incomplete = check(&src.replace("P() by p()", ""));
-    assert_eq!(incomplete["status"], "unsupported", "{incomplete}");
+    assert_eq!(incomplete["status"], "open", "{incomplete}");
     assert_eq!(facts(&incomplete).len(), 1);
 }
