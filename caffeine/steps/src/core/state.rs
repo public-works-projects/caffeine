@@ -312,6 +312,10 @@ impl State {
     }
 
     // False once nothing further can improve the answer.
+    // [Nederhof2003] §§3–4, Knuth's generalization of Dijkstra's algorithm.
+    // The cost of a fact is its place, and a step costs the innermost place of
+    // its premises. That maximum never falls below a premise, so the first
+    // place taken from the queue is the outermost.
     fn settle(
         &mut self,
         db: &Letters,

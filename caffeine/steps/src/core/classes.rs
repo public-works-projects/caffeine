@@ -1,6 +1,6 @@
 //! R-STEPS-11. [NelsonOppen1980] congruence closure over written terms.
 //! Equations arrive outermost first, so the tree between two terms uses
-//! the outermost ones. [NieuwenhuisOliveras2005] §4: every link keeps its
+//! the outermost ones. [NieuwenhuisOliveras2005] §3.4: every link keeps its
 //! reason, and a congruence rests on equations and on earlier links. Links between
 //! terms already joined are kept, since a citation can name one of them.
 use super::letters::Lit;
@@ -216,6 +216,10 @@ impl<'a> Classes<'a> {
 
     // The first links say how far out the terms are joined. Take the
     // shortest path of links no deeper than that.
+    // Unlike [NieuwenhuisOliveras2005] §3.4, which walks the one path in a
+    // forest, links between joined terms are kept and the shortest path is
+    // taken. `before` lets a congruence rest on earlier links only, so no
+    // explanation is circular.
     fn path(&mut self, left: Node, right: Node, before: usize) -> Vec<usize> {
         let written = |id: usize| self.links[id].equation.is_some();
         let ends = (left, right);
@@ -324,6 +328,9 @@ impl Classes<'_> {
     // common: a flow of two with room for one at each term. Applications
     // that are equal by their arguments meet at one hub, since each is
     // equal to each other one directly.
+    // Local derivation: a path through a marked link is two paths without a
+    // common term, one from each end. A flow of two finds them. Each link on it
+    // is a known equation, so the path is an explanation.
     fn through(&mut self, left: Node, right: Node, marked: usize, before: usize) -> Option<Route> {
         let mut flow = Flow::default();
         let (source, sink) = (3 * self.nodes.len(), 3 * self.nodes.len() + 1);

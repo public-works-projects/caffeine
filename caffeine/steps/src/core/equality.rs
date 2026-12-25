@@ -280,7 +280,9 @@ impl<'a> Closure<'_, 'a> {
     }
 }
 
-// P(a) and not P(b) refute a = b, if that equation is written.
+// Local derivation: congruence read backwards. P(a) and not P(b) refute
+// a = b when all other arguments are equal. Only written equations are
+// asked for, so this makes no new terms.
 impl Closure<'_, '_> {
     fn separate(&mut self) {
         let db = self.db;

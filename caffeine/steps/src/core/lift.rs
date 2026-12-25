@@ -59,6 +59,9 @@ impl<'a> Core<'a> {
         if !shared.is_empty() {
             super::deaf::step("cover");
         }
+        // [CruzFilipeEtAl2017] §2, asymmetric tautology: deny every case and force.
+        // A clash says that the cases are all. Adapted: only the alternatives of
+        // the question itself are split, and nothing else is tried.
         let Some(source) = self.source(&mut state, question, Need::Cover, (floor, usable), work)?
         else {
             return Ok(Finish::Open);
