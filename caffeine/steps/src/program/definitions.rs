@@ -547,6 +547,7 @@ impl<'a> Book<'a> {
                 args: call.call.args.as_deref().unwrap_or_default(),
                 given: &given,
                 kind: &|term| self.signature.kind(term, params),
+                claim: None,
             };
             let known: Vec<_> = line.guard.iter().chain(&call.known).collect();
             let forms = &self.signature.forms;

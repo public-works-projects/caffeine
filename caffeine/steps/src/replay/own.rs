@@ -16,9 +16,7 @@ use crate::measure::{Measure, Relation, hint, unshown};
 pub(crate) struct Awaited<'a> {
     pub call: Term<'a>,
     pub span: Span,
-    frame: usize,
-    /// None as long as its branch is open.
-    pub answer: Option<std::result::Result<(), String>>,
+    pub answer: std::result::Result<(), String>,
 }
 
 type Table = Vec<Vec<Relation>>;
@@ -28,13 +26,19 @@ impl<'a> Proof<'a> {
     pub(super) fn itself(
         &mut self,
         book: &Book<'a>,
-        call: &Term<'a>,
+        (call, claim): (&Term<'a>, &Formula<'a>),
         span: &Span,
         fuel: &mut usize,
     ) -> Result<(Formula<'a>, Formula<'a>)> {
         let says = self.instance(book, call, span, fuel)?;
         let mut work = LINE;
-        let found = self.smaller(book, call, span, &mut work)?;
+        let mut found = self.smaller(book, (call, None), span, &mut work)?;
+        // What the line supposes counts as for the condition of any rule.
+        if found.iter().all(std::result::Result::is_err) {
+            for part in claim.parts() {
+                found.extend(self.smaller(book, (call, Some(part)), span, &mut work)?);
+            }
+        }
         self.charge(LINE - work, span)?;
         let mut because: Vec<Formula> = vec![];
         let mut failed = None;
@@ -54,7 +58,7 @@ impl<'a> Proof<'a> {
             }
         }
         let because = match because.len() {
-            0 => return fail("open", span.clone(), failed.expect("an open path")),
+            0 => return fail("open", span.clone(), failed.unwrap_or_default()),
             1 => because.remove(0),
             _ => Formula::Or(because),
         };
@@ -67,7 +71,7 @@ impl<'a> Proof<'a> {
     fn smaller(
         &mut self,
         book: &Book<'a>,
-        call: &Term<'a>,
+        (call, claim): (&Term<'a>, Option<&Formula<'a>>),
         span: &Span,
         work: &mut usize,
     ) -> Result<Vec<std::result::Result<Vec<Formula<'a>>, String>>> {
@@ -87,7 +91,7 @@ impl<'a> Proof<'a> {
             }
             let mut answer = Err(String::new());
             for &place in path.iter().rev() {
-                answer = self.at_place(book, call, (&own, &used), place, work)?;
+                answer = self.at_place(book, (call, claim), (&own, &used), place, work)?;
                 if answer.is_ok() {
                     break;
                 }
@@ -100,7 +104,7 @@ impl<'a> Proof<'a> {
     fn at_place(
         &mut self,
         book: &Book<'a>,
-        call: &Term<'a>,
+        (call, claim): (&Term<'a>, Option<&Formula<'a>>),
         (own, used): (&Measure, &Measure),
         place: usize,
         work: &mut usize,
@@ -111,6 +115,7 @@ impl<'a> Proof<'a> {
             args: call.args.as_deref().unwrap_or_default(),
             given: &given,
             kind: &|term| book.signature.kind(term, params),
+            claim,
         };
         let sizes = self.with_core(|_, core| core.sizes(place, &ask, work));
         let mut sizes = sizes.map_err(|_| self.exhausted(&self.core))?;
@@ -158,36 +163,19 @@ impl<'a> Proof<'a> {
                 true => format!("`{own}` has no `decreases`, so nothing is compared"),
                 false => format!("Nothing to show: this is not a use of `{own}` itself"),
             };
-            Some(Err(message))
+            Err(message)
         } else {
-            None
-        };
-        self.awaited.push(Awaited {
-            call,
-            span,
-            frame: self.active,
-            answer,
-        });
-        Ok(())
-    }
-
-    /// Answer what this brace still waits for. It is only shown, so it
-    /// spends work of its own.
-    pub(crate) fn settle_uses(&mut self, book: &Book<'a>) {
-        for at in 0..self.awaited.len() {
-            let one = &self.awaited[at];
-            if one.answer.is_some() || one.frame != self.active {
-                continue;
-            }
-            let (call, span) = (one.call.clone(), one.span.clone());
+            // It is only shown, so it spends work of its own.
             let before = self.lifting.min(LINE);
             let mut work = before;
-            let found = self.smaller(book, &call, &span, &mut work);
+            let found = self.smaller(book, (&call, None), &span, &mut work);
             self.lifting -= before - work;
-            self.awaited[at].answer = Some(match found {
+            match found {
                 Ok(paths) => paths.into_iter().try_for_each(|path| path.map(|_| ())),
                 Err(error) => Err(error.message),
-            });
-        }
+            }
+        };
+        self.awaited.push(Awaited { call, span, answer });
+        Ok(())
     }
 }

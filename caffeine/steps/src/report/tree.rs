@@ -125,13 +125,12 @@ pub(super) fn scope(
     result
 }
 
-// What each `terminates` shows. Its branch must end before it can be told.
+// What each `terminates` shows, from the rows above it.
 fn awaited(proof: &Proof, offset: usize) -> Value {
     let above = proof.awaited.iter().filter(|one| one.span.end <= offset);
     let row = |one: &crate::replay::Awaited| {
-        let message = one.answer.as_ref().and_then(|answer| answer.as_ref().err());
         json!({"use": one.call.to_string(), "span": range(&one.span),
-            "met": matches!(one.answer, Some(Ok(()))), "message": message})
+            "met": one.answer.is_ok(), "message": one.answer.as_ref().err()})
     };
     above.map(row).collect()
 }

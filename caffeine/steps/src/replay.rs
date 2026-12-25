@@ -403,10 +403,7 @@ impl<'a> Proof<'a> {
                     error
                 })
             }
-            Line::Close => {
-                self.settle_uses(book);
-                self.finish(&spec.statement, span)
-            }
+            Line::Close => self.finish(&spec.statement, span),
         }
     }
 
@@ -444,7 +441,7 @@ impl<'a> Proof<'a> {
                     rule.name == self.name || uses.ways.contains_key(rule.name)
                 }) =>
             {
-                let (says, instance) = self.itself(book, &rule, span, fuel)?;
+                let (says, instance) = self.itself(book, (&rule, &formula), span, fuel)?;
                 self.select(formula, instance, None, Citation::Own(rule, says), span)
             }
             Formula::Atomic(Atom::Predicate(rule))

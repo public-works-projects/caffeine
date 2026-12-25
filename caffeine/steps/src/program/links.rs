@@ -48,6 +48,14 @@ fn reached<'a>(links: &[Link<'a>]) -> BTreeMap<&'a str, Names<'a>> {
     leads
 }
 
+// A slip in the word `decreases`.
+fn near(word: &str) -> bool {
+    word != "decreases"
+        && ["decreas", "decrese"]
+            .iter()
+            .any(|start| word.starts_with(start))
+}
+
 impl<'a> Program<'a> {
     /// Read the first line of each proof and what it cites.
     pub(super) fn link(&mut self, p: &mut Reader<'a>, proofs: &[usize]) -> Result<()> {
@@ -108,6 +116,10 @@ impl<'a> Program<'a> {
 
     /// `decreases ..`, if the proof starts with it.
     pub(super) fn measure(&self, p: &mut Reader<'a>, name: &str) -> Result<Option<Measure>> {
+        let known = p.heads.contains_key(p.current());
+        if self.book.defines() && !known && near(p.current()) {
+            return fail("invalid", p.here(), crate::measure::HOW);
+        }
         if !self.book.defines() || !p.decreases() {
             return Ok(None);
         }
