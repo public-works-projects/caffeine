@@ -52,6 +52,8 @@ struct Call<'a> {
     entry: usize,
     to: usize,
     call: Term<'a>,
+    // What its own line supposes there, besides the headings.
+    known: Vec<Formula<'a>>,
 }
 
 fn all<'a>(mut parts: Vec<Formula<'a>>) -> Option<Formula<'a>> {
@@ -444,26 +446,11 @@ impl<'a> Book<'a> {
     // they are, a line that applies looks only at smaller values. Then one
     // function that fits all lines can be built from below.
     fn shrink(&self, p: &Reader<'a>, bodies: &[Body<'a>], work: &mut usize) -> Result<()> {
-        let mut calls = vec![];
-        for (from, body) in bodies.iter().enumerate() {
-            for (entry, line) in body.entries.iter().enumerate() {
-                for call in line.calls() {
-                    let to = bodies.iter().position(|body| body.head.name == call.name);
-                    if let Some(to) = to {
-                        let call = call.clone();
-                        calls.push(Call {
-                            from,
-                            entry,
-                            to,
-                            call,
-                        });
-                    }
-                }
-            }
-        }
+        let number = |name: &str| bodies.iter().position(|body| body.head.name == name);
         let mut leads: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); bodies.len()];
-        for call in &calls {
-            leads[call.from].insert(call.to);
+        for (from, body) in bodies.iter().enumerate() {
+            let calls = body.entries.iter().flat_map(|line| line.calls(&|_| true));
+            leads[from].extend(calls.filter_map(|(call, _)| number(call.name)));
         }
         loop {
             let before: usize = leads.iter().map(BTreeSet::len).sum();
@@ -475,10 +462,39 @@ impl<'a> Book<'a> {
                 break;
             }
         }
-        calls.retain(|call| leads[call.to].contains(&call.from));
+        let mut calls = vec![];
+        for (from, body) in bodies.iter().enumerate() {
+            // Those that lead back. All others have their values already.
+            let back = |name: &str| number(name).filter(|&to| leads[to].contains(&from));
+            for (entry, line) in body.entries.iter().enumerate() {
+                for (call, known) in line.calls(&|name| back(name).is_some()) {
+                    if let Some(to) = back(call.name) {
+                        let call = call.clone();
+                        calls.push(Call {
+                            from,
+                            entry,
+                            to,
+                            call,
+                            known,
+                        });
+                    }
+                }
+            }
+        }
         let mut measures = BTreeMap::new();
         for call in &calls {
             let body = &bodies[call.from];
+            if body.head.params.is_empty() {
+                let name = body.head.name;
+                return fail(
+                    "invalid",
+                    body.entries[call.entry].span.clone(),
+                    format!(
+                        "`{name}` leads back to itself, but it has no inputs. So nothing can get \
+                         smaller, and it can never use itself"
+                    ),
+                );
+            }
             let measure = body.measure.clone().or_else(|| match body.asked()[..] {
                 [only] => Some(Measure::one(only)),
                 _ => None,
@@ -531,7 +547,7 @@ impl<'a> Book<'a> {
                 given: &given,
                 kind: &|term| self.signature.kind(term, params),
             };
-            let known: Vec<_> = line.guard.iter().collect();
+            let known: Vec<_> = line.guard.iter().chain(&call.known).collect();
             let forms = &self.signature.forms;
             let table = ask(line.span.clone(), work, |work| {
                 Core::sizes_under(forms, &known, &sizes, work)
@@ -577,15 +593,64 @@ fn ask<T>(
 }
 
 impl<'a> Entry<'a> {
-    // Everything that its own condition and its answer mention.
-    fn calls(&self) -> Vec<&Term<'a>> {
+    // Everything that its own condition and its answer mention, each with
+    // what is known there besides the headings and the condition.
+    fn calls(&self, defined: &impl Fn(&str) -> bool) -> Vec<(&Term<'a>, Vec<Formula<'a>>)> {
         let mut found = vec![];
         self.own.iter().for_each(|part| part.terms(&mut found));
-        match &self.answer {
-            Answer::Value(value) => value.terms(&mut found),
-            Answer::Holds(_) => (),
-            Answer::Same(formula) => formula.terms(&mut found),
+        if let Answer::Value(value) = &self.answer {
+            value.terms(&mut found);
+        }
+        let mut found: Vec<_> = found.into_iter().map(|term| (term, vec![])).collect();
+        if let Answer::Same(formula) = &self.answer {
+            within(formula, &mut vec![], defined, &mut found);
         }
         found
+    }
+}
+
+// Local derivation. In `A and B` the value of B matters only if A is true, in
+// `A or B` only if A is false, and in `A implies B` only if A is true. So
+// what B uses may count on that, once A has its value. To keep this from
+// going in a circle, the parts that do not lead back get theirs first, and
+// the others from left to right. Then each value rests on earlier ones.
+fn within<'t, 'a>(
+    formula: &'t Formula<'a>,
+    known: &mut Vec<Formula<'a>>,
+    defined: &impl Fn(&str) -> bool,
+    out: &mut Vec<(&'t Term<'a>, Vec<Formula<'a>>)>,
+) {
+    let denied = |part: &Formula<'a>| Formula::Not(Box::new(part.clone()));
+    // Each part, and what the others may count on once it has its value.
+    let parts: Vec<_> = match formula {
+        Formula::Atomic(_) | Formula::False => {
+            let mut terms = vec![];
+            formula.terms(&mut terms);
+            out.extend(terms.into_iter().map(|term| (term, known.clone())));
+            return;
+        }
+        Formula::Not(inner) => return within(inner, known, defined, out),
+        Formula::And(parts) => parts.iter().map(|part| (part, part.clone())).collect(),
+        Formula::Or(parts) => parts.iter().map(|part| (part, denied(part))).collect(),
+        Formula::Implies(head, tail) => {
+            vec![(&**head, (**head).clone()), (&**tail, denied(tail))]
+        }
+        Formula::Iff(left, right) => {
+            within(left, known, defined, out);
+            return within(right, known, defined, out);
+        }
+    };
+    let uses = |part: &Formula<'a>| {
+        let mut terms = vec![];
+        part.terms(&mut terms);
+        terms.iter().any(|term| defined(term.name))
+    };
+    let before = known.len();
+    for (at, (part, _)) in parts.iter().enumerate() {
+        let others = parts.iter().enumerate();
+        let others = others.filter(|(i, other)| *i != at && (*i < at || !uses(other.0)));
+        known.extend(others.map(|(_, other)| other.1.clone()));
+        within(part, known, defined, out);
+        known.truncate(before);
     }
 }

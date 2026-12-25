@@ -91,6 +91,10 @@ fn display(path: &str, source: &str, reply: &Value) {
         );
         return;
     }
+    if let Some(names) = reply["definitions"].as_array() {
+        let names: Vec<_> = names.iter().filter_map(Value::as_str).collect();
+        println!("Definitions checked: {}", names.join(", "));
+    }
     for spec in reply["specs"].as_array().unwrap() {
         println!(
             "Steps checked {}  {}",
