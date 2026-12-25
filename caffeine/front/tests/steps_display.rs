@@ -140,10 +140,62 @@ fn maps_duplicate_facts_and_distinguishes_prior_proofs_from_separate_postulates(
     );
     assert_eq!(page["origins"][0], "Postulate ax");
     assert_eq!(page["origins"][1], "Proved spec lemma");
-    assert_eq!(page["origins"][2], "Checked fact · assumed()");
+    assert_eq!(page["origins"][2], "Checked fact · assumed");
     let query = page["query"].as_str().unwrap();
     assert!(!query.contains("postulate spec lemma"));
     assert!(query.contains("postulate spec ax"));
+}
+
+#[test]
+fn bare_and_legacy_calls_send_identical_smt_and_replay_the_same_edit() {
+    let legacy = "sort T
+function home() -> T
+predicate Ready()
+predicate P(T)
+postulate spec seed() { Ready() }
+postulate spec finish() { Ready() implies P(home()) }
+spec trial() { P(home()) }
+proof trial {
+  allow finish
+  Ready() by seed()
+  close
+}";
+    let bare = legacy.replace("()", "");
+    let expected = suggest(&bare, &[]);
+    for source in [bare.as_str(), legacy] {
+        let reply = suggest(source, &[]);
+        let page = &reply["cases"][0];
+        assert_eq!(page["smt"], expected["cases"][0]["smt"]);
+        assert_eq!(page["query"], expected["cases"][0]["query"]);
+        assert!(!page["query"].as_str().unwrap().contains("()"));
+        let written_fact = source.lines().find(|s| s.starts_with("  Ready")).unwrap();
+        assert!(slices(source, page).contains(&written_fact.trim_start()));
+        assert_eq!(reply["lines"][0]["text"], "P(home) by finish");
+        let proposal = reply["proposal"].as_str().expect("checked proposal");
+        let edit = &reply["edit"];
+        let mut applied = source.to_owned();
+        applied.insert_str(
+            edit["start"].as_u64().unwrap() as usize,
+            edit["text"].as_str().unwrap(),
+        );
+        assert_eq!(proposal, applied);
+        let checked: Value = serde_json::from_str(&check_source(proposal, 0)).unwrap();
+        assert_eq!(checked["checked"], true, "{checked}");
+    }
+}
+
+#[test]
+fn observed_nullary_function_argument_displays_bare() {
+    let source = "sort T function home() -> T predicate P(T)
+        postulate spec establish(x:T) { P(x) }
+        spec trial { P(home()) } proof trial { allow establish\nclose }";
+    let reply = suggest(source, &["requested (r0 s1)"]);
+    let line = &reply["lines"][0];
+    assert_eq!(line["observed"]["arguments"], json!(["home"]));
+    assert_eq!(line["text"], "P(home) by establish(home)");
+    let proposal = reply["proposal"].as_str().expect("checked proposal");
+    let checked: Value = serde_json::from_str(&check_source(proposal, 0)).unwrap();
+    assert_eq!(checked["checked"], true, "{checked}");
 }
 
 #[test]

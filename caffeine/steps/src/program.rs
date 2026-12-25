@@ -55,21 +55,38 @@ impl<'a> Program<'a> {
         if kind == "sort" {
             return self.book.signature.sort(name, p.through(start));
         }
-        let inputs = p.list(Reader::name)?;
+        let inputs = if p.current() == "(" {
+            p.list(Reader::name)?
+        } else {
+            vec![]
+        };
         let output = if kind == "function" {
             p.expect("->")?;
             Some(p.name()?)
         } else {
             None
         };
+        let rank = inputs.len();
         self.book
             .signature
-            .symbol(name, inputs, output, p.through(start))
+            .symbol(name, inputs, output, p.through(start))?;
+        p.heads.insert(name, rank);
+        Ok(())
     }
 
-    fn pending(&self, name: &str, span: Span) -> Result<()> {
+    fn pending(&self, name: &str, span: Span, p: &mut Reader) -> Result<()> {
         if !self.book.specs.contains_key(name) {
             return fail("invalid", span, format!("No earlier spec named `{name}`"));
+        }
+        if p.eat("(") {
+            p.expect(")")?;
+            if !self.book.specs[name].params.is_empty() {
+                return fail(
+                    "invalid",
+                    span,
+                    "Use the spec name alone for a parameterized spec",
+                );
+            }
         }
         if self.book.admitted.contains_key(name) {
             return fail(
@@ -95,11 +112,12 @@ impl<'a> Program<'a> {
             let spec = p.spec(start)?;
             self.book.signature.statement(&spec)?;
             let name = spec.name;
+            p.heads.insert(name, spec.params.len());
             self.book.specs.insert(name, spec);
             name
         } else {
             let name = p.name()?;
-            self.pending(name, p.through(start))?;
+            self.pending(name, p.through(start), p)?;
             name
         };
         if postulate {
@@ -113,7 +131,7 @@ impl<'a> Program<'a> {
     fn proof(&mut self, p: &mut Reader<'a>, start: usize, fuel: &mut usize) -> Result<()> {
         p.expect("proof")?;
         let name = p.name()?;
-        self.pending(name, p.through(start))?;
+        self.pending(name, p.through(start), p)?;
         p.expect("{")?;
         let mut proof = Proof::new(name, start..p.proof_end(), &self.book.specs[name].statement);
         if let Some(previous) = self.proofs.last() {

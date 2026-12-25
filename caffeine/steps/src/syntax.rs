@@ -17,7 +17,9 @@ pub struct Term<'a> {
 impl Display for Term<'_> {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         out.write_str(self.name)?;
-        if let Some(args) = &self.args {
+        if let Some(args) = &self.args
+            && !args.is_empty()
+        {
             out.write_str("(")?;
             for (i, arg) in args.iter().enumerate() {
                 if i > 0 {
@@ -188,6 +190,6 @@ impl<'a> Spec<'a> {
 
 pub(crate) enum Line<'a> {
     Assume(Formula<'a>),
-    By(Formula<'a>, Formula<'a>),
+    By(Formula<'a>, Formula<'a>, Span),
     Close,
 }

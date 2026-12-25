@@ -18,8 +18,8 @@ fn iff_uses_boolean_equality_and_renders_iff_in_the_source_readout() {
     });
     let reply: Value = serde_json::from_str(&raw).unwrap();
     let page = &reply["cases"][0];
-    assert!(page["query"].as_str().unwrap().contains("P() iff Q()"));
-    assert_eq!(reply["lines"][0]["text"], "P() iff Q() by pair()");
+    assert!(page["query"].as_str().unwrap().contains("P iff Q"));
+    assert_eq!(reply["lines"][0]["text"], "P iff Q by pair");
     assert!(reply["proposal"].is_string(), "{reply}");
 }
 
@@ -42,7 +42,7 @@ fn projection_does_not_duplicate_a_checked_whole_iff_in_the_query() {
         page["query"]
             .as_str()
             .unwrap()
-            .matches("P() iff Q() by pair()")
+            .matches("P iff Q by pair")
             .count(),
         1
     );

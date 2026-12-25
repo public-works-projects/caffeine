@@ -48,7 +48,7 @@ pub(super) fn collect<'a>(
         if rule.params.is_empty() {
             lines.push(Instance {
                 formula: rule.statement.clone(),
-                reason: format!("{}()", rule.name),
+                reason: rule.name.into(),
                 observed: Value::Null,
                 offer: id,
             });

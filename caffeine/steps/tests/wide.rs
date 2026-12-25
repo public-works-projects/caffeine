@@ -40,15 +40,12 @@ fn an_unavailable_or_disconnected_citation_refuses_the_line() {
     let source = program(&rows, "R()", "    R() by D()");
     let report = check(&source);
     assert_eq!(report["status"], "open", "{report}");
-    assert_eq!(
-        report["error"]["message"],
-        "D() plays no part in reaching R()."
-    );
+    assert_eq!(report["error"]["message"], "D plays no part in reaching R.");
     assert_eq!(facts(&report).len(), rows.len());
 
     let absent = check(&program(&rows[1..], "R()", "    R() by D()"));
     assert_eq!(absent["status"], "open", "{absent}");
-    assert!(absent["error"]["message"].as_str().unwrap().contains("D()"));
+    assert_eq!(absent["error"]["message"], "Still need D before using it");
     assert_ne!(absent["error"]["message"], report["error"]["message"]);
 }
 
@@ -81,7 +78,7 @@ fn a_supported_detour_to_an_established_fact_gets_an_occurrence_notice() {
     assert_eq!(row["partners"], json!([[0], [2], [3]]));
     let notice = &row["notices"][0];
     assert_eq!(notice["code"], "already_in_scope");
-    assert_eq!(notice["message"], "A() is already in scope");
+    assert_eq!(notice["message"], "A is already in scope");
     assert_eq!(
         notice["span"],
         json!({"start": start, "end": start + line.len()})
@@ -114,10 +111,7 @@ fn an_already_in_scope_notice_needs_every_part_from_the_earlier_prefix() {
     ] {
         let report = check(input);
         assert_eq!(report["checked"], true, "{report}");
-        let joint = facts(&report)
-            .iter()
-            .find(|f| f["reason"] == "xy()")
-            .unwrap();
+        let joint = facts(&report).iter().find(|f| f["reason"] == "xy").unwrap();
         assert_eq!(joint["notices"][0]["witnesses"], expected);
         assert!(
             facts(&report)
@@ -158,7 +152,7 @@ fn inherited_results_warn_only_for_a_complete_vacuous_cover() {
     assert_eq!(warning["assumptions"], json!([1, 2]));
     assert_eq!(
         warning["message"],
-        "Both cases use the earlier proof of R(). Neither assumption is needed."
+        "Both cases use the earlier proof of R. Neither assumption is needed."
     );
     assert_eq!(
         check(&source.replace("assume not A()", ""))["status"],
@@ -180,7 +174,7 @@ fn a_wide_derivation_never_publishes_an_unwritten_intermediate() {
     let rows = ["A()", "A() implies B()", "B() implies R()"];
     let report = check(&program(&rows, "R()", "    R() by A()"));
     assert_eq!(report["checked"], true, "{report}");
-    let expected = ["A()", "A() implies B()", "B() implies R()", "R()"];
+    let expected = ["A", "A implies B", "B implies R", "R"];
     let actual: Vec<_> = facts(&report)
         .iter()
         .map(|fact| fact["formula"].as_str().unwrap())
@@ -190,7 +184,7 @@ fn a_wide_derivation_never_publishes_an_unwritten_intermediate() {
     let missing = check(&program(&rows, "R()", "    R() by A()\n    R() by B()"));
     assert_eq!(missing["status"], "open", "{missing}");
     assert_eq!(facts(&missing).len(), expected.len());
-    assert_eq!(last(&missing)["reason"], "A()");
+    assert_eq!(last(&missing)["reason"], "A");
 }
 
 #[test]
@@ -205,7 +199,7 @@ fn k8_uses_the_common_guard_and_refuses_when_it_is_missing() {
         rows.push("W()");
         let report = check(&program(&rows, "not S()", line));
         assert_eq!(report["checked"], true, "{report}");
-        assert_eq!(last(&report)["formula"], "not S()");
+        assert_eq!(last(&report)["formula"], "not S");
         assert_eq!(last(&report)["notices"], json!([]));
     }
 }
@@ -323,7 +317,7 @@ fn exhausting_the_line_budget_never_publishes_a_partial_result() {
     let start = report["error"]["span"]["start"].as_u64().unwrap() as usize;
     assert!(source[start..].starts_with("(A0() and B0())"));
     assert_eq!(facts(&report).len(), 1);
-    assert_eq!(last(&report)["formula"], "R()");
+    assert_eq!(last(&report)["formula"], "R");
 }
 
 // With B alone true all postulates hold and R is false. A slice
@@ -361,7 +355,7 @@ proof t {
     assert!(
         facts(&doc)
             .iter()
-            .filter(|r| r["formula"] == "R()")
+            .filter(|r| r["formula"] == "R")
             .all(|r| r["support"] != json!([]))
     );
 }

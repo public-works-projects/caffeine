@@ -2,7 +2,7 @@
 //! Only exact aliases can return as source terms. No worker text is pasted.
 use super::Task;
 use caffeine_discovery::SExpr;
-use caffeine_steps::inspection::{Atom, Formula, Parameter, Prefix, Spec, Term};
+use caffeine_steps::inspection::{Atom, Formula, Parameter, Prefix, Spec, Term, bare_calls};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, ops::Range};
 
@@ -31,7 +31,8 @@ impl Query {
             .map(|p| format!("{}: {}", p.name, p.sort))
             .collect::<Vec<_>>()
             .join(", ");
-        self.display += &format!("spec {}({args}) {{ {} }}\n", spec.name, spec.statement);
+        let head = declaration_head(spec.name, &args);
+        self.display += &format!("spec {head} {{ {} }}\n", spec.statement);
     }
 
     fn finish(self, page: &mut Value) -> String {
@@ -41,6 +42,14 @@ impl Query {
         page["declaration_origins"] = json!(self.declarations);
         page["smt"] = json!(self.smt);
         self.smt
+    }
+}
+
+fn declaration_head(name: &str, params: &str) -> String {
+    if params.is_empty() {
+        name.into()
+    } else {
+        format!("{name}({params})")
     }
 }
 
@@ -144,7 +153,7 @@ impl<'a> Names<'a> {
             let result = output.map_or("Bool", |s| &self.sorts[s]);
             let id = &self.symbols[name];
             query.smt += &format!("(declare-fun {id} ({}) {result})\n", args.join(" "));
-            let signature = format!("{name}({})", inputs.join(", "));
+            let signature = declaration_head(name, &inputs.join(", "));
             query.display += &match output {
                 Some(sort) => format!("function {signature} -> {sort}\n"),
                 None => format!("predicate {signature}\n"),
@@ -208,13 +217,13 @@ impl<'a> Names<'a> {
         for (i, fact) in task.facts.iter().enumerate() {
             let origin = &prefix.fact_origins[i];
             let span = &origin.span;
-            let line = &task.source[span.clone()];
             let kind = if origin.assumption {
                 "Assumption"
             } else {
                 "Checked fact"
             };
             if i == 0 || prefix.fact_origins[i - 1].span != *span {
+                let line = bare_calls(&task.source[span.clone()]);
                 q.display += &format!("    {line}\n");
             }
             q.assert(self.formula(fact, &vars), format!("{kind} · {fact}"), span);

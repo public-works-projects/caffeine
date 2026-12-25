@@ -7,6 +7,9 @@ pub(crate) struct Reader<'a> {
     tokens: Vec<Span>,
     index: usize,
     deepest: usize,
+    // R-STEPS-32. Only declared heads take an implicit empty tuple.
+    // Rank checking and rule admission remain independent of parsing.
+    pub heads: std::collections::BTreeMap<&'a str, usize>,
 }
 
 impl<'a> Reader<'a> {
@@ -16,6 +19,7 @@ impl<'a> Reader<'a> {
             tokens: tokens(source, |_| {})?,
             index: 0,
             deepest: 0,
+            heads: Default::default(),
         })
     }
 
@@ -77,6 +81,10 @@ impl<'a> Reader<'a> {
         Ok(items)
     }
 
+    pub fn empty_tuple(&self) -> bool {
+        self.current() == "(" && &self.source[self.tokens[self.index + 1].clone()] == ")"
+    }
+
     fn term(&mut self, depth: usize) -> Result<Term<'a>> {
         if matches!(
             self.current(),
@@ -96,8 +104,16 @@ impl<'a> Reader<'a> {
             );
         }
         let name = self.name()?;
-        let args = if self.current() == "(" {
+        let rank = self.heads.get(name).copied();
+        // A grouped claim on the following line can follow a bare call.
+        let next_claim = rank.is_none_or(|n| n == 0)
+            && self.current() == "("
+            && self.newline()
+            && !self.empty_tuple();
+        let args = if self.current() == "(" && !next_claim {
             Some(self.list(|p| p.term(depth + 1))?)
+        } else if rank.is_some() {
+            Some(vec![])
         } else {
             None
         };
@@ -339,7 +355,18 @@ impl<'a> Reader<'a> {
                 Formula::Not(Box::new(pivot)),
             ]));
         }
-        let reason = self.formula(0)?;
+        let first = self.index;
+        let mut reason = self.formula(0)?;
+        // Only a complete, bare reason denotes the reflexivity rule.
+        // Inside a term or formula, refl has its ordinary declared rank.
+        if let Formula::Atomic(Atom::Predicate(t)) = &mut reason
+            && t.name == "refl"
+            && !self.tokens[first..self.index].windows(2).any(|pair| {
+                &self.source[pair[0].clone()] == "refl" && &self.source[pair[1].clone()] == "("
+            })
+        {
+            t.args = None;
+        }
         if let Formula::Not(inner) = &reason
             && let Formula::And(parts) = inner.as_ref()
             && let [left, Formula::Not(right)] = parts.as_slice()
@@ -370,7 +397,8 @@ impl<'a> Reader<'a> {
             _ => {
                 let written = self.formula(0)?;
                 self.expect("by")?;
-                Line::By(written, self.reason()?)
+                let start = self.here().start;
+                Line::By(written, self.reason()?, self.through(start))
             }
         };
         if !matches!(self.current(), "" | "}") && !self.newline() {

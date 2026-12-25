@@ -41,5 +41,5 @@ fn fold_direct_opening_only_at_the_opening_prefix() {
     assert_eq!(facts[0]["folded_into"], serde_json::json!([2]));
     assert_eq!(facts[2]["implication"], 0);
     assert_eq!(facts[2]["assumption"], 1);
-    assert_eq!(facts[0]["reason"], "pq()");
+    assert_eq!(facts[0]["reason"], "pq");
 }

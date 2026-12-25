@@ -14,6 +14,7 @@ pub(crate) struct Rank<'a> {
 #[derive(Default)]
 pub(crate) struct Signature<'a> {
     names: BTreeSet<&'a str>,
+    parameters: BTreeSet<&'a str>,
     pub(crate) sorts: BTreeSet<&'a str>,
     pub(crate) symbols: BTreeMap<&'a str, Rank<'a>>,
 }
@@ -26,8 +27,26 @@ impl<'a> Signature<'a> {
         fail(
             "invalid",
             span.clone(),
-            format!("Duplicate declaration `{name}`"),
+            format!("Duplicate declaration `{name}`. Rename one declaration."),
         )
+    }
+
+    fn head(&mut self, name: &'a str, span: &Span, reason: bool) -> Result<()> {
+        if self.parameters.contains(name) {
+            return fail(
+                "invalid",
+                span.clone(),
+                format!("A parameter already uses `{name}`. Rename one of them."),
+            );
+        }
+        if reason && name == "refl" {
+            return fail(
+                "invalid",
+                span.clone(),
+                "Rename `refl` to avoid the built-in reflexivity reason.",
+            );
+        }
+        self.fresh(name, span)
     }
 
     pub fn sort(&mut self, name: &'a str, span: Span) -> Result<()> {
@@ -50,7 +69,7 @@ impl<'a> Signature<'a> {
         output: Option<&'a str>,
         span: Span,
     ) -> Result<()> {
-        self.fresh(name, &span)?;
+        self.head(name, &span, inputs.is_empty() && output.is_none())?;
         for sort in inputs.iter().copied().chain(output) {
             self.known(sort, &span)?;
         }
@@ -59,7 +78,7 @@ impl<'a> Signature<'a> {
     }
 
     pub fn statement(&mut self, spec: &Spec<'a>) -> Result<()> {
-        self.fresh(spec.name, &spec.span)?;
+        self.head(spec.name, &spec.span, spec.params.is_empty())?;
         let mut locals = BTreeSet::new();
         for param in &spec.params {
             let name = param.name;
@@ -68,10 +87,11 @@ impl<'a> Signature<'a> {
                 return fail(
                     "invalid",
                     param.span.clone(),
-                    format!("Parameter `{name}` is already in use"),
+                    format!("Parameter `{name}` is already in use. Rename the parameter."),
                 );
             }
         }
+        self.parameters.extend(locals);
         self.formula(&spec.statement, &spec.params, &spec.statement_span)
     }
 

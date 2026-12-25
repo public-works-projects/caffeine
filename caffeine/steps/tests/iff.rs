@@ -18,11 +18,11 @@ fn show(source: &str) -> Value {
 fn two_exact_direction_goals_close_together_but_have_separate_openings() {
     let before = at(FILE, "assume P()");
     let scope = &before["scope"];
-    assert_eq!(scope["goal"], "P() iff Q()");
+    assert_eq!(scope["goal"], "P iff Q");
     let goals = scope["tree"]["goals"].as_array().unwrap();
     assert_eq!(goals.len(), 2);
-    assert_eq!(goals[0]["formula"], "P() implies Q()");
-    assert_eq!(goals[1]["formula"], "Q() implies P()");
+    assert_eq!(goals[0]["formula"], "P implies Q");
+    assert_eq!(goals[1]["formula"], "Q implies P");
     let before_close = at(FILE, "close");
     let tree = &before_close["scope"]["tree"];
     assert_eq!(tree["goals"][0]["scope"], 1);
@@ -36,7 +36,7 @@ fn two_exact_direction_goals_close_together_but_have_separate_openings() {
         show(&broken)["error"]["message"]
             .as_str()
             .unwrap()
-            .contains("Q() implies P()")
+            .contains("Q implies P")
     );
 }
 
@@ -84,7 +84,7 @@ spec trial {{ {head} implies {tail} }} proof trial {{
         assert_eq!(reply["status"], "checked", "{reply}");
         let tree = &reply["scope"]["tree"];
         let opened = &tree["facts"][4];
-        assert_eq!(opened["formula"], tail);
+        assert_eq!(opened["formula"], tail.trim_end_matches("()"));
         assert_eq!(opened["reason_kind"], "opened");
         assert_eq!(opened["support"], json!([3]));
         assert_eq!(opened["implication"], if head == "P()" { 1 } else { 2 });
@@ -97,7 +97,7 @@ fn replacement_is_scoped_and_reports_its_two_actual_inputs() {
     let good = show(FILE);
     let tree = &good["scope"]["tree"];
     let result = tree["facts"].as_array().unwrap().last().unwrap();
-    assert_eq!(result["formula"], "Q() or R()");
+    assert_eq!(result["formula"], "Q or R");
     assert_eq!(result["reason_kind"], "equivalence");
     assert_eq!(result["sources"], json!([3, 0]));
     assert_eq!(result["inputs"][1]["kind"], "equivalence");
@@ -128,7 +128,7 @@ spec trial {{ (R() implies Q()) and (S() implies Q()) }} proof trial {{
             .as_array()
             .unwrap()
             .iter()
-            .all(|row| row["formula"] != "Q()")
+            .all(|row| row["formula"] != "Q")
     );
 }
 
@@ -171,7 +171,7 @@ spec trial {{ P() iff Q() }} proof trial {{
     assert_eq!(reply["status"], "open", "{reply}");
     assert_eq!(
         reply["error"]["message"],
-        "Still need P() implies Q() before using it"
+        "Still need P implies Q before using it"
     );
     assert_eq!(reply["scope"]["tree"]["facts"].as_array().unwrap().len(), 1);
 }
@@ -189,8 +189,8 @@ spec trial {{ R() implies Q() }} proof trial {{
     let before = show(&source);
     assert_eq!(before["status"], "open", "{before}");
     let facts = before["scope"]["tree"]["facts"].as_array().unwrap();
-    assert!(facts.iter().any(|fact| fact["formula"] == "R() iff Q()"));
-    assert!(!facts.iter().any(|fact| fact["formula"] == "Q()"));
+    assert!(facts.iter().any(|fact| fact["formula"] == "R iff Q"));
+    assert!(!facts.iter().any(|fact| fact["formula"] == "Q"));
     assert_eq!(
         show(&source.replace("close", "Q() by R() implies Q()\nclose"))["status"],
         "checked"
@@ -231,10 +231,7 @@ fn grouped_conjunctions_keep_exact_replacement_separate_from_wide() {
         let doc = show(file);
         assert_eq!(doc["checked"], true, "{doc}");
         let rows = doc["scope"]["tree"]["facts"].as_array().unwrap();
-        let line = rows
-            .iter()
-            .find(|row| row["formula"] == "S() and R()")
-            .unwrap();
+        let line = rows.iter().find(|row| row["formula"] == "S and R").unwrap();
         assert_eq!(line["reading"], reading);
         let insufficient = file
             .replace("Q()) and R()", "Q()) and S()")

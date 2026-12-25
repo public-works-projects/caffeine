@@ -88,7 +88,7 @@ fn wide_cuts_handle_contraction_and_distribution_without_changing_the_target() {
         assert_eq!(result["checked"], valid, "{src}");
         if valid {
             let facts = result["scope"]["tree"]["facts"].as_array().unwrap();
-            assert_eq!(facts[0]["reason"], "rule()");
+            assert_eq!(facts[0]["reason"], "rule");
             assert_eq!(facts[0]["formula"], result["specs"][0]["statement"]);
         } else {
             assert!(
@@ -123,7 +123,7 @@ fn a_clash_needs_both_witnesses_and_an_explicit_line() {
     let wide = check(&src.replace("lnc(Q())", "no()"));
     assert_eq!(wide["checked"], true, "{wide}");
     assert_eq!(wide["scope"]["tree"]["facts"][2]["partners"], json!([[0]]));
-    assert_eq!(wide["scope"]["tree"]["facts"][2]["reason"], "no()");
+    assert_eq!(wide["scope"]["tree"]["facts"][2]["reason"], "no");
     assert_eq!(check(&src.replace("lnc(Q())", "R()"))["status"], "open");
 }
 

@@ -53,6 +53,9 @@ fn no_implicit_general_or_ground_rules_even_with_spurious_requests() {
 fn settings_never_supply_proof_facts_or_restrict_explicit_citations() {
     let open = format!("{BASE}allow px, fin\nclose }}");
     assert_eq!(check(&open, 0)["status"], "open");
+    let explicit = open.replace("allow px, fin", "allow px(), fin()");
+    assert_eq!(check(&explicit, 0)["status"], "open");
+    assert_eq!(find(&explicit, &[])["lines"], find(&open, &[])["lines"]);
     assert_eq!(find(&open, &[])["cases"][0]["unused_allows"], json!([]));
     for setting in ["", "allow fin", "allow unknown"] {
         let source = TWICE.replace("allow step", setting);
@@ -62,7 +65,7 @@ fn settings_never_supply_proof_facts_or_restrict_explicit_citations() {
         "allow",
         "allow px,",
         "allow px fin",
-        "allow px, fin()",
+        "allow px, fin(a)",
         ". px",
     ] {
         let source = format!("{BASE}{bad}\nclose }}");
@@ -96,7 +99,7 @@ spec next {{ P() }} proof next {{ close }}"
 fn reset_retains_written_instances_and_local_implications() {
     let source = format!("{BASE}allow px, fin\nP() by px()\nP() implies Q() by fin()\n.\nclose }}");
     let r = find(&source, &[]);
-    assert_eq!(r["lines"][0]["reason"], "by P() implies Q()");
+    assert_eq!(r["lines"][0]["reason"], "by P implies Q");
     assert_eq!(r["cases"][0]["not_offered"], json!(["px", "fin"]));
     assert_eq!(r["cases"][0]["unused_allows"], json!([]));
 }
@@ -105,7 +108,7 @@ fn reset_retains_written_instances_and_local_implications() {
 fn unused_counts_only_selected_applications_in_the_final_edit() {
     let source = format!("{BASE}allow px, fin, px\nP() by px()\nclose }}").replace('\n', "\r\n");
     let r = find(&source, &[]);
-    assert_eq!(r["lines"][0]["text"], "Q() by fin()");
+    assert_eq!(r["lines"][0]["text"], "Q by fin");
     assert_eq!(
         r["cases"][0]["unused_allows"],
         json!([{"line":6,"name":"px"},{"line":6,"name":"px"}])

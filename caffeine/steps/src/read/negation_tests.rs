@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 fn formula(text: &str) -> Formula<'_> {
     let mut reader = Reader::new(text).ok().unwrap();
+    reader.heads.extend([("P", 0), ("Q", 0), ("R", 0)]);
     let formula = reader.formula(0).ok().expect(text);
     assert_eq!(reader.current(), "", "{text}");
     formula
@@ -30,7 +31,7 @@ fn negation_binds_one_atom_or_one_group() {
     ] {
         let ast = formula(text);
         let display = ast.to_string();
-        assert_eq!(display, text);
+        assert_eq!(display, text.replace("()", ""));
         assert!(formula(&display) == ast);
     }
 }
@@ -45,7 +46,7 @@ fn local_formula_citations_keep_the_authored_shape() {
     ] {
         let text = format!("{result} by {reason}");
         let mut reader = Reader::new(&text).ok().unwrap();
-        let Line::By(actual, cited) = reader.line().ok().unwrap() else {
+        let Line::By(actual, cited, _) = reader.line().ok().unwrap() else {
             panic!("expected proof line {text}");
         };
         assert!(actual == formula(result));

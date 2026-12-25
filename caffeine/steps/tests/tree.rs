@@ -189,7 +189,7 @@ fn a_directly_met_goal_still_opens_and_its_consequent_is_a_fact() {
     let before = at(&source, source.find("assume P()").unwrap());
     let goals = rows(&before["scope"]["tree"], "goals");
     assert_eq!(goals.len(), 2);
-    assert_eq!(goals[0]["formula"], "P() implies Q()");
+    assert_eq!(goals[0]["formula"], "P implies Q");
     assert_eq!(goals[0]["met"], true);
     assert_opened_consequent(&source);
 }
@@ -199,7 +199,7 @@ fn a_late_implication_opens_in_the_existing_child_at_its_own_prefix() {
     let source = direct_or_late("    assume P()\n    P() implies Q() by pq()");
     let before = at(&source, source.find("P() implies Q() by pq()").unwrap());
     let tree = &before["scope"]["tree"];
-    assert!(rows(tree, "facts").iter().all(|f| f["formula"] != "Q()"));
+    assert!(rows(tree, "facts").iter().all(|f| f["formula"] != "Q"));
     assert!(rows(tree, "goals").iter().all(|g| g["met"] == false));
     assert_opened_consequent(&source);
     let too_early = source.replace(
@@ -217,7 +217,7 @@ fn assert_opened_consequent(source: &str) {
         panic!("both matching goals share one opening: {tree}");
     };
     let facts = rows(tree, "facts");
-    let q = facts.iter().find(|f| f["formula"] == "Q()").unwrap();
+    let q = facts.iter().find(|f| f["formula"] == "Q").unwrap();
     assert_eq!(q["scope"], child["id"]);
     assert_eq!(q["reason_kind"], "opened");
     assert_eq!(q["support"], json!([child["assumption"]]));
@@ -245,8 +245,8 @@ proof trial {{
     );
     let before_second = at(&source, source.rfind("assume P()").unwrap());
     let tree = &before_second["scope"]["tree"];
-    assert!(rows(tree, "facts").iter().all(|f| f["formula"] != "R()"));
-    assert_eq!(rows(tree, "goals")[0]["formula"], "P() implies R()");
+    assert!(rows(tree, "facts").iter().all(|f| f["formula"] != "R"));
+    assert_eq!(rows(tree, "goals")[0]["formula"], "P implies R");
     let reply = closing(&source);
     assert_eq!(reply["checked"], true, "{reply}");
     let tree = &reply["scope"]["tree"];
@@ -258,7 +258,7 @@ proof trial {{
     assert_ne!(first["assumption"], second["assumption"]);
     let r = rows(tree, "facts")
         .iter()
-        .find(|f| f["formula"] == "R()")
+        .find(|f| f["formula"] == "R")
         .unwrap();
     assert_eq!(r["scope"], second["id"]);
     assert_eq!(r["reason_kind"], "opened");
@@ -291,7 +291,7 @@ proof trial {{
         assert_eq!(parent["parent"], root["id"]);
         assert_eq!(child["parent"], parent["id"]);
         let fact = find_id(rows(tree, "facts"), number(&child["assumption"]));
-        assert_eq!(fact["formula"], "S()");
+        assert_eq!(fact["formula"], "S");
         assert_eq!(fact["scope"], child["id"]);
     }
     let facts = rows(tree, "facts");
@@ -299,9 +299,9 @@ proof trial {{
     assert_eq!(outputs.len(), 2);
     for (id, scope) in outputs.into_iter().zip([s_p, s_q]) {
         let whole = find_id(facts, id);
-        assert_eq!(whole["formula"], "R() and T()");
+        assert_eq!(whole["formula"], "R and T");
         assert_eq!(whole["scope"], scope["id"]);
-        for component in ["R()", "T()"] {
+        for component in ["R", "T"] {
             assert!(facts.iter().any(|fact| fact["formula"] == component
                 && fact["scope"] == scope["id"]
                 && fact["reason_kind"] == "conjunct"
@@ -331,7 +331,7 @@ proof trial {{
     assert_eq!(rows(tree, "scopes").len(), 2);
     let q = rows(tree, "facts")
         .iter()
-        .find(|f| f["formula"] == "Q()")
+        .find(|f| f["formula"] == "Q")
         .unwrap();
     assert_eq!(q["scope"], 1);
     assert_eq!(q["implication"], 0);
@@ -360,7 +360,7 @@ proof trial {{
     assert!(
         rows(&reply["scope"]["tree"], "facts")
             .iter()
-            .all(|f| f["formula"] != "P() implies R()")
+            .all(|f| f["formula"] != "P implies R")
     );
     let explicit = source.replace(
         "    P() by seed()",

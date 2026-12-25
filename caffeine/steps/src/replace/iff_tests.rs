@@ -4,7 +4,7 @@ use crate::syntax::Line;
 
 fn formula(text: &str) -> Formula<'_> {
     let mut read = Reader::new(text).ok().unwrap();
-    let Line::By(formula, _) = read.line().ok().unwrap() else {
+    let Line::By(formula, _, _) = read.line().ok().unwrap() else {
         panic!("expected a written formula in {text}");
     };
     formula

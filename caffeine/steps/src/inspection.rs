@@ -189,3 +189,30 @@ impl Formula<'_> {
         matches!(self, Self::Iff(l, r) if crate::replace::equivalent(before, after, l, r))
     }
 }
+
+/// Use bare nullary calls in a verified Steps source excerpt for display.
+/// Keep comments, including comments inside an empty argument list. Proof
+/// coordinates and edits always refer to the original buffer.
+pub fn bare_calls(source: &str) -> String {
+    let Ok(tokens) = crate::lex::tokens(source, |_| {}) else {
+        return source.to_owned();
+    };
+    let mut result = String::new();
+    let mut start = 0;
+    for pair in tokens.windows(2) {
+        if &source[pair[0].clone()] == "(" && &source[pair[1].clone()] == ")" {
+            result.push_str(&source[start..pair[0].start]);
+            let inner = &source[pair[0].end..pair[1].start];
+            if !inner.trim().is_empty() {
+                result.push_str(inner);
+            } else if result.ends_with(crate::lex::word)
+                && source[pair[1].end..].starts_with(crate::lex::word)
+            {
+                result.push(' ');
+            }
+            start = pair[1].end;
+        }
+    }
+    result.push_str(&source[start..]);
+    result
+}
