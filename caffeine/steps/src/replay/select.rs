@@ -241,8 +241,8 @@ impl<'a> LineCheck<'_, 'a> {
         {
             return Ok(Some((origin, notices)));
         }
-        // R-STEPS-28. Without a complete cover use exactly the same
-        // terminal pivot as a written excluded middle. No arm is added.
+        // R-STEPS-31. One propagation database for all written reasons.
+        // A real discharge above has priority over an indirect proof.
         let origin = self.force(
             proof,
             scope,
@@ -295,6 +295,8 @@ impl<'a> LineCheck<'_, 'a> {
         if matches!(report.verdict, Verdict::Stalled) {
             self.failure = Some(self.diagnose(&formulas));
         }
+        // A completed marked proof is final. A second pass just to
+        // prefer another display could exhaust the proof's work limit.
         let origin = self.read(report.verdict, visible, discharge, &extra);
         Ok(origin)
     }

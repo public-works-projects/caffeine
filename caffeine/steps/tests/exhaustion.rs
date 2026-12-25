@@ -39,7 +39,7 @@ fn the_author_can_supply_a_partition_without_publishing_a_split() {
     let doc = check(&program(&REN, "C()", CASES));
     assert_eq!(doc["checked"], true, "{doc}");
     assert_eq!(doc["scope"]["tree"]["facts"].as_array().unwrap().len(), 4);
-    assert_eq!(last(&doc)["reading"], "cover");
+    assert_eq!(last(&doc)["reading"], "wide");
     assert_eq!(last(&doc)["cited"], json!([]));
     assert_eq!(last(&doc)["partners"], json!([[0], [1], [2]]));
     assert_eq!(last(&doc)["discharged"], json!([]));
@@ -180,8 +180,8 @@ fn refuting_a_case_can_use_disjunction_introduction_in_the_same_scope() {
         let line = format!("false by {reason}");
         let doc = check(&program(&rows, "false", &line));
         assert_eq!(doc["checked"], true, "{doc}");
-        assert_eq!(last(&doc)["reading"], "cover");
-        assert_eq!(last(&doc)["partners"], json!([[1], [0]]));
+        assert_eq!(last(&doc)["reading"], "wide");
+        assert_eq!(last(&doc)["partners"], json!([[0], [1]]));
         for missing in [&rows[..1], &rows[1..]] {
             assert_eq!(check(&program(missing, "false", &line))["status"], "open");
         }
