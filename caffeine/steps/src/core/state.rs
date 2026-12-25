@@ -78,6 +78,26 @@ pub(super) struct Peak {
     pub first: Level,
     pub at: usize,
     pub second: Level,
+    // How many other members are at the second level.
+    others: usize,
+}
+
+impl Peak {
+    // A member moved further out. False if the peak must be taken anew.
+    fn keep(&mut self, moved: bool, old: Level) -> bool {
+        if self.first == self.second && old == self.first {
+            // Any two members at this level give the same peak.
+            self.others -= 1;
+            return self.others > 0;
+        }
+        if moved {
+            return false;
+        }
+        if old == self.second {
+            self.others -= 1;
+        }
+        self.others > 0
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -224,19 +244,32 @@ impl State {
             first: 0,
             at: usize::MAX,
             second: 0,
+            others: 0,
         };
         for (at, &lit) in lits.iter().enumerate() {
             let level = self.premise(db, id, lit);
             if peak.at == usize::MAX || level > peak.first {
+                let same = peak.at != usize::MAX && peak.first == peak.second;
+                peak.others = if same { peak.others + 1 } else { 1 };
                 peak.second = peak.first;
                 peak.first = level;
                 peak.at = at;
-            } else {
-                peak.second = peak.second.max(level);
+            } else if level > peak.second {
+                (peak.second, peak.others) = (level, 1);
+            } else if level == peak.second {
+                peak.others += 1;
             }
         }
         self.peaks[id] = Some(peak);
         Ok(peak)
+    }
+
+    // Whether a clause says the same after one member moved further out.
+    fn steady(&mut self, id: usize, lits: &[Lit], member: Lit, old: Level) -> bool {
+        let Some(peak) = &mut self.peaks[id] else {
+            return false;
+        };
+        old < NEVER && peak.keep(lits.get(peak.at) == Some(&member), old)
     }
 
     pub(super) fn settled(&self) -> bool {
@@ -314,7 +347,8 @@ impl State {
         work: &mut usize,
     ) -> Outcome {
         let level = cell.level;
-        let given = slot == Slot::Given && self.given[lit.index()] > level;
+        let before = self.given[lit.index()];
+        let given = slot == Slot::Given && before > level;
         if given {
             self.note(Undo::Given(lit, self.given[lit.index()]));
             self.given[lit.index()] = level;
@@ -338,14 +372,15 @@ impl State {
                 self.lost[id] += 1;
             }
             // The clauses defining this letter read only its given level.
-            let touched = if db.clauses[id].owns(lit) {
-                given
+            let clause = &db.clauses[id];
+            let (touched, old) = if clause.owns(lit) {
+                (given, before)
             } else {
-                improved
+                (improved, old.level)
             };
-            if touched {
+            if touched && !self.steady(id, &clause.lits, !lit, old) {
                 self.peaks[id] = None;
-                if self.lost[id] + 1 >= db.clauses[id].lits.len() {
+                if self.lost[id] + 1 >= clause.lits.len() {
                     self.fire(db, id, work)?;
                 }
             }

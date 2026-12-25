@@ -17,6 +17,9 @@ impl<'a> LineCheck<'_, 'a> {
             Citation::Rule(_) => return Ok(None),
             Citation::Local => self.reason.to_string(),
         };
+        if !self.thorough && !self.has_cases(proof, scope, parts) {
+            return Ok(None);
+        }
         let Some(Cover { cited, arms }) = self.cover(proof, scope, evidence.is_some())? else {
             self.failure.get_or_insert_with(|| {
                 format!(
@@ -53,6 +56,17 @@ impl<'a> LineCheck<'_, 'a> {
             }
         }
         Ok(Some(site.selected("cover", label, groups)))
+    }
+
+    // Whether each side has a row or a supposition of its own here. A line
+    // that nothing else explains is looked at again without this test.
+    fn has_cases(&self, proof: &mut Proof<'a>, scope: usize, parts: &[Formula<'a>]) -> bool {
+        let refutes = matches!(self.target, Formula::False);
+        parts.iter().all(|part| {
+            refutes
+                || proof.supposed(scope, &Key::of(part))
+                || proof.with_core(|_, core| core.says(part, self.target))
+        })
     }
 
     pub(super) fn cover(
@@ -120,13 +134,7 @@ impl<'a> Site<'_, 'a> {
     }
 
     fn has_flat_case(&self, part: &Formula) -> bool {
-        let key = Key::of(part);
-        self.proof.scopes.iter().any(|s| {
-            s.parent == Some(self.scope)
-                && s.arm.is_none()
-                && s.assumption
-                    .is_some_and(|id| self.proof.facts[id].key == key)
-        })
+        self.proof.supposed(self.scope, &Key::of(part))
     }
 
     fn arm(&mut self, part: &Formula<'a>) -> Result<Option<Vec<Witness>>> {

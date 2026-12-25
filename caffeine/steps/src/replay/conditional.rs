@@ -37,7 +37,7 @@ impl<'a> Proof<'a> {
             if self.facts[id].scope == frame
                 && let Err(e) = self.ascend(id, true, &span)
             {
-                self.facts.truncate(end);
+                self.truncate_facts(end);
                 self.private_count = count;
                 self.conditionals.retain(|_, id| *id < end);
                 return Err(e);
@@ -99,7 +99,7 @@ impl<'a> Proof<'a> {
             if let Some(&old) = self.conditionals.get(&index)
                 && self.facts[old].formula == fact.formula
             {
-                self.facts.pop();
+                self.truncate_facts(id);
                 break;
             }
             self.conditionals.insert(index, id);

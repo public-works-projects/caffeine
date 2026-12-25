@@ -7,6 +7,7 @@ mod conditional;
 mod context;
 mod demand;
 mod iff;
+mod index;
 mod judge;
 mod placement;
 mod select;
@@ -140,6 +141,7 @@ pub(crate) struct Proof<'a> {
     pub name: &'a str,
     pub span: Span,
     pub facts: Vec<Fact<'a>>,
+    index: index::Index<'a>,
     private_count: usize,
     conditionals: BTreeMap<(usize, String, Vec<usize>), usize>,
     pub offers: crate::offers::Offers<'a>,
@@ -161,6 +163,7 @@ impl<'a> Proof<'a> {
             name,
             span: span.clone(),
             facts: vec![],
+            index: Default::default(),
             private_count: 0,
             conditionals: BTreeMap::new(),
             offers: Default::default(),
@@ -247,7 +250,7 @@ impl<'a> Proof<'a> {
             self.private_count = private_count;
             self.conditionals.retain(|_, id| *id < before);
             self.dependencies = deps;
-            self.facts.truncate(before);
+            self.truncate_facts(before);
             self.scopes.truncate(scopes);
             self.goals.truncate(goals);
             for g in &mut self.goals {

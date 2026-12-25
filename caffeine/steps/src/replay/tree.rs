@@ -276,7 +276,7 @@ impl<'a> Proof<'a> {
             Origin::Part { source, .. } => fact.cursor = self.facts[source].cursor,
             _ => {}
         }
-        self.facts.push(fact);
+        self.push_fact(fact);
         Ok(())
     }
 

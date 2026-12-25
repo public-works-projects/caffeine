@@ -14,7 +14,7 @@ impl<'a> Proof<'a> {
     }
 
     // Comparing with a row that starts differently ends at once.
-    pub(super) fn scan(&self, rows: Option<&[usize]>, wanted: &Formula) -> usize {
+    pub(super) fn scan(&self, wanted: &Formula) -> usize {
         let size = wanted.to_string().len();
         let alike = |fact: &&Fact| match (&fact.formula, wanted) {
             (Formula::Atomic(a), Formula::Atomic(b)) => match (a, b) {
@@ -24,42 +24,8 @@ impl<'a> Proof<'a> {
             (Formula::Atomic(_), _) | (_, Formula::Atomic(_)) => false,
             _ => true,
         };
-        let (all, alike) = match rows {
-            Some(rows) => {
-                let facts = rows.iter().map(|&id| &self.facts[id]);
-                (rows.len(), facts.filter(alike).count())
-            }
-            None => (self.facts.len(), self.facts.iter().filter(alike).count()),
-        };
-        all.saturating_add(alike.saturating_mul(size))
-    }
-
-    pub(super) fn cited(
-        &mut self,
-        instance: &Formula<'a>,
-        span: &Span,
-    ) -> Result<Vec<Option<Vec<Witness>>>> {
-        self.charge(self.scopes.len() + self.facts.len(), span)?;
-        self.charge(self.scan(None, instance), span)?;
-        let key = crate::key::Key::of(instance);
-        let mut ids = self.query_fact(span, |f| f.key == key)?;
-        if ids.iter().any(Option::is_none) {
-            let projected = self.query_fact(span, |f| {
-                f.key.projects(&key) || f.directions.binary_search(&key).is_ok()
-            })?;
-            for (hit, extra) in ids.iter_mut().zip(projected) {
-                if hit.is_none() {
-                    *hit = extra;
-                }
-            }
-        }
-        // Do not manufacture a citation for an identity by discharging
-        // an opening against itself. With no actual row it must still
-        // pass the ordinary truth-by-form and participation checks.
-        if key.lem_pivot().is_none() {
-            self.fill_discharges(&key, &mut ids, span)?;
-        }
-        Ok(ids)
+        let alike = self.facts.iter().filter(alike).count();
+        self.facts.len().saturating_add(alike.saturating_mul(size))
     }
 
     pub(super) fn place_replacement(
@@ -77,7 +43,7 @@ impl<'a> Proof<'a> {
         };
         self.charge(self.scopes.len() + self.facts.len(), span)?;
         let wanted = Formula::Atomic(reason.clone());
-        self.charge(self.scan(None, formula) + self.scan(None, &wanted), span)?;
+        self.charge(self.scan(formula) + self.scan(&wanted), span)?;
         let equations = self.query(span, |f| f.atom() == Some(reason))?;
         if equations.iter().all(Option::is_none) {
             return fail(

@@ -60,6 +60,17 @@ impl<'a> Core<'a> {
         }))
     }
 
+    /// Whether rows on some open path say that this case gives the claim.
+    pub fn says(&mut self, part: &Formula<'a>, claim: &Formula<'a>) -> bool {
+        let part = !self.db.formula(part);
+        let claim = self.db.formula(claim);
+        let needed = self.db.or(vec![part, claim]);
+        self.match_new();
+        let depth = |state: &State| state.path.len().saturating_sub(1);
+        let mut states = self.states.iter();
+        states.any(|state| !Self::stated(&self.db, state, needed, depth(state)).is_empty())
+    }
+
     fn arm(
         &mut self,
         state: &State,

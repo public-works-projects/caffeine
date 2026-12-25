@@ -14,40 +14,26 @@ fn residual<'a>(target: &Key<'a>, negative: &Key<'a>) -> Option<Formula<'a>> {
 }
 
 impl Proof<'_> {
-    // A local citation needs either a real checked occurrence (tried
-    // first) or a discharged proof. Structural weakening alone must not
-    // invent a cited rule.
-    pub(in crate::replay) fn fill_discharges(
+    // A cited split may itself be proved by discharge. Do not manufacture
+    // a citation for an identity by discharging an opening against itself.
+    pub(in crate::replay) fn cited_by_discharge(
         &mut self,
-        target: &Key,
-        hits: &mut Evidence,
+        scope: usize,
+        reason: &Formula,
         span: &Span,
-    ) -> Result<()> {
-        if let Key::Atom(sign, atom) = target {
-            self.charge(self.scopes.len(), span)?;
-            if !self
-                .scopes
-                .iter()
-                .filter_map(|s| s.assumption)
-                .any(|a| matches!(&self.facts[a].key, Key::Atom(s,b) if sign != s && b == atom))
-            {
-                return Ok(());
-            }
+    ) -> Result<Option<Vec<Witness>>> {
+        let target = Key::of(reason);
+        if target.lem_pivot().is_some() {
+            return Ok(None);
         }
         let mut work = self.work;
-        for (scope, hit) in hits.iter_mut().enumerate() {
-            if hit.is_none() && self.scopes[scope].frame == self.active {
-                *hit = self
-                    .discharge(scope, self.facts.len(), target, 0, &mut work)
-                    .ok_or_else(|| {
-                        let mut error = self.exhausted();
-                        error.span = span.clone();
-                        error
-                    })?;
-            }
-        }
+        let found = self.discharge(scope, self.facts.len(), &target, 0, &mut work);
         self.work = work;
-        Ok(())
+        found.ok_or_else(|| {
+            let mut error = self.exhausted();
+            error.span = span.clone();
+            error
+        })
     }
 
     pub(in crate::replay) fn discharge(

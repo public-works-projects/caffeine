@@ -16,6 +16,8 @@ pub(super) enum Citation<'a> {
     Local,
 }
 
+type Placed<'a> = (usize, Origin<'a>, Vec<Notice>);
+
 struct LineCheck<'p, 'a> {
     target: &'p Formula<'a>,
     reason: &'p Formula<'a>,
@@ -24,6 +26,9 @@ struct LineCheck<'p, 'a> {
     work: usize,
     leaves: Vec<usize>,
     answers: Vec<Answer>,
+    openings: bool,
+    // Look for the reason in every proof by discharge.
+    thorough: bool,
     exhaustive: bool,
     issue: Option<String>,
     failure: Option<String>,
@@ -82,30 +87,17 @@ impl<'a> Proof<'a> {
             work,
             leaves,
             answers,
+            openings,
+            thorough: false,
             exhaustive,
             issue: None,
             failure: None,
             idle: None,
         };
-        let mut covered = vec![false; self.scopes.len()];
-        let mut plans = vec![];
-        for (scope, evidence) in ids.iter().enumerate() {
-            if self.scopes[scope].frame != self.active {
-                continue;
-            }
-            if self.scopes[scope].parent.is_some_and(|p| covered[p]) {
-                covered[scope] = true;
-                continue;
-            }
-            if let Some((origin, notices)) = line.at(
-                self,
-                scope,
-                evidence.as_deref(),
-                replacements.remove(&scope),
-            )? {
-                covered[scope] = true;
-                plans.push((scope, origin, notices));
-            }
+        let mut plans = self.placements(&mut line, &ids, &mut replacements)?;
+        if plans.is_empty() && local && matches!(reason, Formula::Or(_)) {
+            line.thorough = true;
+            plans = self.placements(&mut line, &ids, &mut replacements)?;
         }
         self.charge(LINE - line.work, span)?;
         if plans.is_empty() {
@@ -121,13 +113,50 @@ impl<'a> Proof<'a> {
         self.publish(&target, rule.as_ref(), span, plans)
     }
 
+    // The outermost scope on each path that takes the line.
+    fn placements(
+        &mut self,
+        line: &mut LineCheck<'_, 'a>,
+        ids: &[Option<Vec<Witness>>],
+        replacements: &mut BTreeMap<usize, Origin<'a>>,
+    ) -> Result<Vec<Placed<'a>>> {
+        let mut covered = vec![false; self.scopes.len()];
+        let mut plans = vec![];
+        for (scope, evidence) in ids.iter().enumerate() {
+            if self.scopes[scope].frame != self.active {
+                continue;
+            }
+            if self.scopes[scope].parent.is_some_and(|p| covered[p]) {
+                covered[scope] = true;
+                continue;
+            }
+            let replacement = replacements.remove(&scope);
+            if let Some((origin, notices)) =
+                line.at(self, scope, evidence.as_deref(), replacement)?
+            {
+                covered[scope] = true;
+                plans.push((scope, origin, notices));
+            }
+        }
+        Ok(plans)
+    }
+
+    // Whether a flat supposition directly under this scope has this key.
+    fn supposed(&self, scope: usize, key: &Key) -> bool {
+        self.scopes.iter().any(|s| {
+            s.parent == Some(scope)
+                && s.arm.is_none()
+                && s.assumption.is_some_and(|a| self.facts[a].key == *key)
+        })
+    }
+
     // Commit only after every incomparable placement has been checked.
     fn publish(
         &mut self,
         target: &Formula<'a>,
         rule: Option<&Formula<'a>>,
         span: &Span,
-        plans: Vec<(usize, Origin<'a>, Vec<Notice>)>,
+        plans: Vec<Placed<'a>>,
     ) -> Result<()> {
         for (scope, origin, notices) in plans {
             let before = self.facts.len();
@@ -168,24 +197,24 @@ impl<'a> Proof<'a> {
         }
     }
 
-    fn prior_notice(&self, visible: &[usize], key: &Key) -> Vec<Notice> {
-        if let Some(&id) = visible.iter().find(|&&i| self.facts[i].key == *key) {
-            return vec![Notice::Already(vec![id])];
+    fn prior_notice(&mut self, scope: usize, key: &Key<'a>, span: &Span) -> Result<Vec<Notice>> {
+        if let Some(id) = self.row_for(scope, key, span)? {
+            return Ok(vec![Notice::Already(vec![id])]);
         }
         let Key::And(parts) = key else {
-            return vec![];
+            return Ok(vec![]);
         };
         let mut ids = BTreeSet::new();
         for part in parts {
-            let Some(&id) = visible.iter().find(|&&i| self.facts[i].key == *part) else {
-                return vec![];
+            let Some(id) = self.row_for(scope, part, span)? else {
+                return Ok(vec![]);
             };
             ids.insert(id);
         }
         if ids.is_empty() {
-            return vec![];
+            return Ok(vec![]);
         }
-        vec![Notice::Already(ids.into_iter().collect())]
+        Ok(vec![Notice::Already(ids.into_iter().collect())])
     }
 
     pub(super) fn visible_ids(&mut self, scope: usize, span: &Span) -> Result<Vec<usize>> {
@@ -227,25 +256,29 @@ impl<'a> LineCheck<'_, 'a> {
         evidence: Option<&[Witness]>,
         replacement: Option<Origin<'a>>,
     ) -> Result<Placement<'a>> {
-        let visible = proof.visible_ids(scope, self.span)?;
-        // Retained proof constructors need a whole source. A Wide clash
-        // may have used just one clause and cannot license a discharge.
-        let key = Key::of(self.target);
-        proof.charge(proof.scan(Some(&visible), self.target), self.span)?;
-        let mut notices = proof.prior_notice(&visible, &key);
+        proof.charge(1 + self.target.to_string().len(), self.span)?;
+        let mut notices = proof.prior_notice(scope, &Key::of(self.target), self.span)?;
         if let Some(origin) = replacement {
             return Ok(Some((origin, notices)));
         }
-        let reason_key = Key::of(self.reason);
-        let direct = if matches!(self.citation, Citation::Local) {
-            visible
-                .iter()
-                .find(|&&i| proof.facts[i].key == reason_key)
-                .map(|&i| rows(&[i]))
-        } else {
-            None
+        // Retained proof constructors need a whole source. A forced clash
+        // may have used just one clause and cannot license a discharge.
+        let direct = match self.citation {
+            Citation::Local if evidence.is_none() => {
+                proof.row_for(scope, &Key::of(self.reason), self.span)?
+            }
+            _ => None,
         };
-        let evidence = evidence.or(direct.as_deref());
+        let direct = direct.map(|id| rows(&[id]));
+        let mut evidence = evidence.map(<[Witness]>::to_vec).or(direct);
+        if evidence.is_none()
+            && self.openings
+            && !self.exhaustive
+            && (self.thorough || self.opened(proof, scope))
+        {
+            evidence = proof.cited_by_discharge(scope, self.reason, self.span)?;
+        }
+        let evidence = evidence.as_deref();
         if let Some(origin) = self.block_exit(proof, scope, evidence)? {
             return Ok(Some((origin, notices)));
         }
@@ -260,27 +293,34 @@ impl<'a> LineCheck<'_, 'a> {
             issue: &mut self.issue,
         };
         if !matches!(self.citation, Citation::Rule(_))
-            && let Some(origin) = site.constructor(&visible, &mut notices, self.exhaustive)?
+            && let Some(origin) = site.constructor(&mut notices, self.exhaustive)?
         {
             return Ok(Some((origin, notices)));
         }
         // A real discharge above has priority over an indirect proof.
-        let origin = match self.forced(proof, scope, &visible, &mut notices) {
+        let origin = match self.forced(proof, scope, &mut notices)? {
             Some(origin) => Some(origin),
             None => self.cases(proof, scope, evidence)?,
         };
         Ok(origin.map(|origin| (origin, notices)))
     }
 
+    // Whether the reason, or every side of it, was supposed directly under
+    // this scope. Only then can its own proof be put to use.
+    fn opened(&self, proof: &Proof<'a>, scope: usize) -> bool {
+        proof.supposed(scope, &Key::of(self.reason))
+            || matches!(self.reason, Formula::Or(parts)
+                if parts.iter().all(|part| proof.supposed(scope, &Key::of(part))))
+    }
+
     // The judge has answered for every open path. This scope takes the
     // line if it is the outermost place of one of them.
     fn forced(
         &mut self,
-        proof: &Proof<'a>,
+        proof: &mut Proof<'a>,
         scope: usize,
-        visible: &[usize],
         notices: &mut Vec<Notice>,
-    ) -> Option<Origin<'a>> {
+    ) -> Result<Option<Origin<'a>>> {
         for at in 0..self.leaves.len() {
             if !proof.ancestor(scope, self.leaves[at]) {
                 continue;
@@ -297,20 +337,22 @@ impl<'a> LineCheck<'_, 'a> {
                     }
                     let cited = proof.witnesses(scope, cited);
                     let partners = proof.witnesses(scope, partners);
-                    return Some(self.origin(cited, partners));
+                    return Ok(Some(self.origin(cited, partners)));
                 }
-                Verdict::Idle { place } if *place == scope => self.report_idle(proof, visible),
+                Verdict::Idle { place } if *place == scope => self.report_idle(proof, scope)?,
                 Verdict::Stalled if self.leaves[at] == scope => {
-                    self.failure = Some(self.diagnose(proof, visible));
+                    let visible = proof.visible_ids(scope, self.span)?;
+                    self.failure = Some(self.diagnose(proof, &visible));
                 }
                 _ => {}
             }
         }
-        None
+        Ok(None)
     }
 
-    fn report_idle(&mut self, proof: &Proof<'a>, visible: &[usize]) {
-        let known = visible
+    fn report_idle(&mut self, proof: &mut Proof<'a>, scope: usize) -> Result<()> {
+        let rows = proof.rows_with(scope, &Key::of(self.target), self.span)?;
+        let known = rows
             .iter()
             .map(|&id| &proof.facts[id])
             .any(|f| !f.conditional() && f.formula == *self.target);
@@ -322,6 +364,7 @@ impl<'a> LineCheck<'_, 'a> {
                 format!("{label} plays no part in reaching {target}.")
             }
         });
+        Ok(())
     }
 
     fn origin(&self, cited: Vec<Witness>, partners: Vec<Witness>) -> Origin<'a> {
