@@ -274,6 +274,7 @@ impl<'a> Letters<'a> {
         if !self.full() {
             self.divide(lit, &group);
             self.nest(lit, &group);
+            self.tabulate_around(lit);
         }
         lit
     }
