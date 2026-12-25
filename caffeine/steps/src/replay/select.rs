@@ -279,7 +279,7 @@ impl<'a> LineCheck<'_, 'a> {
             evidence = proof.cited_by_discharge(scope, self.reason, self.span)?;
         }
         let evidence = evidence.as_deref();
-        if let Some(origin) = self.block_exit(proof, scope, evidence)? {
+        if let Some(origin) = self.block_exit(proof, scope, evidence, &mut notices)? {
             return Ok(Some((origin, notices)));
         }
         let mut site = Site {

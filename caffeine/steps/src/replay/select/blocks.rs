@@ -31,12 +31,52 @@ impl<'a> Proof<'a> {
     }
 }
 
+// The claim was known before the block, and no arm shows it from its case.
+impl<'a> Proof<'a> {
+    fn idle_block(
+        &mut self,
+        children: &[usize],
+        claim: &Formula<'a>,
+        partners: &[Vec<Witness>],
+        span: &Span,
+    ) -> Result<Option<Notice>> {
+        let size = 1 + claim.to_string().len();
+        self.charge(self.facts.len().saturating_mul(size), span)?;
+        let key = Key::of(claim);
+        let mut assumptions = vec![];
+        for &child in children {
+            let guards = self.scopes[child].guards();
+            let uses = |fact: &Fact| fact.support.iter().any(|row| guards.contains(row));
+            let shows = |fact: &Fact| fact.key.projects(&key) && uses(fact);
+            let own = self.facts.iter().filter(|f| self.ancestor(child, f.scope));
+            if own.into_iter().any(shows) {
+                return Ok(None);
+            }
+            assumptions.extend(guards);
+        }
+        let rows = partners.iter().flatten().map(|w| w.id);
+        let witnesses: BTreeSet<_> = rows.filter(|id| !assumptions.contains(id)).collect();
+        let uses = |id: &usize| {
+            let mut support = self.facts[*id].support.iter();
+            support.any(|row| assumptions.contains(row))
+        };
+        if witnesses.iter().any(uses) {
+            return Ok(None);
+        }
+        Ok(Some(Notice::IdleCover {
+            assumptions,
+            witnesses: witnesses.into_iter().collect(),
+        }))
+    }
+}
+
 impl<'a> LineCheck<'_, 'a> {
     pub(super) fn block_exit(
         &mut self,
         proof: &mut Proof<'a>,
         scope: usize,
         evidence: Option<&[Witness]>,
+        notices: &mut Vec<Notice>,
     ) -> Result<Option<Origin<'a>>> {
         if !matches!(self.citation, Citation::Local) || !proof.has_blocks {
             return Ok(None);
@@ -91,7 +131,15 @@ impl<'a> LineCheck<'_, 'a> {
             {
                 continue;
             }
-            return self.join(proof, scope, children, evidence);
+            let origin = self.join(proof, scope, children, evidence)?;
+            let known = !notices.is_empty();
+            if let Some(Origin::Selected { partners, .. }) = &origin
+                && self.exhaustive
+                && known
+            {
+                notices.extend(proof.idle_block(children, self.target, partners, self.span)?);
+            }
+            return Ok(origin);
         }
         Ok(None)
     }
