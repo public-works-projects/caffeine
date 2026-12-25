@@ -217,7 +217,10 @@ pub(crate) struct Proof<'a> {
     // Closed, with nothing wrong up to its last brace.
     pub checked: bool,
     // The specs cited as rules.
+    /// The other statements that its lines use. Only `instance` writes it.
     pub dependencies: BTreeSet<&'a str>,
+    /// Those named in its text, found without judging a line.
+    pub named: BTreeSet<&'a str>,
     /// What it may cite, and the statements proved together with it. Only in
     /// a file that is read twice.
     pub uses: Option<Uses<'a>>,
@@ -258,6 +261,7 @@ impl<'a> Proof<'a> {
             close: None,
             checked: false,
             dependencies: BTreeSet::new(),
+            named: BTreeSet::new(),
             uses: None,
             awaited: vec![],
             active: 0,
@@ -527,9 +531,7 @@ impl<'a> Proof<'a> {
             if let Some(message) = refusal {
                 return fail("invalid", span.clone(), message);
             }
-            let instance = self.instance(book, reason, span, fuel)?;
-            self.dependencies.insert(book.specs[reason.name].name);
-            return Ok(instance);
+            return self.instance(book, reason, span, fuel);
         }
         let known = book.standing.postulated(reason.name) || book.standing.proved(reason.name);
         if known && !book.offered.contains(reason.name) {
@@ -550,14 +552,13 @@ impl<'a> Proof<'a> {
                 ),
             );
         }
-        let instance = self.instance(book, reason, span, fuel)?;
-        self.dependencies.insert(book.specs[reason.name].name);
-        Ok(instance)
+        self.instance(book, reason, span, fuel)
     }
 
-    // What a statement says at the values given to it.
+    // What a statement says at the values given to it. No line can use a
+    // statement without this, so here it is recorded.
     fn instance(
-        &self,
+        &mut self,
         book: &Book<'a>,
         reason: &Term<'a>,
         span: &Span,
@@ -565,6 +566,9 @@ impl<'a> Proof<'a> {
     ) -> Result<Formula<'a>> {
         let locals = &book.specs[self.name].params;
         let rule = &book.specs[reason.name];
+        if rule.name != self.name {
+            self.dependencies.insert(rule.name);
+        }
         let Some(args) = &reason.args else {
             return fail(
                 "invalid",

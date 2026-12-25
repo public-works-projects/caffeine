@@ -138,7 +138,7 @@ impl<'a> Program<'a> {
             }
         }
         if let Some(group) = group {
-            self.together(name, group, &uses)?;
+            self.together(p, name, group)?;
             for member in group {
                 if let Some(measure) = &links.measures[member].0 {
                     uses.group.insert(member, measure.clone());
@@ -169,10 +169,13 @@ impl<'a> Program<'a> {
     }
 
     // Whether the members of a group can be compared with each other.
-    fn together(&self, name: &str, group: &Names<'a>, uses: &Uses<'a>) -> Result<()> {
+    fn together(&self, p: &Reader<'a>, name: &str, group: &Names<'a>) -> Result<()> {
         let links = self.links.as_ref().expect("a first reading");
-        let mut ways = uses.ways.iter();
-        let (other, way) = ways.next().expect("it cites another member");
+        // Another proof of the same statement may be the one that cites.
+        let mut own = links.links.iter().filter(|link| link.0 == name);
+        let link = own.find(|link| link.1 != name && group.contains(link.1));
+        let other = link.expect("a member leads to another").1;
+        let way = circle(&links.links, name, other, |at| p.line_of(at));
         let head = links.measures[name].1.clone();
         let circle = format!("`{name}` and `{other}` use each other: {way}");
         if let Some(two) = group.iter().find(|member| links.twice.contains(*member)) {

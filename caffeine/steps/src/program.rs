@@ -1,3 +1,4 @@
+mod audit;
 mod blocks;
 mod data;
 mod definitions;
@@ -23,6 +24,12 @@ pub(crate) struct Program<'a> {
 
 impl<'a> Program<'a> {
     pub fn run(&mut self, source: &'a str) -> Result<()> {
+        let result = self.read(source);
+        self.audit()?;
+        result
+    }
+
+    fn read(&mut self, source: &'a str) -> Result<()> {
         let mut p = Reader::new(source)?;
         let mut fuel = 65536;
         if p.declares_data() || p.cites_below() {
@@ -187,12 +194,12 @@ impl<'a> Program<'a> {
             proof.lifting = previous.lifting;
             proof.core.allowance.0 = previous.core.allowance.0;
         }
+        let cited = p.cited().into_iter().map(|one| one.0);
+        let cited = cited.filter(|used| self.book.specs.contains_key(used));
+        proof.named = cited.collect();
         if self.links.is_some() {
-            let cited = p.cited().into_iter().map(|one| one.0);
-            let cited = cited.filter(|used| self.book.specs.contains_key(used));
-            let cited = cited.collect();
             let own = self.measure(p, name)?;
-            proof.uses = Some(self.uses(p, name, cited, own.as_ref())?);
+            proof.uses = Some(self.uses(p, name, proof.named.clone(), own.as_ref())?);
         }
         self.proofs.push(proof);
         let proof = self.proofs.last_mut().unwrap();

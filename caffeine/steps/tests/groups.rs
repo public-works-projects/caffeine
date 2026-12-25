@@ -158,3 +158,23 @@ fn a_file_without_data_types_may_cite_further_down() {
     let src = "predicate A spec a { A } proof a { A by p\nclose } postulate spec p { A }";
     assert_eq!(assumes(&checks(src), "a"), json!(["p"]));
 }
+
+#[test]
+fn a_use_at_the_same_value_is_recorded() {
+    let src = |cite: &str| {
+        format!(
+            "data N {{ Z, S(prev: N) }} postulate spec bad {{ false }}
+            spec a(n: N) {{ false }} spec b(n: N) {{ false }}
+            proof a {{ decreases n rank 1\nfalse by {cite}\nclose }}
+            proof b {{ decreases n
+            match n {{ S(k) {{ false by a(k) }} Z {{ false by bad }} }}\nclose }}"
+        )
+    };
+    for cite in ["b(n)", "(b(n))"] {
+        let doc = run(&src(cite));
+        if doc["checked"] == true {
+            assert_eq!(assumes(&doc, "a"), json!(["bad"]), "{cite}");
+        }
+    }
+    assert_eq!(checks(&src("b(n)"))["checked"], true);
+}

@@ -53,9 +53,6 @@ impl<'a> Proof<'a> {
                 Err(message) => _ = failed.get_or_insert(message),
             }
         }
-        if call.name != self.name {
-            self.dependencies.insert(book.specs[call.name].name);
-        }
         let because = match because.len() {
             0 => return fail("open", span.clone(), failed.expect("an open path")),
             1 => because.remove(0),

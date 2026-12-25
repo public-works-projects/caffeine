@@ -1,0 +1,17 @@
+data N { Z, S(p: N) }
+data T { L, B(l: T, r: T) }
+data E { E0, E1(o: D) }
+data D { D1(e: E), D2(d: D, e: E) }
+predicate P(N) predicate Q(N) predicate R(N, N)
+spec a(n: N) { P(n) }
+spec b(n: N) { P(n) }
+spec c(n: N) { P(n) }
+proof a { decreases n
+P(n) by c(n)
+close }
+proof a { decreases n rank 1
+P(n) by b(n)
+close }
+proof b { decreases n
+match n { S(k) { P(k) by a(k) } else { } }
+close }
