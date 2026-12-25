@@ -133,10 +133,10 @@ fn outer_assumption_preserves_the_entire_remaining_goal_and_its_range() {
 }
 
 #[test]
-fn implication_use_is_explicit() {
+fn implication_use_may_be_left_to_close() {
     let local = BOTH.replace(FULL, "R(a) by Q(a) implies R(a)");
     assert_eq!(check(&local)["status"], "checked");
-    assert_eq!(check(&BOTH.replace(FULL, ""))["status"], "open");
+    assert_eq!(check(&BOTH.replace(FULL, ""))["status"], "checked");
     for reason in ["refl", "a = a"] {
         let src = BOTH.replace(PART, &format!("Q(a) implies R(a) by {reason}"));
         assert_eq!(check(&src)["checked"], false);

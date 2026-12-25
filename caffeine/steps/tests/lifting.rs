@@ -30,13 +30,15 @@ fn a_named_line_can_reuse_parent_rows_without_folding_the_child() {
     let goal = implicit
         .replace("lifting { R()", "lifting { Q()")
         .replace("R() by finish()", "");
-    for cursor in [SEED, "close"] {
-        assert_eq!(at(&goal, cursor)["scope"]["tree"]["goals"][0]["met"], false);
+    // Q is stated only under P. The seed row lets `close` use it.
+    for (cursor, met) in [(SEED, false), ("close", true)] {
+        assert_eq!(at(&goal, cursor)["scope"]["tree"]["goals"][0]["met"], met);
     }
     let late = implicit
         .replace(SEED, "")
         .replace("close", "P() by seed()\n    close");
-    assert_eq!(check(&late)["status"], "open");
+    // R is stated only under P, and the later P meets that at `close`.
+    assert_eq!(check(&late)["status"], "checked");
     let early = implicit
         .replace(SEED, "")
         .replace("assume P()", "P() by seed()\n    assume P()");
@@ -101,9 +103,9 @@ fn one_written_line_can_use_a_chain_of_earlier_implications() {
     assert_eq!(row["reading"], "wide");
     assert_eq!(row["cited"], json!([0]));
     assert_eq!(row["sources"], json!([0, 1, 6]));
-    for line in [SEED, "R() by Q() implies R()"] {
-        assert_eq!(check(&flat.replace(line, ""))["status"], "open", "{line}");
-    }
+    assert_eq!(check(&flat.replace(SEED, ""))["status"], "open");
+    let unwritten = check(&flat.replace("R() by Q() implies R()", ""));
+    assert_eq!(unwritten["status"], "checked", "{unwritten}");
     let missing = flat
         .replace("P() implies Q() by pq()", "")
         .replace("assume P()", "");
@@ -134,13 +136,17 @@ fn an_equation_under_a_known_supposition_still_needs_an_application() {
     assert_eq!(row["scope"], 0);
     assert_eq!(row["support"], json!([]));
     assert_eq!(row["sources"], json!([3, 5]));
-    for line in ["P(x) by seed(x)", "f(x) = x by P(x) implies f(x) = x"] {
-        assert_eq!(check(&source.replace(line, ""))["status"], "open");
-    }
+    let seedless = check(&source.replace("P(x) by seed(x)", ""));
+    assert_eq!(seedless["status"], "open", "{seedless}");
+    // Without the root equation the last line holds under P(x) only.
+    let skipped = check(&source.replace("f(x) = x by P(x) implies f(x) = x", ""));
+    assert_eq!(skipped["checked"], true, "{skipped}");
+    let row = skipped["scope"]["tree"]["facts"].as_array().unwrap().last();
+    assert_eq!(row.unwrap()["scope"], 1);
 }
 
 #[test]
-fn a_local_implication_needs_an_explicit_parent_occurrence() {
+fn a_local_implication_gives_no_parent_row_by_itself() {
     let source = "predicate P() predicate A() predicate B()
     postulate spec rule { P() implies (A() implies B()) }
     postulate spec p { P() }
@@ -163,10 +169,10 @@ fn a_local_implication_needs_an_explicit_parent_occurrence() {
     assert_eq!(row["scope"], 0);
     assert_eq!(row["support"], json!([]));
     assert_eq!(row["sources"], json!([5, 4]));
-    for line in [
-        "P() by p()",
-        "A() implies B() by P() implies (A() implies B())",
-    ] {
-        assert_eq!(check(&source.replace(line, ""))["status"], "open");
-    }
+    assert_eq!(check(&source.replace("P() by p()", ""))["status"], "open");
+    let line = "A() implies B() by P() implies (A() implies B())";
+    let skipped = check(&source.replace(line, ""));
+    assert_eq!(skipped["checked"], true, "{skipped}");
+    let rows = skipped["scope"]["tree"]["facts"].as_array().unwrap();
+    assert!(!rows.iter().any(|f| f["formula"] == "B" && f["scope"] == 0));
 }

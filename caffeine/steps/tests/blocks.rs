@@ -168,7 +168,7 @@ fn ordered_guards_and_nested_covers_use_the_same_parent_context() {
     );
     let omitted_parent_export =
         ROUTE.replace("    F by A or (not A and B) or (not A and not B)\n", "");
-    let reply = expect(&omitted_parent_export, "open");
+    let reply = expect(&omitted_parent_export, "checked");
     assert!(!root_fact(&reply, "F"));
     let wrong_ordered_paths = ROUTE.replace(
         "F by A or (not A and B) or (not A and not B)",
@@ -238,7 +238,7 @@ proof t {
         .find(|f| f["scope"] == 3 && f["formula"] == "F")
         .unwrap();
     assert_eq!(reopened["conditional_inputs"][0]["body"], 1);
-    expect(&src.replace("    F by lem(A)\n", ""), "open");
+    expect(&src.replace("    F by lem(A)\n", ""), "checked");
     let joined = src.replace(
         "    if A { F by yes } else {}\n    if A {} else { F by no }",
         "    if A { F by yes } else { F by no }",

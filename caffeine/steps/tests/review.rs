@@ -150,6 +150,32 @@ fn a_block_may_follow_two_sibling_suppositions() {
     );
 }
 
+// `assume` states a row, and `close` forces each goal over the rows.
+#[test]
+fn close_needs_no_line_for_a_forced_goal() {
+    let head = "predicate P\npredicate Q\npredicate R\npostulate spec p { P implies R }
+        postulate spec q { not P implies R }\n";
+    let proof = |goal: &str, lines: &str| {
+        format!("{head}spec t {{ {goal} }}\nproof t {{\n{lines}\nclose\n}}")
+    };
+    for goal in ["(P and Q) implies (Q and P)", "(P and Q) implies (P and Q)"] {
+        checked(&proof(goal, "assume P and Q"));
+    }
+    checked(&proof("(P or Q) implies (Q or P)", "assume P or Q"));
+    // Two arms together, and the rows that meet the goal are listed.
+    let arms = proof("R", "if P {\n R by p\n} else {\n R by q\n}");
+    checked(&arms);
+    let goal = &check(&arms)["scope"]["tree"]["goals"][0];
+    assert_eq!(goal["witnesses"].as_array().unwrap().len(), 4, "{goal}");
+    refused(&proof("R", "if P {\n R by p\n}"), "Still need R before close");
+    refused(&proof("Q", "if P {\n R by p\n}"), "Still need Q before close");
+    // A written implication with two like sides is still no licence.
+    refused(
+        &proof("R", "P implies P by lem(P)\nassume P"),
+        "It gives no reason to assume `P`",
+    );
+}
+
 // Known limits, kept on purpose. A letter put together from its own parts
 // is not taken apart again, even where a written row speaks of it. A mark
 // that goes from A to B and back still counts.

@@ -291,9 +291,12 @@ fn goals(proof: &Proof, prefix: &Prefix, spec: &Spec) -> (Vec<Value>, Vec<Value>
     let mut work = 1_048_576;
     let mut flat = Vec::new();
     let mut tree = Vec::new();
+    let mut core = None;
     for &id in &prefix.goals {
         let goal = &proof.goals[id];
-        let usage = proof.visible_support(goal.scope, &goal.formula, prefix.facts, &mut work);
+        let wanted = (goal.scope, &goal.formula);
+        let core = core.get_or_insert_with(|| proof.core_at(prefix.facts));
+        let usage = proof.goal_support(core, wanted, prefix.facts, &mut work);
         let mut limited = usage.is_err();
         let mut used = usage.unwrap_or_default();
         let bindings = used

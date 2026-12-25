@@ -200,7 +200,7 @@ impl<'a> Proof<'a> {
             .ok_or_else(|| self.exhausted())
     }
 
-    fn exhausted(&self) -> crate::Diagnostic {
+    pub(super) fn exhausted(&self) -> crate::Diagnostic {
         crate::Diagnostic {
             span: self.span.clone(),
             status: "unsupported",

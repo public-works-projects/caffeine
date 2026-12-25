@@ -95,7 +95,8 @@ fn a_child_proof_can_be_applied_but_cannot_supply_its_own_premise() {
     assert_eq!(row["reading"], "discharge");
     assert_eq!(row["partners"], json!([[3, 1]]));
     assert_eq!(row["support"], json!([]));
-    for line in ["P() by seed()", "R() by step()", "R() by P()"] {
+    assert_eq!(check(&src.replace("R() by P()", ""))["checked"], true);
+    for line in ["P() by seed()", "R() by step()"] {
         assert_eq!(check(&src.replace(line, ""))["checked"], false, "{line}");
     }
 }

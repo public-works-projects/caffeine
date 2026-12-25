@@ -136,7 +136,10 @@ fn keys_match_typed_assumptions_without_using_a_proved_fact_as_an_opening() {
     let seed = OPEN
         .replace("spec both", "postulate spec seed(x:T) { P(x) }\nspec both")
         .replace("close", "P(a) by seed(a)\n    close");
-    assert_eq!(check(&seed)["status"], "open");
+    // The proved P(a) opens nothing, but `close` can use it.
+    let seed = check(&seed);
+    assert_eq!(seed["checked"], true, "{seed}");
+    assert_eq!(seed["scope"]["tree"]["scopes"].as_array().unwrap().len(), 4);
 }
 
 #[test]
@@ -152,7 +155,11 @@ fn unrelated_branch_numbers_do_not_advance_an_opened_chain() {
             assume A()
             A() implies (B() implies R()) by chain()
             close }";
-    assert_eq!(check(src)["status"], "open");
+    // The third opening leaves no row R. `close` finds it all the same.
+    let reply = check(src);
+    assert_eq!(reply["checked"], true, "{reply}");
+    let rows = reply["scope"]["tree"]["facts"].as_array().unwrap();
+    assert!(!rows.iter().any(|f| f["formula"] == "R"));
     let explicit = src.replace("close", "R() by B() implies R()\nclose");
     assert_eq!(check(&explicit)["checked"], true);
 }

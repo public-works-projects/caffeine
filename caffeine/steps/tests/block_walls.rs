@@ -350,7 +350,9 @@ proof t {
 "#;
     let reply = expect(src, "checked");
     assert_eq!(placements_of(&reply, "F"), [2, 3, 1]);
-    expect(&src.replace("    F by lem(B)\n", ""), "open");
+    // `close` forces the goal from both arms. It adds no row.
+    let unwritten = expect(&src.replace("    F by lem(B)\n", ""), "checked");
+    assert_eq!(placements_of(&unwritten, "F"), [2, 3]);
 }
 
 #[test]

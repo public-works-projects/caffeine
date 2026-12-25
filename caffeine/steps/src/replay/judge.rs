@@ -95,6 +95,10 @@ impl<'a> Proof<'a> {
     /// Use each row at this scope. A row from elsewhere serves as the
     /// implication it shows, through its private conditional if it has one.
     pub(super) fn witnesses(&self, scope: usize, rows: &[RowId]) -> Vec<Witness> {
+        self.witnesses_before(scope, rows, self.facts.len())
+    }
+
+    fn witnesses_before(&self, scope: usize, rows: &[RowId], end: usize) -> Vec<Witness> {
         let mut found = vec![];
         for &row in rows {
             if self.usable(row, scope) {
@@ -103,7 +107,7 @@ impl<'a> Proof<'a> {
                     under: vec![],
                 });
             } else {
-                self.conditional_witness(scope, row, &mut found);
+                self.conditional_witness(scope, row, end, &mut found);
             }
         }
         let mut seen = BTreeSet::new();
@@ -122,10 +126,10 @@ impl<'a> Proof<'a> {
     }
 
     // The outermost conditional, with those of its suppositions that hold.
-    fn conditional_witness(&self, scope: usize, row: RowId, found: &mut Vec<Witness>) {
+    fn conditional_witness(&self, scope: usize, row: RowId, end: usize, found: &mut Vec<Witness>) {
         let (mut chain, mut best) = (row, None);
         let (mut above, mut used) = (vec![], vec![]);
-        for (id, fact) in self.facts.iter().enumerate().skip(row + 1) {
+        for (id, fact) in self.facts[..end].iter().enumerate().skip(row + 1) {
             if let Origin::Conditional { body, guards } = &fact.origin
                 && *body == chain
             {
@@ -153,5 +157,31 @@ impl<'a> Proof<'a> {
                 .filter(free)
                 .collect(),
         });
+    }
+
+    /// What meets a goal. `close` needs no citation: a goal that is not
+    /// already stated or shown is denied and forced over the rows.
+    pub(crate) fn goal_support(
+        &self,
+        core: &mut Core<'a>,
+        (scope, formula): (usize, &Formula<'a>),
+        end: usize,
+        work: &mut usize,
+    ) -> Result<Option<Vec<Witness>>> {
+        if let Some(found) = self.visible_support(scope, formula, end, work)? {
+            return Ok(Some(found));
+        }
+        let line = Line {
+            claim: formula,
+            reason: Reason::Local(formula),
+            floor: 0,
+            usable: &|row, at| self.usable(row, at),
+        };
+        let mut own = LINE.min(*work);
+        let before = own;
+        let found = core.holds(scope, line, false, &mut own);
+        *work -= before - own;
+        let found = found.map_err(|_| self.exhausted())?;
+        Ok(found.map(|(_, rows)| self.witnesses_before(scope, &rows, end)))
     }
 }

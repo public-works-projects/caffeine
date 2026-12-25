@@ -321,7 +321,7 @@ fn a_closed_conditional_licenses_a_later_flat_opening() {
 }
 
 #[test]
-fn only_the_closing_brace_publishes_the_conjunction_proof() {
+fn a_conjunction_proof_meets_the_goal_before_and_after_its_brace() {
     let src = document(
         DECLARATIONS,
         "P implies (P and Q)",
@@ -331,7 +331,8 @@ fn only_the_closing_brace_publishes_the_conjunction_proof() {
     let before: Value = serde_json::from_str(&check_source(&src, brace)).unwrap();
     let after: Value = serde_json::from_str(&check_source(&src, brace + 1)).unwrap();
     assert_eq!(after["status"], "checked");
-    assert_eq!(before["scope"]["tree"]["goals"][0]["met"], false);
+    // The row in the open arm already shows the goal by its guard.
+    assert_eq!(before["scope"]["tree"]["goals"][0]["met"], true);
     let goal = &after["scope"]["tree"]["goals"][0];
     assert_eq!(goal["met"], true);
     assert_eq!(goal["witnesses"], serde_json::json!([1, 0]));

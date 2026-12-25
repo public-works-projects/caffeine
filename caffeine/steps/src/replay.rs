@@ -131,7 +131,6 @@ pub(crate) struct Scope {
 }
 
 pub(crate) struct Goal<'a> {
-    identity: bool,
     pub scope: usize,
     pub formula: Formula<'a>,
     pub opened: Option<usize>,
