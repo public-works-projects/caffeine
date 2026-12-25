@@ -162,11 +162,7 @@ impl<'a> Proof<'a> {
         for (id, f) in self.facts.iter().enumerate() {
             let mut work = self.work;
             let Some(ok) = self.visible(f, scope, &mut work) else {
-                return fail(
-                    "unsupported",
-                    span.clone(),
-                    "Steps visibility work limit exceeded",
-                );
+                return fail("unsupported", span.clone(), TOO_MUCH);
             };
             self.work = work;
             if ok {

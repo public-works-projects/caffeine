@@ -22,6 +22,7 @@ use crate::syntax::{Atom, Formula, Line, Spec, Term};
 use crate::{Result, Span, fail};
 pub(crate) use context::{Witness, ids};
 use context::{discharge_at, rows};
+use judge::TOO_MUCH;
 use select::Citation;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -179,8 +180,8 @@ pub(crate) struct Proof<'a> {
     active: usize,
     has_blocks: bool,
     pub goals: Vec<Goal<'a>>,
+    // What is left for the whole file.
     pub(super) work: usize,
-    pub(super) lifting: usize,
     pub(super) core: crate::core::Core<'a>,
     judged: usize,
     statement_bytes: usize,
@@ -220,8 +221,7 @@ impl<'a> Proof<'a> {
                 span: span.start..span.start,
             }],
             goals: vec![],
-            work: 1_048_576,
-            lifting: 1_048_576,
+            work: crate::core::FILE,
             core: Default::default(),
             judged: 0,
             statement_bytes: statement.to_string().len(),
@@ -232,11 +232,7 @@ impl<'a> Proof<'a> {
 
     fn charge(&mut self, units: usize, span: &Span) -> Result<()> {
         if units > self.work {
-            return fail(
-                "unsupported",
-                span.clone(),
-                "Steps proof tree work limit exceeded",
-            );
+            return fail("unsupported", span.clone(), TOO_MUCH);
         }
         self.work -= units;
         Ok(())

@@ -26,6 +26,7 @@ pub(crate) use approval::Approval;
 #[cfg(test)]
 pub(crate) use approval::deaf;
 use ask::Allowance;
+pub(crate) use ask::FILE;
 pub(crate) use cover::{ArmEvidence, Cover};
 use letters::{Letters, Lit, TRUE};
 pub(crate) use lift::{Finish, Lifted, Shared};

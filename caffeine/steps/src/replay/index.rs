@@ -92,11 +92,7 @@ impl<'a> Proof<'a> {
     ) -> Result<Vec<Seen>> {
         let mut work = self.work;
         let Some(found) = self.seen(scope, ids, &mut work) else {
-            return fail(
-                "unsupported",
-                span.clone(),
-                "Steps visibility work limit exceeded",
-            );
+            return fail("unsupported", span.clone(), TOO_MUCH);
         };
         self.work = work;
         Ok(found)

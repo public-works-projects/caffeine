@@ -23,10 +23,7 @@ impl<'a> Proof<'a> {
     /// in the block, and its implications stay with it.
     pub(crate) fn finish_block(&mut self, block: usize, span: Span) {
         self.blocks[block].end = Some(span.end);
-        // Lifting spends work of its own, never that of the lines.
-        std::mem::swap(&mut self.work, &mut self.lifting);
         self.blocks[block].note = self.lift_shared(block, &span);
-        std::mem::swap(&mut self.work, &mut self.lifting);
     }
 
     fn lift_shared(&mut self, block: usize, span: &Span) -> Option<Note> {
@@ -43,7 +40,7 @@ impl<'a> Proof<'a> {
             let usable = &|row, scope| proof.usable(row, scope);
             core.finish(ends, &question, &shared, usable, &mut work)
         });
-        self.work -= before - work;
+        self.work = self.work.saturating_sub(before - work);
         let answers = match finish {
             Ok(Finish::Covered(answers)) => answers,
             // An `if` alone does not claim to cover everything.

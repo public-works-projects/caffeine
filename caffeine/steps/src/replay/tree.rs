@@ -161,8 +161,9 @@ impl<'a> Proof<'a> {
             .sum::<usize>();
         self.charge(size.saturating_mul(self.facts.len() + 1), span)?;
         let mut work = self.work;
+        let before = work;
         self.with_core(|proof, core| proof.meet_goals(core, statement, span, &mut work))?;
-        self.work = work;
+        self.charge(before - work, span)?;
         self.close = Some(span.clone());
         Ok(())
     }
@@ -394,11 +395,7 @@ impl<'a> Proof<'a> {
                 match reuse {
                     Some(true) => continue,
                     None => {
-                        return fail(
-                            "unsupported",
-                            span.clone(),
-                            "Steps opening work limit exceeded",
-                        );
+                        return fail("unsupported", span.clone(), TOO_MUCH);
                     }
                     _ => {}
                 }

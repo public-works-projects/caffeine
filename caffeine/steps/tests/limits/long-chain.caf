@@ -1,0 +1,190 @@
+sort S
+function f(S) -> S
+predicate G
+postulate spec e(x: S, y: S) { x = y }
+spec t(x0: S, x1: S, x2: S, x3: S, x4: S, x5: S, x6: S, x7: S, x8: S, x9: S, x10: S, x11: S, x12: S, x13: S) { x0 = x13 }
+proof t {
+x0 = x1 by e(x0, x1)
+x1 = x2 by e(x1, x2)
+x2 = x3 by e(x2, x3)
+x3 = x4 by e(x3, x4)
+x4 = x5 by e(x4, x5)
+x5 = x6 by e(x5, x6)
+x6 = x7 by e(x6, x7)
+x7 = x8 by e(x7, x8)
+x8 = x9 by e(x8, x9)
+x9 = x10 by e(x9, x10)
+x10 = x11 by e(x10, x11)
+x11 = x12 by e(x11, x12)
+x12 = x13 by e(x12, x13)
+x0 = x2 by x1 = x2
+x0 = x3 by x2 = x3
+x0 = x4 by x3 = x4
+x0 = x5 by x4 = x5
+x0 = x6 by x5 = x6
+x0 = x7 by x6 = x7
+x0 = x8 by x7 = x8
+x0 = x9 by x8 = x9
+x0 = x10 by x9 = x10
+x0 = x11 by x10 = x11
+x0 = x12 by x11 = x12
+x0 = x13 by x12 = x13
+x1 = x3 by x2 = x3
+x1 = x4 by x3 = x4
+x1 = x5 by x4 = x5
+x1 = x6 by x5 = x6
+x1 = x7 by x6 = x7
+x1 = x8 by x7 = x8
+x1 = x9 by x8 = x9
+x1 = x10 by x9 = x10
+x1 = x11 by x10 = x11
+x1 = x12 by x11 = x12
+x1 = x13 by x12 = x13
+x2 = x4 by x3 = x4
+x2 = x5 by x4 = x5
+x2 = x6 by x5 = x6
+x2 = x7 by x6 = x7
+x2 = x8 by x7 = x8
+x2 = x9 by x8 = x9
+x2 = x10 by x9 = x10
+x2 = x11 by x10 = x11
+x2 = x12 by x11 = x12
+x2 = x13 by x12 = x13
+x3 = x5 by x4 = x5
+x3 = x6 by x5 = x6
+x3 = x7 by x6 = x7
+x3 = x8 by x7 = x8
+x3 = x9 by x8 = x9
+x3 = x10 by x9 = x10
+x3 = x11 by x10 = x11
+x3 = x12 by x11 = x12
+x3 = x13 by x12 = x13
+x4 = x6 by x5 = x6
+x4 = x7 by x6 = x7
+x4 = x8 by x7 = x8
+x4 = x9 by x8 = x9
+x4 = x10 by x9 = x10
+x4 = x11 by x10 = x11
+x4 = x12 by x11 = x12
+x4 = x13 by x12 = x13
+x5 = x7 by x6 = x7
+x5 = x8 by x7 = x8
+x5 = x9 by x8 = x9
+x5 = x10 by x9 = x10
+x5 = x11 by x10 = x11
+x5 = x12 by x11 = x12
+x5 = x13 by x12 = x13
+x6 = x8 by x7 = x8
+x6 = x9 by x8 = x9
+x6 = x10 by x9 = x10
+x6 = x11 by x10 = x11
+x6 = x12 by x11 = x12
+x6 = x13 by x12 = x13
+x7 = x9 by x8 = x9
+x7 = x10 by x9 = x10
+x7 = x11 by x10 = x11
+x7 = x12 by x11 = x12
+x7 = x13 by x12 = x13
+x8 = x10 by x9 = x10
+x8 = x11 by x10 = x11
+x8 = x12 by x11 = x12
+x8 = x13 by x12 = x13
+x9 = x11 by x10 = x11
+x9 = x12 by x11 = x12
+x9 = x13 by x12 = x13
+x10 = x12 by x11 = x12
+x10 = x13 by x12 = x13
+x11 = x13 by x12 = x13
+f(x0) = f(x1) by x0 = x1
+f(x0) = f(x2) by x0 = x2
+f(x0) = f(x3) by x0 = x3
+f(x0) = f(x4) by x0 = x4
+f(x0) = f(x5) by x0 = x5
+f(x0) = f(x6) by x0 = x6
+f(x0) = f(x7) by x0 = x7
+f(x0) = f(x8) by x0 = x8
+f(x0) = f(x9) by x0 = x9
+f(x0) = f(x10) by x0 = x10
+f(x0) = f(x11) by x0 = x11
+f(x0) = f(x12) by x0 = x12
+f(x0) = f(x13) by x0 = x13
+f(x1) = f(x2) by x1 = x2
+f(x1) = f(x3) by x1 = x3
+f(x1) = f(x4) by x1 = x4
+f(x1) = f(x5) by x1 = x5
+f(x1) = f(x6) by x1 = x6
+f(x1) = f(x7) by x1 = x7
+f(x1) = f(x8) by x1 = x8
+f(x1) = f(x9) by x1 = x9
+f(x1) = f(x10) by x1 = x10
+f(x1) = f(x11) by x1 = x11
+f(x1) = f(x12) by x1 = x12
+f(x1) = f(x13) by x1 = x13
+f(x2) = f(x3) by x2 = x3
+f(x2) = f(x4) by x2 = x4
+f(x2) = f(x5) by x2 = x5
+f(x2) = f(x6) by x2 = x6
+f(x2) = f(x7) by x2 = x7
+f(x2) = f(x8) by x2 = x8
+f(x2) = f(x9) by x2 = x9
+f(x2) = f(x10) by x2 = x10
+f(x2) = f(x11) by x2 = x11
+f(x2) = f(x12) by x2 = x12
+f(x2) = f(x13) by x2 = x13
+f(x3) = f(x4) by x3 = x4
+f(x3) = f(x5) by x3 = x5
+f(x3) = f(x6) by x3 = x6
+f(x3) = f(x7) by x3 = x7
+f(x3) = f(x8) by x3 = x8
+f(x3) = f(x9) by x3 = x9
+f(x3) = f(x10) by x3 = x10
+f(x3) = f(x11) by x3 = x11
+f(x3) = f(x12) by x3 = x12
+f(x3) = f(x13) by x3 = x13
+f(x4) = f(x5) by x4 = x5
+f(x4) = f(x6) by x4 = x6
+f(x4) = f(x7) by x4 = x7
+f(x4) = f(x8) by x4 = x8
+f(x4) = f(x9) by x4 = x9
+f(x4) = f(x10) by x4 = x10
+f(x4) = f(x11) by x4 = x11
+f(x4) = f(x12) by x4 = x12
+f(x4) = f(x13) by x4 = x13
+f(x5) = f(x6) by x5 = x6
+f(x5) = f(x7) by x5 = x7
+f(x5) = f(x8) by x5 = x8
+f(x5) = f(x9) by x5 = x9
+f(x5) = f(x10) by x5 = x10
+f(x5) = f(x11) by x5 = x11
+f(x5) = f(x12) by x5 = x12
+f(x5) = f(x13) by x5 = x13
+f(x6) = f(x7) by x6 = x7
+f(x6) = f(x8) by x6 = x8
+f(x6) = f(x9) by x6 = x9
+f(x6) = f(x10) by x6 = x10
+f(x6) = f(x11) by x6 = x11
+f(x6) = f(x12) by x6 = x12
+f(x6) = f(x13) by x6 = x13
+f(x7) = f(x8) by x7 = x8
+f(x7) = f(x9) by x7 = x9
+f(x7) = f(x10) by x7 = x10
+f(x7) = f(x11) by x7 = x11
+f(x7) = f(x12) by x7 = x12
+f(x7) = f(x13) by x7 = x13
+f(x8) = f(x9) by x8 = x9
+f(x8) = f(x10) by x8 = x10
+f(x8) = f(x11) by x8 = x11
+f(x8) = f(x12) by x8 = x12
+f(x8) = f(x13) by x8 = x13
+f(x9) = f(x10) by x9 = x10
+f(x9) = f(x11) by x9 = x11
+f(x9) = f(x12) by x9 = x12
+f(x9) = f(x13) by x9 = x13
+f(x10) = f(x11) by x10 = x11
+f(x10) = f(x12) by x10 = x12
+f(x10) = f(x13) by x10 = x13
+f(x11) = f(x12) by x11 = x12
+f(x11) = f(x13) by x11 = x13
+f(x12) = f(x13) by x12 = x13
+close
+}

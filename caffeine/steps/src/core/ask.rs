@@ -6,14 +6,18 @@ use super::letters::{Letters, Shape};
 use super::state::State;
 use super::{Core, Exhausted};
 
-/// The work left for what the rows and their equations give by themselves.
-/// It is not charged to a line, for a long proof would pay for each row again
-/// at each line. One limit for all proofs of a file keeps it to seconds.
+/// All work on one file: what the rows and their equations give anew for
+/// each question, the questions, and keeping the tree of rows. It is so high
+/// that only a tangle meets it, and it keeps every file to seconds.
+pub(crate) const FILE: usize = 1 << 25;
+
+/// The work left for what the rows give by themselves. No single step pays
+/// for it, since the step did not cause it.
 pub(crate) struct Allowance(pub usize);
 
 impl Default for Allowance {
     fn default() -> Self {
-        Self(1 << 25)
+        Self(FILE)
     }
 }
 
