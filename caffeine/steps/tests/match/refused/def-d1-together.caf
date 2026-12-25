@@ -1,0 +1,12 @@
+sort Thing
+data List { Empty, Cons(head: Thing, tail: List) }
+data Nat { Zero, Succ(prev: Nat) }
+
+def f(p: List, q: List) -> Nat decreases multiset(p, q) {
+ f(Empty, q) = Zero
+ f(Cons(x, r), q) = Succ(g(r, Cons(x, q)))
+}
+def g(p: List, q: List) -> Nat decreases multiset(p, q) {
+ g(p, Empty) = Zero
+ g(p, Cons(x, r)) = Succ(f(Cons(x, p), r))
+}

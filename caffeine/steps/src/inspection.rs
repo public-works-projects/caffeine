@@ -70,7 +70,7 @@ impl Program<'_> {
     fn insertion(&self, source: &str, error: Option<&crate::Diagnostic>) -> Option<bool> {
         let error = error?;
         // The finder does not know data types yet.
-        if !self.book.signature.forms.is_empty() {
+        if self.book.defines() {
             return None;
         }
         let proof = self.proofs.last()?;

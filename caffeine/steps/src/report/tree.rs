@@ -118,8 +118,22 @@ pub(super) fn scope(
     tree["facts"] = Value::Array(rows.tree);
     tree["placements"] = Value::Array(rows.placements.into_iter().map(Placement::row).collect());
     tree["goals"] = Value::Array(tree_goals);
+    if !proof.awaited.is_empty() {
+        tree["terminates"] = awaited(proof, offset);
+    }
     result["tree"] = tree;
     result
+}
+
+// What each `terminates` shows. Its branch must end before it can be told.
+fn awaited(proof: &Proof, offset: usize) -> Value {
+    let above = proof.awaited.iter().filter(|one| one.span.end <= offset);
+    let row = |one: &crate::replay::Awaited| {
+        let message = one.answer.as_ref().and_then(|answer| answer.as_ref().err());
+        json!({"use": one.call.to_string(), "span": range(&one.span),
+            "met": matches!(one.answer, Some(Ok(()))), "message": message})
+    };
+    above.map(row).collect()
 }
 
 // The blocks begun before the cursor, also one that has no branch yet.

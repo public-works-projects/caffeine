@@ -1,0 +1,13 @@
+data M { A, B(prev: M) }
+predicate R(M)
+predicate Q(M)
+def Held(m: M) { not Held(A)
+ Held(B(k)) iff R(k) }
+postulate spec hq(m: M) { Held(m) implies Q(m) }
+
+spec s(m: M) { R(m) implies Held(B(m)) }
+proof s {
+ assume R(m)
+ Held(B(m)) by R(m) and Held(B(m))
+ close
+}

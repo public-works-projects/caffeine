@@ -80,6 +80,22 @@ impl<'a> Equality<'a> {
         }
     }
 
+    /// A value to compare, though no atom has it. Only for files with data
+    /// types, where equality always joins in.
+    pub fn term(&mut self, term: &crate::syntax::Term<'a>) -> Node {
+        self.terms.add(term)
+    }
+
+    /// Every written term, its arguments first.
+    pub fn nodes(&self) -> &[(&'a str, Vec<Node>)] {
+        &self.terms.nodes
+    }
+
+    /// The class of a term once the rows are forced.
+    pub fn class(&self, node: Node) -> usize {
+        self.classes.class(node)
+    }
+
     pub fn active(&self) -> bool {
         self.active
     }

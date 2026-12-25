@@ -5,7 +5,7 @@
 use super::*;
 use crate::core::Shape;
 use crate::read::Pattern;
-use crate::syntax::{Atom, Formula, Term};
+use crate::syntax::{Atom, Formula, Parameter, Term};
 
 pub(super) type Short<'a> = Vec<(&'a str, Term<'a>)>;
 
@@ -72,7 +72,7 @@ impl<'a> Book<'a> {
         let mut shapes = vec![];
         let mut tests = vec![];
         for (pattern, (value, kind)) in patterns.iter().zip(values) {
-            let sight = (&*p, proof);
+            let sight = (&*p, self.specs[proof].params.as_slice());
             let (term, shape) = self.pattern(pattern, value, kind, sight, &mut names)?;
             if matches!(shape, Shape::Form(..)) {
                 tests.push(Formula::Atomic(Atom::Equal(value.clone(), term)));
@@ -92,12 +92,12 @@ impl<'a> Book<'a> {
     }
 
     // What the pattern says that this value is, and the names it gives.
-    fn pattern(
+    pub(super) fn pattern(
         &self,
         pattern: &Pattern<'a>,
         value: &Term<'a>,
         kind: &str,
-        (p, proof): (&Reader<'a>, &str),
+        (p, inputs): (&Reader<'a>, &[Parameter<'a>]),
         names: &mut Short<'a>,
     ) -> Result<(Term<'a>, Shape<'a>)> {
         let name = pattern.name;
@@ -120,7 +120,7 @@ impl<'a> Book<'a> {
             let (mut terms, mut shapes) = (vec![], vec![]);
             for (arg, (part, sort)) in args.iter().zip(&form.parts) {
                 let part = value.part(part);
-                let (term, shape) = self.pattern(arg, &part, sort, (p, proof), names)?;
+                let (term, shape) = self.pattern(arg, &part, sort, (p, inputs), names)?;
                 terms.push(term);
                 shapes.push(shape);
             }
@@ -132,9 +132,8 @@ impl<'a> Book<'a> {
         if name == "_" {
             return Ok((value.clone(), Shape::Any));
         }
-        let mut inputs = self.specs[proof].params.iter();
         let mut sight = names.iter().chain(&p.short);
-        if inputs.any(|input| input.name == name) || sight.any(|known| known.0 == name) {
+        if inputs.iter().any(|input| input.name == name) || sight.any(|known| known.0 == name) {
             return wrong(format!(
                 "`{name}` already stands for a value here. Choose a new name"
             ));

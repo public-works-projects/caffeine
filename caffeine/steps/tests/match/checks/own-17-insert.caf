@@ -1,0 +1,39 @@
+// Search tree: put j in, then look for j. One level is a match; going down is induction.
+sort Key
+predicate Lt(Key, Key)
+postulate spec never(x: Key) { not Lt(x, x) }
+data Tree {
+    Leaf,
+    Node(left: Tree, key: Key, right: Tree)
+}
+def insert(j: Key, t: Tree) -> Tree {
+    insert(j, Leaf) = Node(Leaf, j, Leaf)
+    Lt(j, k) implies insert(j, Node(a, k, b)) = Node(insert(j, a), k, b)
+    not Lt(j, k) implies insert(j, Node(a, k, b)) = Node(a, k, insert(j, b))
+}
+def Has(j: Key, t: Tree) {
+    not Has(j, Leaf)
+    Has(j, Node(a, k, b)) iff (j = k or Has(j, a) or Has(j, b))
+}
+spec found(j: Key, t: Tree) { Has(j, insert(j, t)) }
+proof found {
+    decreases t
+    match t {
+        Leaf {
+            insert(j, t) = Node(Leaf, j, Leaf) by insert(j, t)
+            Has(j, insert(j, t)) by Has(j, insert(j, t))
+        }
+        Node(a, k, b) {
+            if Lt(j, k) {
+                insert(j, t) = Node(insert(j, a), k, b) by insert(j, t)
+                Has(j, insert(j, a)) by found(j, a)
+                Has(j, insert(j, t)) by Has(j, insert(j, t))
+            } else {
+                insert(j, t) = Node(a, k, insert(j, b)) by insert(j, t)
+                Has(j, insert(j, b)) by found(j, b)
+                Has(j, insert(j, t)) by Has(j, insert(j, t))
+            }
+        }
+    }
+    close
+}

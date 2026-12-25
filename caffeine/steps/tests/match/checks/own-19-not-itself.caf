@@ -1,0 +1,22 @@
+// Nothing contains itself. The checker does not know this by itself; it is proved, by induction.
+sort Thing
+data List {
+    Empty,
+    Cons(head: Thing, tail: List)
+}
+spec notItself(x: Thing, t: List) { not t = Cons(x, t) }
+proof notItself {
+    decreases t
+    match t {
+        Empty { not t = Cons(x, t) by t = Empty }
+        Cons(y, r) {
+            not r = Cons(y, r) by notItself(y, r)
+            if t = Cons(x, t) {
+                r = t by t = Cons(y, r)
+                false by not r = Cons(y, r)
+            }
+            not t = Cons(x, t) by t = Cons(x, t) implies false
+        }
+    }
+    close
+}

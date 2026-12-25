@@ -1,0 +1,23 @@
+// Plain values. Three steps of a traffic light bring it back.
+data Light {
+    Red,
+    Green,
+    Amber
+}
+def next(l: Light) -> Light {
+    next(Red) = Green
+    next(Green) = Amber
+    next(Amber) = Red
+}
+spec round(l: Light) { next(next(next(l))) = l }
+proof round {
+    next(Red) = Green by next(Red)
+    next(Green) = Amber by next(Green)
+    next(Amber) = Red by next(Amber)
+    match l {
+        Red   { next(next(next(l))) = l by l = Red }
+        Green { next(next(next(l))) = l by l = Green }
+        Amber { next(next(next(l))) = l by l = Amber }
+    }
+    close
+}

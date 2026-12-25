@@ -1,0 +1,10 @@
+sort Thing
+data List { Empty, Cons(head: Thing, tail: List) }
+
+predicate Le(Thing, Thing)
+def merge(p: List, q: List) -> List decreases p {
+ merge(Empty, q) = q
+ merge(Cons(x, p), Empty) = Cons(x, p)
+ Le(x, y) implies merge(Cons(x, p), Cons(y, q)) = Cons(x, merge(p, Cons(y, q)))
+ not Le(x, y) implies merge(Cons(x, p), Cons(y, q)) = Cons(y, merge(Cons(x, p), q))
+}

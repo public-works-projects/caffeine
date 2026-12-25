@@ -55,7 +55,7 @@ fn files(folder: &str) -> Vec<(String, Value)> {
 #[test]
 fn whole_examples_check() {
     let files = files("checks");
-    assert_eq!(files.len(), 19);
+    assert_eq!(files.len(), 38);
     for (name, doc) in files {
         assert_eq!(doc["checked"], true, "{name}: {}", doc["error"]);
     }
@@ -64,7 +64,7 @@ fn whole_examples_check() {
 #[test]
 fn whole_examples_are_refused() {
     let files = files("refused");
-    assert_eq!(files.len(), 9);
+    assert_eq!(files.len(), 26);
     for (name, doc) in files {
         assert_ne!(doc["checked"], true, "{name}");
         assert!(doc["error"]["message"].is_string(), "{name}");

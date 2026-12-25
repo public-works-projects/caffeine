@@ -1,0 +1,35 @@
+// Worked, failed or cancelled: whatever happened, the state left behind is clean.
+// Every form has a part called `state`, so the shared fact can leave.
+sort Number
+sort State
+data Outcome {
+    Worked(answer: Number, state: State),
+    Failed(code: Number, state: State),
+    Cancelled(state: State)
+}
+function tidy(State) -> State
+predicate Clean(State)
+postulate spec tidied(s: State) { Clean(tidy(s)) }
+def finish(o: Outcome) -> Outcome {
+    finish(Worked(a, s)) = Worked(a, tidy(s))
+    finish(Failed(c, s)) = Failed(c, tidy(s))
+    finish(Cancelled(s)) = Cancelled(tidy(s))
+}
+spec restores(o: Outcome) { Clean(state(finish(o))) }
+proof restores {
+    match o {
+        Worked(a, s) {
+            finish(o) = Worked(a, tidy(s)) by finish(o)
+            Clean(state(finish(o))) by tidied(s)
+        }
+        Failed(c, s) {
+            finish(o) = Failed(c, tidy(s)) by finish(o)
+            Clean(state(finish(o))) by tidied(s)
+        }
+        Cancelled(s) {
+            finish(o) = Cancelled(tidy(s)) by finish(o)
+            Clean(state(finish(o))) by tidied(s)
+        }
+    }
+    close
+}

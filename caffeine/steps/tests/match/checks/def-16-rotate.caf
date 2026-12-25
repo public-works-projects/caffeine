@@ -1,0 +1,40 @@
+// Turning a search tree keeps the order of its keys. Needs no induction: only the top two levels move.
+sort Key
+data Tree {
+    Leaf,
+    Node(left: Tree, key: Key, right: Tree)
+}
+data List {
+    Empty,
+    Cons(head: Key, tail: List)
+}
+function append(List, List) -> List
+postulate spec regroup(p: List, x: Key, q: List, y: Key, r: List) {
+    append(append(p, Cons(x, q)), Cons(y, r)) = append(p, Cons(x, append(q, Cons(y, r))))
+}
+def keys(t: Tree) -> List {
+    keys(Leaf) = Empty
+    keys(Node(a, x, b)) = append(keys(a), Cons(x, keys(b)))
+}
+def turn(t: Tree) -> Tree {
+    turn(Node(Node(a, x, b), y, c)) = Node(a, x, Node(b, y, c))
+    else turn(t) = t
+}
+spec sameKeys(t: Tree) { keys(turn(t)) = keys(t) }
+proof sameKeys {
+    match t {
+        Node(Node(a, x, b), y, c) {
+            turn(t) = Node(a, x, Node(b, y, c)) by turn(t)
+            keys(t) = append(keys(Node(a, x, b)), Cons(y, keys(c))) by keys(t)
+            keys(Node(a, x, b)) = append(keys(a), Cons(x, keys(b))) by keys(Node(a, x, b))
+            keys(turn(t)) = append(keys(a), Cons(x, keys(Node(b, y, c)))) by keys(turn(t))
+            keys(Node(b, y, c)) = append(keys(b), Cons(y, keys(c))) by keys(Node(b, y, c))
+            keys(turn(t)) = keys(t) by regroup(keys(a), x, keys(b), y, keys(c))
+        }
+        else {
+            turn(t) = t by turn(t)
+            keys(turn(t)) = keys(t) by turn(t) = t
+        }
+    }
+    close
+}

@@ -13,13 +13,18 @@ struct Names<'a> {
     depth: usize,
     // Whether data types are declared, and whether this is inside one.
     data: bool,
+    defines: bool,
     forms: bool,
     list: bool,
     parts: BTreeSet<&'a str>,
+    // The first word of a proof in such a file, and what `decreases` lists.
+    first: bool,
+    measure: bool,
 }
 
 impl<'a> Names<'a> {
     fn kind(&mut self, prev: &str, text: &'a str, next: &str) -> Option<&'static str> {
+        self.first = prev == "{" && self.depth == 1 && (self.data || self.defines) && !self.forms;
         match text {
             "}" => {
                 self.depth = self.depth.saturating_sub(1);
@@ -37,6 +42,7 @@ impl<'a> Names<'a> {
                 return Some("keyword");
             }
             "{" => {
+                self.measure = false;
                 self.depth += 1;
                 self.header = false;
                 return None;
@@ -49,6 +55,26 @@ impl<'a> Names<'a> {
             "refl" if prev == "by" && !matches!(next, "(" | "=") => return Some("keyword"),
             "data" if self.depth == 0 && next.starts_with(lex::word) && !self.known(text) => {
                 (self.data, self.forms) = (true, true);
+                return Some("keyword");
+            }
+            "def" if self.depth == 0 && next.starts_with(lex::word) && !self.known(text) => {
+                self.defines = true;
+                return Some("keyword");
+            }
+            "decreases" if (self.header && self.defines || self.first) && !self.known(text) => {
+                self.measure = true;
+                return Some("keyword");
+            }
+            "rank" if self.measure && next.starts_with(|c: char| c.is_ascii_digit()) => {
+                self.measure = false;
+                return Some("keyword");
+            }
+            "max" | "min" | "multiset" if self.measure && next == "(" => {
+                return Some("function");
+            }
+            "terminates"
+                if (self.data || self.defines) && self.known(next) && !self.known(text) =>
+            {
                 return Some("keyword");
             }
             "match" if self.data && self.depth > 0 && !self.known(text) => {
@@ -83,8 +109,9 @@ impl<'a> Names<'a> {
             "function" | "predicate" => {
                 self.globals.insert(text, "function");
             }
-            "spec" => {
-                self.globals.insert(text, "spec");
+            "spec" | "def" => {
+                let kind = if prev == "def" { "function" } else { "spec" };
+                self.globals.insert(text, kind);
                 self.parameters.insert(text, BTreeSet::new());
                 self.scope = Some(text);
                 self.header = true;
@@ -108,7 +135,7 @@ impl<'a> Names<'a> {
         known.or_else(|| match next {
             "(" => self.parts.contains(text).then_some("function"),
             // A name that a heading gives.
-            _ => (self.data && self.depth > 0).then_some("parameter"),
+            _ => ((self.data || self.defines) && self.depth > 0).then_some("parameter"),
         })
     }
 

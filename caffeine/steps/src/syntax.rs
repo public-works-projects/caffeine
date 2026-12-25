@@ -7,6 +7,16 @@ pub struct Parameter<'a> {
     pub span: Span,
 }
 
+impl<'a> Parameter<'a> {
+    pub(crate) fn local(&self) -> Term<'a> {
+        Term {
+            name: self.name,
+            args: None,
+            short: None,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Term<'a> {
     pub name: &'a str,
@@ -49,6 +59,14 @@ impl<'a> Term<'a> {
 
     pub(crate) fn part(&self, name: &'a str) -> Self {
         Self::call(name, vec![self.clone()])
+    }
+
+    /// This term and all in it. What a short name stands for is left out.
+    pub(crate) fn terms<'b>(&'b self, out: &mut Vec<&'b Self>) {
+        if self.short.is_none() {
+            out.push(self);
+            self.args.iter().flatten().for_each(|arg| arg.terms(out));
+        }
     }
 
     pub(crate) fn size(&self) -> usize {
@@ -155,6 +173,39 @@ impl<'a> Formula<'a> {
             }
         } else {
             out.push(self);
+        }
+    }
+
+    pub(crate) fn predicates<'b>(&'b self, out: &mut Vec<&'b Term<'a>>) {
+        match self {
+            Self::Atomic(Atom::Predicate(term)) => out.push(term),
+            Self::Atomic(_) | Self::False => (),
+            Self::Not(inner) => inner.predicates(out),
+            Self::And(parts) | Self::Or(parts) => {
+                parts.iter().for_each(|part| part.predicates(out));
+            }
+            Self::Implies(left, right) | Self::Iff(left, right) => {
+                left.predicates(out);
+                right.predicates(out);
+            }
+        }
+    }
+
+    /// All terms, and the predicates with their inputs.
+    pub(crate) fn terms<'b>(&'b self, out: &mut Vec<&'b Term<'a>>) {
+        match self {
+            Self::Atomic(Atom::Predicate(term)) => term.terms(out),
+            Self::Atomic(Atom::Equal(left, right) | Atom::Is(left, right)) => {
+                left.terms(out);
+                right.terms(out);
+            }
+            Self::False => (),
+            Self::Not(inner) => inner.terms(out),
+            Self::And(parts) | Self::Or(parts) => parts.iter().for_each(|part| part.terms(out)),
+            Self::Implies(left, right) | Self::Iff(left, right) => {
+                left.terms(out);
+                right.terms(out);
+            }
         }
     }
 
