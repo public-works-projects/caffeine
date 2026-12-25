@@ -5,8 +5,8 @@ use caffeine_harness::suggest_steps_source;
 use caffeine_steps::check_source;
 use serde_json::{Value, json};
 
-const OPEN: &str = include_str!("../../examples/steps/twice.open.caf");
-const CLOSED: &str = include_str!("../../examples/steps/twice.caf");
+const OPEN: &str = include_str!("../../examples/twice.open.caf");
+const CLOSED: &str = include_str!("../../examples/twice.caf");
 
 // The finder states the rules it uses, then argues from them. The example
 // file cites the rule at each step.

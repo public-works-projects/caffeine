@@ -3,7 +3,7 @@ use caffeine_harness::Observation;
 use caffeine_harness::suggest_steps_source;
 use serde_json::{Value, json};
 
-const OPEN: &str = include_str!("../../examples/steps/parts.open.caf");
+const OPEN: &str = include_str!("../../examples/parts.open.caf");
 const PARTS: &str = "    P(a) implies (Q(a) and R(a)) by pair(a)
     (P(a) and Q(a)) implies S(a) by finish(a)
 
@@ -64,7 +64,7 @@ fn one_observed_pair_can_supply_multiple_goals_and_an_alternative() {
 
 #[test]
 fn uses_the_opening_and_closes_without_constructing_connective_lines() {
-    let example = include_str!("../../examples/steps/either.caf");
+    let example = include_str!("../../examples/either.caf");
     let open = example
         .replace("    assume P(a) and Q(a)\n", "")
         .replace("    close\n", "");

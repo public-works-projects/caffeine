@@ -3,7 +3,7 @@
 use caffeine_steps::check_source;
 use serde_json::{Value, json};
 
-const TWICE: &str = include_str!("../../examples/steps/twice.caf");
+const TWICE: &str = include_str!("../../examples/twice.caf");
 const FIRST: &str = "P(f(a)) by step(a)";
 const LAST: &str = "P(f(f(a))) by step(f(a))";
 
@@ -145,7 +145,7 @@ fn closing_a_prefix_never_publishes_a_malformed_proof() {
 #[test]
 fn legacy_and_deferred_syntax_never_reach_another_checker() {
     for text in [
-        include_str!("../../examples/twice.caf").to_owned(),
+        include_str!("older.caf").to_owned(),
         TWICE.replace("P(a) implies", "h: P(a)\n    show"),
         TWICE.replace("P(a) implies", "show P(a) implies"),
         TWICE.replace("P(a) implies", "P(a) iff P(a) implies"),

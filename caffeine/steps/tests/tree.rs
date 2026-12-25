@@ -3,7 +3,7 @@
 use caffeine_steps::check_source;
 use serde_json::{Value, json};
 
-const BRANCHES: &str = include_str!("../../examples/steps/branches.caf");
+const BRANCHES: &str = include_str!("../../examples/branches.caf");
 const R_LINE: &str = "R(a) by finish(a)";
 const ATOMS: &str = "predicate P() predicate Q() predicate R() predicate S() predicate T()";
 

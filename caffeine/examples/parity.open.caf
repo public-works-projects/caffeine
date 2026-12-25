@@ -1,7 +1,0 @@
-spec parity(n: Int) {
-    odd: 2*n = 1
-    show false
-}
-proof parity {
-    close
-}

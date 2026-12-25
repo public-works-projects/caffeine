@@ -3,7 +3,7 @@
 use caffeine_steps::check_source;
 use serde_json::{Value, json};
 
-const DEAD: &str = include_str!("../../examples/steps/dead.caf");
+const DEAD: &str = include_str!("../../examples/dead.caf");
 const CLASH: &str = "false by lnc(X(a))";
 const B: &str = "B(a) by A(a) or B(a)";
 const C: &str = "C(a) by right(a)";

@@ -1,9 +1,0 @@
-spec positive(x: Real, y: Real) {
-    hx: x + y >= 1.0
-    hy: x - y > 1.0
-    show x > 1.0
-}
-proof positive {
-    arith working1: (x > 1.0) by lin divReal(1.0, 2.0) hx, divReal(1.0, 2.0) hy
-    close
-}

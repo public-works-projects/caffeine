@@ -64,7 +64,7 @@ def tracked():
         ["git", "ls-files", "-z", "--", "caffeine", *EXTRA_SOURCES], cwd=ROOT
     )
     paths = set(map(Path, result.decode().rstrip("\0").split("\0")))
-    for expected in (*EXTRA_SOURCES, Path("caffeine/kernel/src/lib.rs")):
+    for expected in (*EXTRA_SOURCES, Path("caffeine/steps/src/lib.rs")):
         if expected not in paths:
             raise ValueError(f"missing expected source {expected}")
     return sorted(p for p in paths if p.suffix != ".lock" and p.name != ".gitignore")
@@ -94,7 +94,7 @@ def measure(path, source):
             and source.startswith((b"OTTO", b"\x00\x01\x00\x00"))):
         return
     lines = source.count(b"\n") + int(bool(source) and not source.endswith(b"\n"))
-    trusted = ("caffeine/kernel", "caffeine/limbs", "caffeine/ordered", "caffeine/rational")
+    trusted = ("caffeine/limbs", "caffeine/ordered", "caffeine/steps")
     limits = KERNEL if any(path.is_relative_to(root) for root in trusted) else SOURCE
     yield limits, 1, lines
     for start, length in functions(path, source):

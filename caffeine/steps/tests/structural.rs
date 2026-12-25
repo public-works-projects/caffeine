@@ -2,8 +2,8 @@
 use caffeine_steps::check_source;
 use serde_json::{Value, json};
 
-const PARTS: &str = include_str!("../../examples/steps/parts.caf");
-const EITHER: &str = include_str!("../../examples/steps/either.caf");
+const PARTS: &str = include_str!("../../examples/parts.caf");
+const EITHER: &str = include_str!("../../examples/either.caf");
 const BASE: &str = "predicate P() predicate Q() predicate R() predicate S()";
 
 fn check(src: &str) -> Value {

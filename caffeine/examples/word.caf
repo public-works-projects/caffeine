@@ -1,7 +1,0 @@
-spec undoIncrement(x: Word[8]) {
-    show wordSub(wordAdd(x, word(8, 1)), word(8, 1)) = x
-}
-proof undoIncrement {
-    arith working1: (wordSub(wordAdd(x, word(8, 1)), word(8, 1)) = x) by word
-    close
-}

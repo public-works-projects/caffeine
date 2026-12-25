@@ -3,8 +3,8 @@
 use caffeine_steps::check_source;
 use serde_json::{Value, json};
 
-const FILE: &str = include_str!("../../examples/steps/orIntro.caf");
-const BAD: &str = include_str!("../../examples/steps/orIntro.open.caf");
+const FILE: &str = include_str!("../../examples/orIntro.caf");
+const BAD: &str = include_str!("../../examples/orIntro.open.caf");
 
 fn check(source: &str) -> Value {
     serde_json::from_str(&check_source(source, source.rfind("close").unwrap())).unwrap()

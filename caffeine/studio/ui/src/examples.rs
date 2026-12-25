@@ -1,4 +1,4 @@
-//! The language's own examples, bundled from its `examples/steps`
+//! The language's own examples, bundled from its `examples`
 //! directory when the interface is built. Studio keeps no copy of them.
 
 use gpui_kit::{App, Entity};
@@ -10,7 +10,7 @@ use crate::{document::Document, storage};
 type Example = (&'static str, &'static str, &'static str);
 
 /// Every example, in the order of the menu: every file of the language's
-/// `examples/steps`, by name, as the build found them.
+/// `examples`, by name, as the build found them.
 pub const ALL: &[Example] = include!(concat!(env!("OUT_DIR"), "/steps_examples.rs"));
 
 /// What the studio opens on when nothing was kept, and Alt+Shift+E loads.

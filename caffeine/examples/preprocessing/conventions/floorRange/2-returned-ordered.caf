@@ -1,9 +1,0 @@
-constant d: Int
-constant n: Int
-
-spec {
-    not d >= 0
-    d + -1 * (if d = 0 then n else if d <= 0 then -1 * remEuclid(-1 * n, d) else remEuclid(n, d)) >= 0 or not (if d = 0 then n else if d <= 0 then -1 * remEuclid(-1 * n, d) else remEuclid(n, d)) <= 0
-
-    show false
-}

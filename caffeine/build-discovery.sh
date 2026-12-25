@@ -16,11 +16,11 @@ CAFFEINE_BUILD_ID=$(
   } | sha256sum | cut -d' ' -f1
 )
 export CAFFEINE_BUILD_ID
-cargo build --locked -p caffeine-front -p caffeine-worker
+cargo build --locked -p caffeine-worker
 target=${CARGO_TARGET_DIR:-target}
 mkdir -p "$target/discovery"
-cp "$target/debug/caffeine" "$target/debug/caffeine-worker" "$target/discovery/"
+cp "$target/debug/caffeine-worker" "$target/discovery/"
 printf 'Caffeine discovery build %s\n' "$CAFFEINE_BUILD_ID"
 if [[ ${1:-} == --test ]]; then
-    cargo test --locked -p caffeine-worker --test sorts -- --ignored
+    cargo test --locked -p caffeine-worker --test writer -- --ignored
 fi

@@ -1,7 +1,0 @@
-spec negativeBound(n: Int, d: Int) {
-    neg: d < 0
-    show remEuclid(n, d) < -d
-}
-proof negativeBound {
-    close
-}

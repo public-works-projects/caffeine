@@ -3,8 +3,8 @@
 use caffeine_steps::{check_source, tokens_json};
 use serde_json::{Value, json};
 
-const REFL: &str = include_str!("../../examples/steps/refl.caf");
-const INVERSE: &str = include_str!("../../examples/steps/oneToOne.caf");
+const REFL: &str = include_str!("../../examples/refl.caf");
+const INVERSE: &str = include_str!("../../examples/oneToOne.caf");
 const ID: &str = "sort A
 spec identity(x: A) { x = x }
 proof identity {

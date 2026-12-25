@@ -5,7 +5,7 @@ use caffeine_steps::{check_source, record_source};
 use serde_json::Value;
 use std::path::Path;
 
-const LISTS: &str = include_str!("../../examples/steps/lists.caf");
+const LISTS: &str = include_str!("../../examples/lists.caf");
 const HEAD: &str = "sort Thing
     data List { Empty, Cons(head: Thing, tail: List) }
     data Color { Red, Green, Blue }

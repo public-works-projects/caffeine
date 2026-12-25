@@ -1,5 +1,0 @@
-spec {
-    not not (divEuclid(-17, -5) != 4 or remEuclid(-17, -5) != 3)
-
-    show false
-}

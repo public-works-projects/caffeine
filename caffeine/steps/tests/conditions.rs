@@ -3,7 +3,7 @@
 use caffeine_steps::check_source;
 use serde_json::{Value, json};
 
-const BOTH: &str = include_str!("../../examples/steps/both.caf");
+const BOTH: &str = include_str!("../../examples/both.caf");
 const WHOLE: &str = "P(a) implies (Q(a) implies R(a)) by both(a)";
 const PART: &str = "Q(a) implies R(a) by both(a)";
 const SUPPLY: &str = "Q(a) by supply(a)";
@@ -170,9 +170,9 @@ fn every_condition_is_sorted_and_subject_to_the_nesting_limit() {
 
 #[test]
 fn chains_in_statements_and_both_halves_of_a_line() {
-    let owner = include_str!("../../examples/steps/chains.caf");
+    let owner = include_str!("../../examples/chains.caf");
     assert_eq!(check(owner)["checked"], true);
-    let open = include_str!("../../examples/steps/chains.open.caf");
+    let open = include_str!("../../examples/chains.open.caf");
     assert_eq!(check(open)["status"], "open");
     let flat = BOTH
         .replace("implies (Q(x) implies R(x))", "implies Q(x) implies R(x)")

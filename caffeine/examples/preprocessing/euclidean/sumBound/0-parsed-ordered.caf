@@ -1,8 +1,0 @@
-constant x: Int
-constant y: Int
-
-spec {
-    not remEuclid(x, 5) + remEuclid(y, 3) <= 6
-
-    show false
-}

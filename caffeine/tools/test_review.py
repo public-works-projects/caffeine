@@ -22,7 +22,7 @@ class ReviewTests(unittest.TestCase):
     def test_file_lengths(self):
         for data, length in [(b"", 0), (b"a", 1), (b"a\r\n", 1), (b"a\n\n", 2)]:
             self.assertEqual(list(measure(Path("test.caf"), data)), [(SOURCE, 1, length)])
-        for crate in ("kernel", "limbs", "ordered"):
+        for crate in ("steps", "limbs", "ordered"):
             path = Path("caffeine") / crate / "src/lib.rs"
             self.assertEqual(list(measure(path, b"")), [(KERNEL, 1, 0)])
 

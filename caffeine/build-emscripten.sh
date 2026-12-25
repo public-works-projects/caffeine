@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Run from either Cargo workspace, passing the host package and target.
 # Example from caffeine/ with Rust's Emscripten target, emsdk, CMake and Ninja:
-#   bash build-emscripten.sh -p caffeine-worker --example replay
-#   node target/wasm32-unknown-emscripten/release/examples/replay.js
+#   bash build-emscripten.sh -p caffeine-worker --example steps
+#   node target/wasm32-unknown-emscripten/release/examples/steps.js
 set -euo pipefail
 
 export CXX_wasm32_unknown_emscripten=em++

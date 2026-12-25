@@ -1,8 +1,0 @@
-constant n: Int
-
-spec {
-    not toReal(n) <= -1.3
-    not n >= -1
-
-    show false
-}

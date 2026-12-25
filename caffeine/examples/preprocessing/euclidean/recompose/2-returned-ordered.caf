@@ -1,7 +1,0 @@
-constant n: Int
-
-spec {
-    n + 5 * divEuclid(n, -5) + -1 * remEuclid(n, -5) != 0
-
-    show false
-}

@@ -1,7 +1,0 @@
-constant n: Int
-
-spec {
-    not remEuclid(n, -5) >= 0 or remEuclid(n, -5) >= 5
-
-    show false
-}

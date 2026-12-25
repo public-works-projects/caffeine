@@ -18,7 +18,7 @@ use focus::Span;
 use reply::Form;
 use steps::{Remark, Reply, Row, Status};
 
-const TWICE: &str = include_str!("../../../examples/steps/twice.caf");
+const TWICE: &str = include_str!("../../../examples/twice.caf");
 const FIRST: &str = "    P(f(a)) by step(a)\n";
 const SECOND: &str = "    P(f(f(a))) by step(f(a))\n";
 
@@ -135,7 +135,7 @@ fn a_broken_proof_says_what_is_wrong_and_where() {
 
 #[test]
 fn what_steps_does_not_read_is_not_a_rejection() {
-    let old = include_str!("../../../examples/twice.caf");
+    let old = include_str!("../../../steps/tests/older.caf");
     let reply = read(old, 0);
     assert_eq!(reply.status(), Status::Unsupported);
     assert_eq!(
@@ -212,7 +212,7 @@ fn a_tree_is_read_leniently() {
 /// R(a) under each supposition, a row in each, both of the same line.
 #[test]
 fn one_line_is_a_row_under_each_supposition_it_serves() {
-    let source = include_str!("../../../examples/steps/branches.caf");
+    let source = include_str!("../../../examples/branches.caf");
     let scope = read(source, source.find("close").unwrap()).scope.unwrap();
     let at = |text: &str| {
         let start = source.find(text).unwrap();
@@ -262,12 +262,12 @@ fn tree(source: &str, offset: usize) -> Vec<String> {
 /// the author did not write is no row.
 #[test]
 fn the_tree_has_only_what_was_written() {
-    let clauses = include_str!("../../../examples/steps/clauses.caf");
+    let clauses = include_str!("../../../examples/clauses.caf");
     let never = clauses.find("close").unwrap();
     assert_eq!(tree(clauses, never), ["0 fact not (P(a) and Q(a))"]);
     let hidden = clauses.rfind("close").unwrap();
     let hidden = tree(clauses, hidden);
-    let lifting = include_str!("../../../examples/steps/lifting.caf");
+    let lifting = include_str!("../../../examples/lifting.caf");
     let lifting = tree(lifting, lifting.find("close").unwrap());
     // The checked use of Q(a) is no row, and the goal is met under P(a).
     assert_eq!(
@@ -284,11 +284,11 @@ fn the_tree_has_only_what_was_written() {
         "0 fact R",
     ];
     assert_eq!(lifting, drawn);
-    let open = include_str!("../../../examples/steps/lifting.open.caf");
+    let open = include_str!("../../../examples/lifting.open.caf");
     let open = tree(open, open.find("close").unwrap());
     // The rows are in the order of the text, a supposition where its
     // `assume` is and the facts written after it at the root below it.
-    let dead = include_str!("../../../examples/steps/dead.caf");
+    let dead = include_str!("../../../examples/dead.caf");
     let dead = tree(dead, dead.find("    close").unwrap() + 4);
     let drawn = ["0 goal R met false", "0 suppose P", "1 fact Q", "1 fact R"];
     assert_eq!(open, drawn);
@@ -309,9 +309,9 @@ fn the_tree_has_only_what_was_written() {
 /// is not drawn.
 #[test]
 fn partner_and_cover_lines_are_plain_rows() {
-    let partners = include_str!("../../../examples/steps/partners.caf");
+    let partners = include_str!("../../../examples/partners.caf");
     let partners = tree(partners, partners.find("    close").unwrap() + 4);
-    let routing = include_str!("../../../examples/steps/routing.caf");
+    let routing = include_str!("../../../examples/routing.caf");
     let routing = tree(routing, routing.find("    close").unwrap() + 4);
     let drawn = [
         "0 suppose a = b and not Q(b)",
@@ -338,9 +338,9 @@ fn partner_and_cover_lines_are_plain_rows() {
 /// each fact is a row once, under the path it was written on.
 #[test]
 fn nested_suppositions_are_set_in_by_their_depth() {
-    let twop = include_str!("../../../examples/steps/twop.caf");
+    let twop = include_str!("../../../examples/twop.caf");
     let twop = tree(twop, twop.find("    close").unwrap() + 4);
-    let chains = include_str!("../../../examples/steps/chains.caf");
+    let chains = include_str!("../../../examples/chains.caf");
     let chains = tree(chains, chains.find("    close").unwrap() + 4);
     // The goal under Q(a) and P(a) is met by the R(a) written on the
     // other path: no fact beside it is its row, so it is drawn, as met.
@@ -371,7 +371,7 @@ fn nested_suppositions_are_set_in_by_their_depth() {
 /// be wrong apart from the proof's own state.
 #[test]
 fn an_allow_is_listed_where_it_is_in_force() {
-    let source = include_str!("../../../examples/steps/twice.open.caf");
+    let source = include_str!("../../../examples/twice.open.caf");
     let line = source.find("allow step").unwrap();
     let before = read(source, line).scope.unwrap();
     assert!(before.allows.is_empty());
@@ -410,7 +410,7 @@ fn the_words_of_a_steps_proof_are_keywords_in_its_own_tokens() {
             })
             .collect()
     };
-    let open = include_str!("../../../examples/steps/twice.open.caf");
+    let open = include_str!("../../../examples/twice.open.caf");
     let found = keywords(open);
     for word in [
         "postulate",
@@ -537,7 +537,7 @@ fn a_line_by_cases_says_its_cases_and_the_rows_it_used() {
         "follows from A implies C, not A and B implies C, not A and not B implies C \
          (written: by A() or (not A() and B()) or (not A() and not B()))"
     );
-    let routing = include_str!("../../../examples/steps/routing.caf");
+    let routing = include_str!("../../../examples/routing.caf");
     assert_eq!(
         how(routing, "Routed(x)"),
         "by cases on lem(Urgent(x)) · with Routed(x), Urgent(x), Routed(x), not Urgent(x)"
@@ -564,7 +564,7 @@ fn a_line_by_cases_says_its_cases_and_the_rows_it_used() {
 /// under, and what else it came from.
 #[test]
 fn a_fact_opened_by_a_supposition_says_what_it_holds_under() {
-    let source = include_str!("../../../examples/steps/dead.caf");
+    let source = include_str!("../../../examples/dead.caf");
     let scope = read(source, source.rfind("close").unwrap()).scope.unwrap();
     let rows = scope.tree.as_ref().unwrap().detailed(source);
     let mut found = rows.iter();
@@ -937,7 +937,7 @@ fn a_goal_met_without_a_line_says_what_it_follows_from() {
         });
         goals.collect()
     };
-    let cover = include_str!("../../../examples/steps/cover.open.caf");
+    let cover = include_str!("../../../examples/cover.open.caf");
     assert_eq!(
         said(cover),
         [(
@@ -946,7 +946,7 @@ fn a_goal_met_without_a_line_says_what_it_follows_from() {
             "follows from A or B, A implies F, B implies F".to_owned()
         )]
     );
-    let symmetry = include_str!("../../../examples/steps/symmetry.open.caf");
+    let symmetry = include_str!("../../../examples/symmetry.open.caf");
     assert_eq!(
         said(symmetry),
         [("y = x".to_owned(), true, "follows from x = y".to_owned())]

@@ -53,8 +53,7 @@ jobs:
           export CARGO_TARGET_DIR="$RUNNER_TEMP/independent"
           export PATH="$tools"
           cargo test --offline --locked
-          cargo run --offline --locked -- check --independent examples/adjunction.caf
-          cargo run --offline --locked -- inspect examples/evalAgree.caf evalAgree
+          cargo run --offline --locked -p caffeine-steps -- examples/twice.caf
 
   discovery:
     runs-on: ubuntu-latest
@@ -70,7 +69,6 @@ jobs:
           CAFFEINE_Z3_JOBS: 3
         run: |
           bash build-discovery.sh --test
-          bash tests/discovery.sh
           cargo test --locked -p caffeine-z3
           native=$(find target/debug/build -type d -path '*/out/z3' -print -quit)
           cmake --build "$native" --target caffeine_hooks_test

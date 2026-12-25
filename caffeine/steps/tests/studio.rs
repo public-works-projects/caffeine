@@ -3,7 +3,7 @@
 use caffeine_steps::{MAX_SOURCE_BYTES, check_source, tokens_json};
 use serde_json::{Value, json};
 
-const TWICE: &str = include_str!("../../examples/steps/twice.caf");
+const TWICE: &str = include_str!("../../examples/twice.caf");
 
 fn tokens(source: &str) -> Value {
     serde_json::from_str(&tokens_json(source)).unwrap()

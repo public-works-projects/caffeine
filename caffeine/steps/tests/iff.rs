@@ -3,7 +3,7 @@
 use caffeine_steps::check_source;
 use serde_json::{Value, json};
 
-const FILE: &str = include_str!("../../examples/steps/iff.caf");
+const FILE: &str = include_str!("../../examples/iff.caf");
 const ATOMS: &str = "predicate P() predicate Q() predicate R() predicate S()";
 
 fn at(source: &str, needle: &str) -> Value {

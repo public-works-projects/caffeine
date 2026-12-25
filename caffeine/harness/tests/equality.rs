@@ -3,9 +3,9 @@ use caffeine_harness::Observation;
 use caffeine_harness::suggest_steps_source;
 use serde_json::{Value, json};
 
-const SYM: &str = include_str!("../../examples/steps/symmetry.open.caf");
-const UNDO: &str = include_str!("../../examples/steps/oneToOne.open.caf");
-const MIX: &str = include_str!("../../examples/steps/transport.open.caf");
+const SYM: &str = include_str!("../../examples/symmetry.open.caf");
+const UNDO: &str = include_str!("../../examples/oneToOne.open.caf");
+const MIX: &str = include_str!("../../examples/transport.open.caf");
 const A: &str = "requested (r0 v0)";
 const B: &str = "requested (r0 v1)";
 

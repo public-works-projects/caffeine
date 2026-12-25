@@ -3,7 +3,7 @@
 use caffeine_steps::check_source;
 use serde_json::{Value, json};
 
-const LOCAL: &str = include_str!("../../examples/steps/local.caf");
+const LOCAL: &str = include_str!("../../examples/local.caf");
 const PART: &str = "Q(a) implies R(a) by both(a)";
 const SUPPLY: &str = "Q(a) by supply(a)";
 const USE: &str = "R(a) by Q(a) implies R(a)";

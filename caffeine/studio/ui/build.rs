@@ -1,9 +1,9 @@
 // Lists the language's examples for the Steps checker, so that one added
-// to `examples/steps` is in the menu after a rebuild and nothing else.
+// to `examples` is in the menu after a rebuild and nothing else.
 // The list is every `.caf` file there, by name, each under its file stem.
 use std::{env, fmt::Write as _, fs, path::Path};
 
-const STEPS: &str = "../../examples/steps";
+const STEPS: &str = "../../examples";
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");

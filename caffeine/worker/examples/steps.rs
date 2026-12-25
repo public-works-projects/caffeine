@@ -12,7 +12,7 @@ fn suggest(source: &str) -> Value {
 }
 
 fn main() {
-    let twice = include_str!("../../examples/steps/twice.open.caf");
+    let twice = include_str!("../../examples/twice.open.caf");
     let reply = suggest(twice);
     assert!(reply["proposal"].is_string(), "{reply}");
     assert_eq!(reply["lines"][1]["observed"]["arguments"], json!(["f(a)"]));
@@ -28,10 +28,10 @@ fn main() {
 #[cfg(target_os = "emscripten")]
 fn additional(twice: &str) {
     survey::survey(caffeine_worker::suggest_steps_source);
-    let parts = suggest(include_str!("../../examples/steps/parts.open.caf"));
+    let parts = suggest(include_str!("../../examples/parts.open.caf"));
     assert!(parts["proposal"].is_string(), "{parts}");
     equality();
-    let both = include_str!("../../examples/steps/both.caf");
+    let both = include_str!("../../examples/both.caf");
     let empty = format!(
         "{}proof trial {{ allow both, supply\n}}",
         both.split_once("proof trial").unwrap().0
@@ -71,8 +71,8 @@ fn additional(twice: &str) {
 #[cfg(target_os = "emscripten")]
 fn equality() {
     for (source, count) in [
-        (include_str!("../../examples/steps/oneToOne.open.caf"), 3),
-        (include_str!("../../examples/steps/transport.open.caf"), 5),
+        (include_str!("../../examples/oneToOne.open.caf"), 3),
+        (include_str!("../../examples/transport.open.caf"), 5),
     ] {
         let reply = suggest(source);
         assert!(reply["proposal"].is_string(), "{reply}");

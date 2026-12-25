@@ -2,7 +2,7 @@
 use caffeine_steps::check_source;
 use serde_json::{Value, json};
 
-const FILE: &str = include_str!("../../examples/steps/partners.caf");
+const FILE: &str = include_str!("../../examples/partners.caf");
 const DECL: &str = "predicate P() predicate Q() predicate R()";
 fn check(src: &str) -> Value {
     serde_json::from_str(&check_source(src, src.rfind("close").unwrap())).unwrap()
@@ -35,7 +35,7 @@ fn either_input_records_the_selected_witnesses() {
 
 #[test]
 fn no_implicit_instantiation_chaining_or_ignored_citation() {
-    let open = include_str!("../../examples/steps/partners.open.caf");
+    let open = include_str!("../../examples/partners.open.caf");
     assert_eq!(check(open)["status"], "open");
     for src in [
         FILE.replace("P(b) by P(a)", ""),

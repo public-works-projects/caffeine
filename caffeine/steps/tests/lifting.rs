@@ -2,7 +2,7 @@
 use caffeine_steps::check_source;
 use serde_json::{Value, json};
 
-const LIFT: &str = include_str!("../../examples/steps/lifting.caf");
+const LIFT: &str = include_str!("../../examples/lifting.caf");
 fn at(source: &str, needle: &str) -> Value {
     serde_json::from_str(&check_source(source, source.rfind(needle).unwrap())).unwrap()
 }
@@ -44,7 +44,7 @@ fn a_named_line_can_reuse_parent_rows_without_folding_the_child() {
         .replace("assume P()", "P() by seed()\n    assume P()");
     assert_eq!(check(&early)["checked"], true);
 
-    let missing = include_str!("../../examples/steps/lifting.open.caf");
+    let missing = include_str!("../../examples/lifting.open.caf");
     assert_eq!(missing, implicit.replace("    P() by seed()\n", ""));
     assert_eq!(check(missing)["status"], "open");
 }

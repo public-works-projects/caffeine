@@ -1,7 +1,0 @@
-constant x: Word[8]
-
-spec {
-    wordSub(wordAdd(x, word(8, 1)), word(8, 1)) != x
-
-    show false
-}

@@ -1,8 +1,0 @@
-constant x: Real
-constant y: Real
-
-spec {
-    not 0.5 * (x * x) + 0.25 * (y * y) >= 0.0
-
-    show false
-}

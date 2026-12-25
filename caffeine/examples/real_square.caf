@@ -1,9 +1,0 @@
-spec squares(x: Real, y: Real) {
-    show divReal(1.0, 2.0) * x * x + divReal(1.0, 4.0) * y * y >= 0.0
-}
-proof squares {
-    arith working1: x * x >= 0.0 by square (x)
-    arith working2: y * y >= 0.0 by square (y)
-    arith working3: false by lin 1 @goal, divReal(1.0, 2.0) working1, divReal(1.0, 4.0) working2
-    close
-}

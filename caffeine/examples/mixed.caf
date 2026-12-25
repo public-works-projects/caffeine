@@ -1,8 +1,0 @@
-spec wholeUnits(n: Int) {
-    bound: toReal(n) > -1.3
-    show n >= -1
-}
-proof wholeUnits {
-    arith working1: (n >= -1) by tighten bound
-    close
-}

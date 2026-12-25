@@ -1,8 +1,0 @@
-spec weighted(x: Int, y: Int, z: Int) {
-    hx: x >= 2*y + 2
-    hy: y >= 3*z + 2
-    show x >= 6*z + 6
-}
-proof weighted {
-    close
-}

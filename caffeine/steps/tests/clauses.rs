@@ -2,7 +2,7 @@
 use caffeine_steps::check_source;
 use serde_json::{Value, json};
 
-const FILE: &str = include_str!("../../examples/steps/clauses.caf");
+const FILE: &str = include_str!("../../examples/clauses.caf");
 const DECL: &str = "predicate P() predicate Q() predicate R()";
 
 fn check(src: &str) -> Value {

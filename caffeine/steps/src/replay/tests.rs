@@ -92,7 +92,7 @@ fn folder(name: &str) -> impl Iterator<Item = String> {
 }
 
 fn examples() -> Vec<String> {
-    folder("../examples/steps")
+    folder("../examples")
         .chain([HERE.to_owned()])
         .filter(|source| checked(source))
         .collect()

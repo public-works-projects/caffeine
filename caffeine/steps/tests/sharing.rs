@@ -2,8 +2,8 @@
 use caffeine_steps::check_source;
 use serde_json::{Value, json};
 
-const BOTH: &str = include_str!("../../examples/steps/twop.caf");
-const OPEN: &str = include_str!("../../examples/steps/twop.open.caf");
+const BOTH: &str = include_str!("../../examples/twop.caf");
+const OPEN: &str = include_str!("../../examples/twop.open.caf");
 const X: &str = "    X(a) by px(a)\n";
 const R: &str = "    R(a) by fin(a)\n";
 

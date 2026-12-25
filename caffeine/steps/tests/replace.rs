@@ -3,7 +3,7 @@
 use caffeine_steps::{check_source, tokens_json};
 use serde_json::{Value, json};
 
-const FILE: &str = include_str!("../../examples/steps/replace.caf");
+const FILE: &str = include_str!("../../examples/replace.caf");
 const PAIR: &str = "R(x, x) by pair(x, y)";
 const EQUATION: &str = "x = y by equal(x, y)";
 const BOTH: &str = "R(y, y) by x = y";
@@ -65,7 +65,7 @@ fn missing_facts_and_unrelated_changes_leave_the_step_open() {
             "R(x, x) is already in scope. x = y plays no part in reaching it.",
         ),
         (
-            include_str!("../../examples/steps/twice.caf").replace("by step(a)", "by a = f(a)"),
+            include_str!("../../examples/twice.caf").replace("by step(a)", "by a = f(a)"),
             "Still need a = f(a)",
         ),
     ] {

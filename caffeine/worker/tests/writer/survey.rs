@@ -6,7 +6,7 @@ macro_rules! trial {
     ($file:literal, $name:literal, $rules:literal) => {
         (
             $file,
-            include_str!(concat!("../../../examples/steps/", $file, ".caf")),
+            include_str!(concat!("../../../examples/", $file, ".caf")),
             $name,
             $rules,
         )

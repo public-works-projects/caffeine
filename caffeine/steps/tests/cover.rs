@@ -2,8 +2,8 @@
 use caffeine_steps::check_source;
 use serde_json::{Value, json};
 
-const ROUTE: &str = include_str!("../../examples/steps/routing.caf");
-const COVER: &str = include_str!("../../examples/steps/cover.caf");
+const ROUTE: &str = include_str!("../../examples/routing.caf");
+const COVER: &str = include_str!("../../examples/cover.caf");
 const DECL: &str = "predicate A() predicate B() predicate F()";
 fn check(src: &str) -> Value {
     serde_json::from_str(&check_source(src, src.rfind("close").unwrap())).unwrap()
@@ -28,7 +28,7 @@ fn excluded_middle_uses_a_complete_opening_or_the_written_implications() {
     assert_eq!(row["cited"], json!([]));
     assert_eq!(row["partners"], json!([[3, 2], [5, 4]]));
     assert_eq!(row["support"], json!([]));
-    let missing = include_str!("../../examples/steps/routing.open.caf");
+    let missing = include_str!("../../examples/routing.open.caf");
     let one = ROUTE.replace("    assume not Urgent(x)\n", "");
     assert_eq!(
         missing,
@@ -97,7 +97,7 @@ fn ordinary_cover_needs_a_checked_disjunction() {
     assert_eq!(row["reading"], "cover");
     assert_eq!(row["cited"], json!([0]));
     assert_eq!(row["partners"], json!([[4, 3], [6, 5]]));
-    let open = include_str!("../../examples/steps/cover.open.caf");
+    let open = include_str!("../../examples/cover.open.caf");
     assert_eq!(check(open)["status"], "checked");
     let swapped = check(&COVER.replace("by A() or B()", "by B() or A()"));
     assert_eq!(last(&swapped)["partners"], json!([[6, 5], [4, 3]]));

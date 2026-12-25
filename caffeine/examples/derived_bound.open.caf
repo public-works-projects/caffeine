@@ -1,9 +1,0 @@
-spec watched(x: Int, y: Int, z: Int, flag: Bool) {
-    a: x - 2*y >= 2
-    b: y >= 3*z + 2
-    watchedBound: x - 6*z >= 6 or flag
-    show false
-}
-proof watched {
-    close
-}
