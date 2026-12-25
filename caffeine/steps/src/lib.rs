@@ -11,6 +11,7 @@ mod lex;
 mod offers;
 mod program;
 mod read;
+mod record;
 mod replace;
 mod replay;
 mod report;
@@ -38,6 +39,15 @@ fn fail<T>(status: &'static str, span: Span, message: impl Into<String>) -> Resu
         message: message.into(),
         span,
     })
+}
+
+/// The replay record of a complete source, or why there is none.
+pub fn record_source(source: &str) -> std::result::Result<String, String> {
+    let mut program = program::Program::default();
+    match program.run(source) {
+        Ok(()) => program.record(source),
+        Err(error) => Err(error.message),
+    }
 }
 
 /// Check the complete source and inspect the incoming state at a UTF-8

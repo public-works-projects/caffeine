@@ -134,6 +134,17 @@ pub(crate) struct Scope {
     pub span: Span,
 }
 
+impl Scope {
+    /// The rows that this scope supposes.
+    pub(crate) fn guards(&self) -> Vec<usize> {
+        match (&self.arm, self.assumption) {
+            (Some(arm), _) => arm.guards.clone(),
+            (None, Some(a)) => vec![a],
+            (None, None) => vec![],
+        }
+    }
+}
+
 pub(crate) struct Goal<'a> {
     pub scope: usize,
     pub formula: Formula<'a>,
@@ -164,6 +175,14 @@ pub(crate) struct Proof<'a> {
 }
 
 impl<'a> Proof<'a> {
+    /// The rows supposed at this scope, from outside inwards.
+    pub(crate) fn suppositions(&self, scope: usize) -> Vec<usize> {
+        let outer = self.scopes[scope].parent;
+        let mut rows = outer.map_or_else(Vec::new, |outer| self.suppositions(outer));
+        rows.extend(self.scopes[scope].guards());
+        rows
+    }
+
     pub fn new(name: &'a str, span: Span, statement: &Formula<'a>) -> Self {
         let mut proof = Self {
             name,

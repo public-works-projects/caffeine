@@ -1,0 +1,69 @@
+#![forbid(unsafe_code)]
+//! The replay record. A separate program checks whole records. These tests
+//! fix its form, and that every kind of row gets its steps.
+use caffeine_steps::record_source;
+
+fn proof(source: &str) -> Vec<String> {
+    let record = record_source(source).unwrap();
+    let lines = record.lines().skip_while(|line| !line.starts_with("proof"));
+    lines.map(str::to_owned).collect()
+}
+
+#[test]
+fn a_record_states_the_program_and_each_step() {
+    let source = "sort S\nfunction f(S) -> S\npredicate P(S)\n\
+        spec next(x: S) { P(x) implies P(f(x)) }\npostulate next\n\
+        spec t(y: S) { P(y) implies P(f(y)) }\n\
+        proof t {\nassume P(y)\nP(f(y)) by next(y)\nclose\n}\n";
+    let expected = "sort S\nfun f S -> S\npred P S\n\
+        spec next (x S) : (implies (P x) (P (f x)))\npost next\n\
+        spec t (y S) : (implies (P y) (P (f y)))\nproof t\n\
+        let P 1\nrow 2 2\nlet f 1\nlet P 3\nlet and 2 -4\n\
+        row 2 4\ninst -5 next 1\ndef 5 5\n\
+        row 0 -5\ndef 2 5\ndef -4 5\nuse 2\nend 3\n";
+    let record = record_source(source).unwrap();
+    assert_eq!(record, expected);
+}
+
+#[test]
+fn only_a_checked_program_has_a_record() {
+    let open = "predicate A\nspec t { A }\nproof t {\nclose\n}\n";
+    assert!(record_source(open).is_err());
+}
+
+#[test]
+fn a_case_split_is_written_as_a_cut() {
+    let lines = proof(
+        "predicate A predicate B\npostulate spec b { A iff (B iff A) }\n\
+         spec t { B }\nproof t {\nA iff (B iff A) by b\nB by lem(A)\nclose\n}\n",
+    );
+    assert!(
+        lines.iter().any(|line| line.starts_with("cut ")),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn equality_is_written_step_by_step() {
+    let lines = proof(
+        "sort S function a -> S function b -> S function c -> S function f(S) -> S\n\
+         predicate P(S)\npostulate spec ab { a = b }\npostulate spec bc { b = c }\n\
+         postulate spec p { P(f(a)) }\nspec t { P(f(c)) }\nproof t {\n\
+         a = b by ab\nb = c by bc\nP(f(a)) by p\nP(f(c)) by P(f(a))\nclose\n}\n",
+    );
+    for kind in ["chain ", "cong ", "same "] {
+        let found = lines.iter().any(|line| line.starts_with(kind));
+        assert!(found, "{kind}: {lines:?}");
+    }
+}
+
+#[test]
+fn a_row_is_recorded_under_the_suppositions_it_needs() {
+    // `P` does not need `A`, although it is written inside the arm.
+    let lines = proof(
+        "predicate A predicate P\npostulate spec p { P }\nspec t { P }\n\
+         proof t {\nif A {\nP by p\nunrestrict P\n}\nclose\n}\n",
+    );
+    let rows: Vec<_> = lines.iter().filter(|l| l.starts_with("row ")).collect();
+    assert_eq!(rows[1], "row 0 2");
+}

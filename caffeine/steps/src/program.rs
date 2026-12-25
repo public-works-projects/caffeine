@@ -9,6 +9,8 @@ pub(crate) struct Program<'a> {
     pub book: Book<'a>,
     pub proofs: Vec<Proof<'a>>,
     pub postulates: BTreeMap<&'a str, &'static str>,
+    // Kind and name of each declaration, in the order of the source.
+    pub declarations: Vec<(&'static str, &'a str)>,
 }
 
 impl<'a> Program<'a> {
@@ -54,6 +56,7 @@ impl<'a> Program<'a> {
         p.expect(kind)?;
         let name = p.name()?;
         if kind == "sort" {
+            self.declarations.push(("sort", name));
             return self.book.signature.sort(name, p.through(start));
         }
         let inputs = if p.current() == "(" {
@@ -68,6 +71,8 @@ impl<'a> Program<'a> {
             None
         };
         let rank = inputs.len();
+        let kind = output.map_or("pred", |_| "fun");
+        self.declarations.push((kind, name));
         self.book
             .signature
             .symbol(name, inputs, output, p.through(start))?;
@@ -129,6 +134,7 @@ impl<'a> Program<'a> {
             let name = spec.name;
             p.heads.insert(name, spec.params.len());
             self.book.specs.insert(name, spec);
+            self.declarations.push(("spec", name));
             name
         } else {
             let name = p.name()?;
@@ -136,6 +142,7 @@ impl<'a> Program<'a> {
             name
         };
         if postulate {
+            self.declarations.push(("post", name));
             self.postulates
                 .insert(name, if inline { "inline" } else { "separate" });
             self.book.standing.postulate(name);

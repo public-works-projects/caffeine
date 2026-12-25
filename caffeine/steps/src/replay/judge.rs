@@ -6,6 +6,9 @@ use crate::core::{Answer, Core, Exhausted, Line, Reason, RowId};
 /// Work that one written line may spend.
 pub(super) const LINE: usize = 262_144;
 
+/// Its scope, its formula, and the rows that meet it.
+pub(crate) type MetGoal<'p, 'a> = (usize, &'p Formula<'a>, Vec<usize>);
+
 impl<'a> Proof<'a> {
     // Only committed rows. A failed line never reaches the judge.
     fn inform(&self, core: &mut Core<'a>, judged: usize, end: usize) {
@@ -13,11 +16,7 @@ impl<'a> Proof<'a> {
             if scope.assumption.is_some_and(|a| a >= end) {
                 break;
             }
-            let guards = match (&scope.arm, scope.assumption) {
-                (Some(arm), _) => arm.guards.clone(),
-                (None, Some(a)) => vec![a],
-                (None, None) => vec![],
-            };
+            let guards = scope.guards();
             let guards: Vec<_> = guards
                 .iter()
                 .map(|&a| (&self.facts[a].formula, a))
@@ -183,5 +182,20 @@ impl<'a> Proof<'a> {
         *work -= before - own;
         let found = found.map_err(|_| self.exhausted())?;
         Ok(found.map(|(_, rows)| self.witnesses_before(scope, &rows, end)))
+    }
+
+    /// Every goal that `close` met, with the rows that meet it.
+    pub(crate) fn met_goals(&self) -> std::result::Result<Vec<MetGoal<'_, 'a>>, String> {
+        let end = self.facts.len();
+        let mut core = self.core_at(end);
+        let mut met = vec![];
+        for goal in self.goals.iter().filter(|g| g.opened.is_none()) {
+            let wanted = (goal.scope, &goal.formula);
+            let found = self.goal_support(&mut core, wanted, end, &mut usize::MAX.clone());
+            let found = found.map_err(|error| error.message)?;
+            let rows = found.ok_or_else(|| format!("Still need {}", goal.formula))?;
+            met.push((goal.scope, &goal.formula, ids(&rows)));
+        }
+        Ok(met)
     }
 }
