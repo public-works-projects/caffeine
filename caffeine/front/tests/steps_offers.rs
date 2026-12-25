@@ -97,10 +97,11 @@ spec next {{ P() }} proof next {{ close }}"
 
 #[test]
 fn reset_retains_written_instances_and_local_implications() {
-    let source = format!("{BASE}allow px, fin\nP() by px()\nP() implies Q() by fin()\n.\nclose }}");
+    let source = format!("{BASE}allow fin\nP() implies Q() by fin()\n.\nallow px\nclose }}");
     let r = find(&source, &[]);
-    assert_eq!(r["lines"][0]["reason"], "by P implies Q");
-    assert_eq!(r["cases"][0]["not_offered"], json!(["px", "fin"]));
+    assert_eq!(r["lines"][0]["reason"], "by px");
+    assert_eq!(r["lines"][1]["reason"], "by P implies Q");
+    assert_eq!(r["cases"][0]["not_offered"], json!(["fin"]));
     assert_eq!(r["cases"][0]["unused_allows"], json!([]));
 }
 

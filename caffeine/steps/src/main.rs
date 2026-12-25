@@ -28,6 +28,7 @@ fn main() -> ExitCode {
     let args = env::args_os().skip(1).collect::<Vec<_>>();
     let (path, cursor) = match args.as_slice() {
         [path] => (path, None),
+        [flag, path] if flag == "--record" => return record(Path::new(path)),
         [flag, offset, path] if flag == "--cursor" => {
             let Some(byte) = offset.to_str().and_then(|s| s.parse::<usize>().ok()) else {
                 return usage();
@@ -57,8 +58,24 @@ fn main() -> ExitCode {
     }
 }
 
+fn record(path: &Path) -> ExitCode {
+    let record = read(path)
+        .map_err(|e| e.to_string())
+        .and_then(|source| caffeine_steps::record_source(&source));
+    match record {
+        Ok(record) => {
+            print!("{record}");
+            ExitCode::SUCCESS
+        }
+        Err(why) => {
+            eprintln!("{}: {why}", path.to_string_lossy());
+            ExitCode::FAILURE
+        }
+    }
+}
+
 fn usage() -> ExitCode {
-    eprintln!("Usage: caffeine-steps [--cursor BYTE] FILE");
+    eprintln!("Usage: caffeine-steps [--cursor BYTE | --record] FILE");
     ExitCode::from(2)
 }
 

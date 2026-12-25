@@ -8,6 +8,9 @@ use crate::replay::{Origin, Proof};
 use crate::syntax::{Formula, Spec};
 use serde_json::{Value, json};
 
+// Work for one display-only test of all shown rows.
+const GRAY: usize = 262_144;
+
 struct Prefix {
     facts: usize,
     public: super::occurrences::Occurrences,
@@ -121,7 +124,7 @@ pub(super) fn scope(
 }
 
 fn scopes(proof: &Proof, prefix: &Prefix) -> Vec<Value> {
-    let mut budget = crate::wide::Budget::default();
+    let mut budget = GRAY;
     let mut gray = vec![true; prefix.scopes];
     for fact in &proof.facts[..prefix.facts] {
         let id = fact.scope;
@@ -135,7 +138,8 @@ fn scopes(proof: &Proof, prefix: &Prefix) -> Vec<Value> {
                 .iter()
                 .map(|&a| &proof.facts[a].formula)
                 .collect::<Vec<_>>();
-            gray[id] = crate::wide::trivial(&guards, &fact.formula, &mut budget).unwrap_or(false);
+            gray[id] =
+                crate::core::Core::follows(&guards, &fact.formula, &mut budget).unwrap_or(false);
         }
     }
     proof.scopes[..prefix.scopes]
@@ -183,8 +187,9 @@ impl Facts {
         let mut rows = Self::default();
         let path = prefix.path(proof);
         let mut work = 1_048_576;
+        let mut core = None;
         let mut automatic = Vec::with_capacity(prefix.facts);
-        let mut budget = crate::wide::Budget::default();
+        let mut budget = GRAY;
         for (id, fact) in proof.facts[..prefix.facts].iter().enumerate() {
             let opened = match &fact.origin {
                 Origin::Opened { .. } => true,
@@ -206,7 +211,7 @@ impl Facts {
                 }
             ) {
                 row["gray"] = Value::Bool(
-                    crate::wide::trivial(&[], &fact.formula, &mut budget).unwrap_or(false),
+                    crate::core::Core::follows(&[], &fact.formula, &mut budget).unwrap_or(false),
                 );
             }
             if let Some(reason) = &fact.reason_span {
@@ -254,8 +259,13 @@ impl Facts {
                 let frame = proof.scopes[fact.scope].frame;
                 let arm = proof.scopes[frame].arm.as_ref().unwrap();
                 let end = arm.end.unwrap_or(prefix.facts).min(prefix.facts);
-                let can = prefix.arm == Some(frame)
-                    && proof.destination(id, end, &mut work).flatten().is_some();
+                let can = prefix.arm == Some(frame) && {
+                    let core = core.get_or_insert_with(|| proof.core_at(end));
+                    proof
+                        .destination(core, id, end, &mut work)
+                        .flatten()
+                        .is_some()
+                };
                 row["can_unrestrict"] = Value::Bool(can);
             }
             rows.tree.push(row);
@@ -281,9 +291,12 @@ fn goals(proof: &Proof, prefix: &Prefix, spec: &Spec) -> (Vec<Value>, Vec<Value>
     let mut work = 1_048_576;
     let mut flat = Vec::new();
     let mut tree = Vec::new();
+    let mut core = None;
     for &id in &prefix.goals {
         let goal = &proof.goals[id];
-        let usage = proof.visible_support(goal.scope, &goal.formula, prefix.facts, &mut work);
+        let wanted = (goal.scope, &goal.formula);
+        let core = core.get_or_insert_with(|| proof.core_at(prefix.facts));
+        let usage = proof.goal_support(core, wanted, prefix.facts, &mut work);
         let mut limited = usage.is_err();
         let mut used = usage.unwrap_or_default();
         let bindings = used

@@ -124,19 +124,24 @@ fn a_future_or_missing_clash_is_not_a_refutation_at_this_prefix() {
             "A(a) implies X(a)"
         );
         assert_eq!(result["sources"], json!([0, 2, 7, 4]));
-        let missing = src.replace("X(a) by X(b)", "");
+        // The equation carries X(b) to X(a) without its own line.
+        let unspelled = src.replace("X(a) by X(b)", "");
+        assert_eq!(check(&unspelled)["status"], "checked");
+        let missing = unspelled.replace("X(b) by ax(b)", "");
         assert_eq!(check(&missing)["status"], "open");
     }
     let goal = CHILD_CLASH
         .replace("out(a: T, b: T) { C(a)", "out(a: T, b: T) { not A(a)")
         .replace(B, "")
         .replace(C, "");
-    assert_eq!(at(&goal, CLASH)["scope"]["tree"]["goals"][0]["met"], false);
-    assert_eq!(check(&goal)["scope"]["tree"]["goals"][0]["met"], true);
+    // The rows above the clash already force the goal.
+    for cursor in [CLASH, "close"] {
+        assert_eq!(at(&goal, cursor)["scope"]["tree"]["goals"][0]["met"], true);
+    }
 }
 
 #[test]
-fn an_actual_child_can_witness_identity_but_a_goal_alone_cannot() {
+fn an_identity_goal_closes_with_or_without_a_child() {
     let src = format!(
         "{DECL}
         spec t {{ (P() implies (P() or R())) and ((P() implies P()) or R()) }}
@@ -146,7 +151,7 @@ fn an_actual_child_can_witness_identity_but_a_goal_alone_cannot() {
     let doc = check(&src);
     assert_eq!(doc["checked"], true, "{doc}");
     assert_eq!(doc["scope"]["tree"]["facts"].as_array().unwrap().len(), 1);
-    assert_eq!(check(&src.replace("assume P()", ""))["status"], "open");
+    assert_eq!(check(&src.replace("assume P()", ""))["status"], "checked");
 }
 
 #[test]
@@ -201,7 +206,8 @@ fn a_false_in_an_unrelated_scope_does_not_refute_another_opening() {
     let root = src
         .replace("spec t", "postulate spec bad { false } spec t")
         .replace("false by lnc(R())", "false by bad()");
-    assert_eq!(check(&root)["status"], "open");
+    // The rule alone gives `false` at the root, which refutes anything.
+    assert_eq!(check(&root)["status"], "checked");
 }
 
 #[test]
@@ -229,8 +235,10 @@ fn refuting_a_condition_does_not_lift_the_opposite_branch() {
     assert_eq!(check(&applied)["checked"], true);
     let no_clash = applied.replace(CLASH, "");
     assert_eq!(check(&no_clash)["status"], "checked");
+    let unspelled = no_clash.replace("X(a) by X(b)", "");
+    assert_eq!(check(&unspelled)["status"], "checked");
     assert_eq!(
-        check(&no_clash.replace("X(a) by X(b)", ""))["status"],
+        check(&unspelled.replace("X(b) by ax(b)", ""))["status"],
         "open"
     );
     assert_eq!(

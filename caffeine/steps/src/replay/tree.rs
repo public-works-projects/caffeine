@@ -2,6 +2,7 @@
 //! Only actual openings supply labels for reuse across paths.
 use super::iff::direction;
 use super::*;
+use crate::core::Core;
 
 impl<'a> Proof<'a> {
     pub(super) fn add_goals(&mut self, scope: usize, formula: &Formula<'a>) {
@@ -18,7 +19,6 @@ impl<'a> Proof<'a> {
 
     fn goal(&mut self, scope: usize, formula: Formula<'a>) {
         self.goals.push(Goal {
-            identity: formula.lem_pivot().is_some(),
             scope,
             formula,
             opened: None,
@@ -64,7 +64,6 @@ impl<'a> Proof<'a> {
             .iter()
             .filter(|f| f.identity)
             .map(|f| &f.formula)
-            .chain(self.goals.iter().filter(|g| g.identity).map(|g| &g.formula))
             .find(|f| matches!(f, Formula::Implies(h, _) if **h == *head) || f.same_key(&identity))
     }
 
@@ -79,7 +78,6 @@ impl<'a> Proof<'a> {
         self.fact_licences(&head, &mut groups, span)?;
         for (id, g) in self.goals.iter().enumerate() {
             if self.scopes[g.scope].frame == self.active
-                && !g.identity
                 && g.opened.is_none()
                 && let Formula::Implies(h, _) = &g.formula
             {
@@ -163,41 +161,47 @@ impl<'a> Proof<'a> {
             .sum::<usize>();
         self.charge(size.saturating_mul(self.facts.len() + 1), span)?;
         let mut work = self.work;
-        for goal in self.goals.iter().filter(|g| g.opened.is_none()) {
-            let usage = self
-                .visible_support(goal.scope, &goal.formula, self.facts.len(), &mut work)
-                .map_err(|mut e| {
-                    e.span = span.clone();
-                    e
-                })?;
-            if let Some(ids) = usage {
-                if self.bindings(goal.scope, &ids, &mut work).is_none() {
-                    return fail(
-                        "unsupported",
-                        span.clone(),
-                        "Could not bind goal inputs within the Steps work limit",
-                    );
-                }
-            } else {
-                let mut msg = format!("Still need {} before close", goal.formula);
-                let mut scope = goal.scope;
-                while self.scopes.len() > 2
-                    && let Some(a) = self.scopes[scope].assumption
-                {
-                    msg += &format!(" under {}", self.facts[a].formula);
-                    scope = self.scopes[scope].parent.unwrap();
-                }
-                if !goal.identity
-                    && let Formula::Implies(h, _) = &goal.formula
-                {
-                    msg += &format!("; try `assume {h}`")
-                }
-                return fail("open", span.clone(), msg);
-            }
-        }
+        self.with_core(|proof, core| proof.meet_goals(core, span, &mut work))?;
         self.work = work;
         self.close = Some(span.clone());
         Ok(())
+    }
+
+    fn meet_goals(&self, core: &mut Core<'a>, span: &Span, work: &mut usize) -> Result<()> {
+        for goal in self.goals.iter().filter(|g| g.opened.is_none()) {
+            let wanted = (goal.scope, &goal.formula);
+            let found = self.goal_support(core, wanted, self.facts.len(), work);
+            let Some(ids) = found.map_err(|mut e| {
+                e.span = span.clone();
+                e
+            })?
+            else {
+                return fail("open", span.clone(), self.unmet(goal));
+            };
+            if self.bindings(goal.scope, &ids, work).is_none() {
+                return fail(
+                    "unsupported",
+                    span.clone(),
+                    "Could not bind goal inputs within the Steps work limit",
+                );
+            }
+        }
+        Ok(())
+    }
+
+    fn unmet(&self, goal: &Goal) -> String {
+        let mut msg = format!("Still need {} before close", goal.formula);
+        let mut scope = goal.scope;
+        while self.scopes.len() > 2
+            && let Some(a) = self.scopes[scope].assumption
+        {
+            msg += &format!(" under {}", self.facts[a].formula);
+            scope = self.scopes[scope].parent.unwrap();
+        }
+        if let Formula::Implies(h, _) = &goal.formula {
+            msg += &format!("; try `assume {h}`")
+        }
+        msg
     }
 
     pub(super) fn ancestor(&self, ancestor: usize, mut scope: usize) -> bool {
@@ -224,6 +228,7 @@ impl<'a> Proof<'a> {
             key,
             directions,
             iff_views: iff::views(&formula),
+            rule: None,
             scope,
             formula,
             origin,
@@ -235,10 +240,18 @@ impl<'a> Proof<'a> {
             discharged: vec![],
             notices: vec![],
         };
+        // Recording an input ID does not traverse that input's formula.
+        // Bindings below separately charge its remaining support.
         let sources = fact.inputs();
         self.charge(1 + fact.formula.to_string().len() + sources.len(), span)?;
+        // The report includes full named premises and private conditional
+        // recipes used by public rows. Internal proof edges store only IDs.
         for w in &sources {
-            self.charge(self.facts[w.id].formula.to_string().len(), span)?;
+            if matches!(fact.origin, Origin::Application { .. })
+                || (!fact.conditional() && self.facts[w.id].conditional())
+            {
+                self.charge(self.facts[w.id].formula.to_string().len(), span)?;
+            }
         }
         let mut work = self.work;
         let Some(bindings) = self.bindings(scope, &sources, &mut work) else {
@@ -263,7 +276,7 @@ impl<'a> Proof<'a> {
             Origin::Part { source, .. } => fact.cursor = self.facts[source].cursor,
             _ => {}
         }
-        self.facts.push(fact);
+        self.push_fact(fact);
         Ok(())
     }
 

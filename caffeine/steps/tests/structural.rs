@@ -192,7 +192,7 @@ fn local_condition_and_disjunctive_result_respect_scope() {
     assert_eq!(fact["support"], json!([0]));
     assert_eq!(
         check(&src.replace("R() by (P() and (Q() or S())) implies R()", ""))["status"],
-        "open"
+        "checked"
     );
     let stored = format!(
         "{BASE} postulate spec either {{ P() or Q() }}

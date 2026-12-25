@@ -44,14 +44,23 @@ fn no_implicit_instantiation_chaining_or_ignored_citation() {
     for src in [
         FILE.replace("P(b) by P(a)", ""),
         FILE.replace("P(a) by seed(a)", ""),
-        FILE.replace("false by Q(b)", "false by P(a)"),
-        FILE.replace("Q(b) by P(b)", "Q(b) by P(a)"),
         FILE.replace("Q(b) by P(b)", "Q(b) by P(b), P(a)"),
-        FILE.replace("Q(b) by P(b)", "Q(b) by pq(b)\nQ(b) by P(a)"),
         FILE.replace("P(b) implies Q(b) by pq(b)", "")
             .replace("close", "P(b) implies Q(b) by pq(b)\nclose"),
     ] {
         assert_eq!(check(&src)["checked"], false, "{src}");
+    }
+    // With `a = b` in scope, P(a) takes part in both.
+    for src in [
+        FILE.replace("false by Q(b)", "false by P(a)"),
+        FILE.replace("Q(b) by P(b)", "Q(b) by P(a)"),
+        FILE.replace("Q(b) by P(b)", "Q(b) by pq(b)\nQ(b) by P(a)"),
+    ] {
+        assert_eq!(check(&src)["checked"], true, "{src}");
+        let apart = src
+            .replace("a = b and not Q(b)", "not Q(b)")
+            .replace("P(b) by P(a)", "");
+        assert_eq!(check(&apart)["checked"], false, "{apart}");
     }
 }
 
@@ -95,7 +104,8 @@ fn a_child_proof_can_be_applied_but_cannot_supply_its_own_premise() {
     assert_eq!(row["reading"], "discharge");
     assert_eq!(row["partners"], json!([[3, 1]]));
     assert_eq!(row["support"], json!([]));
-    for line in ["P() by seed()", "R() by step()", "R() by P()"] {
+    assert_eq!(check(&src.replace("R() by P()", ""))["checked"], true);
+    for line in ["P() by seed()", "R() by step()"] {
         assert_eq!(check(&src.replace(line, ""))["checked"], false, "{line}");
     }
 }

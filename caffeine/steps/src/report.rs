@@ -5,6 +5,7 @@ mod occurrences;
 mod tree;
 
 use crate::program::Program;
+use crate::standing::rests_on;
 use crate::{Diagnostic, Span, syntax::Spec};
 use serde_json::{Value, json};
 
@@ -23,20 +24,18 @@ impl Program<'_> {
     fn scope(&self, source: &str, offset: usize) -> Option<Value> {
         let proof = self.proofs.iter().find(|p| {
             p.span.contains(&offset)
-                || (offset == source.len()
-                    && p.span.end == offset
-                    && !self.book.admitted.contains_key(p.name))
+                || (offset == source.len() && p.span.end == offset && !p.checked)
         })?;
         let spec = &self.book.specs[proof.name];
-        let closed = self.book.admitted.contains_key(proof.name)
-            && proof.close.as_ref().is_some_and(|s| s.end <= offset);
+        let closed = proof.checked && proof.close.as_ref().is_some_and(|s| s.end <= offset);
         Some(tree::scope(self, proof, spec, offset, closed))
     }
 
     pub fn report(&self, source: &str, offset: usize, error: Option<Diagnostic>) -> Value {
         let mut proved = Vec::new();
-        for proof in &self.proofs {
-            if let Some(deps) = self.book.admitted.get(proof.name) {
+        let standing = self.book.standing.without(None);
+        for proof in self.proofs.iter().filter(|proof| proof.checked) {
+            if let Some(deps) = rests_on(&standing, &proof.dependencies) {
                 let spec = &self.book.specs[proof.name];
                 proved.push(json!({
                     "name":proof.name,
@@ -48,13 +47,18 @@ impl Program<'_> {
                 }));
             }
         }
+        // One spec can have several proofs. Only the place tells them apart.
+        let proofs = self.proofs.iter().map(
+            |proof| json!({"spec":proof.name,"span":range(&proof.span),"checked":proof.checked}),
+        );
+        let proofs = proofs.collect::<Vec<_>>();
         let status = error.as_ref().map_or("checked", |e| e.status);
         let repair = self.repair(source, error.as_ref());
         let can_suggest = matches!(repair, Ok(Some(_)));
         let diagnostic = |e: Diagnostic| json!({"message":e.message,"span":range(&e.span)});
         let mut reply = json!({
             "checker":"steps", "can_suggest":can_suggest, "status":status, "checked":status == "checked",
-            "specs":proved, "postulates":self.postulates.keys().collect::<Vec<_>>(),
+            "specs":proved, "proofs":proofs, "postulates":self.book.standing.assumed().collect::<Vec<_>>(),
             "postulate_forms":self.postulates, "error": error.map(diagnostic),
             "offer_error": repair.err().map(diagnostic),
         });

@@ -153,5 +153,15 @@ proof trial {
     close
 }";
     assert_eq!(check(src)["status"], "checked");
-    assert_eq!(check(&src.replace("a = a by refl", ""))["status"], "open");
+    // `a = a` is true by form, so the implication already says P(a).
+    assert_eq!(
+        check(&src.replace("a = a by refl", ""))["status"],
+        "checked"
+    );
+    let other = src
+        .replace("x = x implies", "x = f(x) implies")
+        .replace("a = a", "a = f(a)")
+        .replace("sort A", "sort A function f(A) -> A")
+        .replace("a = f(a) by refl", "");
+    assert_eq!(check(&other)["status"], "open");
 }

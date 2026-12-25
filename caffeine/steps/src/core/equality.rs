@@ -1,0 +1,339 @@
+//! R-STEPS-11. [NieuwenhuisOliveras2005] Equality inside the forcing. When
+//! forcing has settled, join the terms of the equations that hold and write
+//! what follows as clauses, such as `a = b` and P(a) give P(b). Each clause
+//! is true by form, so levels, marks, undoing and evidence need nothing new.
+//! With no equation written there is no work.
+use super::Exhausted;
+use super::classes::{Classes, Node, Terms};
+use super::letters::{Letters, Lit, Owner};
+use super::state::{Level, NEVER, Slot, State, spend};
+use crate::syntax::Atom;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// The atoms as rows of terms. An equation is an atom named `=`.
+#[derive(Default)]
+pub(super) struct Equality<'a> {
+    // Atoms written before the first equation wait here.
+    waiting: Vec<(Lit, Atom<'a>)>,
+    terms: Terms<'a>,
+    atoms: Vec<(Lit, &'a str, Vec<Node>)>,
+    active: bool,
+    known: BTreeSet<Vec<Lit>>,
+    classes: Classes<'a>,
+}
+
+const EQUALS: &str = "=";
+
+impl<'a> Equality<'a> {
+    pub fn add(&mut self, lit: Lit, atom: &Atom<'a>) {
+        self.active |= matches!(atom, Atom::Equal(..));
+        self.waiting.push((lit, atom.clone()));
+        if self.active {
+            for (lit, atom) in std::mem::take(&mut self.waiting) {
+                let (name, args) = match &atom {
+                    Atom::Equal(left, right) => (EQUALS, vec![left, right]),
+                    Atom::Predicate(term) => (term.name, term.args.iter().flatten().collect()),
+                };
+                let args = args.into_iter().map(|t| self.terms.add(t)).collect();
+                self.atoms.push((lit, name, args));
+            }
+        }
+    }
+
+    pub fn active(&self) -> bool {
+        self.active
+    }
+
+    pub fn size(&self) -> usize {
+        self.atoms.len()
+    }
+}
+
+impl Letters<'_> {
+    /// Add clauses that are new. Says whether there were any.
+    fn conclude(&mut self, found: Vec<Vec<Lit>>) -> bool {
+        let before = self.clauses.len();
+        for mut lits in found {
+            lits.sort_unstable();
+            lits.dedup();
+            if self.equality.known.insert(lits.clone()) {
+                self.clause(lits, Owner::Equality);
+            }
+        }
+        self.clauses.len() > before
+    }
+}
+
+type Row<'e, 'a> = &'e (Lit, &'a str, Vec<Node>);
+
+struct Closure<'e, 'a> {
+    state: &'e State,
+    db: &'e Letters<'a>,
+    classes: Classes<'a>,
+    found: Vec<Vec<Lit>>,
+}
+
+impl State {
+    /// Write what the equations in force add to the settled letters. False
+    /// if there is nothing new.
+    pub(super) fn equate(&self, db: &mut Letters, work: &mut usize) -> Result<bool, Exhausted> {
+        let kept = std::mem::take(&mut db.equality.classes);
+        let (found, classes) = self.conclusions(db, kept, work)?;
+        db.equality.classes = classes;
+        Ok(db.conclude(found))
+    }
+
+    fn conclusions<'a>(
+        &self,
+        db: &Letters<'a>,
+        kept: Classes<'a>,
+        work: &mut usize,
+    ) -> Result<(Vec<Vec<Lit>>, Classes<'a>), Exhausted> {
+        let equality = &db.equality;
+        let equations = equality.atoms.iter().filter(|row| row.1 == EQUALS);
+        let mut holding: Vec<_> = equations
+            .filter(|row| self.level(row.0) < NEVER)
+            .map(|row| (self.level(row.0), row.0, row.2[0], row.2[1]))
+            .collect();
+        holding.sort_unstable();
+        let mut closure = Closure {
+            state: self,
+            db,
+            classes: if kept.fits(&equality.terms, &holding) {
+                kept
+            } else {
+                Classes::new(&equality.terms, &holding)
+            },
+            found: vec![],
+        };
+        let mut groups = BTreeMap::<_, Vec<Row>>::new();
+        for row in &equality.atoms {
+            groups.entry(closure.key(row)).or_default().push(row);
+        }
+        let marks = self.marking && {
+            let cited = |lit| [Slot::Given, Slot::Built].map(|s| self.mark_of(lit, s).level);
+            closure
+                .classes
+                .mark(|lit| cited(lit).iter().any(|&l| l < NEVER))
+        };
+        for ((name, classes), rows) in &groups {
+            if *name == EQUALS && classes[0] == classes[1] {
+                closure.join(rows, marks);
+            } else if rows.len() > 1 {
+                closure.carry(rows, marks);
+            }
+        }
+        closure.separate();
+        spend(work, equality.atoms.len() + closure.classes.work)?;
+        spend(work, closure.found.iter().map(Vec::len).sum())?;
+        let Closure {
+            mut classes, found, ..
+        } = closure;
+        classes.work = 0;
+        Ok((found, classes))
+    }
+}
+
+impl<'a> Closure<'_, 'a> {
+    // An equation reads the same both ways.
+    fn key(&self, row: Row<'_, 'a>) -> (&'a str, Vec<usize>) {
+        let mut classes: Vec<_> = row.2.iter().map(|&n| self.classes.class(n)).collect();
+        if row.1 == EQUALS {
+            classes.sort_unstable();
+        }
+        (row.1, classes)
+    }
+
+    fn level(&self, lits: &BTreeSet<Lit>) -> Level {
+        lits.iter().map(|&l| self.state.level(l)).max().unwrap_or(0)
+    }
+
+    fn pairs(&self, from: Row, to: Row) -> Vec<(Node, Node)> {
+        let same = |a: Node, b: Node| self.classes.class(a) == self.classes.class(b);
+        let (a, b) = (&from.2, &to.2);
+        if from.1 == EQUALS && !(same(a[0], b[0]) && same(a[1], b[1])) {
+            return vec![(a[0], b[1]), (a[1], b[0])];
+        }
+        a.iter().copied().zip(b.iter().copied()).collect()
+    }
+
+    fn conclude(&mut self, premises: BTreeSet<Lit>, result: Lit) {
+        let lits = premises.into_iter().map(|l| !l);
+        self.found.push(lits.chain([result]).collect());
+    }
+
+    // The mark matters where the letter is denied, or where a written
+    // clause goes on from it.
+    fn open_to_mark(&self, lit: Lit) -> bool {
+        let unmarked = [Slot::Given, Slot::Built]
+            .iter()
+            .all(|&slot| self.state.mark_of(lit, slot).level == NEVER);
+        let written = |&id: &usize| self.db.clauses[id].owner != Owner::Equality;
+        unmarked
+            && (self.state.level(!lit) < NEVER
+                || self.db.falsifies[lit.index()].iter().any(written))
+    }
+
+    // Equations between two terms already joined.
+    fn join(&mut self, rows: &[Row], marks: bool) {
+        for row in rows {
+            let (left, right) = (row.2[0], row.2[1]);
+            let level = self.state.level(row.0);
+            if self.classes.may_join(left, level) {
+                let mut premises = BTreeSet::new();
+                self.classes.explain(left, right, &mut premises);
+                if level > self.level(&premises) {
+                    self.conclude(premises, row.0);
+                }
+            }
+            let mut premises = BTreeSet::new();
+            if marks
+                && self.open_to_mark(row.0)
+                && self.classes.explain_marked(left, right, &mut premises)
+                && !premises.contains(&row.0)
+            {
+                self.conclude(premises, row.0);
+            }
+        }
+    }
+
+    // One atom settles every atom with equal arguments, true or false.
+    fn carry(&mut self, rows: &[Row], marks: bool) {
+        for negative in [false, true] {
+            let sign = |row: Row| if negative { !row.0 } else { row.0 };
+            let mut known: Vec<Row> = rows
+                .iter()
+                .copied()
+                .filter(|row| self.state.level(sign(row)) < NEVER)
+                .collect();
+            known.sort_by_key(|row| self.state.level(sign(row)));
+            let Some(&first) = known.first() else {
+                continue;
+            };
+            let least = self.state.level(sign(first));
+            for &row in rows
+                .iter()
+                .filter(|row| self.state.level(sign(row)) > least)
+            {
+                let mut premises = BTreeSet::from([sign(first)]);
+                for (a, b) in self.pairs(first, row) {
+                    self.classes.explain(a, b, &mut premises);
+                }
+                if self.state.level(sign(row)) > self.level(&premises) {
+                    self.conclude(premises, sign(row));
+                }
+            }
+            if marks {
+                for row in rows {
+                    if self.open_to_mark(sign(row)) {
+                        self.carry_mark(&known, row, sign);
+                    }
+                }
+            }
+        }
+    }
+
+    fn carry_mark(&mut self, known: &[Row], row: Row, sign: impl Fn(Row) -> Lit) {
+        for &from in known.iter().filter(|from| from.0 != row.0) {
+            let pairs = self.pairs(from, row);
+            for at in 0..pairs.len() {
+                let mut premises = BTreeSet::from([sign(from)]);
+                let (a, b) = pairs[at];
+                if !self.classes.explain_marked(a, b, &mut premises) {
+                    continue;
+                }
+                for (_, &(a, b)) in pairs.iter().enumerate().filter(|(i, _)| *i != at) {
+                    self.classes.explain(a, b, &mut premises);
+                }
+                self.conclude(premises, sign(row));
+                return;
+            }
+        }
+    }
+}
+
+// P(a) and not P(b) refute a = b, if that equation is written.
+impl Closure<'_, '_> {
+    fn separate(&mut self) {
+        let db = self.db;
+        let mut wanted = BTreeMap::<_, Vec<Row>>::new();
+        for row in db.equality.atoms.iter().filter(|row| row.1 == EQUALS) {
+            if self.state.level(row.0) == NEVER && self.state.level(!row.0) == NEVER {
+                wanted.entry(self.key(row).1).or_default().push(row);
+            }
+        }
+        if wanted.is_empty() {
+            return;
+        }
+        for no in &db.equality.atoms {
+            if self.state.level(!no.0) == NEVER {
+                continue;
+            }
+            if no.1 == EQUALS {
+                self.apart(None, no, vec![(no.2[0], no.2[1])], &wanted);
+                continue;
+            }
+            for yes in db.equality.atoms.iter().filter(|yes| yes.1 == no.1) {
+                self.classes.work += 1;
+                if self.state.level(yes.0) < NEVER {
+                    let pairs = self.pairs(yes, no);
+                    self.apart(Some(yes), no, pairs, &wanted);
+                }
+            }
+        }
+    }
+
+    // Exactly one argument differs. Look inside it for the same reason.
+    // A refuted equation stands alone: not f(a) = f(b) refutes a = b.
+    fn apart(
+        &mut self,
+        yes: Option<Row>,
+        no: Row,
+        mut pairs: Vec<(Node, Node)>,
+        wanted: &BTreeMap<Vec<usize>, Vec<Row>>,
+    ) {
+        let terms = &self.db.equality.terms.nodes;
+        let mut equal = vec![];
+        loop {
+            let same = |p: &(Node, Node)| self.classes.class(p.0) == self.classes.class(p.1);
+            let (joined, gaps): (Vec<_>, Vec<_>) = pairs.into_iter().partition(same);
+            equal.extend(joined);
+            let [gap] = gaps[..] else { return };
+            self.refute(yes, no, gap, equal.clone(), wanted);
+            let (left, right) = (&terms[gap.0], &terms[gap.1]);
+            if left.0 != right.0 || left.1.len() != right.1.len() {
+                return;
+            }
+            pairs = left
+                .1
+                .iter()
+                .copied()
+                .zip(right.1.iter().copied())
+                .collect();
+        }
+    }
+
+    fn refute(
+        &mut self,
+        yes: Option<Row>,
+        no: Row,
+        gap: (Node, Node),
+        equal: Vec<(Node, Node)>,
+        wanted: &BTreeMap<Vec<usize>, Vec<Row>>,
+    ) {
+        let mut key = vec![self.classes.class(gap.0), self.classes.class(gap.1)];
+        key.sort_unstable();
+        for row in wanted.get(&key).into_iter().flatten() {
+            let mut premises = BTreeSet::from([!no.0]);
+            premises.extend(yes.map(|yes| yes.0));
+            for &(a, b) in &equal {
+                self.classes.explain(a, b, &mut premises);
+            }
+            let ends = (EQUALS, vec![gap.0, gap.1]);
+            for (a, b) in self.pairs(&(no.0, ends.0, ends.1), row) {
+                self.classes.explain(a, b, &mut premises);
+            }
+            self.conclude(premises, !row.0);
+        }
+    }
+}

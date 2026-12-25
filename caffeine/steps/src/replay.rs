@@ -7,11 +7,14 @@ mod conditional;
 mod context;
 mod demand;
 mod iff;
+mod index;
+mod judge;
 mod placement;
 mod select;
 mod special;
 mod tree;
 use crate::check::{Signature, arity};
+use crate::standing::Standing;
 use crate::syntax::{Atom, Formula, Line, Spec, Term};
 use crate::{Result, Span, fail};
 pub(crate) use context::{Witness, ids};
@@ -25,7 +28,9 @@ type Plans<'a> = Vec<(usize, Origin<'a>)>;
 pub(crate) struct Book<'a> {
     pub signature: Signature<'a>,
     pub specs: BTreeMap<&'a str, Spec<'a>>,
-    pub admitted: BTreeMap<&'a str, BTreeSet<&'a str>>,
+    pub standing: Standing<'a>,
+    // The specs that the present proof may cite.
+    pub offered: BTreeSet<&'a str>,
 }
 
 pub(crate) struct Fact<'a> {
@@ -33,6 +38,8 @@ pub(crate) struct Fact<'a> {
     key: crate::key::Key<'a>,
     directions: Vec<crate::key::Key<'a>>,
     iff_views: Vec<Formula<'a>>,
+    // The instance of the named rule on this line, kept for `unrestrict`.
+    rule: Option<Formula<'a>>,
     pub formula: Formula<'a>,
     pub span: Span,
     pub reason_span: Option<Span>,
@@ -127,8 +134,18 @@ pub(crate) struct Scope {
     pub span: Span,
 }
 
+impl Scope {
+    /// The rows that this scope supposes.
+    pub(crate) fn guards(&self) -> Vec<usize> {
+        match (&self.arm, self.assumption) {
+            (Some(arm), _) => arm.guards.clone(),
+            (None, Some(a)) => vec![a],
+            (None, None) => vec![],
+        }
+    }
+}
+
 pub(crate) struct Goal<'a> {
-    identity: bool,
     pub scope: usize,
     pub formula: Formula<'a>,
     pub opened: Option<usize>,
@@ -138,29 +155,45 @@ pub(crate) struct Proof<'a> {
     pub name: &'a str,
     pub span: Span,
     pub facts: Vec<Fact<'a>>,
+    index: index::Index<'a>,
     private_count: usize,
     conditionals: BTreeMap<(usize, String, Vec<usize>), usize>,
     pub offers: crate::offers::Offers<'a>,
     pub close: Option<Span>,
+    // Closed, with nothing wrong up to its last brace.
+    pub checked: bool,
+    // The specs cited as rules.
     pub dependencies: BTreeSet<&'a str>,
     pub scopes: Vec<Scope>,
     active: usize,
     has_blocks: bool,
     pub goals: Vec<Goal<'a>>,
     pub(super) work: usize,
+    core: crate::core::Core<'a>,
+    judged: usize,
     statement_bytes: usize,
 }
 
 impl<'a> Proof<'a> {
+    /// The rows supposed at this scope, from outside inwards.
+    pub(crate) fn suppositions(&self, scope: usize) -> Vec<usize> {
+        let outer = self.scopes[scope].parent;
+        let mut rows = outer.map_or_else(Vec::new, |outer| self.suppositions(outer));
+        rows.extend(self.scopes[scope].guards());
+        rows
+    }
+
     pub fn new(name: &'a str, span: Span, statement: &Formula<'a>) -> Self {
         let mut proof = Self {
             name,
             span: span.clone(),
             facts: vec![],
+            index: Default::default(),
             private_count: 0,
             conditionals: BTreeMap::new(),
             offers: Default::default(),
             close: None,
+            checked: false,
             dependencies: BTreeSet::new(),
             active: 0,
             has_blocks: false,
@@ -175,6 +208,8 @@ impl<'a> Proof<'a> {
             }],
             goals: vec![],
             work: 1_048_576,
+            core: Default::default(),
+            judged: 0,
             statement_bytes: statement.to_string().len(),
         };
         proof.add_goals(0, statement);
@@ -241,7 +276,7 @@ impl<'a> Proof<'a> {
             self.private_count = private_count;
             self.conditionals.retain(|_, id| *id < before);
             self.dependencies = deps;
-            self.facts.truncate(before);
+            self.truncate_facts(before);
             self.scopes.truncate(scopes);
             self.goals.truncate(goals);
             for g in &mut self.goals {
@@ -339,7 +374,16 @@ impl<'a> Proof<'a> {
         fuel: &mut usize,
     ) -> Result<Formula<'a>> {
         let locals = &book.specs[self.name].params;
-        let Some(deps) = book.admitted.get(reason.name) else {
+        let known = book.standing.postulated(reason.name) || book.standing.proved(reason.name);
+        if known && !book.offered.contains(reason.name) {
+            let (own, name) = (self.name, reason.name);
+            let mut message = format!("`{own}` cannot be used in a proof of `{own}`");
+            if name != own {
+                message = format!("`{name}` rests on `{own}`. {message}");
+            }
+            return fail("invalid", span.clone(), message);
+        }
+        if !known {
             return fail(
                 "invalid",
                 span.clone(),
@@ -348,7 +392,7 @@ impl<'a> Proof<'a> {
                     reason.name
                 ),
             );
-        };
+        }
         let rule = &book.specs[reason.name];
         let Some(args) = &reason.args else {
             return fail(
@@ -364,7 +408,7 @@ impl<'a> Proof<'a> {
             substitution.insert(param.name, arg);
         }
         let instance = rule.statement.instantiate(&substitution, fuel, span)?;
-        self.dependencies.extend(deps);
+        self.dependencies.insert(rule.name);
         Ok(instance)
     }
 }

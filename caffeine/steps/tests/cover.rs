@@ -49,8 +49,9 @@ fn excluded_middle_uses_a_complete_opening_or_the_written_implications() {
         assert_eq!(last(&doc)["partners"], json!([[0], [1]]));
         assert_eq!(last(&doc)["discharged"], json!([]));
     }
+    let unwritten = check(&ROUTE.replace("Routed(x) by lem(Urgent(x))", ""));
+    assert_eq!(unwritten["checked"], true, "{unwritten}");
     for src in [
-        ROUTE.replace("Routed(x) by lem(Urgent(x))", ""),
         ROUTE.replace("by lem(Urgent(x))", "by lem(Urgent(y))"),
         ROUTE.replace("by lem(Urgent(x))", "by lem(Urgent(x), Urgent(x))"),
         ROUTE.replace("not Urgent(x) implies Routed(x) by archive(x)", ""),
@@ -89,7 +90,7 @@ fn direct_lem_requires_no_opening_and_licenses_none() {
 }
 
 #[test]
-fn ordinary_cover_needs_a_checked_disjunction_and_a_written_line() {
+fn ordinary_cover_needs_a_checked_disjunction() {
     let doc = check(COVER);
     assert_eq!(doc["checked"], true, "{doc}");
     let row = last(&doc);
@@ -97,7 +98,7 @@ fn ordinary_cover_needs_a_checked_disjunction_and_a_written_line() {
     assert_eq!(row["cited"], json!([0]));
     assert_eq!(row["partners"], json!([[4, 3], [6, 5]]));
     let open = include_str!("../../examples/steps/cover.open.caf");
-    assert_eq!(check(open)["status"], "open");
+    assert_eq!(check(open)["status"], "checked");
     let swapped = check(&COVER.replace("by A() or B()", "by B() or A()"));
     assert_eq!(last(&swapped)["partners"], json!([[6, 5], [4, 3]]));
     let flat = COVER.replace("assume A()", "").replace("assume B()", "");
@@ -170,5 +171,8 @@ fn flat_reading_associates_disjunction_without_supplying_missing_premises() {
     assert_eq!(doc["checked"], true, "{doc}");
     assert_eq!(last(&doc)["reading"], "wide");
     let incomplete = grouped.replace("by A() or (B() or C())", "by A() or B()");
-    assert_eq!(check(&incomplete)["checked"], false);
+    let incomplete = check(&incomplete);
+    // The line holds under A only. `close` uses the implications instead.
+    assert_eq!(last(&incomplete)["scope"], 1, "{incomplete}");
+    assert_eq!(incomplete["checked"], true, "{incomplete}");
 }

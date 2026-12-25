@@ -9,6 +9,8 @@ pub(crate) struct Program<'a> {
     pub book: Book<'a>,
     pub proofs: Vec<Proof<'a>>,
     pub postulates: BTreeMap<&'a str, &'static str>,
+    // Kind and name of each declaration, in the order of the source.
+    pub declarations: Vec<(&'static str, &'a str)>,
 }
 
 impl<'a> Program<'a> {
@@ -34,7 +36,7 @@ impl<'a> Program<'a> {
             .book
             .specs
             .values()
-            .filter(|s| !self.book.admitted.contains_key(s.name))
+            .filter(|s| !self.stands(s.name))
             .min_by_key(|s| s.span.start);
         if let Some(spec) = pending {
             return fail(
@@ -54,6 +56,7 @@ impl<'a> Program<'a> {
         p.expect(kind)?;
         let name = p.name()?;
         if kind == "sort" {
+            self.declarations.push(("sort", name));
             return self.book.signature.sort(name, p.through(start));
         }
         let inputs = if p.current() == "(" {
@@ -68,6 +71,8 @@ impl<'a> Program<'a> {
             None
         };
         let rank = inputs.len();
+        let kind = output.map_or("pred", |_| "fun");
+        self.declarations.push((kind, name));
         self.book
             .signature
             .symbol(name, inputs, output, p.through(start))?;
@@ -75,21 +80,35 @@ impl<'a> Program<'a> {
         Ok(())
     }
 
-    fn pending(&self, name: &str, span: Span, p: &mut Reader) -> Result<()> {
+    pub(crate) fn stands(&self, name: &str) -> bool {
+        self.book.standing.postulated(name) || self.book.standing.proved(name)
+    }
+
+    fn declared(&self, name: &str, span: &Span, p: &mut Reader) -> Result<()> {
         if !self.book.specs.contains_key(name) {
-            return fail("invalid", span, format!("No earlier spec named `{name}`"));
+            return fail(
+                "invalid",
+                span.clone(),
+                format!("No earlier spec named `{name}`"),
+            );
         }
         if p.eat("(") {
             p.expect(")")?;
             if !self.book.specs[name].params.is_empty() {
                 return fail(
                     "invalid",
-                    span,
+                    span.clone(),
                     "Use the spec name alone for a parameterized spec",
                 );
             }
         }
-        if self.book.admitted.contains_key(name) {
+        Ok(())
+    }
+
+    // A spec takes one postulate, and none once it is proved.
+    fn pending(&self, name: &str, span: Span, p: &mut Reader) -> Result<()> {
+        self.declared(name, &span, p)?;
+        if self.stands(name) {
             return fail(
                 "invalid",
                 span,
@@ -115,6 +134,7 @@ impl<'a> Program<'a> {
             let name = spec.name;
             p.heads.insert(name, spec.params.len());
             self.book.specs.insert(name, spec);
+            self.declarations.push(("spec", name));
             name
         } else {
             let name = p.name()?;
@@ -122,9 +142,10 @@ impl<'a> Program<'a> {
             name
         };
         if postulate {
+            self.declarations.push(("post", name));
             self.postulates
                 .insert(name, if inline { "inline" } else { "separate" });
-            self.book.admitted.insert(name, [name].into());
+            self.book.standing.postulate(name);
         }
         Ok(())
     }
@@ -132,8 +153,10 @@ impl<'a> Program<'a> {
     fn proof(&mut self, p: &mut Reader<'a>, start: usize, fuel: &mut usize) -> Result<()> {
         p.expect("proof")?;
         let name = p.name()?;
-        self.pending(name, p.through(start), p)?;
+        self.declared(name, &p.through(start), p)?;
         p.expect("{")?;
+        let standing = self.book.standing.without(Some(name));
+        self.book.offered = standing.into_keys().collect();
         let mut proof = Proof::new(name, start..p.proof_end(), &self.book.specs[name].statement);
         if let Some(previous) = self.proofs.last() {
             proof.work = previous.work;
@@ -148,7 +171,9 @@ impl<'a> Program<'a> {
         }
         p.expect("}")?;
         // A later rule may use only a fully checked, closed statement.
-        self.book.admitted.insert(name, proof.dependencies.clone());
+        proof.checked = true;
+        let cited = proof.dependencies.clone();
+        self.book.standing.prove(name, cited);
         Ok(())
     }
 }

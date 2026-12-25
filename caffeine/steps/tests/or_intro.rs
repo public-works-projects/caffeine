@@ -86,12 +86,11 @@ fn no_unrelated_child_or_future_fact_can_help_the_citation() {
         false or Q() by false
         close }";
     assert_eq!(check(explicit_false)["checked"], true);
-    for edit in [
-        explicit_false.replace("false or Q() by false", ""),
-        explicit_false.replace("false or Q() by false", "false or Q() by R()"),
-    ] {
-        assert_eq!(check(&edit)["status"], "open", "{edit}");
-    }
+    // The goal is true by form. A line that cites R for it is still idle.
+    let unwritten = explicit_false.replace("false or Q() by false", "");
+    assert_eq!(check(&unwritten)["status"], "checked");
+    let idle = explicit_false.replace("false or Q() by false", "false or Q() by R()");
+    assert_eq!(check(&idle)["status"], "open", "{idle}");
 }
 
 #[test]

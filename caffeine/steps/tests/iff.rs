@@ -238,7 +238,7 @@ spec trial {{ R() implies Q() }} proof trial {{
     close }}"
     );
     let before = show(&source);
-    assert_eq!(before["status"], "open", "{before}");
+    assert_eq!(before["status"], "checked", "{before}");
     let facts = before["scope"]["tree"]["facts"].as_array().unwrap();
     assert!(facts.iter().any(|fact| fact["formula"] == "R iff Q"));
     assert!(!facts.iter().any(|fact| fact["formula"] == "Q"));
@@ -321,13 +321,15 @@ fn equivalence_and_input_require_independent_parent_evidence() {
     assert_eq!(row["scope"], 0);
     assert_eq!(row["support"], json!([]));
     assert_eq!(row["sources"].as_array().unwrap().len(), 2);
-    for seed in [
-        "R() by r()",
-        "S() by s()",
-        "P() iff Q() by R() implies (P() iff Q())",
-    ] {
+    for seed in ["R() by r()", "S() by s()"] {
         assert_eq!(show(&source.replace(seed, ""))["status"], "open");
     }
+    let skipped = "P() iff Q() by R() implies (P() iff Q())";
+    // Then Q is shown under R only, and `close` supplies R itself.
+    let skipped = show(&source.replace(skipped, ""));
+    assert_eq!(skipped["checked"], true, "{skipped}");
+    let rows = skipped["scope"]["tree"]["facts"].as_array().unwrap();
+    assert!(!rows.iter().any(|f| f["formula"] == "Q" && f["scope"] == 0));
     let combined = show(&source.replace("P() by S() implies P()", ""));
     assert_eq!(combined["checked"], true, "{combined}");
     let line = combined["scope"]["tree"]["facts"]

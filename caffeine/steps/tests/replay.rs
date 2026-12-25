@@ -35,7 +35,7 @@ fn assumption_must_be_exact_and_local() {
     );
     rejected(&leak, "Still need P(f(a))");
     let identity = "sort A\npredicate P(A)\nspec id(a: A) { P(a) implies P(a) }\nproof id {\nassume P(a)\nclose\n}";
-    rejected(identity, "cannot be opened");
+    assert_eq!(check(identity)["checked"], true);
     let direct = identity.replace("assume P(a)", "P(a) or not P(a) by lem(P(a))");
     assert_eq!(check(&direct)["specs"][0]["postulates"], json!([]));
 }

@@ -34,21 +34,17 @@ fn explicit_reflexivity_supports_both_derived_rules() {
     assert_eq!(slice(REFL, &facts[2]["inputs"][0]), "x = x by refl");
     assert_eq!(slice(REFL, &facts[2]["inputs"][1]), "assume x = y");
     for line in ["f(f(x)) = f(f(x)) by refl", "x = x by refl"] {
-        let broken = check(&REFL.replace(line, ""));
-        assert_eq!(broken["status"], "open");
-        assert!(
-            broken["error"]["message"]
-                .as_str()
-                .unwrap()
-                .starts_with("No earlier fact")
-        );
+        // The equation gives the next line without this one.
+        let shorter = check(&REFL.replace(line, ""));
+        assert_eq!(shorter["checked"], true, "{shorter}");
     }
 }
 
 #[test]
-fn only_identical_sorted_terms_and_no_implicit_close() {
+fn only_identical_sorted_terms() {
     assert_eq!(check(ID)["checked"], true);
-    assert_eq!(check(&ID.replace("x = x by refl", ""))["status"], "open");
+    // `close` forces its goals, and this one is true by form.
+    assert_eq!(check(&ID.replace("x = x by refl", ""))["checked"], true);
     for src in [
         REFL.replace("x = x by refl", "x = y by refl"),
         REFL.replace("x = x by refl", "f(x) = x by refl"),
@@ -91,10 +87,16 @@ fn one_to_one_uses_the_written_rule_and_equations() {
             slice(INVERSE, &facts[eq]["span"])
         );
     }
+    // Only the two instances of the rule cannot be left out.
     for line in INVERSE.lines().filter(|line| line.contains(" by ")) {
+        let status = if line.contains("undo") {
+            "open"
+        } else {
+            "checked"
+        };
         assert_eq!(
             check(&INVERSE.replace(line, ""))["status"],
-            "open",
+            status,
             "{line}"
         );
     }
@@ -124,9 +126,11 @@ fn unconditional_specialization_requires_earlier_admission_and_exact_arguments()
             .contains("undo(b)")
     );
     let conditional = INVERSE.replace("{ g(f(x)) = x }", "{ x = x implies g(f(x)) = x }");
+    assert_eq!(check(&conditional)["checked"], true);
+    let conditional = INVERSE.replace("{ g(f(x)) = x }", "{ x = g(x) implies g(f(x)) = x }");
     assert_eq!(
         check(&conditional)["error"]["message"],
-        "undo(a) needs a = a"
+        "undo(a) needs a = g(a)"
     );
 }
 

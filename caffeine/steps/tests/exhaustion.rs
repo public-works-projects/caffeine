@@ -140,6 +140,31 @@ fn exhaustion_does_not_borrow_an_unrelated_conflict_or_guess_a_split() {
 }
 
 #[test]
+fn a_case_that_gives_the_goal_by_form_does_not_mask_the_missing_case() {
+    for proof in [
+        "if A { A by A }\nif not A { not A by not A }\nA by lem(A)",
+        "if A {} else {}\nA by lem(A)",
+        "A by A or not A",
+        "A by not A or A",
+        "A by (A and B) or (A and not B) or not A",
+    ] {
+        let src = program(&[], "A", proof);
+        let doc = check(&src);
+        assert_eq!(doc["status"], "open", "{doc}");
+        assert_eq!(doc["error"]["span"]["start"], src.rfind("A by ").unwrap());
+        assert_eq!(
+            doc["error"]["message"],
+            "The cases cover all possibilities. Still need A under not A."
+        );
+    }
+    let doc = check(&program(&[], "A or B", "A or B by lem(A)"));
+    assert_eq!(
+        doc["error"]["message"],
+        "The cases cover all possibilities. Still need A or B under not A."
+    );
+}
+
+#[test]
 fn pivot_uses_an_earlier_split_only_when_present() {
     let rows = ["(A() and B()) implies C()", "not (A() and B()) implies C()"];
     let direct = check(&program(&rows, "C()", "C() by lem(A() and B())"));

@@ -13,13 +13,13 @@ fn check(goal: &str, lines: &str) -> Value {
 }
 
 #[test]
-fn direct_excluded_middle_proves_contracted_goals_without_an_opening() {
+fn goals_true_by_form_need_neither_a_line_nor_an_opening() {
     for goal in [
         "(P() and P()) or not P()",
         "P() implies (P() or P())",
         "(P() or P()) implies (P() and P())",
     ] {
-        assert_eq!(check(goal, "")["status"], "open");
+        assert_eq!(check(goal, "")["status"], "checked");
         let r = check(goal, "P() or not P() by lem(P())");
         assert_eq!(r["checked"], true, "{r}");
         assert_eq!(r["scope"]["tree"]["scopes"].as_array().unwrap().len(), 1);
@@ -29,12 +29,12 @@ fn direct_excluded_middle_proves_contracted_goals_without_an_opening() {
             "(P() and (P() or Q())) or not P()",
             "P() or not P() by lem(P())"
         )["status"],
-        "open"
+        "checked"
     );
 }
 
 #[test]
-fn no_opening_from_an_identity_in_any_written_form() {
+fn no_opening_from_a_written_identity_unless_it_is_the_goal() {
     for line in [
         "P() implies P() by id()",
         "P() implies P() by lem(P())",
@@ -54,15 +54,16 @@ fn no_opening_from_an_identity_in_any_written_form() {
         assert_eq!(r["scope"]["tree"]["facts"].as_array().unwrap().len(), 1);
         assert_eq!(r["scope"]["tree"]["scopes"].as_array().unwrap().len(), 1);
     }
-    let goal = "P() implies (P() and P())";
-    assert_eq!(check(goal, "assume P()")["status"], "invalid");
-    assert!(
-        !check(goal, "")["error"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("assume")
-    );
-    assert_eq!(check("P() iff P()", "assume P()")["status"], "invalid");
+    // A goal is different: assuming its supposition states a row.
+    for goal in [
+        "P() implies (P() and P())",
+        "P() implies P()",
+        "P() iff P()",
+    ] {
+        let r = check(goal, "assume P()");
+        assert_eq!(r["checked"], true, "{r}");
+        assert_eq!(r["scope"]["tree"]["facts"][0]["formula"], "P");
+    }
     assert_eq!(
         check("P() iff P()", "P() or not P() by lem(P())")["checked"],
         true
@@ -90,7 +91,8 @@ fn a_real_opening_leaves_early_and_late_identities_alone() {
     }
     let r = check("P() implies P()", "P() implies Q() by pq()\nassume P()");
     assert_eq!(r["checked"], true, "{r}");
-    assert_eq!(r["scope"]["tree"]["goals"][0]["scope"], 0);
+    // Here the assumption opens the goal as well as the row.
+    assert_eq!(r["scope"]["tree"]["goals"][0]["scope"], 1);
 }
 
 #[test]

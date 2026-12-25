@@ -149,13 +149,24 @@ impl<'a> Site<'_, 'a> {
     }
     // The comparison key cannot supply a syntactic replacement site.
     // Both input and rewriting equation must be actual rows.
-    pub(super) fn replacement(&self, visible: &[usize]) -> Option<Origin<'a>> {
-        let &input = visible.iter().find(|&&i| {
-            self.proof.facts[i]
-                .views()
-                .any(|view| grouped(view, self.reason))
-        })?;
-        for &id in visible {
+    pub(super) fn replacement(&mut self) -> Result<Option<Origin<'a>>> {
+        let swaps = self.proof.swaps_at(self.scope, self.span)?;
+        if swaps.is_empty() {
+            return Ok(None);
+        }
+        let size = self.reason.to_string().len() + self.target.to_string().len();
+        self.proof
+            .charge(swaps.len().saturating_mul(size), self.span)?;
+        let key = Key::of(self.reason);
+        let stated = self.proof.rows_with(self.scope, &key, self.span)?;
+        let states = |&id: &usize| {
+            let mut views = self.proof.facts[id].views();
+            views.any(|view| grouped(view, self.reason))
+        };
+        let Some(input) = stated.into_iter().find(states) else {
+            return Ok(None);
+        };
+        for id in swaps {
             let candidate = &self.proof.facts[id].formula;
             if grouped(candidate, self.reason) {
                 continue;
@@ -173,15 +184,15 @@ impl<'a> Site<'_, 'a> {
                 }
                 _ => continue,
             };
-            return Some(Origin::Selected {
+            return Ok(Some(Origin::Selected {
                 premise_rebinding: None,
                 reading,
                 citation: self.reason.to_string(),
                 cited: rows(&[input]),
                 partners: vec![rows(&[id])],
-            });
+            }));
         }
-        None
+        Ok(None)
     }
 
     // Discharge only a real opening of the cited premise. No premise
@@ -227,7 +238,6 @@ impl<'a> Site<'_, 'a> {
 impl<'a> Site<'_, 'a> {
     pub(super) fn constructor(
         &mut self,
-        visible: &[usize],
         notices: &mut Vec<Notice>,
         exhaustive: bool,
     ) -> Result<Option<Origin<'a>>> {
@@ -260,14 +270,8 @@ impl<'a> Site<'_, 'a> {
         if self.cited.is_empty() {
             return Ok(None);
         }
-        self.proof.charge(
-            visible
-                .len()
-                .saturating_mul(1 + self.reason.to_string().len() + self.target.to_string().len()),
-            self.span,
-        )?;
-        if let Some(o) = self.replacement(visible) {
-            return Ok(Some(o));
+        if let Some(origin) = self.replacement()? {
+            return Ok(Some(origin));
         }
         self.child(&Key::of(self.reason))
     }

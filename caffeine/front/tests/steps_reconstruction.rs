@@ -5,6 +5,13 @@ use caffeine_front::service::suggest_steps_source;
 use caffeine_steps::check_source;
 use serde_json::{Value, json};
 
+// The rows written so far already force the goal. No request is made.
+fn closes(source: &str) {
+    let raw = suggest_steps_source(source, |_| panic!("nothing is left to find"));
+    let r: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(r["checked"], true, "{r}");
+}
+
 fn run(source: &str, events: &[&str]) -> Value {
     let mut calls = 0;
     let raw = suggest_steps_source(source, |_| {
@@ -74,10 +81,7 @@ fn rewrite_requires_the_equivalence_and_the_unchanged_context() {
         "allow pair, either",
         "P() iff Q() by pair()\nP() or R() by either()",
     );
-    assert_eq!(
-        run(&local, &[])["cases"][0]["lines"],
-        json!(["Q or R by P iff Q"])
-    );
+    closes(&local);
     for bad in [
         src.replace("pair, either", "either"),
         src.replace("Q() or R()", "Q() or P()"),
@@ -165,18 +169,14 @@ fn nested_goals_share_applications_only_after_both_paths_open() {
 }
 
 #[test]
-fn a_local_implication_can_supply_the_negative_half_of_a_clash() {
+fn a_local_implication_supplies_the_negative_half_of_a_clash_at_close() {
     let src = "predicate P() predicate Q()
         postulate spec pq { P() implies not Q() }
         spec t { P() and Q() implies false }
         proof t { assume P() and Q()
         P() implies not Q() by pq()
         close }";
-    let r = run(src, &[]);
-    assert_eq!(
-        r["cases"][0]["lines"],
-        json!(["not Q by P implies not Q", "false by lnc(Q)"])
-    );
+    closes(src);
 }
 
 #[test]
@@ -273,24 +273,15 @@ fn complementary_cases_use_the_ground_pivot_and_both_observations() {
 }
 
 #[test]
-fn identity_goals_request_the_whole_statement_and_never_open_it() {
+fn identity_goals_close_without_a_request() {
     for goal in [
         "P() implies P()",
         "(P() and P()) or not P()",
         "P() implies (P() or P())",
         "P() iff (P() and P())",
     ] {
-        let src = format!("predicate P() spec t {{ {goal} }} proof t {{ close }}");
-        let r = run(&src, &[]);
-        let page = &r["cases"][0];
-        assert_eq!(page["facts"], json!([]));
-        assert_eq!(page["lines"], json!(["P or not P by lem(P)"]), "{r}");
-        assert_eq!(r["lines"][0]["constructed"]["kind"], "lem");
-        assert!(r["lines"][0]["observed"].is_null());
-        assert!(!page["query"].as_str().unwrap().contains("assume"));
-        let span = &page["origin_spans"][0];
-        let text =
-            &src[span["start"].as_u64().unwrap() as usize..span["end"].as_u64().unwrap() as usize];
-        assert_eq!(text, goal);
+        closes(&format!(
+            "predicate P() spec t {{ {goal} }} proof t {{ close }}"
+        ));
     }
 }

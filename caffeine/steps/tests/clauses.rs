@@ -102,7 +102,7 @@ fn wide_cuts_handle_contraction_and_distribution_without_changing_the_target() {
 }
 
 #[test]
-fn a_clash_needs_both_witnesses_and_an_explicit_line() {
+fn a_clash_needs_both_witnesses() {
     let src = format!(
         "{DECL} postulate spec yes {{ Q() }} postulate spec no {{ not Q() }}
         spec t {{ false }} proof t {{
@@ -113,9 +113,12 @@ fn a_clash_needs_both_witnesses_and_an_explicit_line() {
     );
     let doc = check(&src);
     assert_eq!(doc["checked"], true, "{doc}");
-    for line in ["Q() by yes()", "not Q() by no()", "false by lnc(Q())"] {
+    for line in ["Q() by yes()", "not Q() by no()"] {
         assert_eq!(check(&src.replace(line, ""))["checked"], false);
     }
+    // `close` needs no line for a goal that its rows force.
+    let unwritten = check(&src.replace("false by lnc(Q())", ""));
+    assert_eq!(unwritten["checked"], true, "{unwritten}");
     assert_eq!(
         check(&src.replace("lnc(Q())", "lnc(R())"))["checked"],
         false

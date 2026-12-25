@@ -13,35 +13,19 @@ impl<'a> Proof<'a> {
             .collect()
     }
 
-    pub(super) fn cited(
-        &mut self,
-        instance: &Formula<'a>,
-        span: &Span,
-    ) -> Result<Vec<Option<Vec<Witness>>>> {
-        self.charge(self.scopes.len() + self.facts.len(), span)?;
-        self.charge(
-            self.facts.len().saturating_mul(instance.to_string().len()),
-            span,
-        )?;
-        let key = crate::key::Key::of(instance);
-        let mut ids = self.query_fact(span, |f| f.key == key)?;
-        if ids.iter().any(Option::is_none) {
-            let projected = self.query_fact(span, |f| {
-                f.key.projects(&key) || f.directions.binary_search(&key).is_ok()
-            })?;
-            for (hit, extra) in ids.iter_mut().zip(projected) {
-                if hit.is_none() {
-                    *hit = extra;
-                }
-            }
-        }
-        // Do not manufacture a citation for an identity by discharging
-        // an opening against itself. With no actual row it must still
-        // pass the ordinary truth-by-form and participation checks.
-        if key.lem_pivot().is_none() {
-            self.fill_discharges(&key, &mut ids, span)?;
-        }
-        Ok(ids)
+    // Comparing with a row that starts differently ends at once.
+    pub(super) fn scan(&self, wanted: &Formula) -> usize {
+        let size = wanted.to_string().len();
+        let alike = |fact: &&Fact| match (&fact.formula, wanted) {
+            (Formula::Atomic(a), Formula::Atomic(b)) => match (a, b) {
+                (Atom::Predicate(a), Atom::Predicate(b)) => a.name == b.name,
+                (a, b) => std::mem::discriminant(a) == std::mem::discriminant(b),
+            },
+            (Formula::Atomic(_), _) | (_, Formula::Atomic(_)) => false,
+            _ => true,
+        };
+        let alike = self.facts.iter().filter(alike).count();
+        self.facts.len().saturating_add(alike.saturating_mul(size))
     }
 
     pub(super) fn place_replacement(
@@ -58,12 +42,8 @@ impl<'a> Proof<'a> {
             );
         };
         self.charge(self.scopes.len() + self.facts.len(), span)?;
-        self.charge(
-            self.facts
-                .len()
-                .saturating_mul(formula.to_string().len() + reason.to_string().len()),
-            span,
-        )?;
+        let wanted = Formula::Atomic(reason.clone());
+        self.charge(self.scan(formula) + self.scan(&wanted), span)?;
         let equations = self.query(span, |f| f.atom() == Some(reason))?;
         if equations.iter().all(Option::is_none) {
             return fail(
@@ -98,42 +78,5 @@ impl<'a> Proof<'a> {
             plans.push((scope, origin));
         }
         Ok(plans)
-    }
-}
-
-// An alternative in the cited clause can demand the opposite sign as
-// a discharged premise. The scope layer alone checks the real binders.
-// Keep separate witness lists even when two openings share one label.
-impl<'a> Proof<'a> {
-    pub(super) fn explicit_discharges(
-        &mut self,
-        scope: usize,
-        reason: &Formula<'a>,
-        span: &Span,
-    ) -> Result<Vec<(Formula<'a>, Vec<Witness>)>> {
-        use crate::key::Key;
-        let mut result = vec![];
-        if self.scopes.len() == 1 {
-            return Ok(result);
-        }
-        let Key::Or(parts) = Key::of(reason) else {
-            return Ok(result);
-        };
-        let mut work = self.work;
-        for part in parts {
-            let key = part.negated();
-            let Some(hit) = self.discharge(scope, self.facts.len(), &key, 0, &mut work) else {
-                return fail(
-                    "unsupported",
-                    span.clone(),
-                    "Steps discharge work limit exceeded",
-                );
-            };
-            if let Some(ids) = hit {
-                result.push((key.formula(), ids));
-            }
-        }
-        self.work = work;
-        Ok(result)
     }
 }
