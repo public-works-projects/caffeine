@@ -73,10 +73,12 @@ pub fn suggest_steps_source(
         reply["solver_failed"] = json!(failed);
         reply["cases"] = Value::Array(pages);
     }
-    if submitted["data"] == true && submitted["status"] == "open" {
-        reply["error"] = json!(
-            "The finder does not write `match` yet, so it leaves a file with data types alone."
-        );
+    if let Some(why) = submitted["beyond"].as_str()
+        && submitted["status"] == "open"
+    {
+        reply["error"] = json!(format!(
+            "This file {why}. The finder does not know that yet, so it writes nothing here."
+        ));
     }
     trace.attach(&mut reply);
     reply.to_string()

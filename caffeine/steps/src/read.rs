@@ -632,6 +632,44 @@ impl<'a> Reader<'a> {
         cited
     }
 
+    /// Whether some proof cites a statement that is not proved yet, but
+    /// declared somewhere in this file.
+    pub fn cites_below(&mut self) -> bool {
+        let start = self.index;
+        let mut declared = std::collections::BTreeSet::new();
+        // Where each proof begins, and each statement that is assumed.
+        let mut stands = vec![];
+        let mut depth = 0_usize;
+        for at in 0..self.tokens.len().saturating_sub(1) {
+            let text = |at: usize| &self.source[self.tokens[at].clone()];
+            match text(at) {
+                "{" => depth += 1,
+                "}" => depth = depth.saturating_sub(1),
+                _ if depth > 0 => (),
+                "spec" => _ = declared.insert(text(at + 1)),
+                "postulate" if text(at + 1) != "spec" => stands.push((text(at + 1), None)),
+                "postulate" if at + 2 < self.tokens.len() => stands.push((text(at + 2), None)),
+                "proof" => stands.push((text(at + 1), Some(at + 2))),
+                _ => (),
+            }
+        }
+        let mut known = std::collections::BTreeSet::new();
+        let below = stands.into_iter().any(|(name, proof)| {
+            let below = proof.is_some_and(|place| {
+                self.index = place;
+                self.eat("(");
+                self.eat(")");
+                let braced = self.eat("{");
+                let mut cited = self.cited().into_iter().map(|one| one.0);
+                braced && cited.any(|n| n != name && declared.contains(n) && !known.contains(n))
+            });
+            known.insert(name);
+            below
+        });
+        self.index = start;
+        below
+    }
+
     pub fn place(&self) -> usize {
         self.index
     }

@@ -21,16 +21,16 @@ pub struct Prefix<'a> {
 }
 
 /// Return the ordinary submitted report and, only at a missing or open
-/// close, the target and its proof as written. A file with data types has
-/// `data` in its report, and no target yet.
+/// close, the target and its proof as written. A file that the finder does
+/// not know yet has the reason as `beyond` in its report, and no target.
 pub fn inspect(source: &str) -> (Value, Option<Prefix<'_>>) {
     let mut program = Program::default();
     let error = program.run(source).err();
     let offset = error.as_ref().map_or(source.len(), |e| e.span.start);
     let repair = program.repair(source, error.as_ref()).ok().flatten();
     let mut report = program.report(source, offset, error);
-    if !program.book.signature.forms.is_empty() {
-        report["data"] = true.into();
+    if program.book.defines() {
+        report["beyond"] = program.book.beyond().into();
     }
     (
         report,
@@ -69,7 +69,7 @@ impl Program<'_> {
     /// what the line rests on. The bool tells the writer to supply close.
     fn insertion(&self, source: &str, error: Option<&crate::Diagnostic>) -> Option<bool> {
         let error = error?;
-        // The finder does not know data types yet.
+        // The finder does not know these files yet.
         if self.book.defines() {
             return None;
         }

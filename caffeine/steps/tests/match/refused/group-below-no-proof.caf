@@ -1,4 +1,3 @@
-data N { Z, S(prev: N) }
 predicate A
 spec a { A }
 proof a { A by b

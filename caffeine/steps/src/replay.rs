@@ -52,11 +52,19 @@ pub(crate) struct Definition<'a> {
 }
 
 impl Book<'_> {
-    /// Whether the file has data types or definitions. The words that come
-    /// with them mean nothing special in any other file, and there a proof
-    /// cites only what stands above it.
+    /// Whether the file has data types or definitions, or a proof that cites
+    /// something further down. The words that come with them mean nothing
+    /// special in any other file.
     pub fn defines(&self) -> bool {
         self.twice
+    }
+
+    /// Why the finder and the record leave such a file alone.
+    pub fn beyond(&self) -> &'static str {
+        match self.signature.forms.is_empty() && self.definitions.is_empty() {
+            false => "has data types or definitions",
+            true => "has a proof that cites a statement further down, or one without a proof",
+        }
     }
 
     /// Where the rule or definition of this name is written.

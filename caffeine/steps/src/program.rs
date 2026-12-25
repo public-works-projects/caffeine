@@ -25,7 +25,7 @@ impl<'a> Program<'a> {
     pub fn run(&mut self, source: &'a str) -> Result<()> {
         let mut p = Reader::new(source)?;
         let mut fuel = 65536;
-        if p.declares_data() {
+        if p.declares_data() || p.cites_below() {
             self.book.twice = true;
             let proofs = self.declarations(&mut p)?;
             self.link(&mut p, &proofs)?;

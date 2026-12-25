@@ -1,4 +1,3 @@
-data N { Z, S(prev: N) }
 predicate A
 predicate B
 spec a { A }

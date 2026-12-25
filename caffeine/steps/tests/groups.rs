@@ -145,8 +145,16 @@ fn another_proof_does_not_hide_a_circle() {
 }
 
 #[test]
-fn a_file_without_data_types_is_read_as_before() {
+fn a_file_without_data_types_may_cite_further_down() {
     let src = "predicate A spec a { A } spec b { A } postulate spec p { A }
         proof a { A by b\nclose } proof b { A by p\nclose }";
-    refused(src, "No earlier postulate or completed proof named `b`");
+    let doc = checks(src);
+    assert_eq!(assumes(&doc, "a"), json!(["p"]));
+    let why = record_source(src).unwrap_err();
+    assert!(why.contains("cites a statement further down"), "{why}");
+    let circle = src.replace("A by p", "A by a");
+    refused(&circle, "`a` and `b` use each other");
+    // A postulate may stand below as well.
+    let src = "predicate A spec a { A } proof a { A by p\nclose } postulate spec p { A }";
+    assert_eq!(assumes(&checks(src), "a"), json!(["p"]));
 }
