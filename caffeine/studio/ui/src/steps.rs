@@ -254,7 +254,15 @@ impl Tree {
             (!typed.is_empty()).then_some(typed)
         });
         let typed = typed.as_ref().unwrap_or(reason);
+        // A fact that came with a supposition holds under it.
+        let scope = self.scopes.iter().find(|scope| scope.id == fact.scope);
+        let opened = (scope.and_then(|scope| scope.assumption))
+            .filter(|_| fact.fact.reason_kind == "opened")
+            .and_then(|id| self.fact(id));
         let head = match fact.fact.reason_kind.as_str() {
+            "opened" if opened.is_some() => {
+                format!("holds under {}", opened.map_or("", |by| &by.fact.formula))
+            }
             "wide" => format!("follows from {typed}"),
             "cover" => format!("by cases on {typed}"),
             "application" => format!("got by the rule {reason}"),
@@ -262,7 +270,10 @@ impl Tree {
             other => format!("got by {other}: {reason}"),
         };
         // What the line named is in the words above already.
-        let named = |id: &usize| fact.fact.reason_kind == "wide" && fact.cited.contains(id);
+        let named = |id: &usize| {
+            (fact.fact.reason_kind == "wide" && fact.cited.contains(id))
+                || opened.is_some_and(|by| by.id == *id)
+        };
         let rest: Vec<usize> = (fact.sources.iter().copied())
             .filter(|id| !named(id))
             .collect();

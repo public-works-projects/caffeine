@@ -618,9 +618,10 @@ fn a_fact_says_what_it_follows_from_and_carries_its_remarks() {
     assert_eq!(text(WIDE, about[0]), "W() by r4()");
 }
 
-/// A line that goes by cases says the cases as the line has them, with
-/// every row it used, and `lem` and `lnc` read widely say the rows they
-/// used too, under the names the line has.
+/// A line that goes by cases over suppositions says the cases as the line
+/// has them, with every row it used; one read widely says what it cites,
+/// and `lem` and `lnc` read widely say the rows they used too, under the
+/// names the line has.
 #[test]
 fn a_line_by_cases_says_its_cases_and_the_rows_it_used() {
     let how = |source: &str, formula: &str| {
@@ -642,8 +643,13 @@ fn a_line_by_cases_says_its_cases_and_the_rows_it_used() {
     );
     assert_eq!(
         how(&cases, "C()"),
-        "by cases on A() or (not A() and B()) or (not A() and not B()) · with A() implies C(), \
+        "follows from A() or (not A() and B()) or (not A() and not B()) · with A() implies C(), \
          not A() and B() implies C(), not A() and not B() implies C()"
+    );
+    let routing = include_str!("../../../examples/steps/routing.caf");
+    assert_eq!(
+        how(routing, "Routed(x)"),
+        "by cases on lem(Urgent(x)) · with Routed(x), Urgent(x), Routed(x), not Urgent(x)"
     );
     let lem = format!(
         "{head}  A() implies C() by r0()\n  not A() implies C() by q()\n  \
@@ -660,5 +666,20 @@ fn a_line_by_cases_says_its_cases_and_the_rows_it_used() {
     assert_eq!(
         how(lnc, "not B()"),
         "follows from lnc( X() ) · with B() implies X(), B() implies not X()"
+    );
+}
+
+/// A fact that came with a supposition says the supposition it holds
+/// under, and what else it came from.
+#[test]
+fn a_fact_opened_by_a_supposition_says_what_it_holds_under() {
+    let source = include_str!("../../../examples/steps/dead.caf");
+    let scope = read(source, source.rfind("close").unwrap()).scope.unwrap();
+    let rows = scope.tree.as_ref().unwrap().detailed(source);
+    let mut found = rows.iter();
+    let found = found.find(|row| matches!(row.0, Row::Fact(_, "X(a)", _)));
+    assert_eq!(
+        found.unwrap().1.as_ref().unwrap().how,
+        "holds under A(a) · with A(a) implies X(a)"
     );
 }
