@@ -8,6 +8,7 @@ pub(crate) use cover::{ArmEvidence, Coverage, coverage};
 mod fold;
 mod force;
 mod parts;
+pub(crate) mod units;
 
 use crate::syntax::Formula;
 use cnf::Compiler;
@@ -49,7 +50,7 @@ impl Default for Budget {
 }
 
 impl Budget {
-    fn charge(&mut self, n: usize) -> Option<()> {
+    pub(crate) fn charge(&mut self, n: usize) -> Option<()> {
         self.work = self.work.checked_sub(n)?;
         Some(())
     }
@@ -164,6 +165,12 @@ impl Database {
 // R-STEPS-30. [SMTLIBCore27] Distribution removes tautological
 // clauses. The empty conjunction proves availability, never relevance.
 pub(crate) fn true_by_form(formula: &Formula, budget: &mut Budget) -> Option<bool> {
+    if let Formula::Or(parts) = formula
+        && parts.len() > 2
+        && cover::ordered_partition(parts, budget)?
+    {
+        return Some(true);
+    }
     Some(
         Compiler::default()
             .compile(formula, true, budget)?

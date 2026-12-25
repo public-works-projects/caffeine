@@ -2,6 +2,7 @@
 //! Only the placement layer interprets evidence IDs as actual binders.
 mod blocks;
 mod cover;
+mod direct;
 mod views;
 use super::special::Site;
 use super::*;
@@ -282,6 +283,15 @@ impl<'a> LineCheck<'_, 'a> {
     ) -> Result<Option<Origin<'a>>> {
         let discharge = evidence.filter(|ws| ws.iter().any(|w| !w.under.is_empty()));
         let supplied = discharge.is_some() || !matches!(self.citation, Citation::Local);
+        if discharge.is_none()
+            && !identity
+            && let Some(report) = self.direct(proof, visible)?
+        {
+            if notices.is_empty() && !report.prior.is_empty() {
+                notices.push(Notice::Already(report.prior));
+            }
+            return Ok(self.read(report.verdict, visible, None, &[]));
+        }
         let extra = if identity {
             vec![]
         } else {

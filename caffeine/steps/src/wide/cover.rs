@@ -19,6 +19,32 @@ pub(crate) enum Coverage {
     },
 }
 
+// Split A_0 first, then split A_1 under not A_0, and so on.
+// A final branch containing every failed test completes the cover.
+pub(super) fn ordered_partition(parts: &[Formula], budget: &mut Budget) -> Option<bool> {
+    let mut tests = vec![];
+    for (i, path) in parts.iter().enumerate() {
+        let guards = match path {
+            Formula::And(guards) => guards.as_slice(),
+            _ => std::slice::from_ref(path),
+        };
+        let last = i + 1 == parts.len();
+        if guards.len() != tests.len() + usize::from(!last) {
+            return Some(false);
+        }
+        for (guard, test) in guards.iter().zip(&tests) {
+            budget.charge(1 + guard.to_string().len())?;
+            if !matches!(guard, Formula::Not(f) if f.as_ref() == *test) {
+                return Some(false);
+            }
+        }
+        if !last {
+            tests.push(guards.last()?);
+        }
+    }
+    Some(true)
+}
+
 pub(crate) fn coverage<'a>(
     rows: &[&Formula<'a>],
     split: &Formula<'a>,

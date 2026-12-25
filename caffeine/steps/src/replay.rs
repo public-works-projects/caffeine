@@ -33,6 +33,7 @@ pub(crate) struct Fact<'a> {
     key: crate::key::Key<'a>,
     directions: Vec<crate::key::Key<'a>>,
     iff_views: Vec<Formula<'a>>,
+    units: std::cell::OnceCell<crate::wide::units::Units<'a>>,
     pub formula: Formula<'a>,
     pub span: Span,
     pub reason_span: Option<Span>,

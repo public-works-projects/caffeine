@@ -120,21 +120,24 @@ impl<'a> LineCheck<'_, 'a> {
         visible: &[usize],
         evidence: Option<&[Witness]>,
     ) -> Result<Option<Origin<'a>>> {
-        let Views { formulas, sources } = Views::new(proof, visible);
-        let Some(coverage) = wide::coverage(
-            &formulas,
-            self.reason,
-            self.target,
-            evidence.is_some(),
-            &mut self.budget,
-        ) else {
-            return fail("unsupported", self.span.clone(), LIMIT);
+        let cited = if self.exhaustive {
+            evidence.unwrap_or_default().to_vec()
+        } else {
+            let Views { formulas, sources } = Views::new(proof, visible);
+            let Some(coverage) = wide::coverage(
+                &formulas,
+                self.reason,
+                self.target,
+                evidence.is_some(),
+                &mut self.budget,
+            ) else {
+                return fail("unsupported", self.span.clone(), LIMIT);
+            };
+            let wide::Coverage::Exhaustive { cited, .. } = coverage else {
+                return Ok(None);
+            };
+            evidence.map_or_else(|| rows(&source_ids(&sources, cited)), <[Witness]>::to_vec)
         };
-        let wide::Coverage::Exhaustive { cited, .. } = coverage else {
-            return Ok(None);
-        };
-        let cited =
-            evidence.map_or_else(|| rows(&source_ids(&sources, cited)), <[Witness]>::to_vec);
         let mut partners = vec![];
         for &child in children {
             let Some(ids) = proof.sealed(child, self.target, self.span)? else {

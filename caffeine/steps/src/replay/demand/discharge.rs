@@ -23,6 +23,17 @@ impl Proof<'_> {
         hits: &mut Evidence,
         span: &Span,
     ) -> Result<()> {
+        if let Key::Atom(sign, atom) = target {
+            self.charge(self.scopes.len(), span)?;
+            if !self
+                .scopes
+                .iter()
+                .filter_map(|s| s.assumption)
+                .any(|a| matches!(&self.facts[a].key, Key::Atom(s,b) if sign != s && b == atom))
+            {
+                return Ok(());
+            }
+        }
         let mut work = self.work;
         for (scope, hit) in hits.iter_mut().enumerate() {
             if hit.is_none() && self.scopes[scope].frame == self.active {
@@ -64,6 +75,11 @@ impl Proof<'_> {
                 continue;
             }
             let head = &self.facts[a];
+            if let Key::Atom(sign, atom) = target
+                && !matches!(&head.key, Key::Atom(s, b) if s != sign && b == atom)
+            {
+                continue;
+            }
             *work = work.checked_sub(size + head.formula.to_string().len())?;
             let negative = head.key.negated();
             if target == &negative {
@@ -119,6 +135,11 @@ impl Proof<'_> {
                 continue;
             }
             let head = &self.facts[a];
+            if let Key::Atom(sign, atom) = target
+                && !matches!(&head.key, Key::Atom(s, b) if s != sign && b == atom)
+            {
+                continue;
+            }
             *work = work.checked_sub(size + head.formula.to_string().len())?;
             let negative = head.key.negated();
             let fits = if target == &negative {

@@ -224,6 +224,7 @@ impl<'a> Proof<'a> {
             key,
             directions,
             iff_views: iff::views(&formula),
+            units: Default::default(),
             scope,
             formula,
             origin,
@@ -235,10 +236,18 @@ impl<'a> Proof<'a> {
             discharged: vec![],
             notices: vec![],
         };
+        // Recording an input ID does not traverse that input's formula.
+        // Bindings below separately charge its remaining support.
         let sources = fact.inputs();
         self.charge(1 + fact.formula.to_string().len() + sources.len(), span)?;
+        // The report includes full named premises and private conditional
+        // recipes used by public rows. Internal proof edges store only IDs.
         for w in &sources {
-            self.charge(self.facts[w.id].formula.to_string().len(), span)?;
+            if matches!(fact.origin, Origin::Application { .. })
+                || (!fact.conditional() && self.facts[w.id].conditional())
+            {
+                self.charge(self.facts[w.id].formula.to_string().len(), span)?;
+            }
         }
         let mut work = self.work;
         let Some(bindings) = self.bindings(scope, &sources, &mut work) else {
