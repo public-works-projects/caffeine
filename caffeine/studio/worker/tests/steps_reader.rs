@@ -659,8 +659,9 @@ fn an_arm_is_a_supposition_with_all_it_supposes() {
         "1 fact R",
         "0 suppose Q",
         "1 fact R",
-        "0 suppose not P and not Q",
+        "0 suppose else",
         "1 fact R",
+        "0 fact R",
         "0 fact R",
     ];
     assert_eq!(tree(THREE, close), drawn);
@@ -718,7 +719,11 @@ fn a_fact_in_an_arm_is_held_and_an_arm_that_adds_nothing_is_gray() {
     let after = at(source.rfind("close").unwrap());
     let lifted = "lifted out of its braces by unrestrict".to_owned();
     assert!(after.contains(&("Q".to_owned(), false, false, lifted)));
-    assert!(after.contains(&("not P".to_owned(), false, true, String::new())));
+    let other = "the branch else: not P".to_owned();
+    assert!(
+        after.contains(&("else".to_owned(), false, true, other)),
+        "{after:?}"
+    );
     assert!(!after.iter().any(|row| row.1));
 
     let source = format!("{THREE}{source}");
@@ -805,11 +810,7 @@ fn unpacked_rows_and_closed_suppositions_say_where_they_came_from() {
     let said = hows(arms);
     let supposed: Vec<&str> = said.iter().map(|row| row.0.as_str()).collect();
     assert!(
-        supposed.contains(&"R or Q") && supposed.contains(&"not (P or Q) and not (R or Q)"),
-        "{supposed:?}"
-    );
-    assert!(
-        supposed.contains(&"not (P or Q) and not (R or Q)"),
+        supposed.contains(&"R or Q") && supposed.contains(&"else"),
         "{supposed:?}"
     );
 }
@@ -882,10 +883,7 @@ fn a_cited_formula_that_is_no_row_is_not_said_to_be_one() {
             .find(|(row, _)| matches!(row, Row::Fact(_, found, _) if *found == formula));
         found.unwrap().1.as_ref().unwrap().how.clone()
     };
-    assert_eq!(
-        how("Ada and not Bo"),
-        "follows from Ada iff not Ada or not Bo (written: by Ada())"
-    );
+    assert_eq!(how("Ada and not Bo"), "follows from Ada() · with not Bo");
 }
 
 /// A proof is known by where it is. Two proofs of one spec are told
@@ -989,28 +987,24 @@ fn a_lifted_row_names_its_rule_and_an_idle_block_is_remarked() {
     assert!(idle.1.contains(&(true, said.to_owned())), "{idle:?}");
 }
 
-/// A line got by cases has its cases beneath it, each by its heading; a
-/// line in a case that used an earlier case says which, and points at it;
-/// the brace that ends a case may be what shows the claim.
+/// A block that covers everything lifts what its branches share: the row
+/// comes after the block, says so, and points at its line in each
+/// branch. A block that leaves a case out lifts nothing and says which.
 #[test]
-fn the_cases_of_a_line_are_its_branches() {
-    let source = "predicate A\npredicate B\npredicate F\npostulate spec ab { A or B }\n\
-                  postulate spec af { A implies F }\npostulate spec ba { B implies A }\n\
-                  spec t { F }\nproof t {\n    A or B by ab\n    F by cases {\n        \
-                  A { F by af }\n        else B { A by ba }\n    }\n    close\n}\n";
-    let reply = read(source, source.rfind("close").unwrap());
-    assert_eq!(reply.status(), Status::Checked, "{:?}", reply.error);
-    let proved = reply.proved();
-    assert_eq!(proved[0].0, "t");
-    assert_eq!(
-        proved[0].1.map(|span| &source[span.start..span.start + 7]),
-        Some("proof t")
+fn a_block_lifts_what_its_branches_share() {
+    let head = "predicate S\npredicate W\npredicate A\npostulate spec s { S implies A }\n\
+                postulate spec w { (not S and W) implies A }\n\
+                postulate spec b { (not S and not W) implies A }\nspec t { A }\nproof t {\n";
+    let whole = format!(
+        "{head} cases {{\n  S {{ A by s }}\n  W {{ A by w }}\n  else {{ A by b }}\n }}\n close\n}}\n"
     );
+    let reply = read(&whole, whole.rfind("close").unwrap());
+    assert_eq!(reply.status(), Status::Checked, "{:?}", reply.error);
     let scope = reply.scope.unwrap();
-    let rows = scope.tree.as_ref().unwrap().detailed(source);
+    let rows = scope.tree.as_ref().unwrap().detailed(&whole);
     let drawn: Vec<String> = (rows.iter())
         .map(|(row, _)| match row {
-            Row::Supposition(depth, text, _) => format!("{depth} case {text}"),
+            Row::Supposition(depth, text, _) => format!("{depth} branch {text}"),
             Row::Fact(depth, text, _) => format!("{depth} fact {text}"),
             Row::Goal(depth, text, ..) => format!("{depth} goal {text}"),
         })
@@ -1018,49 +1012,34 @@ fn the_cases_of_a_line_are_its_branches() {
     assert_eq!(
         drawn,
         [
-            "0 fact A or B",
-            "0 fact F",
-            "1 case A",
-            "2 fact F",
-            "1 case else B",
-            "2 fact A",
-            "2 fact F",
+            "0 branch S",
+            "1 fact A",
+            "0 branch W",
+            "1 fact A",
+            "0 branch else",
+            "1 fact A",
+            "0 fact A",
         ]
     );
-    let how = |at: usize| rows[at].1.as_ref().unwrap().how.as_str();
-    assert_eq!(how(2), "the case A");
-    assert_eq!(how(4), "the case else B: not A and B");
+    let detail = |at: usize| rows[at].1.as_ref().unwrap();
+    assert_eq!(detail(4).how, "the branch else: not S and not W");
     assert_eq!(
-        how(6),
-        "shown by the end of the case · with A · uses the case A above"
+        detail(3).how,
+        "got by the rule w · with W · uses the branch S above"
     );
-    // The earlier case is pointed at whole, from its heading to its brace.
-    let from = &rows[6].1.as_ref().unwrap().from;
-    let case = from.iter().map(|span| &source[span.start..span.end]);
-    assert!(
-        case.clone().any(|text| text == "A { F by af }"),
-        "{:?}",
-        case.collect::<Vec<_>>()
-    );
-}
+    assert_eq!(detail(6).how, "shared by every branch");
+    let from = detail(6).from.iter().map(|span| text(&whole, *span));
+    let from: Vec<&str> = from.collect();
+    for line in ["A by s", "A by w", "A by b"] {
+        assert!(from.contains(&line), "{from:?}");
+    }
 
-/// With the cursor in a case of an unfinished line, the cases are drawn
-/// by their headings and the claim is the goal of the case at the cursor.
-#[test]
-fn the_claim_is_the_goal_of_the_case_at_the_cursor() {
-    let source = "predicate A\npredicate B\npredicate F\npostulate spec ab { A or B }\n\
-                  postulate spec af { A implies F }\npostulate spec bf { B implies F }\n\
-                  spec t { F }\nproof t {\n    F by cases {\n        \
-                  A { F by af }\n        else B {  }\n    }\n    close\n}\n";
-    let drawn = tree(source, source.find("B {  }").unwrap() + 4);
-    assert_eq!(
-        drawn,
-        [
-            "0 goal F met false",
-            "0 suppose A",
-            "1 fact F",
-            "0 suppose else B",
-            "1 goal F met false",
-        ]
-    );
+    let short = format!("{head} cases {{\n  S {{ A by s }}\n  W {{ A by w }}\n }}\n close\n}}\n");
+    let scope = read(&short, short.rfind("close").unwrap()).scope.unwrap();
+    let rows = scope.tree.as_ref().unwrap().detailed(&short);
+    let said: Vec<&str> = (rows.iter())
+        .filter_map(|(_, detail)| detail.as_ref())
+        .flat_map(|detail| detail.remarks.iter().map(|remark| remark.message))
+        .collect();
+    assert_eq!(said, ["Nothing is lifted. Missing: not S, not W"]);
 }

@@ -128,11 +128,18 @@ pub struct Tree {
 /// A block of arms, finished or not.
 #[derive(Clone, Debug, Deserialize)]
 struct Block {
-    /// What the block is to show, when it is the reason of a line; none
-    /// for a plain `cases` or `if`.
-    claim: Option<String>,
     #[serde(default)]
     arms: Vec<Arm>,
+    /// What the checker says of the finished block, such as that it
+    /// lifts nothing and which case is missing.
+    note: Option<Notice>,
+}
+
+/// What a lifted row is in one branch of its block.
+#[derive(Clone, Debug, Deserialize)]
+struct Shared {
+    #[serde(default)]
+    rows: Vec<usize>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -167,11 +174,7 @@ struct Supposition {
     gray: bool,
     /// Of an arm: all it supposes, as one formula.
     supposition: Option<String>,
-    /// Of an arm: `cases` when it is a case, of a block or of a line
-    /// that is got by cases.
-    #[serde(default)]
-    form: String,
-    /// Of a case: its condition as written, with its `else`.
+    /// Of an arm: its condition as written, with its `else`.
     heading: Option<String>,
 }
 
@@ -226,6 +229,9 @@ struct Placed {
     /// The blocks and hypotheses the line used as implications.
     #[serde(default)]
     conditional_inputs: Vec<Conditional>,
+    /// Of a row a block lifted: its rows in each branch.
+    #[serde(default)]
+    branches: Vec<Shared>,
     /// Of a row lifted by `unrestrict`: the rule named on its own line,
     /// when the row still rests on it outside the braces.
     rule: Option<String>,
@@ -286,9 +292,6 @@ struct Sought {
     /// The facts that meet it, by id.
     #[serde(default)]
     witnesses: Vec<usize>,
-    /// It is what the case at the cursor must show, not a goal of the spec.
-    #[serde(default)]
-    case: bool,
     /// The blocks and hypotheses that meet it as implications.
     #[serde(default)]
     conditional_inputs: Vec<Conditional>,
@@ -328,11 +331,11 @@ impl Tree {
         self.scopes.iter().find(|scope| scope.id == body.scope)
     }
 
-    /// The case that a conditional is, when it is one: its heading, and
+    /// The branch that a conditional is, when it is one: its heading, and
     /// its place in the text from its heading to its closing brace.
-    fn case(&self, conditional: &Conditional) -> Option<(&str, Option<Span>)> {
+    fn branch(&self, conditional: &Conditional) -> Option<(&str, Option<Span>)> {
         let scope = self.shown_under(conditional)?;
-        let heading = scope.heading.as_deref().filter(|_| scope.form == "cases")?;
+        let heading = scope.heading.as_deref().filter(|_| scope.kind == "arm")?;
         let whole = scope.heading_span.zip(scope.body_span);
         let whole = whole.map(|(heading, body)| Span {
             start: heading.start,
@@ -346,9 +349,6 @@ impl Tree {
     fn shown(&self, conditional: &Conditional) -> String {
         let scope = self.shown_under(conditional);
         let formula = &conditional.formula;
-        if let Some((heading, _)) = self.case(conditional) {
-            return format!("{formula} (from the case {heading})");
-        }
         match scope {
             Some(scope) if scope.kind == "arm" => format!("{formula} (from the block)"),
             Some(scope) => format!("{formula} (shown under {})", self.supposed(scope)),
@@ -403,12 +403,19 @@ impl Tree {
         let (cited, other): (Vec<&Conditional>, Vec<&Conditional>) = (fact.conditional_inputs)
             .iter()
             .partition(|conditional| fact.cited.contains(&conditional.body));
-        // A line in a case that used an earlier case says so by its heading.
-        let within = scope.is_some_and(|scope| scope.form == "cases");
+        // A line in a branch that used an earlier branch of its block says
+        // so by its heading.
+        let within = scope.is_some_and(|scope| scope.kind == "arm");
+        let earlier = |conditional: &&Conditional| {
+            let under = self.shown_under(conditional);
+            within
+                && self.branch(conditional).is_some()
+                && under.map(|under| under.parent) == scope.map(|scope| scope.parent)
+        };
         let (cases, other): (Vec<&Conditional>, Vec<&Conditional>) =
-            (other.into_iter()).partition(|conditional| within && self.case(conditional).is_some());
+            other.into_iter().partition(earlier);
         let cases: Vec<(&str, Option<Span>)> = (cases.iter())
-            .filter_map(|conditional| self.case(conditional))
+            .filter_map(|conditional| self.branch(conditional))
             .collect();
         let typed = match (fact.fact.reason_kind.as_str(), &cited[..]) {
             ("wide", [conditional]) => {
@@ -444,7 +451,7 @@ impl Tree {
             },
             "cover" => format!("by cases on {typed}"),
             "application" => format!("got by the rule {typed}"),
-            "case_end" => "shown by the end of the case".to_owned(),
+            "lifted" => "shared by every branch".to_owned(),
             other => format!("got by {other}: {reason}"),
         };
         // What the line named is in the words above already.
@@ -457,6 +464,7 @@ impl Tree {
                     && fact.cited.contains(id)
                     && row(id) == Some(reason))
                 || opened.is_some_and(|by| by.supposed().contains(id))
+                || fact.branches.iter().any(|branch| branch.rows.contains(id))
                 || (fact.conditional_inputs.iter()).any(|conditional| part(id, conditional))
         };
         let rest: Vec<usize> = (fact.sources.iter().copied())
@@ -476,8 +484,8 @@ impl Tree {
         let headings: Vec<&str> = cases.iter().map(|(heading, _)| *heading).collect();
         let how = match headings.len() {
             0 => how,
-            1 => format!("{how} · uses the case {} above", headings[0]),
-            _ => format!("{how} · uses the cases {} above", headings.join(", ")),
+            1 => format!("{how} · uses the branch {} above", headings[0]),
+            _ => format!("{how} · uses the branches {} above", headings.join(", ")),
         };
         let how = match fact.gray {
             true => format!("{how} · always true, whatever the iff says"),
@@ -487,6 +495,13 @@ impl Tree {
             |ids: &[usize]| -> Vec<Span> { used(ids).iter().map(|fact| fact.fact.span).collect() };
         let mut from = spans(&fact.sources);
         from.extend(cases.iter().filter_map(|(_, whole)| *whole));
+        // What every branch shares points at its line in each branch.
+        let shared = fact.branches.iter().flat_map(|branch| &branch.rows);
+        from.extend(
+            shared
+                .filter_map(|id| self.fact(*id))
+                .map(|row| row.fact.span),
+        );
         let remarks = fact.notices.iter().map(|notice| Remark {
             warning: notice.severity == "warning",
             message: &notice.message,
@@ -528,7 +543,12 @@ impl Tree {
         let facts =
             facts.filter(|fact| fact.folded_into.is_empty() || fact.fact.reason_kind == "unpack");
         for fact in facts.filter(|fact| !own.contains(&fact.id)) {
-            children.push((fact.fact.span.start, Child::Fact(fact)));
+            // What a block lifts comes after the block.
+            let at = match fact.fact.reason_kind == "lifted" {
+                true => fact.fact.span.end,
+                false => fact.fact.span.start,
+            };
+            children.push((at, Child::Fact(fact)));
         }
         // A goal met by a fact under the same supposition that says the
         // same is that fact's row already: it is not drawn a second time.
@@ -561,21 +581,6 @@ impl Tree {
             children.push((start, Child::Supposition(inner)));
         }
         children.sort_by_key(|(start, _)| *start);
-        // The cases of a line that is got by cases are its branches: they
-        // are set in beneath it.
-        let by_cases: Vec<Span> = (children.iter())
-            .filter_map(|(_, child)| match child {
-                Child::Fact(fact) if fact.fact.reason_kind == "cover" => Some(fact.fact.span),
-                _ => None,
-            })
-            .collect();
-        let branch = |inner: &Supposition| {
-            let within = |line: &Span| {
-                let at = inner.heading_span.or(inner.span);
-                at.is_some_and(|at| line.start <= at.start && at.end <= line.end)
-            };
-            inner.form == "cases" && by_cases.iter().any(within)
-        };
         for (_, child) in children {
             match child {
                 Child::Fact(fact) => {
@@ -596,14 +601,8 @@ impl Tree {
                     let used = used.filter_map(|id| self.fact(*id));
                     let used = used.map(|fact| fact.fact.formula.clone());
                     let by: Vec<String> = used.chain(shown).collect();
-                    // The claim of a line by cases, wanted in the case
-                    // the cursor is in, says that it is that.
-                    let follows = (goal.met && !by.is_empty())
-                        .then(|| format!("follows from {}", by.join(", ")));
-                    let of_case = goal.case.then(|| "what this case must show".to_owned());
-                    let how: Vec<String> = of_case.into_iter().chain(follows).collect();
-                    let met = (!how.is_empty()).then(|| Detail {
-                        how: how.join(" · "),
+                    let met = (goal.met && !by.is_empty()).then(|| Detail {
+                        how: format!("follows from {}", by.join(", ")),
                         from: (goal.witnesses.iter())
                             .filter_map(|id| self.fact(*id))
                             .map(|fact| fact.fact.span)
@@ -613,24 +612,28 @@ impl Tree {
                     rows.push((Row::Goal(depth, &goal.formula, goal.met, goal.span), met));
                 }
                 Child::Supposition(inner) => {
-                    // A case of a line, finished or not, is drawn by its
-                    // heading, and says all that it supposes when that is
-                    // more. Under its line once the line is there.
-                    let branch = branch(inner);
-                    let depth = depth + branch as usize;
+                    // A branch of a block is drawn by its heading, and
+                    // says all that it supposes when that is more.
                     let supposed = self.supposed(inner);
-                    let claimed = self.blocks.iter().any(|block| {
-                        block.claim.is_some() && block.arms.iter().any(|arm| arm.scope == inner.id)
-                    });
-                    let heading = inner.heading.as_deref().filter(|_| branch || claimed);
+                    let heading = inner.heading.as_deref().filter(|_| inner.kind == "arm");
                     let formula = heading.unwrap_or(supposed);
                     let how = match heading {
                         Some(heading) if heading != supposed => {
-                            format!("the case {heading}: {supposed}")
+                            format!("the branch {heading}: {supposed}")
                         }
-                        Some(heading) => format!("the case {heading}"),
-                        None => String::new(),
+                        _ => String::new(),
                     };
+                    // What the checker says of a finished block is said
+                    // on its last branch.
+                    let last =
+                        |block: &&Block| block.arms.last().is_some_and(|arm| arm.scope == inner.id);
+                    let note = self.blocks.iter().find(last);
+                    let note = note.and_then(|block| block.note.as_ref());
+                    let remarks = note.map(|note| Remark {
+                        warning: note.severity == "warning",
+                        message: &note.message,
+                        about: Vec::new(),
+                    });
                     // Whether an iff gave the arm a row when it opened.
                     let from_iff = self.facts.iter().any(|fact| {
                         let first = fact.fact.inputs.first();
@@ -642,6 +645,7 @@ impl Tree {
                     let at = inner.heading_span.or(line(inner));
                     let arm = (inner.kind == "arm").then(|| Detail {
                         how,
+                        remarks: remarks.into_iter().collect(),
                         gray: inner.gray,
                         arm: inner.body_span,
                         from_iff,
