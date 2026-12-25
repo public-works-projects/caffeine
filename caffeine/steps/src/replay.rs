@@ -29,6 +29,7 @@ pub(crate) struct Fact<'a> {
     identity: bool,
     key: crate::key::Key<'a>,
     directions: Vec<crate::key::Key<'a>>,
+    iff_views: Vec<Formula<'a>>,
     pub formula: Formula<'a>,
     pub span: Span,
     pub reason_span: Option<Span>,
@@ -53,10 +54,6 @@ pub(crate) enum Origin<'a> {
     Part {
         source: usize,
         ordinal: usize,
-    },
-    IffDirection {
-        source: usize,
-        reverse: bool,
     },
     Assume,
     Opened {
@@ -100,7 +97,7 @@ impl Fact<'_> {
                 .chain(partners.iter().flatten())
                 .cloned()
                 .collect(),
-            Part { source, .. } | IffDirection { source, .. } => rows(&[*source]),
+            Part { source, .. } => rows(&[*source]),
             Opened { source, assumption } => rows(&[*source, *assumption]),
             Substitution { input, equation } => rows(&[*input, *equation]),
             Equivalence { input, equivalence } => rows(&[*input, *equivalence]),

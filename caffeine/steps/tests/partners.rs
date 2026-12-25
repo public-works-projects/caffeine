@@ -112,10 +112,10 @@ fn equivalence_input_preserves_written_grouping() {
     );
     let doc = check(&src);
     assert_eq!(doc["checked"], true, "{doc}");
-    assert_eq!(doc["scope"]["tree"]["facts"][4]["reading"], "equivalence");
+    assert_eq!(doc["scope"]["tree"]["facts"][2]["reading"], "equivalence");
     let reordered = check(&src.replace("by (P() and Q())", "by (Q() and P())"));
     assert_eq!(reordered["checked"], true, "{reordered}");
-    assert_eq!(reordered["scope"]["tree"]["facts"][4]["reading"], "wide");
+    assert_eq!(reordered["scope"]["tree"]["facts"][2]["reading"], "wide");
     let missing = src.replace("by (P() and Q()) or P()", "by (Q() and P()) or Q()");
     assert_eq!(check(&missing)["status"], "open");
 }

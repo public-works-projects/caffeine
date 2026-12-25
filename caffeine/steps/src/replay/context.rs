@@ -129,9 +129,7 @@ impl<'a> Proof<'a> {
                     cursor = cursor.max(self.facts[b].scope);
                     f = &self.facts[source];
                 }
-                Origin::Part { source, .. } | Origin::IffDirection { source, .. } => {
-                    f = &self.facts[source]
-                }
+                Origin::Part { source, .. } => f = &self.facts[source],
                 _ => return None,
             }
         }

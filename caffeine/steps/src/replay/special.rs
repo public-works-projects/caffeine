@@ -150,9 +150,11 @@ impl<'a> Site<'_, 'a> {
     // The comparison key cannot supply a syntactic replacement site.
     // Both input and rewriting equation must be actual rows.
     pub(super) fn replacement(&self, visible: &[usize]) -> Option<Origin<'a>> {
-        let &input = visible
-            .iter()
-            .find(|&&i| grouped(&self.proof.facts[i].formula, self.reason))?;
+        let &input = visible.iter().find(|&&i| {
+            self.proof.facts[i]
+                .views()
+                .any(|view| grouped(view, self.reason))
+        })?;
         for &id in visible {
             let candidate = &self.proof.facts[id].formula;
             if grouped(candidate, self.reason) {

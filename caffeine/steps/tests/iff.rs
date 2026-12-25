@@ -41,7 +41,7 @@ fn two_exact_direction_goals_close_together_but_have_separate_openings() {
 }
 
 #[test]
-fn one_whole_fact_exposes_both_citable_directions_with_original_provenance() {
+fn both_internal_directions_cite_the_single_whole_equivalence() {
     let source = format!(
         "{ATOMS}
 postulate spec pair {{ P() iff Q() }} postulate spec seed {{ P() }}
@@ -56,40 +56,91 @@ spec trial {{ P() and Q() }} proof trial {{
     assert_eq!(reply["status"], "checked", "{reply}");
     let tree = &reply["scope"]["tree"];
     let facts = tree["facts"].as_array().unwrap();
-    assert_eq!(facts[1]["reason_kind"], "iff_direction");
-    assert_eq!(facts[1]["direction"], "forward");
-    assert_eq!(facts[2]["direction"], "reverse");
-    assert_eq!(facts[2]["sources"], json!([0]));
-    assert_eq!(facts[4]["reading"], "wide");
-    assert_eq!(facts[4]["cited"], json!([0]));
-    assert_eq!(facts[4]["partners"], json!([[3]]));
-    assert_eq!(facts[5]["cited"], json!([0]));
-    assert_eq!(facts[5]["partners"], json!([[4]]));
+    assert_eq!(facts.len(), 4);
+    assert_eq!(facts[0]["formula"], "P iff Q");
+    assert_eq!(facts[2]["reading"], "wide");
+    assert_eq!(facts[2]["cited"], json!([0]));
+    assert_eq!(facts[2]["partners"], json!([[1]]));
+    assert_eq!(facts[3]["cited"], json!([0]));
+    assert_eq!(facts[3]["partners"], json!([[2]]));
+    assert_eq!(reply["scope"]["facts"].as_array().unwrap().len(), 4);
     assert_eq!(tree["placements"][0]["facts"], json!([0]));
     assert_eq!(reply["specs"][0]["postulates"], json!(["pair", "seed"]));
 }
 
 #[test]
 fn either_iff_direction_can_be_opened_after_a_whole_fact() {
-    for (head, tail) in [("P()", "Q()"), ("Q()", "P()")] {
+    for (head, tail) in [
+        ("P", "Q"),
+        ("Q", "P"),
+        ("not P", "not Q"),
+        ("not Q", "not P"),
+    ] {
         let source = format!(
             "{ATOMS}
 postulate spec pair {{ P() iff Q() }}
-spec trial {{ {head} implies {tail} }} proof trial {{
+spec trial {{ S }} proof trial {{
    P() iff Q() by pair()
    assume {head}
    close }}"
         );
+        // A separate goal must be established before close. The premise
+        // is licensed by the actual iff, and neither direction is a row.
         let reply = show(&source);
-        assert_eq!(reply["status"], "checked", "{reply}");
+        assert_eq!(reply["status"], "open", "{reply}");
         let tree = &reply["scope"]["tree"];
-        let opened = &tree["facts"][4];
-        assert_eq!(opened["formula"], tail.trim_end_matches("()"));
+        let opened = &tree["facts"][2];
+        assert_eq!(opened["formula"], tail);
         assert_eq!(opened["reason_kind"], "opened");
-        assert_eq!(opened["support"], json!([3]));
-        assert_eq!(opened["implication"], if head == "P()" { 1 } else { 2 });
-        assert_eq!(opened["assumption"], 3);
+        assert_eq!(opened["support"], json!([1]));
+        assert_eq!(opened["implication"], 0);
+        assert_eq!(opened["assumption"], 1);
+        assert_eq!(opened["sources"], json!([0, 1]));
+        assert_eq!(opened["inputs"][0]["kind"], "equivalence");
+        assert!(tree["facts"][0]["folded_into"].is_null());
     }
+}
+
+#[test]
+fn opening_a_signed_iff_cancels_the_other_sides_negation() {
+    let source = format!(
+        "{ATOMS}
+        postulate spec pair {{ P iff not Q }}
+        spec trial {{ not P implies Q }} proof trial {{
+           P iff not Q by pair
+           assume not P
+           close }}"
+    );
+    let checked = show(&source);
+    assert_eq!(checked["status"], "checked", "{checked}");
+    let facts = checked["scope"]["tree"]["facts"].as_array().unwrap();
+    assert_eq!(facts.len(), 3);
+    assert_eq!(facts[2]["formula"], "Q");
+    assert_eq!(facts[2]["sources"], json!([0, 1]));
+}
+
+#[test]
+fn nested_equivalence_keeps_the_flat_conditional_detour() {
+    // Formerly needed one of the projected implication rows for the
+    // tautological piece of the nested iff to participate in Wide.
+    let source = "predicate A predicate B predicate C
+        postulate spec nested { (B iff C) iff ((A and not A) iff (B or not C)) }
+        postulate spec addA { (B or A) implies A }
+        spec trial { A and B } proof trial {
+           (B iff C) iff ((A and not A) iff (B or not C)) by nested
+           (B or A) implies A by addA
+           A and B by (B or A) implies A
+           close }";
+    let result = show(source);
+    assert_eq!(result["status"], "checked", "{result}");
+    let facts = result["scope"]["tree"]["facts"].as_array().unwrap();
+    assert!(
+        facts
+            .iter()
+            .all(|fact| fact["reason_kind"] != "iff_direction")
+    );
+    assert_eq!(facts[2]["cited"], json!([1]));
+    assert_eq!(facts[2]["partners"], json!([[0]]));
 }
 
 #[test]
@@ -99,7 +150,7 @@ fn replacement_is_scoped_and_reports_its_two_actual_inputs() {
     let result = tree["facts"].as_array().unwrap().last().unwrap();
     assert_eq!(result["formula"], "Q or R");
     assert_eq!(result["reason_kind"], "equivalence");
-    assert_eq!(result["sources"], json!([3, 0]));
+    assert_eq!(result["sources"], json!([1, 0]));
     assert_eq!(result["inputs"][1]["kind"], "equivalence");
     assert_eq!(
         good["specs"][1]["postulates"],
@@ -209,9 +260,9 @@ spec trial {{ {nested} }} proof trial {{ {nested} by seed()\nclose }}"
     assert_eq!(report["status"], "checked", "{report}");
     let tree = &report["scope"]["tree"];
     assert_eq!(tree["goals"].as_array().unwrap().len(), 2);
-    assert_eq!(tree["facts"].as_array().unwrap().len(), 3);
-    assert_eq!(tree["goals"][0]["witnesses"], json!([1]));
-    assert_eq!(tree["goals"][1]["witnesses"], json!([2]));
+    assert_eq!(tree["facts"].as_array().unwrap().len(), 1);
+    assert_eq!(tree["goals"][0]["witnesses"], json!([0]));
+    assert_eq!(tree["goals"][1]["witnesses"], json!([0]));
 }
 
 #[test]

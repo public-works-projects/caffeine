@@ -27,9 +27,18 @@ impl<'a> Proof<'a> {
 
     // A checked occurrence licenses an opening at its own location.
     // Inheritance alone cannot recursively manufacture new children.
-    fn fact_licences(&self, head: &Formula, groups: &mut BTreeMap<usize, Vec<usize>>) {
+    fn fact_licences(
+        &mut self,
+        head: &Formula,
+        groups: &mut BTreeMap<usize, Vec<usize>>,
+        span: &Span,
+    ) -> Result<()> {
+        let mut extra = 0usize;
         for f in &self.facts {
-            if !f.identity && matches!(&f.formula, Formula::Implies(h, _) if **h == *head) {
+            extra = extra.saturating_add(f.iff_views.iter().map(|f| f.to_string().len()).sum());
+            if (!f.identity && matches!(&f.formula, Formula::Implies(h, _) if **h == *head))
+                || f.iff_views.iter().any(|v| iff::licences(v, head))
+            {
                 groups.entry(f.scope).or_default();
             }
         }
@@ -40,6 +49,7 @@ impl<'a> Proof<'a> {
                 groups.remove(&parent);
             }
         }
+        self.charge(extra, span)
     }
 
     // A differently written identity can explain a failed opening.
@@ -62,7 +72,7 @@ impl<'a> Proof<'a> {
                 .saturating_mul(1 + head.to_string().len()),
             span,
         )?;
-        self.fact_licences(&head, &mut groups);
+        self.fact_licences(&head, &mut groups, span)?;
         for (id, g) in self.goals.iter().enumerate() {
             if !g.identity
                 && g.opened.is_none()
@@ -199,10 +209,14 @@ impl<'a> Proof<'a> {
     ) -> Result<()> {
         let key = crate::key::Key::of(&formula);
         let directions = key.directions();
+        if matches!(formula, Formula::Iff(..)) {
+            self.charge(2 * (1 + formula.to_string().len()), span)?;
+        }
         let mut fact = Fact {
             identity: key.lem_pivot().is_some(),
             key,
             directions,
+            iff_views: iff::views(&formula),
             scope,
             formula,
             origin,
@@ -239,9 +253,7 @@ impl<'a> Proof<'a> {
                 fact.support.push(self.facts.len());
             }
             Origin::Opened { assumption, .. } => fact.cursor = self.facts[assumption].scope,
-            Origin::Part { source, .. } | Origin::IffDirection { source, .. } => {
-                fact.cursor = self.facts[source].cursor
-            }
+            Origin::Part { source, .. } => fact.cursor = self.facts[source].cursor,
             _ => {}
         }
         self.facts.push(fact);
@@ -278,10 +290,12 @@ impl<'a> Proof<'a> {
                     )?;
                 }
             }
-            if id >= before && matches!(self.facts[id].formula, Formula::Iff(..)) {
-                self.project_iff(id, span)?;
-            }
-            if !self.facts[id].identity && matches!(self.facts[id].formula, Formula::Implies(..)) {
+            if !self.facts[id].identity
+                && matches!(
+                    self.facts[id].formula,
+                    Formula::Implies(..) | Formula::Iff(..)
+                )
+            {
                 let start = if id < before { prior_scopes } else { 1 };
                 self.open_fact(id, start, span)?;
             }
@@ -292,13 +306,11 @@ impl<'a> Proof<'a> {
 
     fn open_fact(&mut self, source: usize, start: usize, span: &Span) -> Result<()> {
         let first = self.facts[source].cursor + 1;
-        let Formula::Implies(head, _) = &self.facts[source].formula else {
-            unreachable!()
+        let width = match &self.facts[source].formula {
+            Formula::Implies(head, _) => head.to_string().len(),
+            f => f.to_string().len(),
         };
-        self.charge(
-            self.scopes.len().saturating_mul(head.to_string().len() + 1),
-            span,
-        )?;
+        self.charge(self.scopes.len().saturating_mul(width + 1), span)?;
         // An earlier match on this path leaves every later option open.
         // Retain its cursor even for an implication supplied after the opening.
         let mut consumed = vec![false; self.scopes.len()];
@@ -311,21 +323,19 @@ impl<'a> Proof<'a> {
             let Some(assumption) = self.scopes[edge].assumption else {
                 continue;
             };
-            let Formula::Implies(h, tail) = &self.facts[source].formula else {
-                unreachable!()
-            };
-            if **h != self.facts[assumption].formula {
-                continue;
-            }
             let scope = edge.max(base);
             if !self.ancestor(edge.min(base), scope) {
                 continue;
             }
+            let Some(result) =
+                iff::opened(&self.facts[source].formula, &self.facts[assumption].formula)
+            else {
+                continue;
+            };
             consumed[edge] = true;
             if edge < start {
                 continue;
             }
-            let result = (**tail).clone();
             self.record(scope, result, Origin::Opened { source, assumption }, span)?;
         }
         Ok(())

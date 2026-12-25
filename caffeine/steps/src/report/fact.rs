@@ -8,7 +8,12 @@ use serde_json::{Value, json};
 impl Program<'_> {
     pub(super) fn fact(&self, proof: &Proof, fact: &Fact) -> Value {
         let (kind, reason, inputs) = match &fact.origin {
-            Origin::Part { .. } | Origin::IffDirection { .. } => return projection(proof, fact),
+            Origin::Part { source, ordinal } => {
+                let parent = &proof.facts[*source];
+                return json!({"formula":fact.formula.to_string(), "span":range(&fact.span),
+                    "reason_kind":"conjunct","reason":format!("part {}",ordinal+1),
+                    "part":ordinal,"inputs":[input("conjunction",&parent.span)]});
+            }
             Origin::Selected {
                 reading, citation, ..
             } => (
@@ -23,13 +28,15 @@ impl Program<'_> {
             Origin::Opened { source, assumption } => {
                 let cited = &proof.facts[*source];
                 let premise = &proof.facts[*assumption];
+                let kind = if matches!(cited.formula, crate::syntax::Formula::Iff(..)) {
+                    "equivalence"
+                } else {
+                    "implication"
+                };
                 (
                     "opened",
                     "opened".to_owned(),
-                    vec![
-                        input("implication", &cited.span),
-                        input("assumption", &premise.span),
-                    ],
+                    vec![input(kind, &cited.span), input("assumption", &premise.span)],
                 )
             }
             Origin::Refl => ("reflexivity", "refl".to_owned(), vec![]),
@@ -92,26 +99,6 @@ fn notices(fact: &Fact) -> Vec<Value> {
     }).collect()
 }
 
-fn projection(proof: &Proof, fact: &Fact) -> Value {
-    match &fact.origin {
-        Origin::Part { ordinal, source } => {
-            let parent = &proof.facts[*source];
-            json!({"formula":fact.formula.to_string(), "span":range(&fact.span),
-                    "reason_kind":"conjunct","reason":format!("part {}",ordinal+1),
-                    "part":ordinal,"inputs":[input("conjunction",&parent.span)]})
-        }
-        Origin::IffDirection { source, reverse } => {
-            let parent = &proof.facts[*source];
-            let direction = if *reverse { "reverse" } else { "forward" };
-            json!({"formula":fact.formula.to_string(), "span":range(&fact.span),
-                    "reason_kind":"iff_direction","reason":direction,"direction":direction,
-                    "inputs":[input("equivalence",&parent.span)]})
-        }
-
-        _ => unreachable!(),
-    }
-}
-
 pub(super) fn evidence(row: &mut Value, fact: &Fact) {
     use Origin::*;
     let mut cited = vec![];
@@ -144,7 +131,7 @@ pub(super) fn evidence(row: &mut Value, fact: &Fact) {
             partners.push(vec![*input]);
         }
         Refl | Assume => (),
-        Part { .. } | IffDirection { .. } | Opened { .. } => return,
+        Part { .. } | Opened { .. } => return,
     }
     row["notices"] = Value::Array(notices(fact));
     row["reading"] = reading;
