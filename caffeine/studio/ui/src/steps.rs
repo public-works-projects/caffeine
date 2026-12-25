@@ -187,6 +187,12 @@ struct Placed {
     /// In an arm, with the cursor after it: `unrestrict` may lift it out.
     #[serde(default)]
     can_unrestrict: bool,
+    /// Of a row `unpack` gave: it holds whatever the iff says.
+    #[serde(default)]
+    gray: bool,
+    /// What a line that closes a supposition closed, by id.
+    #[serde(default)]
+    discharged: Vec<usize>,
     #[serde(flatten)]
     fact: Fact,
 }
@@ -222,10 +228,13 @@ pub struct Detail<'a> {
     pub remarks: Vec<Remark<'a>>,
     /// Of a fact in an arm: `unrestrict` may lift it out from here.
     pub held: bool,
-    /// Of an arm: its rows so far add nothing to what it supposes.
+    /// Of an arm: its rows so far add nothing to what it supposes. Of a
+    /// fact: it holds whatever it was unpacked from says.
     pub gray: bool,
     /// Of an arm: its braces with what is between them.
     pub arm: Option<Span>,
+    /// Of an arm: whether an iff gave it one of its rows.
+    pub from_iff: bool,
 }
 
 /// A goal of the tree.
@@ -249,7 +258,7 @@ struct Sought {
 pub enum Row<'a> {
     /// What is supposed, and the line or the heading of an arm that
     /// supposes it. An arm that supposes several things has them all,
-    /// with commas between.
+    /// joined by `and` as one formula.
     Supposition(usize, Cow<'a, str>, Option<Span>),
     /// A fact, and the line that gave it.
     Fact(usize, &'a str, Span),
@@ -260,6 +269,28 @@ pub enum Row<'a> {
 impl Tree {
     fn fact(&self, id: usize) -> Option<&Placed> {
         self.facts.iter().find(|fact| fact.id == id)
+    }
+
+    /// All that a supposition supposes, as one formula. A later arm of a
+    /// `cases` supposes several things: they are joined by `and`, and
+    /// one that an `and` beside it would take apart is put in brackets.
+    fn supposed(&self, scope: &Supposition) -> Cow<'_, str> {
+        let supposed = scope.supposed();
+        let supposed: Vec<&str> = (supposed.iter())
+            .filter_map(|id| self.fact(*id))
+            .map(|fact| fact.fact.formula.as_str())
+            .collect();
+        match supposed[..] {
+            [] => Cow::Borrowed(""),
+            [one] => Cow::Borrowed(one),
+            _ => {
+                let parts = supposed.iter().map(|part| match loose(part) {
+                    true => format!("({part})"),
+                    false => (*part).to_owned(),
+                });
+                Cow::Owned(parts.collect::<Vec<_>>().join(" and "))
+            }
+        }
     }
 
     /// Whether the proof has an arm of an `if` or a `cases`.
@@ -302,12 +333,42 @@ impl Tree {
         let typed = typed.as_ref().unwrap_or(reason);
         // A fact that came with a supposition holds under it.
         let scope = self.scopes.iter().find(|scope| scope.id == fact.scope);
-        let opened = (scope.and_then(|scope| scope.assumption))
-            .filter(|_| fact.fact.reason_kind == "opened")
-            .and_then(|id| self.fact(id));
+        let opened =
+            scope.filter(|scope| fact.fact.reason_kind == "opened" && !scope.supposed().is_empty());
+        // A line that closes a supposition: what was supposed, and what
+        // was got under it.
+        let closes = fact.fact.reason_kind == "discharge";
+        let closed = fact.discharged.first().filter(|_| closes);
+        let closed = closed.and_then(|id| self.fact(*id));
+        let got = closed.and_then(|closed| {
+            let under = |id: &&usize| {
+                let source = self.fact(**id);
+                source.is_some_and(|source| source.scope == closed.scope)
+            };
+            let got = fact
+                .sources
+                .iter()
+                .filter(|id| !fact.discharged.contains(id));
+            got.filter(under).find_map(|id| self.fact(*id))
+        });
+        let whole = (fact.cited.first()).and_then(|id| self.fact(*id));
         let head = match fact.fact.reason_kind.as_str() {
             "opened" if opened.is_some() => {
-                format!("holds under {}", opened.map_or("", |by| &by.fact.formula))
+                format!(
+                    "holds under {}",
+                    opened.map_or("".into(), |by| self.supposed(by))
+                )
+            }
+            "discharge" if got.is_some() => format!(
+                "from {} giving {}",
+                closed.map_or("", |fact| &fact.fact.formula),
+                got.map_or("", |fact| &fact.fact.formula)
+            ),
+            "unpack" if whole.is_some() => {
+                format!(
+                    "unpacked from {}",
+                    whole.map_or("", |fact| &fact.fact.formula)
+                )
             }
             "wide" => format!("follows from {typed}"),
             "unrestrict" => "lifted out of its braces by unrestrict".to_owned(),
@@ -318,9 +379,13 @@ impl Tree {
         };
         // What the line named is in the words above already.
         let named = |id: &usize| {
-            (matches!(fact.fact.reason_kind.as_str(), "wide" | "unrestrict")
-                && fact.cited.contains(id))
-                || opened.is_some_and(|by| by.id == *id)
+            (matches!(
+                fact.fact.reason_kind.as_str(),
+                "wide" | "unrestrict" | "unpack"
+            ) && fact.cited.contains(id))
+                || opened.is_some_and(|by| by.supposed().contains(id))
+                || (got.is_some() && fact.discharged.contains(id))
+                || got.is_some_and(|got| got.id == *id)
         };
         let rest: Vec<usize> = (fact.sources.iter().copied())
             .filter(|id| !named(id))
@@ -331,6 +396,10 @@ impl Tree {
         let how = match with.is_empty() {
             true => head,
             false => format!("{head} · with {}", with.join(", ")),
+        };
+        let how = match fact.gray {
+            true => format!("{how} · always true, whatever the iff says"),
+            false => how,
         };
         let spans = |ids: &[usize]| used(ids).iter().map(|fact| fact.fact.span).collect();
         let remarks = fact.notices.iter().map(|notice| Remark {
@@ -343,6 +412,7 @@ impl Tree {
             from: spans(&fact.sources),
             remarks: remarks.collect(),
             held: fact.can_unrestrict,
+            gray: fact.gray,
             ..Detail::default()
         }
     }
@@ -369,7 +439,9 @@ impl Tree {
         }
         let mut children: Vec<(usize, Child)> = Vec::new();
         let facts = self.facts.iter().filter(|fact| fact.scope == scope);
-        let facts = facts.filter(|fact| fact.folded_into.is_empty());
+        // What `unpack` wrote is drawn though a supposition opened it.
+        let facts =
+            facts.filter(|fact| fact.folded_into.is_empty() || fact.fact.reason_kind == "unpack");
         for fact in facts.filter(|fact| !own.contains(&fact.id)) {
             children.push((fact.fact.span.start, Child::Fact(fact)));
         }
@@ -407,21 +479,20 @@ impl Tree {
                     rows.push((Row::Goal(depth, &goal.formula, goal.met, goal.span), None));
                 }
                 Child::Supposition(inner) => {
-                    let supposed = inner.supposed();
-                    let supposed: Vec<&str> = (supposed.iter())
-                        .filter_map(|id| self.fact(*id))
-                        .map(|fact| fact.fact.formula.as_str())
-                        .collect();
-                    let formula = match supposed[..] {
-                        [] => Cow::Borrowed(""),
-                        [one] => Cow::Borrowed(one),
-                        _ => Cow::Owned(supposed.join(", ")),
-                    };
+                    let formula = self.supposed(inner);
+                    // Whether an iff gave the arm a row when it opened.
+                    let from_iff = self.facts.iter().any(|fact| {
+                        let first = fact.fact.inputs.first();
+                        fact.scope == inner.id
+                            && fact.fact.reason_kind == "opened"
+                            && first.is_some_and(|input| input.kind == "equivalence")
+                    });
                     // An arm leads to its heading, and says what an arm has.
                     let at = inner.heading_span.or(line(inner));
                     let arm = (inner.kind == "arm").then(|| Detail {
                         gray: inner.gray,
                         arm: inner.body_span,
+                        from_iff,
                         ..Detail::default()
                     });
                     rows.push((Row::Supposition(depth, formula, at), arm));
@@ -430,6 +501,24 @@ impl Tree {
             }
         }
     }
+}
+
+/// Whether a formula joined to another by `and` has to be in brackets to
+/// stay one part: it has, outside every bracket, a connective that holds
+/// its sides less tightly than `and` does.
+fn loose(formula: &str) -> bool {
+    let mut depth = 0usize;
+    let mut outside = String::new();
+    for letter in formula.chars() {
+        match letter {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            _ if depth == 0 => outside.push(letter),
+            _ => {}
+        }
+    }
+    let mut words = outside.split_whitespace();
+    words.any(|word| matches!(word, "or" | "implies" | "iff"))
 }
 
 /// One part of what a proof has to show.

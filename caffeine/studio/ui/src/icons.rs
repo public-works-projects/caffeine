@@ -34,6 +34,8 @@ pub enum Kind {
     Idle,
     /// A fact that the braces of its arm hold in.
     Held,
+    /// A fact that holds whatever it was unpacked from says.
+    Trivial,
     Use,
     Goal,
     Allowed,
@@ -92,6 +94,7 @@ impl Kind {
             Self::Supposition => file!("fugue", "flag-blue"),
             Self::Idle => file!("fugue", "flag-gray"),
             Self::Held => file!("fugue", "lock-small"),
+            Self::Trivial => file!("fugue", "tick-white"),
             Self::Use => file!("sharpdevelop", "Icons.16x16.Reference"),
             Self::Goal => file!("fugue", "target"),
             Self::Allowed => file!("fugue", "book-open-text"),
@@ -114,6 +117,7 @@ impl Kind {
             Self::Supposition => "supposition",
             Self::Idle => "supposition that adds nothing",
             Self::Held => "held by the braces",
+            Self::Trivial => "always true",
             Self::Use => "use of a spec",
             Self::Goal => "goal",
             Self::Allowed => "allowed spec",

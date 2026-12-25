@@ -99,6 +99,19 @@ impl FactsEditor {
         with: Vec<Span>,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
+        let to = span.map_or(0, |span| span.start);
+        self.leading_to(row, span, to, with, cx)
+    }
+
+    /// The same, putting the source cursor at the byte `to` when clicked.
+    pub(super) fn leading_to(
+        &self,
+        row: Stateful<Div>,
+        span: Option<Span>,
+        to: usize,
+        with: Vec<Span>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let Some(span) = span else {
             return row;
         };
@@ -110,7 +123,7 @@ impl FactsEditor {
         });
         let go = cx.listener(move |this, _, _, cx| {
             this.document
-                .update(cx, |document, cx| document.go_to_offset(span.start, cx));
+                .update(cx, |document, cx| document.go_to_offset(to, cx));
         });
         let hovered = cx.theme().secondary;
         row.cursor_pointer()

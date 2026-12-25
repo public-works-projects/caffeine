@@ -40,11 +40,18 @@ impl FactsEditor {
             let gray = detail.as_ref().is_some_and(|detail| detail.gray);
             let (depth, formula, span, kind, named) = match *row {
                 Row::Supposition(depth, ref formula, span) if gray => {
-                    let idle = "This iff adds nothing here";
+                    let from_iff = detail.as_ref().is_some_and(|detail| detail.from_iff);
+                    let idle = match from_iff {
+                        true => "This iff adds nothing here",
+                        false => "Nothing has been learned here yet",
+                    };
                     (depth, &formula[..], span, Kind::Idle, idle)
                 }
                 Row::Supposition(depth, ref formula, span) => {
                     (depth, &formula[..], span, Kind::Supposition, "supposition")
+                }
+                Row::Fact(depth, formula, span) if gray => {
+                    (depth, formula, Some(span), Kind::Trivial, "fact")
                 }
                 Row::Fact(depth, formula, span) => {
                     (depth, formula, Some(span), Kind::Checked, "fact")
@@ -56,7 +63,9 @@ impl FactsEditor {
                     (depth, formula, span, Kind::Goal, "goal")
                 }
             };
-            let met = matches!(row, Row::Goal(_, _, true, _));
+            // A met goal and a fact that is always true are drawn dimly.
+            let met =
+                matches!(row, Row::Goal(_, _, true, _)) || (gray && matches!(row, Row::Fact(..)));
             let lifts = format!("Held here by the braces. `unrestrict {formula}` lifts it out.");
             let formula = div().font_family(mono.clone()).child(formula.to_owned());
             let said = match detail {
@@ -93,13 +102,23 @@ impl FactsEditor {
             let remarks: Vec<_> = remarks.collect();
             let row = div().id(("tree", at)).flex().flex_wrap().gap_x_2();
             let span = span.filter(|_| current);
-            (self.leading_with(row, span, from.unwrap_or_default(), cx))
-                .child(icons::named("kind", kind, said))
-                .child(formula.when(met, |formula| formula.text_color(dim)))
-                .children(held)
-                .children(remarks)
-                .pl(STEP_IN * depth as f32)
-                .when(here, |row| row.bg(primary.opacity(0.16)))
+            // An arm leads to just inside its opening brace, where the
+            // tree still has its row; any other row to where it begins.
+            let arm = detail.as_ref().and_then(|detail| detail.arm);
+            let to = arm.map(|arm| arm.start + 1).or(span.map(|span| span.start));
+            (self.leading_to(
+                row,
+                span,
+                to.unwrap_or_default(),
+                from.unwrap_or_default(),
+                cx,
+            ))
+            .child(icons::named("kind", kind, said))
+            .child(formula.when(met, |formula| formula.text_color(dim)))
+            .children(held)
+            .children(remarks)
+            .pl(STEP_IN * depth as f32)
+            .when(here, |row| row.bg(primary.opacity(0.16)))
         });
         let drawn: Vec<_> = drawn.collect();
         let heading = format!("Facts and goals ({facts} facts · {unmet} goals outstanding)");

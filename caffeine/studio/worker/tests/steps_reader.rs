@@ -760,9 +760,9 @@ fn an_arm_is_a_supposition_with_all_it_supposes() {
         "0 suppose P",
         "1 fact R",
         "1 fact R",
-        "0 suppose not P, Q",
+        "0 suppose not P and Q",
         "1 fact R",
-        "0 suppose not P, not Q",
+        "0 suppose not P and not Q",
         "1 fact R",
         "0 fact R",
     ];
@@ -843,4 +843,76 @@ fn a_fact_in_an_arm_is_held_and_an_arm_that_adds_nothing_is_gray() {
     for word in ["if", "else", "cases", "unrestrict"] {
         assert!(keywords.iter().any(|found| found == word), "{word}");
     }
+}
+
+/// `unpack` gives two rows that say the iff they were unpacked from, and
+/// one that holds whatever the iff says is gray and says so. A line that
+/// closes a supposition says what was supposed and what that gave. A
+/// later arm whose test has an `or` keeps the test in brackets.
+#[test]
+fn unpacked_rows_and_closed_suppositions_say_where_they_came_from() {
+    let hows = |source: &str| {
+        let scope = read(source, source.rfind("close").unwrap()).scope.unwrap();
+        let rows = scope.tree.as_ref().unwrap().detailed(source);
+        let said = rows.into_iter().map(|(row, detail)| {
+            let detail = detail.unwrap_or_default();
+            let formula = match row {
+                Row::Supposition(_, formula, _) => formula.into_owned(),
+                Row::Fact(_, formula, _) | Row::Goal(_, formula, _, _) => formula.to_owned(),
+            };
+            (formula, detail.gray, detail.from_iff, detail.how)
+        });
+        said.collect::<Vec<_>>()
+    };
+    let row =
+        |formula: &str, gray: bool, how: &str| (formula.to_owned(), gray, false, how.to_owned());
+    let unpack = "predicate P\npredicate Q\npostulate spec i { P iff (P or Q) }\n\
+                  spec t { not P implies not Q }\nproof t {\n P iff (P or Q) by i\n \
+                  unpack P iff (P or Q)\n \
+                  not P implies not Q by not P implies not (P or Q)\n close\n}\n";
+    let said = hows(unpack);
+    let always = "unpacked from P iff P or Q · always true, whatever the iff says";
+    assert_eq!(said[1], row("P implies (P or Q)", true, always));
+    let other = row(
+        "not P implies not (P or Q)",
+        false,
+        "unpacked from P iff P or Q",
+    );
+    assert_eq!(said[2], other);
+
+    // Both rows are drawn though a later supposition opens one of them.
+    let opened = "predicate P\npredicate Q\npostulate spec i { P iff Q }\nspec t { P implies Q }\n\
+                  proof t {\n P iff Q by i\n unpack P iff Q\n assume P\n close\n}\n";
+    let said = hows(opened);
+    assert_eq!(said[1], row("P implies Q", false, "unpacked from P iff Q"));
+    assert_eq!(
+        said[2],
+        row("not P implies not Q", false, "unpacked from P iff Q")
+    );
+
+    let nested = "predicate P\npredicate Q\nspec t { P implies (Q implies (P and Q)) }\n\
+                  proof t {\n if P {\n  if Q {\n   P and Q by P\n  }\n  \
+                  Q implies (P and Q) by Q implies (P and Q)\n }\n \
+                  P implies (Q implies (P and Q)) by P implies (Q implies (P and Q))\n \
+                  close\n}\n";
+    let said = hows(nested);
+    assert!(said.contains(&row("Q implies (P and Q)", false, "from Q giving P and Q")));
+    let outer = "from P giving Q implies (P and Q)";
+    assert!(said.contains(&row("P implies (Q implies (P and Q))", false, outer)));
+    // The outer arm is gray, and no iff gave it anything.
+    assert_eq!(said[0], row("P", true, ""));
+
+    let arms = "predicate P\npredicate Q\npredicate R\npostulate spec i { P iff R }\n\
+                spec t { R or not R }\nproof t {\n P iff R by i\n cases {\n  P or Q { }\n  \
+                R or Q { }\n  else { }\n }\n R or not R by lem(R)\n close\n}\n";
+    let said = hows(arms);
+    let supposed: Vec<&str> = said.iter().map(|row| row.0.as_str()).collect();
+    assert!(
+        supposed.contains(&"not (P or Q) and (R or Q)"),
+        "{supposed:?}"
+    );
+    assert!(
+        supposed.contains(&"not (P or Q) and not (R or Q)"),
+        "{supposed:?}"
+    );
 }
