@@ -75,10 +75,13 @@ impl<'p, 'a> Printer<'p, 'a> {
                 }
                 Row::Block(block) => {
                     self.next += 1;
-                    if block.gives.is_some() {
-                        self.list(block, depth);
-                    } else if block.shape == Shape::If {
+                    let yes_no = matches!(&block.arms[..], [_, no] if no.word == Word::Else);
+                    if block.gives.is_none() && block.shape == Shape::If
+                        || yes_no && self.style.yes_no_as_if
+                    {
                         self.two(block, depth);
+                    } else if block.gives.is_some() {
+                        self.list(block, depth);
                     } else {
                         self.apart(block, depth);
                     }

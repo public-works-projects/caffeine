@@ -85,6 +85,8 @@ pub(super) struct Style {
     /// Only with `Several::Lifted`.
     pub ladder: bool,
     pub several: Several,
+    /// A plain yes or no is `if P { .. } else { .. }`, not a list of cases.
+    pub yes_no_as_if: bool,
     /// A case of one line goes on the line of its heading, up to this width.
     pub one_line_case: usize,
     /// A goal that `close` reads off the page still gets its own line.
@@ -111,6 +113,7 @@ pub(super) const STYLE: Style = Style {
     joined_arms: true,
     ladder: true,
     several: Several::Lifted,
+    yes_no_as_if: true,
     one_line_case: 80,
     restated_goal: false,
 };

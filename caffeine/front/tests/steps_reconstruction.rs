@@ -296,7 +296,7 @@ fn complementary_cases_use_the_ground_pivot_and_both_observations() {
     );
     let events = ["requested (r0 v0)", "requested (r1 v0)"];
     let r = run(&src, &events);
-    let texts = ["cases {", "Urgent(x) {", "else {"];
+    let texts = ["if Urgent(x) {", "Routed(x) by expedite(x)", "} else {"];
     for (text, line) in texts.iter().zip([0, 1, 2]) {
         let said = r["lines"][line]["text"].as_str().unwrap();
         assert!(said.starts_with(text), "{r}");
