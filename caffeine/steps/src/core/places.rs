@@ -12,9 +12,9 @@ use std::collections::BTreeSet;
 pub(super) struct Place {
     parent: Option<usize>,
     // Each part of a supposition, with the row that states it.
-    own: Vec<(Lit, RowId)>,
+    pub(super) own: Vec<(Lit, RowId)>,
     // Parts that the others make redundant.
-    loose: Vec<(Lit, RowId)>,
+    pub(super) loose: Vec<(Lit, RowId)>,
     // The part of every supposition on the path.
     all: BTreeSet<Lit>,
     whole: Lit,
