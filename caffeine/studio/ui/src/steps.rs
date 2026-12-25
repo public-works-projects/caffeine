@@ -54,6 +54,10 @@ pub struct Proof {
     pub spec: String,
     /// The proof block.
     pub span: Span,
+    /// Of a proof whose lines all hold: the statements it uses, or is
+    /// proved together with, that are not proved yet.
+    #[serde(default)]
+    pub waits: Vec<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -97,6 +101,11 @@ pub struct Scope {
     /// span of the whole line between them.
     #[serde(default)]
     pub allows: Vec<Offer>,
+    /// The declaration of the spec that is being proved.
+    spec_span: Option<Span>,
+    /// How many rows the checker cut short to keep its reply small.
+    #[serde(default)]
+    pub cut: usize,
     /// The proof as a tree of suppositions.
     pub tree: Option<Tree>,
 }
@@ -112,6 +121,9 @@ pub struct Offer {
 /// supposition they rest on; what rests on nothing sits at the root.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Tree {
+    /// The declaration of the spec that is being proved, from the scope.
+    #[serde(skip)]
+    own: Option<Span>,
     /// The supposition that is none: the root's id.
     #[serde(default)]
     root: usize,
@@ -406,6 +418,12 @@ impl Tree {
         rows
     }
 
+    /// Whether the rule a line applied is the statement being proved.
+    fn uses_itself(&self, fact: &Placed) -> bool {
+        let mut rules = fact.fact.inputs.iter().filter(|input| input.kind == "rule");
+        self.own.is_some() && rules.any(|rule| Some(rule.span) == self.own)
+    }
+
     /// How a fact was got, in plain words, with the formulas it used.
     fn detail<'a>(&'a self, fact: &'a Placed, source: &str) -> Detail<'a> {
         let used = |ids: &[usize]| -> Vec<&Placed> {
@@ -486,7 +504,11 @@ impl Tree {
                 None => "lifted out of its braces by unrestrict".to_owned(),
             },
             "cover" => format!("by cases on {typed}"),
+            "application" if self.uses_itself(fact) => {
+                format!("got by {typed}: this proof uses its own statement, for something smaller")
+            }
             "application" => format!("got by the rule {typed}"),
+            "cut" => "cut short: the proof is too long to show in full".to_owned(),
             "lifted" => "shared by every branch".to_owned(),
             other => format!("got by {other}: {reason}"),
         };
@@ -721,6 +743,9 @@ struct Input {
     /// `premise` or `equality`, lines of the proof; `rule`, a
     /// declaration; or a kind added since.
     kind: String,
+    /// Its place in the text.
+    #[serde(flatten)]
+    span: Span,
 }
 
 /// What the checker says of the whole text.
@@ -753,8 +778,13 @@ impl Reply {
     /// A reply that does not name Steps as its checker is not read: what
     /// is shown as Steps' must be Steps'.
     pub fn parse(json: &str) -> Result<Self, String> {
-        let reply: Self =
+        let mut reply: Self =
             serde_json::from_str(json).map_err(|err| format!("unreadable Steps reply: {err}"))?;
+        if let Some(scope) = &mut reply.scope
+            && let Some(tree) = &mut scope.tree
+        {
+            tree.own = scope.spec_span;
+        }
         match reply.checker.as_str() {
             NAME => Ok(reply),
             other => Err(format!("the reply names the checker `{other}`, not Steps")),

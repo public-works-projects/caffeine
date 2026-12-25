@@ -1095,3 +1095,50 @@ fn a_match_reads_by_its_headings_and_names_the_missing_form() {
         "Nothing is lifted. Missing: Cancelled"
     );
 }
+
+/// A proof that uses its own statement says so, and one whose lines all
+/// hold names what it waits for.
+#[test]
+fn a_proof_says_when_it_uses_itself_and_what_it_waits_for() {
+    let source = "data N { Z, S(prev: N) }\npredicate P(N)\npostulate spec pz { P(Z) }\n\
+                  postulate spec ps(n: N) { P(n) implies P(S(n)) }\nspec s(n: N) { P(n) }\n\
+                  proof s {\n decreases n\n match n {\n Z { P(n) by pz }\n S(k) {\n \
+                  P(k) by s(k)\n P(n) by ps(k)\n }\n }\n close\n}\n";
+    let scope = read(source, source.rfind("close").unwrap()).scope.unwrap();
+    assert_eq!(scope.cut, 0);
+    let rows = scope.tree.as_ref().unwrap().detailed(source);
+    let how = |wanted: &str| {
+        let row = (rows.iter())
+            .find(|(row, _)| matches!(row, Row::Fact(_, formula, _) if *formula == wanted));
+        row.unwrap().1.as_ref().unwrap().how.clone()
+    };
+    let own = "got by s(k): this proof uses its own statement, for something smaller";
+    assert!(how("P(k)").starts_with(own), "{}", how("P(k)"));
+    assert!(how("P(n)").starts_with("got by the rule "));
+
+    let source = "data N { Z }\npredicate A\nspec a { A }\nspec b { A }\n\
+                  proof a { A by b\nclose }\nproof b { close }\n";
+    let reply = read(source, 0);
+    assert_eq!(reply.proofs[0].waits, ["b"]);
+    assert!(reply.proofs[1].waits.is_empty());
+}
+
+/// Rows the checker cut short are counted, and say so instead of how they
+/// were got.
+#[test]
+fn rows_that_were_cut_say_so() {
+    let row = |id: usize, more: &str| {
+        format!(r##"{{"id":{id},"scope":0,"formula":"P…","span":{{"start":0,"end":1}}{more}}}"##)
+    };
+    let cut = r##","cut":true,"reason_kind":"cut","reason":"","inputs":[],"sources":[]"##;
+    let json = format!(
+        r##"{{"checker":"steps","checked":true,"status":"checked","error":null,"scope":{{"spec":"t",
+        "span":{{"start":0,"end":1}},"cut":1,"tree":{{"root":0,"scopes":[{{"id":0}}],"facts":[{}]}}}}}}"##,
+        row(0, cut)
+    );
+    let scope = Reply::parse(&json).unwrap().scope.unwrap();
+    assert_eq!(scope.cut, 1);
+    let rows = scope.tree.as_ref().unwrap().detailed("P");
+    let how = &rows[0].1.as_ref().unwrap().how;
+    assert_eq!(how, "cut short: the proof is too long to show in full");
+}

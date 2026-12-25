@@ -137,6 +137,13 @@ pub enum Shown<'a> {
     Kept { indent: usize, text: &'a str },
     /// The writer's line at `line` of the reply's lines.
     New { indent: usize, line: usize },
+    /// The writer's line put between what its line has already, such as
+    /// the heading of its case and the braces: `text` is all of it.
+    Within {
+        indent: usize,
+        line: usize,
+        text: String,
+    },
 }
 
 impl Suggestion {
@@ -146,6 +153,12 @@ impl Suggestion {
     /// line. None when there is no edit for `source`, or its text does not
     /// hold the writer's lines in their order.
     pub fn page(&self, source: &str) -> Option<Vec<Shown<'_>>> {
+        (self.laid_out(source, false)).or_else(|| self.laid_out(source, true))
+    }
+
+    /// The page, where each of the writer's lines has a line to itself, or
+    /// with `within` may also be a part of one.
+    fn laid_out(&self, source: &str, within: bool) -> Option<Vec<Shown<'_>>> {
         let edit = self.edit.as_ref()?;
         let left = source.get(..edit.start)?.rsplit(['\r', '\n']).next()?;
         // The first piece goes on after what is left of its line. Behind
@@ -155,13 +168,18 @@ impl Suggestion {
         let behind = !left.trim().is_empty();
         let mut next = 0;
         let mut rows = vec![];
-        for piece in edit.text.split('\n') {
+        // What the edit leaves after itself on its last line.
+        let right = source.get(edit.end..)?.split(['\r', '\n']).next()?;
+        let last = edit.text.matches('\n').count();
+        for (at, piece) in edit.text.split('\n').enumerate() {
             let text = piece.trim();
             let indent = match first.take() {
                 Some(before) if behind => before,
                 before => before.unwrap_or(0) + spaces(piece),
             };
-            let written = self.lines.get(next).is_some_and(|line| line.text == text);
+            let line = self.lines.get(next);
+            let written = line.is_some_and(|line| line.text == text);
+            let part = within && line.is_some_and(|line| text.contains(&line.text));
             rows.push(match (text.is_empty(), written) {
                 (true, _) => Shown::Blank,
                 (_, true) => {
@@ -169,6 +187,17 @@ impl Suggestion {
                     Shown::New {
                         indent,
                         line: next - 1,
+                    }
+                }
+                (_, false) if part => {
+                    next += 1;
+                    Shown::Within {
+                        indent,
+                        line: next - 1,
+                        text: match at == last {
+                            true => format!("{piece}{right}").trim().to_owned(),
+                            false => text.to_owned(),
+                        },
                     }
                 }
                 (_, false) => Shown::Kept { indent, text },
@@ -183,12 +212,17 @@ impl Suggestion {
         let first = rows.iter().position(|row| *row != Shown::Blank)?;
         rows.drain(..first);
         let indents = rows.iter().filter_map(|row| match row {
-            Shown::Kept { indent, .. } | Shown::New { indent, .. } => Some(*indent),
+            Shown::Kept { indent, .. }
+            | Shown::New { indent, .. }
+            | Shown::Within { indent, .. } => Some(*indent),
             Shown::Blank => None,
         });
         let least = indents.min()?;
         for row in &mut rows {
-            if let Shown::Kept { indent, .. } | Shown::New { indent, .. } = row {
+            if let Shown::Kept { indent, .. }
+            | Shown::New { indent, .. }
+            | Shown::Within { indent, .. } = row
+            {
                 *indent -= least;
             }
         }

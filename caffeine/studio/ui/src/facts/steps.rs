@@ -163,6 +163,14 @@ impl FactsEditor {
                 let named = cases::subject(document);
                 let named = named.map_or_else(|| scope.spec.clone(), |named| named.to_string());
                 notes.push((format!("Steps · proof of {named}"), Tone::Plain));
+                if scope.cut > 0 {
+                    let rows = match scope.cut {
+                        1 => "1 row is".to_owned(),
+                        count => format!("{count} rows are"),
+                    };
+                    let cut = format!("{rows} cut short: the proof is too long to show in full.");
+                    notes.push((cut, Tone::Warning));
+                }
             }
             None if reached => {
                 let outside = "Steps · the cursor is outside every proof Steps reached.";

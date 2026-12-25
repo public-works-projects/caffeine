@@ -62,6 +62,10 @@ fn headline(reply: &Reply, source: Option<&str>) -> String {
                 count => format!("{count} proofs"),
             };
             line.push_str(&format!(" · {proofs}"));
+            // Said here, where a small pane shows it too.
+            if status == Status::Checked && !reply.specs.is_empty() && reply.postulates.is_empty() {
+                line.push_str(" · nothing is assumed");
+            }
         }
     }
     line
@@ -174,6 +178,29 @@ impl AnswerEditor {
                 .children(rests)
         });
         let specs: Vec<_> = specs.collect();
+        // A proof that is finished but for what it waits for.
+        let waiting = reply.iter().flat_map(|reply| &reply.proofs);
+        let waiting = waiting.filter(|proof| !proof.waits.is_empty());
+        let waiting = waiting.enumerate().map(|(at, proof)| {
+            let start = proof.span.start;
+            let row = row(("waits", at), Kind::Open);
+            let row = match stale {
+                true => row,
+                false => row
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.document
+                            .update(cx, |document, cx| document.go_to_offset(start, cx));
+                    })),
+            };
+            row.child(format!("proof {}", proof.spec)).child(
+                div().min_w_0().max_w_full().text_color(dim).child(format!(
+                    "all its lines hold; waits for {}",
+                    proof.waits.join(", ")
+                )),
+            )
+        });
+        let waiting: Vec<_> = waiting.collect();
         let totals = reply.iter().flat_map(|reply| totals(reply));
         let totals = totals
             .enumerate()
@@ -186,16 +213,6 @@ impl AnswerEditor {
                 .min_w_0()
                 .max_w_full()
                 .child(format!("Definitions checked: {names}"))
-        });
-        // A finished text that assumes nothing says so.
-        let free = reply.filter(|reply| {
-            reply.status() == Status::Checked
-                && !reply.specs.is_empty()
-                && reply.postulates.is_empty()
-        });
-        let free = free.map(|_| {
-            let none = "No rules of the world: nothing is assumed.";
-            div().text_color(dim).child(none)
         });
         div()
             .id("answer")
@@ -211,7 +228,14 @@ impl AnswerEditor {
             .when(!after.is_empty(), |pane| {
                 pane.child(cases::block(after, cx).border_b_0())
             })
-            .child(div().flex().flex_col().px_2().children(specs))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .px_2()
+                    .children(specs)
+                    .children(waiting),
+            )
             .child(
                 div()
                     .flex()
@@ -219,8 +243,7 @@ impl AnswerEditor {
                     .px_2()
                     .py_1()
                     .children(defined)
-                    .children(totals)
-                    .children(free),
+                    .children(totals),
             )
             .overflow_y_scrollbar()
             .into_any_element()

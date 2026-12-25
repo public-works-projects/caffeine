@@ -101,6 +101,21 @@ fn a_proposal_is_laid_out_as_the_text_will_read() {
     });
     let reply = Suggestion::parse(&reply.to_string()).unwrap();
     assert_eq!(reply.page(open).unwrap(), [new(0, 0), new(4, 1), new(0, 2)]);
+    // A line put between the braces of a case is shown with its heading.
+    let case = "match o {\n    Z { }\n}\n";
+    let start = case.find('Z').unwrap();
+    let filled = json!({
+        "edit": { "start": start, "end": start + 3, "text": "Z { P by z" },
+        "lines": [written("P by z")],
+    });
+    let filled = Suggestion::parse(&filled.to_string()).unwrap();
+    let text = "Z { P by z }".to_owned();
+    let within = Shown::Within {
+        indent: 0,
+        line: 0,
+        text,
+    };
+    assert_eq!(filled.page(case).unwrap(), [within]);
     // A text the edit was not made for has no such page.
     assert_eq!(reply.page("short"), None);
 }

@@ -102,11 +102,10 @@ fn inset(indent: usize, cx: &App) -> Div {
 }
 
 /// A line the edit leaves as it was: no one made it now, so it has no
-/// icon, and it is dim beside the lines that are new.
+/// icon. It has the colour of the others, as a heading reads with them.
 fn kept(indent: usize, text: &str, cx: &App) -> Div {
     let theme = cx.theme();
     (div().flex().gap_x_2())
-        .text_color(theme.muted_foreground)
         .child(div().flex_none().w(px(16.)))
         .children((indent > 0).then(|| inset(indent, cx)))
         .child(
@@ -128,6 +127,17 @@ fn proposal(reply: &Suggestion, source: &str, cx: &App) -> Vec<Div> {
     };
     let rows = page.into_iter().map(|row| match row {
         Shown::Blank => div().h_3(),
+        Shown::Within {
+            indent,
+            line: at,
+            text,
+        } => {
+            let whole = Written {
+                text,
+                ..reply.lines[at].clone()
+            };
+            line(at, &whole, indent, cx)
+        }
         Shown::Kept { indent, text } => kept(indent, text, cx),
         Shown::New { indent, line: at } => line(at, &reply.lines[at], indent, cx),
     });
