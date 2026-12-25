@@ -68,7 +68,10 @@ impl<'a> Core<'a> {
                 }
                 _ => {
                     let mut rows = Evidence::default();
-                    let mut level = self.stands(state, part, usable, &mut rows, work)?;
+                    let mut level = match need {
+                        Need::Cover => NEVER,
+                        _ => self.stands(state, part, usable, &mut rows, work)?,
+                    };
                     if level > floor && matches!(need, Need::Split | Need::Cover) {
                         let ask = Question {
                             floor,

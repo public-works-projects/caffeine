@@ -159,7 +159,7 @@ impl<'a> Proof<'a> {
     // A block can suppose again what holds outside it. Its rows then name
     // the inner supposition, but further out the outer one is what counts.
     fn repeated(&self, scope: usize, inner: &[usize]) -> Vec<usize> {
-        let parts = |a: usize| self.facts[a].key.conjuncts();
+        let parts = |a: usize| self.facts[a].same.conjuncts();
         let mut wanted: BTreeSet<_> = inner.iter().flat_map(|&a| parts(a)).collect();
         let mut path = self.suppositions(scope);
         path.retain(|&a| {

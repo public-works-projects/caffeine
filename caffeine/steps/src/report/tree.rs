@@ -153,7 +153,7 @@ fn branches(proof: &Proof, public: &Occurrences, fact: &Fact, block: &Block) -> 
     };
     let branches = block.branches.iter().zip(partners).map(|(&id, group)| {
         let arm = proof.scopes[id].arm.as_ref().expect("a branch");
-        let rows = public.list(&crate::replay::ids(group));
+        let rows = public.witnesses(proof, &crate::replay::ids(group));
         json!({"scope": id, "heading": arm.heading, "rows": rows})
     });
     branches.collect()

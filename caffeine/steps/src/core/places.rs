@@ -312,7 +312,7 @@ impl Core<'_> {
         self.enter(state.clone(), &path, work)
     }
 
-    fn enter(
+    pub(super) fn enter(
         &mut self,
         mut state: State,
         path: &[usize],
