@@ -43,12 +43,12 @@ fn only_the_two_undo_applications_are_observed() {
     for events in [&[A, B][..], &[B, A, B]] {
         let reply = run(UNDO, events);
         let lines = reply["lines"].as_array().unwrap();
-        assert_eq!(lines.len(), 6, "{reply}");
+        assert_eq!(lines.len(), 3, "{reply}");
         assert_eq!(lines.iter().filter(|l| !l["observed"].is_null()).count(), 2);
         assert_eq!(lines.last().unwrap()["constructed"]["formula"], "a = b");
         for l in lines {
             if l["constructed"]["kind"] == "substitution" {
-                assert_eq!(l["constructed"]["premises"].as_array().unwrap().len(), 2);
+                assert_eq!(l["constructed"]["premises"].as_array().unwrap().len(), 3);
                 assert!(l["observed"].is_null());
             }
         }
@@ -76,12 +76,17 @@ fn missing_or_unlinked_instances_never_license_injectivity() {
 fn transport_wakes_a_blocked_rule_and_uses_its_exact_condition() {
     let reply = run(MIX, &["requested (r2 v0)", A, "requested (r1 v0)"]);
     assert_eq!(
-        reply["proposal"],
-        include_str!("../../examples/steps/transport.caf")
+        reply["cases"][0]["lines"],
+        json!([
+            "P(a) implies Q(f(a)) by lift(a)",
+            "P(a) implies f(a) = g(a) by link(a)",
+            "Q(g(a)) implies R(a) by reach(a)",
+            "Q(g(a)) by f(a) = g(a)",
+            "R(a) by Q(g(a))"
+        ])
     );
-    assert_eq!(reply["lines"][2]["reason"], "by f(a) = g(a)");
     assert_eq!(
-        reply["lines"][3]["constructed"]["premises"],
+        reply["lines"][4]["constructed"]["premises"],
         json!(["Q(g(a))"])
     );
     let failed = run(MIX, &["requested (r2 v0)", "requested (r1 v0)"]);
@@ -143,7 +148,7 @@ fn does_not_confuse_predicates_or_rewrite_an_implication_body() {
     let r = run(src, &["requested (r0 v0 v1)"]);
     assert_eq!(
         r["cases"][0]["lines"],
-        json!(["assume Q(b)", "a = b by eq(a, b)", "P(b) by a = b"])
+        json!(["a = b by eq(a, b)", "assume Q(b)", "P(b) by a = b"])
     );
     assert!(run(src, &[])["proposal"].is_null());
     let src = src.replace("(Q(b) implies P(b))", "Q(b)");
@@ -164,7 +169,6 @@ fn middle_edge_extends_in_both_directions() {
             "b = a by ba",
             "b = c by bc",
             "d = c by dc",
-            "a = c by b = a",
             "a = d by d = c"
         ])
     );
@@ -172,10 +176,7 @@ fn middle_edge_extends_in_both_directions() {
 
 #[test]
 fn stops_at_text_or_specialization_budget_even_on_exact_boundary() {
-    for (name, why) in [
-        ("f".to_owned(), "rule specialization limit"),
-        ("f".repeat(120), "term storage limit"),
-    ] {
+    for name in ["f".to_owned(), "f".repeat(120)] {
         // 32 syntax nodes each. After 2048 complete requests the next one
         // has no fuel, even though no earlier request failed to translate.
         let term = (0..30).fold("x".to_string(), |arg, _| format!("{name}({arg})"));
@@ -185,13 +186,14 @@ fn stops_at_text_or_specialization_budget_even_on_exact_boundary() {
             spec trial(a:A) {{ P(a) }} proof trial {{ allow known\nclose }}"
         );
         let r = run(&source, &vec![A; 2049]);
-        assert!(r["error"].as_str().unwrap().contains(why), "{}", r["error"]);
+        let error = r["error"].as_str().unwrap();
+        assert!(error.contains("rule specialization limit"), "{error}");
         assert!(r["proposal"].is_null());
     }
 }
 
 #[test]
-fn counts_a_retained_implication_suffix_toward_storage() {
+fn repeated_requests_with_long_arguments_count_once() {
     let name = "f".repeat(120);
     let term = (0..30).fold("x".to_string(), |arg, _| format!("{name}({arg})"));
     let source = format!(
@@ -202,8 +204,7 @@ fn counts_a_retained_implication_suffix_toward_storage() {
             close }}"
     );
     let r = run(&source, &vec![A; 600]);
-    assert!(r["error"].as_str().unwrap().contains("term storage limit"));
-    assert!(r["proposal"].is_null());
+    assert!(r["proposal"].is_string(), "{}", r["error"]);
 }
 
 #[test]
@@ -216,4 +217,52 @@ fn missing_request_with_truncated_observations_is_inconclusive() {
             .unwrap()
             .contains("observations were cut short")
     );
+}
+
+const LETTERS: &str = "sort A function f(A) -> A function h(A, A) -> A
+    function a() -> A function b() -> A function c() -> A function d() -> A
+    function e() -> A function g() -> A function k() -> A predicate P(A, A)\n";
+
+/// The lines below the rules.
+fn argued(rules: &[&str], goal: &str) -> Vec<String> {
+    let mut source = LETTERS.to_owned();
+    let names: Vec<_> = (0..rules.len()).map(|i| format!("r{i}")).collect();
+    for (name, rule) in names.iter().zip(rules) {
+        source += &format!("postulate spec {name} {{ {rule} }}\n");
+    }
+    let names = names.join(", ");
+    source += &format!("spec goal {{ {goal} }}\nproof goal {{\nallow {names}\nclose\n}}\n");
+    let reply = run(&source, &[]);
+    assert_eq!(reply["explained"], true, "{reply}");
+    let lines = reply["cases"][0]["lines"].as_array().unwrap();
+    let lines = lines[rules.len()..].iter();
+    lines
+        .map(|line| line.as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn two_arguments_change_in_one_line() {
+    // `h(b, c)` is written nowhere.
+    let known = ["a = b", "c = d"];
+    let line = "h(a, c) = h(b, d) by a = b and c = d";
+    assert_eq!(argued(&known, "h(a, c) = h(b, d)"), [line]);
+    let line = "f(h(a, c)) = f(h(b, d)) by a = b and c = d";
+    assert_eq!(argued(&known, "f(h(a, c)) = f(h(b, d))"), [line]);
+    let line = "P(b, d) by a = b and c = d";
+    assert_eq!(argued(&["a = b", "c = d", "P(a, c)"], "P(b, d)"), [line]);
+}
+
+#[test]
+fn a_long_chain_is_cut_from_the_left() {
+    let known = ["a = b", "b = c", "c = d", "d = e", "e = g", "g = k"];
+    let lines = ["a = d by c = d", "a = g by a = d", "a = k by a = g"];
+    assert_eq!(argued(&known, "a = k"), lines);
+    let known = ["a = b", "b = e", "c = d", "d = g"];
+    let lines = [
+        "a = e by b = e",
+        "c = g by d = g",
+        "h(a, c) = h(e, g) by a = e and c = g",
+    ];
+    assert_eq!(argued(&known, "h(a, c) = h(e, g)"), lines);
 }

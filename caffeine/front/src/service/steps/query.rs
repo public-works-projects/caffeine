@@ -1,6 +1,6 @@
 //! The wire alphabet is generated, including for names like Bool and λ.
 //! Only exact aliases can return as source terms. No worker text is pasted.
-use super::Task;
+use super::{Known, Task};
 use caffeine_discovery::SExpr;
 use caffeine_steps::inspection::{Atom, Formula, Parameter, Prefix, Spec, Term, bare_calls};
 use serde_json::{Value, json};
@@ -52,6 +52,12 @@ fn declaration_head(name: &str, params: &str) -> String {
         format!("{name}({params})")
     }
 }
+
+/// Terms that a `let` of Z3 gives a name.
+type Named<'e, 'a> = BTreeMap<&'e str, Term<'a>>;
+
+/// The name given to a constant that Z3 made up. No source term has it.
+pub(super) const INVENTED: &str = "";
 
 pub(super) struct Names<'a> {
     symbols: BTreeMap<&'a str, String>,
@@ -194,7 +200,7 @@ impl<'a> Names<'a> {
         let prefix = task.scope;
         let target = &prefix.target;
         let mut q = Query::default();
-        q.smt += "; caffeine-close\n; rlimit 1000000\n";
+        q.smt += "; caffeine-close\n; rlimit 200000\n";
         self.signature(prefix, &mut q);
         q.display += "\n";
         self.rules(prefix, &mut q);
@@ -216,19 +222,26 @@ impl<'a> Names<'a> {
                 &target.head_span,
             );
         }
-        for (i, fact) in task.facts.iter().enumerate() {
-            let origin = &prefix.fact_origins[i];
-            let span = &origin.span;
-            let kind = if origin.assumption {
-                "Assumption"
-            } else {
-                "Checked fact"
-            };
-            if i == 0 || prefix.fact_origins[i - 1].span != *span {
+        let mut shown: Option<&Range<usize>> = None;
+        for Known {
+            formula,
+            span,
+            origin,
+            written,
+        } in task.facts
+        {
+            if !written {
+                q.display += &format!("    // {origin}: {formula}\n");
+            } else if shown != Some(span) {
                 let line = bare_calls(&task.source[span.clone()]);
                 q.display += &format!("    {line}\n");
+                shown = Some(span);
             }
-            q.assert(self.formula(fact, &vars), format!("{kind} · {fact}"), span);
+            q.assert(
+                self.formula(formula, &vars),
+                format!("{origin} · {formula}"),
+                span,
+            );
         }
         q.display += &format!(
             "    // Z3 tests the denial of {}\n    close\n}}\n",
@@ -237,16 +250,23 @@ impl<'a> Names<'a> {
         q.assert(
             format!("(not {})", self.formula(task.goal, &vars)),
             format!("Denied goal of {} · {}", target.name, task.goal),
-            &target.conclusion_span,
+            &task.goal_span,
         );
         q.finish(page)
     }
 
-    fn decode(&self, prefix: &Prefix<'a>, expr: &SExpr, depth: usize) -> Option<Term<'a>> {
+    fn decode<'e>(
+        &self,
+        prefix: &Prefix<'a>,
+        expr: &SExpr<'e>,
+        named: &Named<'e, 'a>,
+        depth: usize,
+    ) -> Option<Term<'a>> {
         if depth >= 40 {
             return None;
         }
         let (id, args) = match expr {
+            SExpr::Atom(id) if named.contains_key(id) => return named.get(id).cloned(),
             SExpr::Atom(id) if id.starts_with('v') => {
                 let name = prefix.target.params.get(index(id, 'v')?)?.name;
                 return Some(Term {
@@ -257,33 +277,92 @@ impl<'a> Names<'a> {
             }
             SExpr::Atom(id) => (*id, vec![]),
             SExpr::List(list) => {
+                if let Some((named, body)) = self.opened(prefix, list, named, depth) {
+                    return self.decode(prefix, body, &named, depth + 1);
+                }
                 let (head, tail) = list.split_first()?;
                 if tail.is_empty() {
                     return None;
                 }
                 let args = tail
                     .iter()
-                    .map(|e| self.decode(prefix, e, depth + 1))
+                    .map(|e| self.decode(prefix, e, named, depth + 1))
                     .collect::<Option<_>>()?;
                 (head.atom()?, args)
             }
         };
-        Some(Term::call(self.reverse.get(id)?, args))
+        match self.reverse.get(id) {
+            Some(name) => Some(Term::call(name, args)),
+            None => id.contains('!').then_some(Term {
+                name: INVENTED,
+                args: None,
+                short: None,
+            }),
+        }
     }
 
-    pub fn binding(&self, prefix: &Prefix<'a>, event: &str) -> Option<(usize, Vec<Term<'a>>)> {
-        let expr = SExpr::parse(event.split_once(' ')?.1).ok()?;
-        let (id, args) = expr.list()?.split_first()?;
-        let rule = index(id.atom()?, 'r')?;
-        if args.is_empty() || prefix.rules.get(rule)?.params.len() != args.len() {
+    /// `(let ((a!1 t)) body)`, as Z3 prints a deep term.
+    fn opened<'e, 'x>(
+        &self,
+        prefix: &Prefix<'a>,
+        list: &'x [SExpr<'e>],
+        named: &Named<'e, 'a>,
+        depth: usize,
+    ) -> Option<(Named<'e, 'a>, &'x SExpr<'e>)> {
+        let [SExpr::Atom("let"), SExpr::List(pairs), body] = list else {
             return None;
+        };
+        let mut inner = named.clone();
+        for pair in pairs {
+            let SExpr::List(pair) = pair else {
+                return None;
+            };
+            let [SExpr::Atom(name), value] = &pair[..] else {
+                return None;
+            };
+            inner.insert(name, self.decode(prefix, value, named, depth + 1)?);
         }
-        Some((
-            rule,
-            args.iter()
-                .map(|e| self.decode(prefix, e, 0))
-                .collect::<Option<_>>()?,
-        ))
+        Some((inner, body))
+    }
+
+    /// The name of a request and its arguments, as Z3 has them. There may be
+    /// constants of its own among them.
+    pub fn called(&self, prefix: &Prefix<'a>, event: &str) -> Option<(String, Vec<Term<'a>>)> {
+        let expr = SExpr::parse(event.split_once(' ')?.1).ok()?;
+        let mut expr = &expr;
+        let mut named = Named::new();
+        while let SExpr::List(list) = expr
+            && let Some((inner, body)) = self.opened(prefix, list, &named, 0)
+        {
+            (named, expr) = (inner, body);
+        }
+        let (id, args) = match expr {
+            SExpr::Atom(id) => (*id, &[][..]),
+            SExpr::List(list) => {
+                let (id, args) = list.split_first()?;
+                (id.atom()?, args)
+            }
+        };
+        let args = args.iter().map(|e| self.decode(prefix, e, &named, 0));
+        Some((id.to_owned(), args.collect::<Option<_>>()?))
+    }
+
+    /// The rule and the arguments of an event. Z3 may have fewer arguments
+    /// than the rule.
+    pub fn request(&self, prefix: &Prefix<'a>, event: &str) -> Option<(usize, Vec<Term<'a>>)> {
+        let (id, args) = self.called(prefix, event)?;
+        let rule = index(&id, 'r')?;
+        (!prefix.rules.get(rule)?.params.is_empty()).then_some((rule, args))
+    }
+
+    /// The same for display: only what is an instance as it stands.
+    pub fn binding(&self, prefix: &Prefix<'a>, event: &str) -> Option<(usize, Vec<Term<'a>>)> {
+        fn invented(t: &Term) -> bool {
+            t.name == INVENTED || t.args.iter().flatten().any(invented)
+        }
+        let (rule, args) = self.request(prefix, event)?;
+        let whole = args.len() == prefix.rules[rule].params.len();
+        (whole && !args.iter().any(invented)).then_some((rule, args))
     }
 }
 

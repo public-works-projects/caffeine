@@ -77,7 +77,7 @@ impl<'a> Core<'a> {
         let nodes: Vec<_> = terms.map(|term| self.db.equality.term(term)).collect();
         self.match_new();
         self.charge(work)?;
-        let state = self.visit(place, work)?;
+        let state = self.visit(place)?;
         let (args, given) = nodes.split_at(ask.args.len());
         let walk = Walk::new(self, &state, ask);
         super::state::spend(work, walk.terms.len())?;

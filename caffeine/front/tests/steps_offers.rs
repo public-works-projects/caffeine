@@ -100,20 +100,18 @@ fn reset_retains_written_instances_and_local_implications() {
     let source = format!("{BASE}allow fin\nP() implies Q() by fin()\n.\nallow px\nclose }}");
     let r = find(&source, &[]);
     assert_eq!(r["lines"][0]["reason"], "by px");
-    assert_eq!(r["lines"][1]["reason"], "by P implies Q");
+    assert_eq!(r["lines"][1]["reason"], "by P");
     assert_eq!(r["cases"][0]["not_offered"], json!(["fin"]));
     assert_eq!(r["cases"][0]["unused_allows"], json!([]));
 }
 
 #[test]
-fn unused_counts_only_selected_applications_in_the_final_edit() {
+fn unused_counts_neither_written_citations_nor_those_in_the_final_edit() {
     let source = format!("{BASE}allow px, fin, px\nP() by px()\nclose }}").replace('\n', "\r\n");
     let r = find(&source, &[]);
-    assert_eq!(r["lines"][0]["text"], "Q by fin");
-    assert_eq!(
-        r["cases"][0]["unused_allows"],
-        json!([{"line":6,"name":"px"},{"line":6,"name":"px"}])
-    );
+    assert_eq!(r["lines"][0]["text"], "P implies Q by fin");
+    assert_eq!(r["lines"][1]["text"], "Q by P");
+    assert_eq!(r["cases"][0]["unused_allows"], json!([]));
     let source = NONE
         .replace(
             "spec twice",
