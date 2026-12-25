@@ -44,16 +44,19 @@ impl Key<'_> {
         })
     }
 
+    pub(crate) fn conjuncts(&self) -> &[Self] {
+        match self {
+            Self::And(parts) => parts,
+            _ => std::slice::from_ref(self),
+        }
+    }
+
     // Keep directions available for checking even if the positive
     // biconditional is hidden under negations. No directions are
     // materialized in the authored tree from these keys.
     pub(crate) fn directions(&self) -> Vec<Self> {
-        let parts = match self {
-            Self::And(xs) => xs.as_slice(),
-            _ => std::slice::from_ref(self),
-        };
         let mut result = vec![];
-        for part in parts {
+        for part in self.conjuncts() {
             if let Self::Iff(true, x, y) = part {
                 for (a, b) in [(x, y), (y, x)] {
                     result.push(Self::of(&Formula::Implies(
