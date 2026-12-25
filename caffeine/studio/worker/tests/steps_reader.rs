@@ -657,7 +657,7 @@ fn an_arm_is_a_supposition_with_all_it_supposes() {
         "0 suppose P",
         "1 fact R",
         "1 fact R",
-        "0 suppose not P and Q",
+        "0 suppose Q",
         "1 fact R",
         "0 suppose not P and not Q",
         "1 fact R",
@@ -666,7 +666,6 @@ fn an_arm_is_a_supposition_with_all_it_supposes() {
     assert_eq!(tree(THREE, close), drawn);
     let scope = read(THREE, close).scope.unwrap();
     let tree = scope.tree.as_ref().unwrap();
-    assert!(tree.has_arms());
     let rows = tree.detailed(THREE);
     let arms: Vec<(&str, &str)> = (rows.iter())
         .filter_map(|(row, detail)| match row {
@@ -691,9 +690,6 @@ fn an_arm_is_a_supposition_with_all_it_supposes() {
         Some("{ R by Q }")
     );
     assert_eq!(tree.arm_at(close), None);
-    let flat = include_str!("../../../examples/steps/dead.caf");
-    let flat = read(flat, flat.rfind("close").unwrap()).scope.unwrap();
-    assert!(!flat.tree.unwrap().has_arms());
 }
 
 /// With the cursor after a fact in an arm, the fact says the braces hold
@@ -807,7 +803,7 @@ fn unpacked_rows_and_closed_suppositions_say_where_they_came_from() {
     let said = hows(arms);
     let supposed: Vec<&str> = said.iter().map(|row| row.0.as_str()).collect();
     assert!(
-        supposed.contains(&"not (P or Q) and (R or Q)"),
+        supposed.contains(&"R or Q") && supposed.contains(&"not (P or Q) and not (R or Q)"),
         "{supposed:?}"
     );
     assert!(
@@ -989,4 +985,59 @@ fn a_lifted_row_names_its_rule_and_an_idle_block_is_remarked() {
     let idle = last(" R by r\n if A {\n } else {\n }\n R by lem(A)");
     let said = "Both cases use the earlier proof of R. Neither assumption is needed.";
     assert!(idle.1.contains(&(true, said.to_owned())), "{idle:?}");
+}
+
+/// A line got by cases has its cases beneath it, each by its heading; a
+/// line in a case that used an earlier case says which, and points at it;
+/// the brace that ends a case may be what shows the claim.
+#[test]
+fn the_cases_of_a_line_are_its_branches() {
+    let source = "predicate A\npredicate B\npredicate F\npostulate spec ab { A or B }\n\
+                  postulate spec af { A implies F }\npostulate spec ba { B implies A }\n\
+                  spec t { F }\nproof t {\n    A or B by ab\n    F by cases {\n        \
+                  A { F by af }\n        else B { A by ba }\n    }\n    close\n}\n";
+    let reply = read(source, source.rfind("close").unwrap());
+    assert_eq!(reply.status(), Status::Checked, "{:?}", reply.error);
+    let proved = reply.proved();
+    assert_eq!(proved[0].0, "t");
+    assert_eq!(
+        proved[0].1.map(|span| &source[span.start..span.start + 7]),
+        Some("proof t")
+    );
+    let scope = reply.scope.unwrap();
+    let rows = scope.tree.as_ref().unwrap().detailed(source);
+    let drawn: Vec<String> = (rows.iter())
+        .map(|(row, _)| match row {
+            Row::Supposition(depth, text, _) => format!("{depth} case {text}"),
+            Row::Fact(depth, text, _) => format!("{depth} fact {text}"),
+            Row::Goal(depth, text, ..) => format!("{depth} goal {text}"),
+        })
+        .collect();
+    assert_eq!(
+        drawn,
+        [
+            "0 fact A or B",
+            "0 fact F",
+            "1 case A",
+            "2 fact F",
+            "1 case else B",
+            "2 fact A",
+            "2 fact F",
+        ]
+    );
+    let how = |at: usize| rows[at].1.as_ref().unwrap().how.as_str();
+    assert_eq!(how(2), "the case A");
+    assert_eq!(how(4), "the case else B: not A and B");
+    assert_eq!(
+        how(6),
+        "shown by the end of the case · with A · uses the case A above"
+    );
+    // The earlier case is pointed at whole, from its heading to its brace.
+    let from = &rows[6].1.as_ref().unwrap().from;
+    let case = from.iter().map(|span| &source[span.start..span.end]);
+    assert!(
+        case.clone().any(|text| text == "A { F by af }"),
+        "{:?}",
+        case.collect::<Vec<_>>()
+    );
 }

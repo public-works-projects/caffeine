@@ -51,8 +51,6 @@ pub struct Proof {
     pub spec: String,
     /// The proof block.
     pub span: Span,
-    #[serde(default)]
-    pub checked: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -69,6 +67,8 @@ pub struct Spec {
     pub statement: String,
     /// The whole declaration of the spec.
     pub spec_span: Option<Span>,
+    /// The proof this entry is for: a spec is listed once for each.
+    pub proof_span: Option<Span>,
     /// What the proof rests on, through everything it uses.
     #[serde(default)]
     pub postulates: Vec<String>,
@@ -148,6 +148,12 @@ struct Supposition {
     gray: bool,
     /// Of an arm: all it supposes, as one formula.
     supposition: Option<String>,
+    /// Of an arm: `cases` when it is a case, of a block or of a line
+    /// that is got by cases.
+    #[serde(default)]
+    form: String,
+    /// Of a case: its condition as written, with its `else`.
+    heading: Option<String>,
 }
 
 /// A finished block or hypothesis used as the implication it shows.
@@ -297,22 +303,38 @@ impl Tree {
         scope.supposition.as_deref().unwrap_or_else(assumed)
     }
 
+    /// The supposition that what a conditional gives was shown under.
+    fn shown_under(&self, conditional: &Conditional) -> Option<&Supposition> {
+        let body = self.fact(conditional.body)?;
+        self.scopes.iter().find(|scope| scope.id == body.scope)
+    }
+
+    /// The case that a conditional is, when it is one: its heading, and
+    /// its place in the text from its heading to its closing brace.
+    fn case(&self, conditional: &Conditional) -> Option<(&str, Option<Span>)> {
+        let scope = self.shown_under(conditional)?;
+        let heading = scope.heading.as_deref().filter(|_| scope.form == "cases")?;
+        let whole = scope.heading_span.zip(scope.body_span);
+        let whole = whole.map(|(heading, body)| Span {
+            start: heading.start,
+            end: body.end,
+        });
+        Some((heading, whole))
+    }
+
     /// A block or a hypothesis used as the implication it shows: the
     /// implication, and in brackets where it was shown.
     fn shown(&self, conditional: &Conditional) -> String {
-        let body = self.fact(conditional.body);
-        let scope = body.and_then(|body| self.scopes.iter().find(|scope| scope.id == body.scope));
+        let scope = self.shown_under(conditional);
         let formula = &conditional.formula;
+        if let Some((heading, _)) = self.case(conditional) {
+            return format!("{formula} (from the case {heading})");
+        }
         match scope {
             Some(scope) if scope.kind == "arm" => format!("{formula} (from the block)"),
             Some(scope) => format!("{formula} (shown under {})", self.supposed(scope)),
             None => formula.clone(),
         }
-    }
-
-    /// Whether the proof has an arm of an `if` or a `cases`.
-    pub fn has_arms(&self) -> bool {
-        self.scopes.iter().any(|scope| scope.kind == "arm")
     }
 
     /// The braces of the innermost arm that `offset` is between.
@@ -389,6 +411,13 @@ impl Tree {
         let (cited, other): (Vec<&Conditional>, Vec<&Conditional>) = (fact.conditional_inputs)
             .iter()
             .partition(|conditional| fact.cited.contains(&conditional.body));
+        // A line in a case that used an earlier case says so by its heading.
+        let within = scope.is_some_and(|scope| scope.form == "cases");
+        let (cases, other): (Vec<&Conditional>, Vec<&Conditional>) =
+            (other.into_iter()).partition(|conditional| within && self.case(conditional).is_some());
+        let cases: Vec<(&str, Option<Span>)> = (cases.iter())
+            .filter_map(|conditional| self.case(conditional))
+            .collect();
         let typed = match (fact.fact.reason_kind.as_str(), &cited[..]) {
             ("wide", [conditional]) => {
                 let shown = self.shown(conditional);
@@ -428,7 +457,7 @@ impl Tree {
             },
             "cover" => format!("by cases on {typed}"),
             "application" => format!("got by the rule {typed}"),
-            "substitution" => format!("got by putting equals for equals, by {typed}"),
+            "case_end" => "shown by the end of the case".to_owned(),
             other => format!("got by {other}: {reason}"),
         };
         // What the line named is in the words above already.
@@ -462,11 +491,20 @@ impl Tree {
             (false, true) => head,
             (false, false) => format!("{head} · with {}", with.join(", ")),
         };
+        let headings: Vec<&str> = cases.iter().map(|(heading, _)| *heading).collect();
+        let how = match headings.len() {
+            0 => how,
+            1 => format!("{how} · uses the case {} above", headings[0]),
+            _ => format!("{how} · uses the cases {} above", headings.join(", ")),
+        };
         let how = match fact.gray {
             true => format!("{how} · always true, whatever the iff says"),
             false => how,
         };
-        let spans = |ids: &[usize]| used(ids).iter().map(|fact| fact.fact.span).collect();
+        let spans =
+            |ids: &[usize]| -> Vec<Span> { used(ids).iter().map(|fact| fact.fact.span).collect() };
+        let mut from = spans(&fact.sources);
+        from.extend(cases.iter().filter_map(|(_, whole)| *whole));
         let remarks = fact.notices.iter().map(|notice| Remark {
             warning: notice.severity == "warning",
             message: &notice.message,
@@ -474,7 +512,7 @@ impl Tree {
         });
         Detail {
             how,
-            from: spans(&fact.sources),
+            from,
             remarks: remarks.collect(),
             held: fact.can_unrestrict,
             gray: fact.gray,
@@ -541,6 +579,21 @@ impl Tree {
             children.push((start, Child::Supposition(inner)));
         }
         children.sort_by_key(|(start, _)| *start);
+        // The cases of a line that is got by cases are its branches: they
+        // are set in beneath it.
+        let by_cases: Vec<Span> = (children.iter())
+            .filter_map(|(_, child)| match child {
+                Child::Fact(fact) if fact.fact.reason_kind == "cover" => Some(fact.fact.span),
+                _ => None,
+            })
+            .collect();
+        let branch = |inner: &Supposition| {
+            let within = |line: &Span| {
+                let at = inner.heading_span.or(inner.span);
+                at.is_some_and(|at| line.start <= at.start && at.end <= line.end)
+            };
+            inner.form == "cases" && by_cases.iter().any(within)
+        };
         for (_, child) in children {
             match child {
                 Child::Fact(fact) => {
@@ -572,7 +625,20 @@ impl Tree {
                     rows.push((Row::Goal(depth, &goal.formula, goal.met, goal.span), met));
                 }
                 Child::Supposition(inner) => {
-                    let formula = self.supposed(inner);
+                    // A case under its line is drawn by its heading, and
+                    // says all that it supposes when that is more.
+                    let branch = branch(inner);
+                    let depth = depth + branch as usize;
+                    let supposed = self.supposed(inner);
+                    let heading = inner.heading.as_deref().filter(|_| branch);
+                    let formula = heading.unwrap_or(supposed);
+                    let how = match heading {
+                        Some(heading) if heading != supposed => {
+                            format!("the case {heading}: {supposed}")
+                        }
+                        Some(heading) => format!("the case {heading}"),
+                        None => String::new(),
+                    };
                     // Whether an iff gave the arm a row when it opened.
                     let from_iff = self.facts.iter().any(|fact| {
                         let first = fact.fact.inputs.first();
@@ -583,6 +649,7 @@ impl Tree {
                     // An arm leads to its heading, and says what an arm has.
                     let at = inner.heading_span.or(line(inner));
                     let arm = (inner.kind == "arm").then(|| Detail {
+                        how,
                         gray: inner.gray,
                         arm: inner.body_span,
                         from_iff,
@@ -602,7 +669,7 @@ pub struct Fact {
     /// `assume`, or the rule applied as the line has it.
     #[serde(default)]
     pub reason: String,
-    /// `assume`, `application`, `substitution`, or a kind added since.
+    /// `assume`, `application`, `wide`, or a kind added since.
     #[serde(default)]
     reason_kind: String,
     /// The line that gave the fact; empty for a fact no line gave.
@@ -701,15 +768,13 @@ impl Reply {
 
     /// The completed proofs: for each, its name, where it is and what the
     /// checker says of its spec. The checker lists a spec once for each
-    /// proof it completed, in the order of the proofs.
+    /// proof it completed, and says which.
     pub fn proved(&self) -> Vec<(String, Option<Span>, &Spec)> {
-        let checked = (self.proofs.iter().enumerate()).filter(|(_, proof)| proof.checked);
-        let mut checked = checked.filter_map(|(at, proof)| Some((self.proof_name(at)?, proof)));
         let specs = self.specs.iter().map(|spec| {
-            // A reply that lists no proofs has its specs by name alone.
-            let of = checked.next().filter(|(_, proof)| proof.spec == spec.name);
-            match of {
-                Some((name, proof)) => (name, Some(proof.span), spec),
+            let name = spec.proof_span.and_then(|span| self.proof_around(span));
+            // A spec the reply gives no proof for has its name alone.
+            match name {
+                Some(name) => (name, spec.proof_span, spec),
                 None => (spec.name.clone(), spec.spec_span, spec),
             }
         });

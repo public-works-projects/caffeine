@@ -76,14 +76,18 @@ fn line(at: usize, line: &Written, indent: usize, cx: &App) -> Div {
     let text = |text: &str| div().font_family(mono.clone()).child(text.to_owned());
     let row = div().flex().gap_x_2().child(cup);
     let row = row.children((indent > 0).then(|| inset(indent, cx)));
-    // The formula and the reason are each as the reply gives them; a line
-    // it gives neither for is shown whole.
-    let formula = line.constructed.as_ref().map(|made| made.formula.as_str());
-    let (Some(formula), Some(reason)) = (formula, line.reason.as_deref()) else {
+    // The line is shown as it is written, with the braces and the heading
+    // of a case. What Z3 reported stands before the reason it is of.
+    let seen = observed(line).zip(line.reason.as_deref());
+    let seen = seen.and_then(|(seen, reason)| Some((seen, line.text.rfind(reason)?)));
+    let Some((seen, at_reason)) = seen else {
         return row.child(text(&line.text));
     };
-    let flask = observed(line).map(|seen| icons::named(("seen", at), Kind::BySolver, seen));
-    row.child(text(formula)).children(flask).child(text(reason))
+    let (before, reason) = line.text.split_at(at_reason);
+    let flask = icons::named(("seen", at), Kind::BySolver, seen);
+    row.child(text(before.trim_end()))
+        .child(flask)
+        .child(text(reason))
 }
 
 /// The room `indent` columns of the text take.
