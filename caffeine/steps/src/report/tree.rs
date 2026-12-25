@@ -82,11 +82,8 @@ pub(super) fn scope(
 ) -> Value {
     let prefix = Prefix::new(proof, offset);
     let rows = Facts::render(program, proof, &prefix);
-    let (goals, tree_goals) = if closed {
-        (vec![], vec![])
-    } else {
-        goals(proof, &prefix, spec)
-    };
+    // `close` leaves nothing open, but its goals still say what met them.
+    let (goals, tree_goals) = goals(proof, &prefix, spec);
     let (goal, goal_span) = match (closed, prefix.common) {
         (true, _) => (None, None),
         (false, 0) => (

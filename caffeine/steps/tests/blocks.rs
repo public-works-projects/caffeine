@@ -118,7 +118,16 @@ fn ada_checks_with_cases_and_if_without_materializing_iff_directions() {
     );
     assert_ne!(if_source, ADA);
     let if_proof = expect(&if_source, "checked");
-    assert_eq!(cases["specs"], if_proof["specs"]);
+    for (reply, source) in [(&cases, ADA), (&if_proof, &if_source)] {
+        let start = source.find("proof island").unwrap();
+        let end = source.trim_end().len();
+        let span = &reply["specs"][0]["proof_span"];
+        assert_eq!(*span, serde_json::json!({"start":start,"end":end}));
+    }
+    assert_eq!(
+        cases["specs"][0]["postulates"],
+        if_proof["specs"][0]["postulates"]
+    );
     let scopes = if_proof["scope"]["tree"]["scopes"].as_array().unwrap();
     let parents = scopes
         .iter()
