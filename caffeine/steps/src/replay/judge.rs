@@ -142,20 +142,30 @@ impl<'a> Proof<'a> {
         }
         if let Some(id) = best {
             found.extend(rows(&[id]));
-            used.retain(|&a| self.usable(a, scope));
-            found.extend(rows(&used));
+            let (here, away): (Vec<_>, Vec<_>) =
+                used.into_iter().partition(|&a| self.usable(a, scope));
+            found.extend(rows(&here));
+            found.extend(rows(&self.repeated(scope, &away)));
             return;
         }
-        let free = |a: &usize| !self.usable(*a, scope);
-        found.push(Witness {
-            id: row,
-            under: self.facts[row]
-                .support
-                .iter()
-                .copied()
-                .filter(free)
-                .collect(),
+        let support = self.facts[row].support.iter().copied();
+        let under: Vec<_> = support.filter(|&a| !self.usable(a, scope)).collect();
+        found.extend(rows(&self.repeated(scope, &under)));
+        found.push(Witness { id: row, under });
+    }
+
+    // A block can suppose again what holds outside it. Its rows then name
+    // the inner supposition, but further out the outer one is what counts.
+    fn repeated(&self, scope: usize, inner: &[usize]) -> Vec<usize> {
+        let parts = |a: usize| self.facts[a].key.conjuncts();
+        let mut wanted: BTreeSet<_> = inner.iter().flat_map(|&a| parts(a)).collect();
+        let mut path = self.suppositions(scope);
+        path.retain(|&a| {
+            let before = wanted.len();
+            parts(a).iter().for_each(|part| _ = wanted.remove(part));
+            wanted.len() < before
         });
+        path
     }
 
     /// What meets a goal. `close` needs no citation: a goal that is not

@@ -12,14 +12,13 @@ use std::rc::Rc;
 pub(super) enum Shape {
     If,
     Cases,
-    /// `cases` whose last arm is an `else`.
-    Ladder,
 }
 
 #[derive(Clone)]
 pub(super) struct Split {
-    /// The known "or", unless the cases are some A and `not A`.
-    pub rule: Option<Key>,
+    /// The known "or"s that say the cases are all. None are needed for
+    /// some A and `not A`.
+    pub known: Vec<Key>,
     pub or: F,
     pub shape: Shape,
 }
@@ -87,7 +86,7 @@ impl Search<'_, '_> {
                 best = Some((price, plan));
             }
         };
-        for (sides, split) in self.splits(&state) {
+        for (sides, split) in self.splits(&state, goal)? {
             if let Some(arms) = self.arms(&state, &sides, goal, depth - 1)? {
                 offer(Plan {
                     state: state.clone(),
@@ -167,17 +166,31 @@ impl Search<'_, '_> {
         self.prove(after, goal, depth)
     }
 
-    fn splits(&self, state: &State) -> Vec<(Vec<F>, Split)> {
+    fn splits(&self, state: &State, goal: F) -> Result<Vec<(Vec<F>, Split)>, Stop> {
         let mut found = vec![];
         for (key, sides) in self.open_ors(state) {
             if sides.iter().all(|&side| self.unknown(state, side)) {
                 let split = Split {
-                    rule: Some(key),
+                    known: vec![key],
                     or: self.forms.any(&sides),
                     shape: Shape::Cases,
                 };
                 found.push((sides.to_vec(), split));
             }
+        }
+        // Where one "or" says it, or none has to, the splits here do too.
+        if self.style.covering_cases
+            && let Some((rules, ors)) = self.covering(state, goal)?
+            && !ors.is_empty()
+            && rules.iter().any(|&(case, _)| !self.forms.is_atom(case))
+        {
+            let sides: Vec<_> = rules.iter().map(|&(case, _)| case).collect();
+            let split = Split {
+                known: ors.iter().map(|&(key, _)| key).collect(),
+                or: self.forms.any(&sides),
+                shape: Shape::Cases,
+            };
+            found.push((sides, split));
         }
         let mut seen = vec![];
         for &f in &self.wanted {
@@ -190,14 +203,14 @@ impl Search<'_, '_> {
                 }
                 seen.push(atom);
                 let split = Split {
-                    rule: None,
+                    known: vec![],
                     or: self.forms.either(atom),
                     shape: Shape::If,
                 };
                 found.push((vec![atom, self.forms.not(atom)], split));
             }
         }
-        found
+        Ok(found)
     }
 
     /// Prove one leaf at the least depth that works. A split on the goal

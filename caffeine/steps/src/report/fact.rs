@@ -55,30 +55,6 @@ impl Program<'_> {
                     "reason_kind":"application","reason":reason.to_string(),"inputs":inputs,
                     "needed":witnesses,"witnesses":witnesses});
             }
-            Origin::Substitution {
-                input: premise,
-                equation,
-                ..
-            } => (
-                "substitution",
-                proof.facts[*equation].formula.to_string(),
-                vec![
-                    input("premise", &proof.facts[*premise].span),
-                    input("equality", &proof.facts[*equation].span),
-                ],
-            ),
-            Origin::Equivalence {
-                input: premise,
-                equivalence,
-                ..
-            } => (
-                "equivalence",
-                proof.facts[*equivalence].formula.to_string(),
-                vec![
-                    input("premise", &proof.facts[*premise].span),
-                    input("equivalence", &proof.facts[*equivalence].span),
-                ],
-            ),
         };
         let mut row = json!({"formula":fact.formula.to_string(), "span":range(&fact.span),
             "reason_kind":kind,"reason":reason, "inputs":inputs,"witnesses":[]});
@@ -138,14 +114,6 @@ pub(super) fn evidence(row: &mut Value, fact: &Fact, public: &Occurrences, proof
             partners: groups, ..
         } => {
             partners.extend(groups.iter().map(|g| ids(g)));
-        }
-        Substitution { input, equation }
-        | Equivalence {
-            input,
-            equivalence: equation,
-        } => {
-            cited.push(*equation);
-            partners.push(vec![*input]);
         }
         Refl | Assume => (),
         Part { .. } | Opened { .. } | Conditional { .. } => return,

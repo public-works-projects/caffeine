@@ -29,28 +29,58 @@ pub enum Item<'a> {
         formula: Formula<'a>,
         span: Span,
     },
+    /// `F by cases { .. }` is such a block and then the line F, whose
+    /// span is that of F in the head.
     Block {
         arms: Vec<Arm<'a>>,
+        /// Every arm has to end in the line that follows.
+        claimed: bool,
         span: Span,
     },
 }
 
-/// An arm supposes its guard and the denial of each guard before it.
-/// An `else` has no guard of its own.
+/// An arm supposes its guard, and after `else` also the denial of each
+/// guard before it. A plain `else` has no guard of its own.
 pub struct Arm<'a> {
+    /// Where its heading starts.
+    pub start: usize,
+    pub otherwise: bool,
     pub guard: Option<Formula<'a>>,
     pub body: Body<'a>,
 }
 
+/// What every case of a block is for, with its place in the head.
+type Claim<'a> = (Formula<'a>, Span);
+
+fn line_of<'a>((formula, span): &Claim<'a>) -> Item<'a> {
+    Item::Line {
+        formula: formula.clone(),
+        whole: false,
+        span: span.clone(),
+    }
+}
+
+// Cases that end a case, for the claim of the block around them.
+fn of_claim<'a>(arms: Vec<Arm<'a>>, span: Span, claim: Option<&Claim<'a>>) -> Vec<Item<'a>> {
+    let block = Item::Block {
+        arms,
+        claimed: true,
+        span,
+    };
+    std::iter::once(block).chain(claim.map(line_of)).collect()
+}
+
 impl Body<'_> {
-    /// Whether the line at this byte comes right after a block, here or
-    /// inside an arm.
-    pub(super) fn follows_block(&self, at: usize) -> bool {
+    /// Whether new lines in an arm may mend what is refused at this byte:
+    /// a case that does not reach its claim, or the line after a block.
+    pub(super) fn rests_on_arms(&self, at: usize) -> bool {
         let here = self.items.windows(2).any(|pair| {
             matches!(pair, [Item::Block { .. }, Item::Line { span, .. }] if span.start == at)
         });
         here || self.items.iter().any(|item| match item {
-            Item::Block { arms, .. } => arms.iter().any(|arm| arm.body.follows_block(at)),
+            Item::Block { arms, claimed, .. } => arms
+                .iter()
+                .any(|arm| *claimed && arm.start == at || arm.body.rests_on_arms(at)),
             _ => false,
         })
     }
@@ -85,7 +115,7 @@ impl<'a> Program<'a> {
             reader.expect(")")?;
         }
         reader.expect("{")?;
-        let body = self.body(&mut reader, 0)?;
+        let body = self.body(&mut reader, None, 0)?;
         reader.eat("close");
         reader.expect("}")?;
         Ok(body)
@@ -93,7 +123,12 @@ impl<'a> Program<'a> {
 
     // Replay has already bounded the nesting of whatever it accepted.
     // Text after a refused line has met no such bound.
-    fn body(&self, p: &mut Reader<'a>, depth: usize) -> Result<Body<'a>> {
+    fn body(
+        &self,
+        p: &mut Reader<'a>,
+        claim: Option<&Claim<'a>>,
+        depth: usize,
+    ) -> Result<Body<'a>> {
         let mut items = vec![];
         if depth > 32 {
             return crate::fail(
@@ -107,45 +142,79 @@ impl<'a> Program<'a> {
             match p.current() {
                 "}" | "" | "close" => return Ok(Body { items, end: start }),
                 "allow" | "." => Offers::default().read(p)?,
-                "if" => {
-                    let mut arms = vec![];
-                    p.expect("if")?;
-                    arms.push(self.arm(p, depth)?);
-                    if p.current() == "else" {
-                        arms.push(self.arm(p, depth)?);
+                _ if p.at_block() => items.push(self.block(p, None, depth)?),
+                _ if claim.is_some() && p.at_case() => {
+                    let arms = self.list(p, claim, depth)?;
+                    items.extend(of_claim(arms, p.through(start), claim));
+                }
+                _ => match p.line()? {
+                    Line::ByCases(formula, span) => {
+                        let claim = (formula, span);
+                        items.push(self.block(p, Some(&claim), depth)?);
+                        items.push(line_of(&claim));
                     }
-                    let span = p.through(start);
-                    items.push(Item::Block { arms, span });
-                }
-                "cases" if p.next() == "{" => {
-                    let mut arms = vec![];
-                    p.expect("cases")?;
-                    p.expect("{")?;
-                    while p.current() != "}" {
-                        arms.push(self.arm(p, depth)?);
-                    }
-                    p.expect("}")?;
-                    let span = p.through(start);
-                    items.push(Item::Block { arms, span });
-                }
-                _ => {
-                    let line = p.line()?;
-                    items.extend(self.item(line, p.through(start)));
-                }
+                    line => items.extend(self.item(line, p.through(start))),
+                },
             }
         }
     }
 
-    fn arm(&self, p: &mut Reader<'a>, depth: usize) -> Result<Arm<'a>> {
-        let guard = if p.eat("else") {
-            None
+    fn block(
+        &self,
+        p: &mut Reader<'a>,
+        claim: Option<&Claim<'a>>,
+        depth: usize,
+    ) -> Result<Item<'a>> {
+        let start = p.here().start;
+        let arms = if p.eat("if") {
+            let mut arms = vec![self.arm(p, claim, depth)?];
+            if p.current() == "else" {
+                arms.push(self.arm(p, claim, depth)?);
+            }
+            arms
         } else {
-            Some(p.formula(0)?)
+            p.expect("cases")?;
+            p.expect("{")?;
+            let arms = self.list(p, claim, depth)?;
+            p.expect("}")?;
+            arms
+        };
+        Ok(Item::Block {
+            arms,
+            claimed: claim.is_some(),
+            span: p.through(start),
+        })
+    }
+
+    fn list(
+        &self,
+        p: &mut Reader<'a>,
+        claim: Option<&Claim<'a>>,
+        depth: usize,
+    ) -> Result<Vec<Arm<'a>>> {
+        let mut arms = vec![];
+        while p.current() != "}" {
+            arms.push(self.arm(p, claim, depth)?);
+        }
+        Ok(arms)
+    }
+
+    fn arm(&self, p: &mut Reader<'a>, claim: Option<&Claim<'a>>, depth: usize) -> Result<Arm<'a>> {
+        let start = p.here().start;
+        let otherwise = p.eat("else");
+        let guard = match otherwise && p.current() == "{" {
+            true => None,
+            false => Some(p.formula(0)?),
         };
         p.expect("{")?;
-        let body = self.body(p, depth + 1)?;
+        let body = self.body(p, claim, depth + 1)?;
         p.expect("}")?;
-        Ok(Arm { guard, body })
+        Ok(Arm {
+            start,
+            otherwise,
+            guard,
+            body,
+        })
     }
 
     fn item(&self, line: Line<'a>, span: Span) -> Option<Item<'a>> {
@@ -162,7 +231,7 @@ impl<'a> Program<'a> {
             }
             Line::Assume(formula) => Some(Item::Assume { formula, span }),
             Line::Unrestrict(formula) => Some(Item::Lifted { formula, span }),
-            Line::Unpack(_) | Line::Close => None,
+            Line::Unpack(_) | Line::ByCases(..) | Line::Close => None,
         }
     }
 

@@ -52,6 +52,8 @@ pub(super) fn forms_of(list: &[Supposed]) -> Vec<F> {
 pub(super) struct Target {
     pub form: F,
     pub span: Range<usize>,
+    /// It need not be said where the lines before force it.
+    pub early: bool,
 }
 
 pub(super) struct Gaps<'g, 'q, 'a> {
@@ -93,6 +95,7 @@ impl<'g, 'q, 'a> Gaps<'g, 'q, 'a> {
         Target {
             form: self.asker.forms.read(&target.statement),
             span: target.statement_span.clone(),
+            early: false,
         }
     }
 
@@ -162,6 +165,9 @@ impl<'g, 'q, 'a> Gaps<'g, 'q, 'a> {
             None => self.ask_whole()?,
         };
         let mut rows = first.rows;
+        if let Some(found) = self.one_line(&rows, site)? {
+            return Ok(found);
+        }
         if let Some(found) = self.search(&rows, site)? {
             return Ok(found);
         }
@@ -176,6 +182,22 @@ impl<'g, 'q, 'a> Gaps<'g, 'q, 'a> {
             }
         }
         Err(Halt::Open(self.why(&rows, site)))
+    }
+
+    fn one_line(&mut self, rows: &[Rc<Instance>], site: &Site) -> Result<Option<Vec<Row>>> {
+        if site.above.is_empty() || self.bare {
+            return Ok(None);
+        }
+        let mut site = site.clone();
+        site.had.extend(site.above.iter().map(|&form| Had {
+            form,
+            whole: false,
+            arm: false,
+        }));
+        let found = self.search(rows, &site)?;
+        // The denials of two cases may clash, which proves nothing here.
+        let says_goal = |rows: &Vec<Row>| matches!(rows.as_slice(), [Row::Line(line)] if Some(line.form) == site.goal);
+        Ok(found.filter(says_goal))
     }
 
     fn search(&mut self, rows: &[Rc<Instance>], site: &Site) -> Result<Option<Vec<Row>>> {

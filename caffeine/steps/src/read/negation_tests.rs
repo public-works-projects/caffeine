@@ -61,7 +61,13 @@ fn only_well_sorted_formulas_can_be_negated_and_false_has_no_term_rank() {
     assert!(signature.sort("A", 0..0).is_ok());
     assert!(signature.symbol("t", vec![], Some("A"), 0..0).is_ok());
     assert!(signature.symbol("P", vec!["A"], None, 0..0).is_ok());
-    for valid in ["false", "not false", "not P(t())", "not t() = t()"] {
+    for valid in [
+        "false",
+        "not false",
+        "not P(t())",
+        "not t() = t()",
+        "not (P(t()) implies false) iff false",
+    ] {
         assert!(signature.formula(&formula(valid), &[], &(0..0)).is_ok());
     }
     for bad in ["not t()", "not unknown(t())", "not P()"] {
@@ -71,12 +77,7 @@ fn only_well_sorted_formulas_can_be_negated_and_false_has_no_term_rank() {
             .unwrap();
         assert_eq!(error.status, "invalid", "{bad}");
     }
-    for bad in [
-        "P(false)",
-        "P(not t())",
-        "false()",
-        "not (P(t()) implies false) iff false",
-    ] {
+    for bad in ["P(false)", "P(not t())", "false()"] {
         let mut reader = Reader::new(bad).ok().unwrap();
         let incomplete = reader.formula(0).is_err() || reader.current() != "";
         assert!(incomplete, "{bad}");

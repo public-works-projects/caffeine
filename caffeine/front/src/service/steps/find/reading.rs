@@ -3,7 +3,7 @@
 use super::form::{F, FALSE, Node};
 use super::gaps::{Gap, Gaps, Result, Said, Supposed, Target, forms_of};
 use super::page::{Kind, Row};
-use super::{Site, key::Key};
+use super::{Had, Site, key::Key};
 use caffeine_steps::inspection::{Arm, Body, Formula, Item};
 use std::ops::Range;
 
@@ -47,9 +47,14 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
                     form: self.asker.forms.read(formula),
                     span: span.clone(),
                 }),
-                Item::Block { arms, span } => {
+                Item::Block {
+                    arms,
+                    claimed,
+                    span,
+                } => {
                     let here = [assumed, &flat].concat();
-                    let aim = self.aim(body, i, arms, &flat, target);
+                    let mut aim = self.aim(body, i, arms, &flat, target);
+                    aim.0.early = *claimed;
                     let new = self.block(arms, span, &said, &here, forms_of(&flat), aim)?;
                     said.extend(new);
                 }
@@ -71,6 +76,7 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
         let read = |formula: &Formula<'a>, span: &Range<usize>| Target {
             form: forms.read(formula),
             span: span.clone(),
+            early: false,
         };
         if let Some(Item::Line { formula, span, .. }) = body.items.get(at + 1) {
             return (read(formula, span), true);
@@ -114,6 +120,7 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
         Target {
             form: form.map_or(statement.form, |(_, goal)| goal),
             span: self.asker.scope.target.conclusion_span.clone(),
+            early: false,
         }
     }
 
@@ -137,10 +144,14 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
         (aim, named): (Target, bool),
     ) -> Result<Vec<Said<'a>>> {
         let mut failed: Vec<Supposed> = vec![];
-        let mut gives = vec![];
+        let mut said = self.visible_said(said, &flat);
+        let outer = said.len();
         for arm in arms {
             let forms = &self.asker.forms;
-            let mut guards = failed.clone();
+            let mut guards = match arm.otherwise {
+                true => failed.clone(),
+                false => vec![],
+            };
             if let Some(guard) = &arm.guard {
                 let form = forms.read(guard);
                 let span = span.clone();
@@ -148,7 +159,7 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
                     form: forms.denied(form),
                     span: span.clone(),
                 });
-                guards.insert(0, Supposed { form, span });
+                guards.push(Supposed { form, span });
             }
             let guard = forms.all(&forms_of(&guards));
             let here = [assumed, &guards].concat();
@@ -163,14 +174,18 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
                 }
                 goal.form = tail;
             }
-            let said = self.visible_said(said, &flat);
             let inside = self.arm(&arm.body, &said, &here, &goal, guard)?;
+            // A finished arm is had in the arms below it too.
             let gone = inside.into_iter().map(|row| Said {
-                under: flat.clone(),
+                under: vec![],
                 span: span.clone(),
                 ..self.outside(row, guard)
             });
-            gives.extend(gone);
+            said.extend(gone);
+        }
+        let mut gives = said.split_off(outer);
+        for row in &mut gives {
+            row.under = flat.clone();
         }
         Ok(gives)
     }
@@ -221,11 +236,15 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
         }
         let assumed = [assumed, &self.opened(body)].concat();
         let (had, known) = self.visible(&said, &forms_of(&assumed));
+        if goal.early && self.reached_early(&had, &own, &assumed, goal.form) {
+            return Ok(own);
+        }
         let site = Site {
             goal: Some(goal.form),
-            had,
             assumed: forms_of(&assumed),
             guard: Some(guard),
+            above: self.above(&had, goal.form),
+            had,
             ..Site::default()
         };
         let known = self.known(&assumed, known);
@@ -236,6 +255,33 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
             rows,
         });
         Ok(own)
+    }
+
+    fn above(&self, had: &[Had], goal: F) -> Vec<F> {
+        let forms = &self.asker.forms;
+        let denials = had.iter().filter_map(|had| match forms.node(had.form) {
+            Node::Implies(case, tail) if had.arm && forms.same(tail, goal) => {
+                Some(forms.denied(case))
+            }
+            _ => None,
+        });
+        denials.collect()
+    }
+
+    /// Whether a row takes what this arm says to the goal. A case above
+    /// that gives the goal is such a row.
+    fn reached_early(&self, had: &[Had], own: &[Said], assumed: &[Supposed], goal: F) -> bool {
+        let forms = &self.asker.forms;
+        let own = own.iter().map(|row| row.form);
+        let known = self.parts_of(&own.chain(forms_of(assumed)).collect::<Vec<_>>());
+        had.iter()
+            .any(|had| match forms.node(forms.plain(had.form)) {
+                Node::Implies(case, tail) => {
+                    let there = |&f: &F| known.contains(&forms.key(f));
+                    forms.same(tail, goal) && forms.parts(case).iter().all(there)
+                }
+                _ => false,
+            })
     }
 
     /// The new lines, as if they had been on the page.

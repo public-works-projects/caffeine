@@ -170,3 +170,28 @@ fn eighty_swaps_under_one_supposition() {
         serde_json::from_str(&check_source(&src, src.rfind("close").unwrap())).unwrap();
     assert_eq!(doc["checked"], true, "{}", message(&doc));
 }
+
+// Other equations already join both sides. The cited one still takes part,
+// inside a term and between terms that are equal by their arguments.
+#[test]
+fn a_cited_equation_counts_beside_other_ways_to_the_claim() {
+    for (rows, claim, reason) in [
+        (
+            &["a = c", "R(a, a)", "f(a) = f(c)"][..],
+            "f(f(a)) = f(f(c))",
+            "f(a) = f(c)",
+        ),
+        (
+            &["a = b", "a = c", "a = d", "f(f(a)) = f(f(b))"],
+            "f(f(c)) = f(f(d))",
+            "f(f(a)) = f(f(b))",
+        ),
+    ] {
+        let doc = line(rows, claim, reason);
+        assert_eq!(doc["status"], "checked", "{claim}: {}", message(&doc));
+    }
+    // An identity says nothing, and neither does a second way round.
+    let idle = line(&["a = a", "b = a"], "a = b", "a = a");
+    assert_eq!(idle["status"], "open");
+    assert!(message(&idle).contains("plays no part"), "{idle}");
+}

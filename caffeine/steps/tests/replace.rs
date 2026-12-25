@@ -28,13 +28,13 @@ fn partial_and_total_replacement_keep_the_first_actual_inputs() {
     for (i, formula) in [(4, "R(y, y)"), (5, "R(y, x)")] {
         let fact = &facts[i];
         assert_eq!(fact["formula"], formula);
-        assert_eq!(fact["reason_kind"], "substitution");
+        assert_eq!(fact["reason_kind"], "wide");
         assert_eq!(fact["reason"], "x = y");
         assert_eq!(
             fact["inputs"],
             json!([
-                span(&src, PAIR, "premise"),
-                span(&src, EQUATION, "equality")
+                span(&src, EQUATION, "premise"),
+                span(&src, PAIR, "premise")
             ])
         );
     }
@@ -49,16 +49,16 @@ fn partial_and_total_replacement_keep_the_first_actual_inputs() {
 #[test]
 fn missing_facts_and_unrelated_changes_leave_the_step_open() {
     for (src, msg) in [
-        (FILE.replace(PAIR, ""), "No earlier fact gives R(y, y)"),
+        (FILE.replace(PAIR, ""), "The available facts do not establish R(y, y)"),
         (
             FILE.replace(PAIR, "").replace(BOTH, ""),
-            "No earlier fact gives R(y, x)",
+            "The available facts do not establish R(y, x)",
         ),
         (FILE.replace(EQUATION, ""), "Still need x = y"),
         (
             FILE.replace("spec replace(x: A,", "spec replace(z: A, x: A,")
                 .replace(BOTH, "R(y, z) by x = y"),
-            "No earlier fact gives R(y, z)",
+            "The available facts do not establish R(y, z)",
         ),
         (
             FILE.replace(BOTH, "R(x, x) by x = y"),

@@ -2,14 +2,15 @@
 //! Schließen, §II.2.21, pp. 185–186. Each goal records its own introduction
 //! edge. Every implication use cites evidence in one scope.
 mod blocks;
+mod cases;
 pub(crate) use blocks::Arm;
 mod conditional;
 mod context;
 mod demand;
+mod gap;
 mod iff;
 mod index;
 mod judge;
-mod placement;
 mod select;
 mod special;
 mod tree;
@@ -21,8 +22,6 @@ pub(crate) use context::{Witness, ids};
 use context::{discharge_at, rows};
 use select::Citation;
 use std::collections::{BTreeMap, BTreeSet};
-
-type Plans<'a> = Vec<(usize, Origin<'a>)>;
 
 #[derive(Default)]
 pub(crate) struct Book<'a> {
@@ -86,14 +85,6 @@ pub(crate) enum Origin<'a> {
         reason: Term<'a>,
         partners: Vec<Vec<Witness>>,
     },
-    Substitution {
-        input: usize,
-        equation: usize,
-    },
-    Equivalence {
-        input: usize,
-        equivalence: usize,
-    },
 }
 
 impl Fact<'_> {
@@ -117,8 +108,6 @@ impl Fact<'_> {
                 .collect(),
             Part { source, .. } => rows(&[*source]),
             Opened { source, assumption } => rows(&[*source, *assumption]),
-            Substitution { input, equation } => rows(&[*input, *equation]),
-            Equivalence { input, equivalence } => rows(&[*input, *equivalence]),
             Application { partners, .. } => partners.iter().flatten().cloned().collect(),
         }
     }
@@ -324,6 +313,7 @@ impl<'a> Proof<'a> {
                     error
                 })
             }
+            Line::ByCases(..) => unreachable!("the cases are read first"),
             Line::Close => self.finish(span),
         }
     }

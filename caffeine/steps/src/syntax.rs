@@ -97,16 +97,6 @@ impl<'a> Formula<'a> {
         }
     }
 
-    pub(crate) fn condition(&self) -> bool {
-        match self {
-            Self::And(v) | Self::Or(v) => v.iter().all(Self::condition),
-            Self::Iff(left, right) => left.condition() && right.condition(),
-            Self::Not(inner) => inner.condition(),
-            Self::Atomic(_) | Self::False => true,
-            Self::Implies(..) => false,
-        }
-    }
-
     pub fn atom(&self) -> Option<&Atom<'a>> {
         match self {
             Self::Atomic(atom) => Some(atom),
@@ -193,5 +183,7 @@ pub(crate) enum Line<'a> {
     Unrestrict(Formula<'a>),
     Unpack(Formula<'a>),
     By(Formula<'a>, Formula<'a>, Span),
+    // The cases after `by` are still to be read.
+    ByCases(Formula<'a>, Span),
     Close,
 }

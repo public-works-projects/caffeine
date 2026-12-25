@@ -1,7 +1,7 @@
 //! R-STEPS-11. [NelsonOppen1980] congruence closure over written terms.
 //! Equations arrive outermost first, so the tree between two terms uses
 //! the outermost ones. [NieuwenhuisOliveras2005] §4: every link keeps its
-//! reason, and a congruence rests only on earlier links. Links between
+//! reason, and a congruence rests on equations and on earlier links. Links between
 //! terms already joined are kept, since a citation can name one of them.
 use super::letters::Lit;
 use super::state::Level;
@@ -31,7 +31,7 @@ impl<'a> Terms<'a> {
     }
 }
 
-// Two terms to explain by links before this one.
+// Two terms to explain by equations and by links before this one.
 type Pair = (Node, Node, usize);
 
 #[derive(Clone)]
@@ -40,6 +40,13 @@ struct Link {
     level: Level,
     // None for two applications with equal arguments.
     equation: Option<Lit>,
+}
+
+impl Link {
+    // An equation stands by itself, so it never explains in a circle.
+    fn before(&self, id: usize, bound: usize) -> bool {
+        id < bound || self.equation.is_some()
+    }
 }
 
 /// Links in order of the path, and the one that carries the mark.
@@ -202,11 +209,13 @@ impl<'a> Classes<'a> {
     // The first links say how far out the terms are joined. Take the
     // shortest path of links no deeper than that.
     fn path(&mut self, left: Node, right: Node, before: usize) -> Vec<usize> {
-        let first = Self::walk(&self.tree, (left, right), &mut self.work, |_| true);
+        let written = |id: usize| self.links[id].equation.is_some();
+        let ends = (left, right);
+        let first = Self::walk(&self.tree, ends, &mut self.work, written, |_| true);
         let level = first.iter().map(|&id| self.links[id].level).max();
         let links = &self.links;
-        Self::walk(&self.near, (left, right), &mut self.work, |id| {
-            id < before && Some(links[id].level) <= level
+        Self::walk(&self.near, ends, &mut self.work, written, |id| {
+            links[id].before(id, before) && Some(links[id].level) <= level
         })
     }
 
@@ -214,6 +223,7 @@ impl<'a> Classes<'a> {
         near: &[Vec<(Node, usize)>],
         (left, right): (Node, Node),
         work: &mut usize,
+        written: impl Fn(usize) -> bool,
         open: impl Fn(usize) -> bool,
     ) -> Vec<usize> {
         let mut back = BTreeMap::from([(left, None)]);
@@ -223,10 +233,13 @@ impl<'a> Classes<'a> {
                 break;
             }
             *work += 1;
-            for &(next, id) in &near[node] {
-                if open(id) && !back.contains_key(&next) {
-                    back.insert(next, Some((node, id)));
-                    queue.push_back(next);
+            // Of two links between the same terms, take the equation.
+            for equation in [true, false] {
+                for &(next, id) in near[node].iter().filter(|l| written(l.1) == equation) {
+                    if open(id) && !back.contains_key(&next) {
+                        back.insert(next, Some((node, id)));
+                        queue.push_back(next);
+                    }
                 }
             }
         }
@@ -243,27 +256,24 @@ impl<'a> Classes<'a> {
 // term. A walk to the other side of the equation and back does not count.
 impl Classes<'_> {
     pub fn mark(&mut self, cited: impl Fn(Lit) -> bool) -> bool {
-        self.marks.clear();
-        let mut any = false;
-        for id in 0..self.links.len() {
-            let mark = match self.links[id].equation {
-                Some(lit) => cited(lit).then_some((0, None)),
-                None if any => {
-                    let [left, right] = self.links[id].ends;
-                    let args = self.nodes[left].1.iter().zip(&self.nodes[right].1);
-                    let args: Vec<_> = args.map(|(&a, &b)| (a, b)).collect();
-                    let found = args.into_iter().enumerate();
-                    let mut found =
-                        found.filter_map(|(at, (a, b))| Some((at, self.route(a, b, id)?)));
-                    let first = found.next();
-                    first.map(|(at, route)| (at, Some(route)))
-                }
-                None => None,
-            };
-            any |= mark.is_some();
-            self.marks.push(mark);
+        let cited = |link: &Link| link.equation.is_some_and(&cited);
+        let marks = self.links.iter().map(|l| cited(l).then_some((0, None)));
+        self.marks = marks.collect();
+        if self.marks.iter().all(Option::is_none) {
+            return false;
         }
-        any
+        for id in 0..self.links.len() {
+            if self.links[id].equation.is_none() {
+                let [left, right] = self.links[id].ends;
+                let args = self.nodes[left].1.iter().zip(&self.nodes[right].1);
+                let args: Vec<_> = args.map(|(&a, &b)| (a, b)).collect();
+                let found = args.into_iter().enumerate();
+                let mut found = found.filter_map(|(at, (a, b))| Some((at, self.route(a, b, id)?)));
+                let first = found.next();
+                self.marks[id] = first.map(|(at, route)| (at, Some(route)));
+            }
+        }
+        true
     }
 
     /// The equations of a marked path between two terms, if there is one.
@@ -294,8 +304,8 @@ impl Classes<'_> {
         if left == right || self.class[left] != self.class[right] {
             return None;
         }
-        (0..before.min(self.marks.len()))
-            .filter(|&id| self.marks[id].is_some())
+        (0..self.marks.len())
+            .filter(|&id| self.marks[id].is_some() && self.links[id].before(id, before))
             .filter(|&id| self.class[self.links[id].ends[0]] == self.class[left])
             .collect::<Vec<_>>()
             .into_iter()
@@ -303,16 +313,36 @@ impl Classes<'_> {
     }
 
     // Two paths from the ends of the link to the two terms, with no term in
-    // common: a flow of two with room for one at each term.
+    // common: a flow of two with room for one at each term. Applications
+    // that are equal by their arguments meet at one hub, since each is
+    // equal to each other one directly.
     fn through(&mut self, left: Node, right: Node, marked: usize, before: usize) -> Option<Route> {
         let mut flow = Flow::default();
-        let (source, sink) = (2 * self.nodes.len(), 2 * self.nodes.len() + 1);
+        let (source, sink) = (3 * self.nodes.len(), 3 * self.nodes.len() + 1);
+        let equal = |id: usize, link: &Link| id < before && id != marked && link.equation.is_none();
+        let mut hubs = BTreeMap::new();
         for &node in &self.members[self.class[left]] {
             flow.arc(2 * node, 2 * node + 1, usize::MAX);
+            if hubs.contains_key(&node) {
+                continue;
+            }
+            let mut todo = vec![node];
+            while let Some(at) = todo.pop() {
+                if hubs.insert(at, node).is_none() {
+                    let near = self.near[at].iter();
+                    let near = near.filter(|(_, id)| equal(*id, &self.links[*id]));
+                    todo.extend(near.map(|(next, _)| *next));
+                }
+            }
         }
-        for (id, link) in self.links[..before].iter().enumerate() {
+        for (&node, &hub) in &hubs {
+            let hub = 2 * self.nodes.len() + hub;
+            flow.arc(2 * node + 1, hub, self.links.len() + node);
+            flow.arc(hub, 2 * node, self.links.len() + node);
+        }
+        for (id, link) in self.links.iter().enumerate() {
             let [a, b] = link.ends;
-            if id != marked && a != b && self.class[a] == self.class[left] {
+            if link.equation.is_some() && id != marked && self.class[a] == self.class[left] {
                 flow.arc(2 * a + 1, 2 * b, id);
                 flow.arc(2 * b + 1, 2 * a, id);
             }
@@ -326,7 +356,17 @@ impl Classes<'_> {
         if ends[0] == ends[1] || !(flow.augment(source, sink) && flow.augment(source, sink)) {
             return None;
         }
-        let mut links = flow.used();
+        let (mut links, met): (Vec<_>, Vec<_>) = flow
+            .used()
+            .into_iter()
+            .partition(|&id| id < self.links.len());
+        let mut doors = BTreeMap::new();
+        for node in met.into_iter().map(|id| id - self.links.len()) {
+            let &mut first = doors.entry(hubs[&node]).or_insert(node);
+            let open = |id: usize| equal(id, &self.links[id]);
+            let path = Self::walk(&self.near, (first, node), &mut self.work, |_| false, open);
+            links.extend(path);
+        }
         links.push(marked);
         Some(Route { links, marked })
     }

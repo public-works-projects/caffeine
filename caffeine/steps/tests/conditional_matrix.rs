@@ -161,7 +161,7 @@ fn written_flat_and_block_conditionals_check_the_same_fifteen_uses() {
 fn an_exported_conditional_does_not_validate_bad_syntax_or_missing_evidence() {
     for (_, conditional) in CONDITIONALS {
         for (goal, prelude, use_line, status) in [
-            ("(P implies R) and S or P implies R", "", "", "unsupported"),
+            ("P implies R iff S", "", "", "unsupported"),
             ("(P implies R) and T", "T by T1", "", "invalid"),
             ("R", "", "", "open"),
             ("R", "", "R by P implies R", "open"),
@@ -234,8 +234,8 @@ postulate spec signed { not P implies S }"#;
 fn ordered_arms_export_the_whole_path_including_earlier_failed_tests() {
     let declarations = "predicate A\npredicate B\npredicate F";
     for (path, partial, arm) in [
-        ("not A and B", "B", "B { F by rule } else {}"),
-        ("not A and not B", "not B", "B {} else { F by rule }"),
+        ("not A and B", "B", "else B { F by rule } else {}"),
+        ("not A and not B", "not B", "else B {} else { F by rule }"),
     ] {
         let declarations = format!("{declarations}\npostulate spec rule {{ ({path}) implies F }}");
         let goal = format!("({path}) implies F");

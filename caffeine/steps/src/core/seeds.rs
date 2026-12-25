@@ -1,9 +1,9 @@
 //! R-STEPS-30. Where a citation may be used. A rule instance holds
 //! everywhere. A written reason must be there already: each of its pieces
-//! is a row or follows from one row alone. Chaining rows is a step of its
-//! own. Only a written split may itself be forced, for a cover.
+//! is a row or follows from one row, given what is supposed at that place.
+//! Chaining rows is a step of its own. Only a written split may itself be forced, for a cover.
 use super::letters::{Lit, Shape, TRUE};
-use super::state::{Known, Level, NEVER, Slot, State, Why};
+use super::state::{Known, Level, NEVER, Slot, State, Why, spend};
 use super::sweep::{Evidence, Question, Seed, Trial};
 use super::{Core, Exhausted, Usable};
 use crate::syntax::Formula;
@@ -121,6 +121,10 @@ impl<'a> Core<'a> {
             self.admit(state, known, usable, &mut used.rows);
             return Ok(known.level);
         }
+        let opened = self.opened(state, part, usable, used, work)?;
+        if opened < NEVER {
+            return Ok(opened);
+        }
         let mut level = 0;
         let divisions = self.db.divisions(part);
         if divisions.is_empty() {
@@ -133,6 +137,62 @@ impl<'a> Core<'a> {
             }
         }
         Ok(level)
+    }
+
+    // R-STEPS-35. What is supposed opens each row on its path that waits for
+    // it. Neither the order of the two nor how a supposition is put together
+    // matters, so `A and B` opens `A implies C` too. Only a condition of the
+    // row itself is met, so suppositions do not form a chain.
+    fn opened(
+        &mut self,
+        state: &State,
+        part: Lit,
+        usable: Usable,
+        used: &mut Evidence,
+        work: &mut usize,
+    ) -> Result<Level, Exhausted> {
+        let mut supposed = vec![];
+        for (level, &place) in state.path.iter().enumerate() {
+            let place = &self.places[place];
+            let own = place.own.iter().chain(&place.loose);
+            supposed.extend(own.map(|&(lit, row)| (lit, level, row)));
+        }
+        if supposed.is_empty() {
+            return Ok(NEVER);
+        }
+        // One side is enough for the whole of an `or`.
+        let wanted = self.db.sides(part).into_iter();
+        let wanted: Vec<_> = wanted.map(|side| self.db.atoms(side)).collect();
+        let rows = state.rows.iter().map(|(&lit, &known)| (known, lit));
+        let mut rows: Vec<_> = rows.collect();
+        rows.retain(|(_, lit)| {
+            let atoms = self.db.atoms(*lit);
+            wanted.iter().any(|side| side.is_subset(&atoms))
+        });
+        rows.sort_unstable();
+        for (known, written) in rows {
+            let ways = self.db.directions(written);
+            let ways = ways.map_or_else(|| vec![written], Vec::from);
+            let sides: BTreeSet<_> = ways.iter().flat_map(|&way| self.db.sides(way)).collect();
+            spend(work, supposed.len())?;
+            let mut met = supposed.iter().filter(|s| sides.contains(&!s.0)).peekable();
+            if met.peek().is_none() {
+                continue;
+            }
+            let mut alone = State::scratch(&mut self.db, work)?;
+            for &(lit, level, row) in met {
+                alone.put(lit, level, Why::Row(row), Slot::Given);
+            }
+            alone.put(written, known.level, Why::Row(known.row), Slot::Given);
+            alone.run(&mut self.db, None, work)?;
+            let proof = Trial::new(&mut alone, &BLANK, work).prove(&mut self.db, part)?;
+            if proof.plain < NEVER {
+                used.rows.extend(proof.plain_evidence.rows);
+                self.admit(state, known, usable, &mut used.rows);
+                return Ok(proof.plain.max(known.level));
+            }
+        }
+        Ok(NEVER)
     }
 
     /// Whether a formula is true whatever the rows say.

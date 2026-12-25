@@ -130,7 +130,8 @@ fn the_tree_changes_only_at_half_open_source_boundaries() {
     }
     let closed = at(&source, source.rfind("close").unwrap() + "close".len());
     assert_eq!(closed["status"], "checked");
-    assert_eq!(closed["scope"]["tree"]["goals"], json!([]));
+    let goals = closed["scope"]["tree"]["goals"].as_array().unwrap();
+    assert!(goals.len() == 2 && goals.iter().all(|goal| goal["met"] == true));
     assert_eq!(
         ids(
             placement(&source, &closed["scope"]["tree"], R_LINE),

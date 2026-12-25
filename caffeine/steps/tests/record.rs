@@ -67,3 +67,14 @@ fn a_row_is_recorded_under_the_suppositions_it_needs() {
     let rows: Vec<_> = lines.iter().filter(|l| l.starts_with("row ")).collect();
     assert_eq!(rows[1], "row 0 2");
 }
+
+// The empty blocks suppose `not C` again. The last line needs the outer one.
+#[test]
+fn a_repeated_supposition_does_not_hide_the_outer_one() {
+    let lines = proof(
+        "predicate A\npredicate C\nspec t { C implies C }\nproof t {\ncases {\n\
+         not C {\nif A { } else { }\nnot C by lem(A)\n}\nC { }\nelse {\n\
+         cases { C { } A { } }\nnot A by C implies not A\n}\n}\nclose\n}\n",
+    );
+    assert!(!lines.is_empty());
+}

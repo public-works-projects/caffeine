@@ -149,9 +149,9 @@ fn replacement_is_scoped_and_reports_its_two_actual_inputs() {
     let tree = &good["scope"]["tree"];
     let result = tree["facts"].as_array().unwrap().last().unwrap();
     assert_eq!(result["formula"], "Q or R");
-    assert_eq!(result["reason_kind"], "equivalence");
-    assert_eq!(result["sources"], json!([1, 0]));
-    assert_eq!(result["inputs"][1]["kind"], "equivalence");
+    assert_eq!(result["reason_kind"], "wide");
+    assert_eq!(result["sources"], json!([0, 1]));
+    assert_eq!(result["inputs"][1]["kind"], "premise");
     assert_eq!(
         good["specs"][1]["postulates"],
         json!(["backward", "either", "forward"])
@@ -266,7 +266,7 @@ spec trial {{ {nested} }} proof trial {{ {nested} by seed()\nclose }}"
 }
 
 #[test]
-fn grouped_conjunctions_keep_exact_replacement_separate_from_wide() {
+fn the_grouping_of_an_input_does_not_matter() {
     let source = format!(
         "{ATOMS}
         postulate spec eq {{ (P() and Q()) iff S() }}
@@ -278,12 +278,12 @@ fn grouped_conjunctions_keep_exact_replacement_separate_from_wide() {
            close }}"
     );
     let changed = source.replace("(P() and Q()) and R()", "P() and (Q() and R())");
-    for (file, reading) in [(&source, "equivalence"), (&changed, "wide")] {
+    for file in [&source, &changed] {
         let doc = show(file);
         assert_eq!(doc["checked"], true, "{doc}");
         let rows = doc["scope"]["tree"]["facts"].as_array().unwrap();
         let line = rows.iter().find(|row| row["formula"] == "S and R").unwrap();
-        assert_eq!(line["reading"], reading);
+        assert_eq!(line["reading"], "wide");
         let insufficient = file
             .replace("Q()) and R()", "Q()) and S()")
             .replace("Q() and R())", "Q() and S())");

@@ -17,6 +17,9 @@ struct Needs {
     indirect: bool,
 }
 
+/// Rules by their conditions, and "or"s.
+pub(super) type Covering = (Vec<(F, Key)>, Vec<(Key, F)>);
+
 fn push(list: &mut Vec<Key>, key: Key) {
     if !list.contains(&key) {
         list.push(key);
@@ -145,8 +148,9 @@ impl Search<'_, '_> {
         Ok(changed)
     }
 
-    /// Rules for the same result whose conditions leave no case out.
-    fn cover_conditions(&self, state: &mut State, goal: F) -> Result<bool, Stop> {
+    /// Rules for the same result whose conditions leave no case out, with
+    /// the known "or"s that say so.
+    pub fn covering(&self, state: &State, goal: F) -> Result<Option<Covering>, Stop> {
         let mut rules = vec![];
         let mut ors = vec![];
         for (key, fact) in state.facts.iter() {
@@ -169,7 +173,7 @@ impl Search<'_, '_> {
             }
         }
         if !(2..=8).contains(&rules.len()) {
-            return Ok(false);
+            return Ok(None);
         }
         self.spend(200)?;
         let covered = |rules: &[(F, Key)], ors: &[(Key, F)]| {
@@ -180,10 +184,17 @@ impl Search<'_, '_> {
         if covered(&rules, &[]) {
             ors.clear();
         } else if !covered(&rules, &ors) {
-            return Ok(false);
+            return Ok(None);
         }
         thin(&mut rules, 2, |rules| covered(rules, &ors));
         thin(&mut ors, 0, |ors| covered(&rules, ors));
+        Ok(Some((rules, ors)))
+    }
+
+    fn cover_conditions(&self, state: &mut State, goal: F) -> Result<bool, Stop> {
+        let Some((rules, ors)) = self.covering(state, goal)? else {
+            return Ok(false);
+        };
         let cases: Vec<_> = rules.iter().map(|(f, _)| *f).collect();
         let atoms: usize = cases.iter().map(|&f| self.forms.atoms(f).len()).sum();
         let cost = 2.0 + cases.len() as f64 + 0.5 * atoms as f64;

@@ -27,6 +27,13 @@ fn rendering_keeps_relation_grouping() {
         "(A() iff B()) implies C()",
         "A() implies (B() iff C())",
         "A() and (B() iff C())",
+        "(A() implies B()) implies C()",
+        "((A() implies B()) implies C()) implies D()",
+        "A() implies (B() implies C()) implies D()",
+        "(A() implies B()) iff C()",
+        "A() iff (B() implies C())",
+        "iff(A(), (B() implies C()) or D())",
+        "not (A() implies B()) and (C() implies D())",
         "(A() iff B()) or C()",
         "iff(A(), iff(B(), C()))",
     ] {
@@ -37,18 +44,16 @@ fn rendering_keeps_relation_grouping() {
 }
 
 #[test]
-fn relation_chains_and_implications_inside_iff_need_rejection() {
+fn relation_chains_with_iff_need_parentheses() {
     for text in [
         "A() iff B() iff C()",
         "A() iff B() implies C()",
         "A() implies B() iff C()",
-        "(A() implies B()) iff C()",
-        "A() iff (B() implies C())",
-        "iff(A(), (B() implies C()) or D())",
     ] {
         let mut read = Reader::new(text).ok().unwrap();
         let error = read.formula(0).err().expect(text);
         assert_eq!(error.status, "unsupported");
+        assert!(error.message.starts_with("Group one side in parentheses"));
     }
     for bad in ["iff(A())", "iff(A(), B(), C())", "iff(A(),)", "A() iff"] {
         let mut read = Reader::new(bad).ok().unwrap();
@@ -110,7 +115,6 @@ fn implication_chains_fold_right_and_preserve_the_tail_range() {
     for bad in [
         "A() implies B() implies C() iff D()",
         "A() iff B() implies C() implies D()",
-        "A() implies (B() implies C()) implies D()",
         "A() implies B() implies",
     ] {
         assert!(Reader::new(bad).ok().unwrap().formula(0).is_err(), "{bad}");

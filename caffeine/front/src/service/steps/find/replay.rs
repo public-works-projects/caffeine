@@ -3,7 +3,8 @@
 use super::ask::Asker;
 use super::edit::{Edit, Layout, Placed};
 use super::gaps::{Gap, Gaps, Halt};
-use super::page::{Cite, Kind, Line, Printer, Row, find as row_at, walk};
+use super::page::{Cite, Kind, Line, Row, deny_above, find as row_at, walk};
+use super::print::Printer;
 use super::style::{ORDER, Style};
 use super::{WORK, form::Forms};
 use caffeine_steps::inspection::{Body, Item};
@@ -143,12 +144,19 @@ fn retry(gaps: &mut [Gap], edit: &Edit, error: &Value) -> bool {
     let Some((placed, mut number)) = line.and_then(|p| Some((p, p.line.row?))) else {
         return false;
     };
-    match row_at(&mut gaps[placed.gap].rows, &mut number) {
+    let rows = &mut gaps[placed.gap].rows;
+    let mut again = number;
+    match row_at(rows, &mut number) {
         Some(Row::Line(line)) if line.pick + 1 < line.cites.len() => {
             line.pick += 1;
             true
         }
         Some(Row::Assume { hidden, .. }) => !std::mem::replace(hidden, true),
+        Some(Row::Line(line)) => {
+            // In a case that denies the ones above, start over.
+            line.pick = 0;
+            deny_above(rows, &mut again) == Some(true)
+        }
         _ => false,
     }
 }

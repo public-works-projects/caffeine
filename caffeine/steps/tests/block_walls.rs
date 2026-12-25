@@ -274,7 +274,7 @@ predicate F
 postulate spec step { not A implies F }
 spec t { (not A and B) implies F }
 proof t {
-    cases { A {} B { F by step } }
+    cases { A {} else B { F by step } }
     (not A and B) implies F by F
     close
 }

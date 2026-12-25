@@ -2,7 +2,7 @@
 //! the page between two gaps stay as they are.
 use super::form::Forms;
 use super::gaps::Gap;
-use super::page::{Printer, Text};
+use super::print::{Printer, Text};
 use super::style::Style;
 use std::ops::Range;
 

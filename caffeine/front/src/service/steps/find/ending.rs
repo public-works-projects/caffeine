@@ -38,6 +38,7 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
                     false => forms.implies(forms.all(&rest), goal),
                 },
                 span: self.asker.scope.target.conclusion_span.clone(),
+                early: false,
             };
             if self.unwind && rest.is_empty() && !foreign.is_empty() {
                 rows.extend(self.unwound(&said, &flat, &heads, goal)?);
@@ -107,11 +108,17 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
                     assumed: forms_of(&assumed),
                     suppose: Some(vec![]),
                     guard: case,
+                    above: vec![],
                     unsplit: depth < flat.len(),
                 };
                 let known = self.known(&assumed, known);
                 let span = self.asker.scope.target.conclusion_span.clone();
-                new = self.solve(&site, Some((&known, &Target { form: aim, span })))?;
+                let target = Target {
+                    form: aim,
+                    span,
+                    early: false,
+                };
+                new = self.solve(&site, Some((&known, &target)))?;
             }
             if let Some(case) = case {
                 gives = self.given_by(case, aim, &new);

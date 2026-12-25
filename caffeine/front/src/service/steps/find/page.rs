@@ -2,7 +2,7 @@
 use super::form::{F, FALSE, Forms, Node};
 use super::link::Instance;
 use super::plan::Shape;
-use super::style::{Several, Style, price};
+use super::style::price;
 use std::rc::Rc;
 
 /// What may follow `by`. A line keeps several in the order of taste. The
@@ -13,6 +13,8 @@ pub(super) enum Cite {
     Rule(Rc<Instance>),
     /// `lnc(X)`
     Clash(F),
+    /// The block that the line heads.
+    Cases,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -48,9 +50,30 @@ pub(super) struct Line {
 #[derive(Clone)]
 pub(super) struct Block {
     pub shape: Shape,
-    pub arms: Vec<(F, Vec<Row>)>,
-    /// The cases, when none is impossible.
-    pub cases: Option<Vec<F>>,
+    pub arms: Vec<Arm>,
+    /// The line after it is its head, `F by cases {`.
+    pub claimed: bool,
+}
+
+#[derive(Clone)]
+pub(super) struct Arm {
+    pub guard: F,
+    pub word: Word,
+    pub rows: Vec<Row>,
+}
+
+/// How a case is headed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Word {
+    /// `A {`
+    Case,
+    /// `A {`, or `else A {` where the checker finds that a line in the
+    /// case needs the denial of the cases above.
+    Below,
+    /// `else A {`
+    ElseCase,
+    /// `else {`, where the guard is the denial of all cases above.
+    Else,
 }
 
 #[derive(Clone)]
@@ -96,8 +119,8 @@ pub(super) fn walk<'r>(rows: &'r [Row], visit: &mut impl FnMut(&'r Row)) {
     for row in rows {
         visit(row);
         if let Row::Block(block) = row {
-            for (_, rows) in &block.arms {
-                walk(rows, visit);
+            for arm in &block.arms {
+                walk(&arm.rows, visit);
             }
         }
     }
@@ -107,7 +130,13 @@ pub(super) fn walk<'r>(rows: &'r [Row], visit: &mut impl FnMut(&'r Row)) {
 /// nothing, so they may come anywhere above their use.
 pub(super) fn rules_of(rows: &mut Vec<Row>, inside: bool, rules: &mut Vec<Row>) {
     let stated = |row: &Row| row.line().is_some_and(Line::is_rule);
+    let mut dropped = false;
     for mut row in std::mem::take(rows) {
+        if std::mem::take(&mut dropped)
+            && let Row::Line(line) = &mut row
+        {
+            line.cites.retain(|cite| !matches!(cite, Cite::Cases));
+        }
         if stated(&row) {
             rules.push(row);
             continue;
@@ -115,13 +144,17 @@ pub(super) fn rules_of(rows: &mut Vec<Row>, inside: bool, rules: &mut Vec<Row>) 
         if let Row::Block(block) = &mut row
             && inside
         {
-            for (_, rows) in &mut block.arms {
-                rules_of(rows, inside, rules);
+            for arm in &mut block.arms {
+                rules_of(&mut arm.rows, inside, rules);
             }
             // A rule that was all of an arm already gives that case.
-            block.arms.retain(|(_, rows)| !rows.is_empty());
-            if block.arms.is_empty() {
+            let filled = |arm: &Arm| !arm.rows.is_empty();
+            dropped = !block.arms.iter().any(filled);
+            if dropped {
                 continue;
+            }
+            if !block.claimed {
+                block.arms.retain(filled);
             }
         }
         rows.push(row);
@@ -136,8 +169,8 @@ pub(super) fn find<'r>(rows: &'r mut [Row], number: &mut usize) -> Option<&'r mu
         }
         *number -= 1;
         if let Row::Block(block) = row {
-            for (_, rows) in &mut block.arms {
-                if let Some(row) = find(rows, number) {
+            for arm in &mut block.arms {
+                if let Some(row) = find(&mut arm.rows, number) {
                     return Some(row);
                 }
             }
@@ -146,129 +179,27 @@ pub(super) fn find<'r>(rows: &'r mut [Row], number: &mut usize) -> Option<&'r mu
     None
 }
 
-/// One written line. `row` is its number in the order of `walk`. The
-/// lines that only hold a block together have none.
-pub(super) struct Text {
-    pub depth: usize,
-    pub text: String,
-    pub row: Option<usize>,
-}
-
-impl Text {
-    pub fn frame(depth: usize, text: impl Into<String>) -> Self {
-        let text = text.into();
-        let row = None;
-        Self { depth, text, row }
-    }
-}
-
-pub(super) struct Printer<'p, 'a> {
-    pub forms: &'p Forms<'a>,
-    pub lines: Vec<Text>,
-    several: Several,
-    next: usize,
-}
-
-impl<'p, 'a> Printer<'p, 'a> {
-    pub fn new(forms: &'p Forms<'a>, style: Style) -> Self {
-        Self {
-            forms,
-            lines: vec![],
-            several: style.several,
-            next: 0,
+/// Let the innermost case around this row deny the cases above it, if one
+/// can. `None` when the row is not here. Numbers are those of `find`.
+pub(super) fn deny_above(rows: &mut [Row], number: &mut usize) -> Option<bool> {
+    for row in rows {
+        if *number == 0 {
+            return Some(false);
         }
-    }
-
-    pub fn cite(&self, cite: &Cite) -> String {
-        match cite {
-            Cite::Fact(f) => self.forms.show(*f),
-            Cite::Rule(rule) => rule.reason.clone(),
-            Cite::Clash(f) => format!("lnc({})", self.forms.show(*f)),
-        }
-    }
-
-    fn put(&mut self, depth: usize, text: String) {
-        let row = Some(self.next);
-        self.next += 1;
-        self.lines.push(Text { depth, text, row });
-    }
-
-    fn frame(&mut self, depth: usize, text: impl Into<String>) {
-        self.lines.push(Text::frame(depth, text));
-    }
-
-    pub fn print(&mut self, rows: &[Row], depth: usize) {
-        let mut rows = rows.iter().peekable();
-        while let Some(row) = rows.next() {
-            match row {
-                Row::Assume { hidden: true, .. } => self.next += 1,
-                Row::Blank => self.put(depth, String::new()),
-                Row::Assume { form, .. } => {
-                    self.put(depth, format!("assume {}", self.forms.show(*form)));
-                }
-                Row::Line(line) => {
-                    let reason = self.cite(&line.cites[line.pick]);
-                    let text = format!("{} by {reason}", self.forms.show(line.form));
-                    self.put(depth, text);
-                }
-                Row::Block(block) => {
-                    self.next += 1;
-                    if block.shape == Shape::If {
-                        self.two(block, depth);
-                    } else if self.several == Several::Apart {
-                        self.apart(block, depth);
-                    } else if let Some(Row::Line(close)) = rows.next() {
-                        self.claimed(block, close, depth);
-                    }
-                }
+        *number -= 1;
+        let Row::Block(block) = row else { continue };
+        for arm in &mut block.arms {
+            let denied = deny_above(&mut arm.rows, number);
+            if denied == Some(false) && arm.word == Word::Below {
+                arm.word = Word::ElseCase;
+                return Some(true);
+            }
+            if denied.is_some() {
+                return denied;
             }
         }
     }
-
-    fn two(&mut self, block: &Block, depth: usize) {
-        for (i, (guard, rows)) in block.arms.iter().enumerate() {
-            let head = match i {
-                0 => format!("if {} {{", self.forms.show(*guard)),
-                _ => "} else {".to_owned(),
-            };
-            self.frame(depth, head);
-            self.print(rows, depth + 1);
-        }
-        self.frame(depth, "}");
-    }
-
-    fn apart(&mut self, block: &Block, depth: usize) {
-        for (guard, rows) in &block.arms {
-            self.frame(depth, format!("if {} {{", self.forms.show(*guard)));
-            self.print(rows, depth + 1);
-            self.frame(depth, "}");
-        }
-    }
-
-    /// The closing line comes first here, as the head of the block. In a
-    /// ladder each case denies the ones above it, which `else` says.
-    fn claimed(&mut self, block: &Block, close: &Line, depth: usize) {
-        let head = self.lines.len();
-        self.frame(
-            depth,
-            format!("{} by cases {{", self.forms.show(close.form)),
-        );
-        let last = block.arms.len() - 1;
-        for (i, (guard, rows)) in block.arms.iter().enumerate() {
-            let guard = self.forms.show(*guard);
-            let head = match (block.shape, i) {
-                (Shape::Ladder, i) if i == last => "else {".to_owned(),
-                (Shape::Ladder, 1..) => format!("else {guard} {{"),
-                _ => format!("{guard} {{"),
-            };
-            self.frame(depth + 1, head);
-            self.print(rows, depth + 2);
-            self.frame(depth + 1, "}");
-        }
-        self.frame(depth, "}");
-        self.lines[head].row = Some(self.next);
-        self.next += 1;
-    }
+    None
 }
 
 /// What a reader pays for these rows.
@@ -309,8 +240,8 @@ pub(super) fn price(forms: &Forms, rows: &[Row], depth: usize) -> f64 {
                     Shape::Cases => 0.0,
                     _ => price::UNANNOUNCED,
                 };
-                let arms = block.arms.iter().map(|(guard, rows)| {
-                    price::GUARD_ATOM * atoms(*guard) + self::price(forms, rows, depth + 1)
+                let arms = block.arms.iter().map(|arm| {
+                    price::GUARD_ATOM * atoms(arm.guard) + self::price(forms, &arm.rows, depth + 1)
                 });
                 price::BLOCK + split + depth as f64 + arms.sum::<f64>()
             }
