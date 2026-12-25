@@ -13,8 +13,6 @@ pub(super) enum Cite {
     Rule(Rc<Instance>),
     /// `lnc(X)`
     Clash(F),
-    /// The block that the line heads.
-    Cases,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -51,8 +49,8 @@ pub(super) struct Line {
 pub(super) struct Block {
     pub shape: Shape,
     pub arms: Vec<Arm>,
-    /// The line after it is its head, `F by cases {`.
-    pub claimed: bool,
+    /// What all its arms say, where that holds after it.
+    pub gives: Option<F>,
 }
 
 #[derive(Clone)]
@@ -85,11 +83,8 @@ pub(super) enum Row {
     },
     Line(Line),
     Block(Block),
-    /// One more case for a block of the author's that is for `goal`.
-    Case {
-        arm: Arm,
-        goal: F,
-    },
+    /// One more case for a block of the author's.
+    Case(Arm),
     Blank,
 }
 
@@ -118,10 +113,18 @@ impl Row {
         }
     }
 
+    /// What holds from here on.
+    pub fn says(&self) -> Option<F> {
+        match self {
+            Row::Block(block) => block.gives,
+            row => row.line().map(|line| line.form),
+        }
+    }
+
     fn arms(&self) -> &[Arm] {
         match self {
             Row::Block(block) => &block.arms,
-            Row::Case { arm, .. } => std::slice::from_ref(arm),
+            Row::Case(arm) => std::slice::from_ref(arm),
             _ => &[],
         }
     }
@@ -129,7 +132,7 @@ impl Row {
     fn arms_mut(&mut self) -> &mut [Arm] {
         match self {
             Row::Block(block) => &mut block.arms,
-            Row::Case { arm, .. } => std::slice::from_mut(arm),
+            Row::Case(arm) => std::slice::from_mut(arm),
             _ => &mut [],
         }
     }
@@ -138,7 +141,7 @@ impl Row {
 /// Whether an arm holds cases for this goal and nothing else.
 pub(super) fn only_cases(forms: &Forms, arm: &Arm, goal: F) -> bool {
     match arm.rows.as_slice() {
-        [Row::Block(block), Row::Line(line)] => block.claimed && forms.same(line.form, goal),
+        [Row::Block(block)] => block.gives.is_some_and(|gives| forms.same(gives, goal)),
         _ => false,
     }
 }
@@ -149,7 +152,7 @@ pub(super) fn raised(forms: &Forms, mut arm: Arm, goal: F) -> Vec<Arm> {
     if !only_cases(forms, &arm, goal) {
         return vec![arm];
     }
-    let Row::Block(inner) = arm.rows.swap_remove(0) else {
+    let Some(Row::Block(inner)) = arm.rows.pop() else {
         unreachable!("the cases come first")
     };
     let below = |arm: Arm| Arm {
@@ -175,14 +178,16 @@ pub(super) fn walk<'r>(rows: &'r [Row], visit: &mut impl FnMut(&'r Row)) {
 /// Take the lines that only state a rule out of the rows. They rest on
 /// nothing, so they may come anywhere above their use.
 pub(super) fn rules_of(rows: &mut Vec<Row>, inside: bool, rules: &mut Vec<Row>) {
-    let stated = |row: &Row| row.line().is_some_and(Line::is_rule);
-    let mut dropped = false;
+    take_rules(rows, inside, None, rules);
+}
+
+/// `keep` is what the case has to say itself.
+fn take_rules(rows: &mut Vec<Row>, inside: bool, keep: Option<F>, rules: &mut Vec<Row>) {
+    let stated = |row: &Row| {
+        let line = row.line().filter(|line| Some(line.form) != keep);
+        line.is_some_and(Line::is_rule)
+    };
     for mut row in std::mem::take(rows) {
-        if std::mem::take(&mut dropped)
-            && let Row::Line(line) = &mut row
-        {
-            line.cites.retain(|cite| !matches!(cite, Cite::Cases));
-        }
         if stated(&row) {
             rules.push(row);
             continue;
@@ -191,16 +196,12 @@ pub(super) fn rules_of(rows: &mut Vec<Row>, inside: bool, rules: &mut Vec<Row>) 
             && inside
         {
             for arm in &mut block.arms {
-                rules_of(&mut arm.rows, inside, rules);
+                take_rules(&mut arm.rows, inside, block.gives, rules);
             }
             // A rule that was all of an arm already gives that case.
-            let filled = |arm: &Arm| !arm.rows.is_empty();
-            dropped = !block.arms.iter().any(filled);
-            if dropped {
+            block.arms.retain(|arm| !arm.rows.is_empty());
+            if block.arms.is_empty() {
                 continue;
-            }
-            if !block.claimed {
-                block.arms.retain(filled);
             }
         }
         rows.push(row);
@@ -252,7 +253,7 @@ pub(super) fn price(forms: &Forms, rows: &[Row], depth: usize) -> f64 {
     for row in rows {
         sum += match row {
             // No search weighs a case that the author left out.
-            Row::Blank | Row::Case { .. } => 0.0,
+            Row::Blank | Row::Case(_) => 0.0,
             Row::Assume { form, .. } => price::LINE + price::ATOM * atoms(*form),
             Row::Line(line) => {
                 let extra = match line.kind {
@@ -287,7 +288,8 @@ pub(super) fn price(forms: &Forms, rows: &[Row], depth: usize) -> f64 {
                 let arms = block.arms.iter().map(|arm| {
                     price::GUARD_ATOM * atoms(arm.guard) + self::price(forms, &arm.rows, depth + 1)
                 });
-                price::BLOCK + split + depth as f64 + arms.sum::<f64>()
+                let gives = block.gives.map_or(0.0, |_| price::LINE);
+                price::BLOCK + split + gives + depth as f64 + arms.sum::<f64>()
             }
         };
     }

@@ -52,8 +52,6 @@ pub(super) fn forms_of(list: &[Supposed]) -> Vec<F> {
 pub(super) struct Target {
     pub form: F,
     pub span: Range<usize>,
-    /// It need not be said where the lines before force it.
-    pub early: bool,
 }
 
 /// What becomes of the author's open `assume` lines that are no part of
@@ -106,7 +104,6 @@ impl<'g, 'q, 'a> Gaps<'g, 'q, 'a> {
         Target {
             form: self.asker.forms.read(&target.statement),
             span: target.statement_span.clone(),
-            early: false,
         }
     }
 

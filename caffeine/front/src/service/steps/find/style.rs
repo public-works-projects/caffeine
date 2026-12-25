@@ -53,8 +53,9 @@ pub(super) enum Narrowed {
 pub(super) enum Several {
     /// One `if` block each, then `F by A or B`.
     Apart,
-    /// `F by cases { A { .. } B { .. } else { .. } }`
-    Claimed,
+    /// `cases { A { .. } B { .. } else { .. } }`. What every case says
+    /// holds after the block, so no line closes it.
+    Lifted,
 }
 
 #[derive(Clone, Copy)]
@@ -81,16 +82,19 @@ pub(super) struct Style {
     /// Arms stop at a fact they share. What follows from it comes once.
     pub joined_arms: bool,
     /// One list of cases in place of cases in an `else`.
-    /// Only with `Several::Claimed`.
+    /// Only with `Several::Lifted`.
     pub ladder: bool,
     pub several: Several,
     /// A case of one line goes on the line of its heading, up to this width.
     pub one_line_case: usize,
-    /// Cases that end a case for the same goal do not say the goal again:
-    /// `F by cases { A { B { .. } C { .. } } .. }`
-    pub short_nested_cases: bool,
     /// A goal that `close` reads off the page still gets its own line.
     pub restated_goal: bool,
+}
+
+impl Style {
+    pub fn lifts(&self) -> bool {
+        self.several == Several::Lifted
+    }
 }
 
 pub(super) const STYLE: Style = Style {
@@ -106,9 +110,8 @@ pub(super) const STYLE: Style = Style {
     assumed_cases: false,
     joined_arms: true,
     ladder: true,
-    several: Several::Claimed,
+    several: Several::Lifted,
     one_line_case: 80,
-    short_nested_cases: true,
     restated_goal: false,
 };
 
@@ -118,6 +121,7 @@ pub(super) const ORDER: [Style; 3] = [
     PLAIN,
     Style {
         flat_cases: !STYLE.flat_cases,
+        several: Several::Apart,
         ..PLAIN
     },
 ];

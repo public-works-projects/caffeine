@@ -1,6 +1,6 @@
-//! What the author's page leaves out: whole cases of `F by cases { .. }`,
+//! What the author's page leaves out: whole cases of `cases { .. }`,
 //! and the other side of an `assume` that nothing discharges.
-use super::form::F;
+use super::form::{F, FALSE, Forms};
 use super::gaps::{Gap, Gaps, Halt, Result, Said, Supposed, Target, forms_of};
 use super::page::{Arm, Row, Word, raised};
 use caffeine_steps::inspection::Item;
@@ -9,8 +9,8 @@ use caffeine_steps::inspection::Item;
 const NAMED: usize = 8;
 
 pub(super) struct Lacking {
-    /// Where another case goes.
-    pub slot: usize,
+    /// Where another case goes, if one can.
+    pub slot: Option<usize>,
     pub headings: Vec<F>,
     /// The denial of each condition above.
     pub failed: Vec<Supposed>,
@@ -18,24 +18,56 @@ pub(super) struct Lacking {
     pub outer: usize,
 }
 
+/// What every arm of a block says. One that ends in `false` agrees with
+/// the others, and where all do, `false` is what they share.
+#[derive(Default)]
+pub(super) struct Common {
+    shared: Option<Vec<F>>,
+}
+
+impl Common {
+    pub fn arm(&mut self, forms: &Forms, said: impl Iterator<Item = F>, guards: &[Supposed]) {
+        let mut said: Vec<_> = said.collect();
+        if said.contains(&FALSE) {
+            return;
+        }
+        said.extend(forms_of(guards));
+        self.shared = Some(match self.shared.take() {
+            None => said,
+            Some(old) => {
+                let there = |&f: &F| said.iter().any(|&g| forms.same(f, g));
+                old.into_iter().filter(there).collect()
+            }
+        });
+    }
+
+    pub fn shared(self) -> Vec<F> {
+        self.shared.unwrap_or_else(|| vec![FALSE])
+    }
+}
+
 impl<'a> Gaps<'_, '_, 'a> {
     /// Add the cases that the headings leave out. Each is named by what
-    /// holds there, or is the `else` where no name helps.
+    /// holds there, or is the `else` where no name helps. Say whether
+    /// nothing is left out then, so that the block lifts what is shared.
     pub(super) fn add_cases(
         &mut self,
         mut block: Lacking,
         said: &[Said<'a>],
         assumed: &[Supposed],
         aim: &Target,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let (had, _) = self.visible(&said[..block.outer], &forms_of(assumed));
         let mut known = forms_of(assumed);
         known.extend(had.iter().map(|had| had.form));
+        let Some(slot) = block.slot else {
+            return Ok(self.left_out(&known, &block.headings).is_none());
+        };
         let mut rows = vec![];
         while let Some(mut there) = self.left_out(&known, &block.headings) {
             there.retain(|&f| !self.asker.forms.same(f, aim.form));
             let mut arm = None;
-            if !there.is_empty() && rows.len() < NAMED && !self.after_if(block.slot) {
+            if !there.is_empty() && rows.len() < NAMED {
                 arm = match self.new_case(&[], Some(there), said, assumed, aim) {
                     Err(Halt::Open(_)) => None,
                     other => Some(other?),
@@ -43,7 +75,11 @@ impl<'a> Gaps<'_, '_, 'a> {
             }
             let arm = match arm {
                 Some(arm) => arm,
-                None => self.new_case(&block.failed, None, said, assumed, aim)?,
+                None => match self.new_case(&block.failed, None, said, assumed, aim) {
+                    // A block that leaves cases out is no mistake.
+                    Err(Halt::Open(_)) => return Ok(false),
+                    other => other?,
+                },
             };
             let last = arm.word == Word::Else;
             block.headings.push(arm.guard);
@@ -51,32 +87,24 @@ impl<'a> Gaps<'_, '_, 'a> {
                 form: self.asker.forms.denied(arm.guard),
                 span: aim.span.clone(),
             });
-            let goal = aim.form;
-            // After the brace of an `if` there is room for one arm.
-            let arms = match last && !self.after_if(block.slot) {
-                true => raised(&self.asker.forms, arm, goal),
+            let arms = match last {
+                true => raised(&self.asker.forms, arm, aim.form),
                 false => vec![arm],
             };
-            rows.extend(arms.into_iter().map(|arm| Row::Case { arm, goal }));
+            rows.extend(arms.into_iter().map(Row::Case));
             if last {
                 break;
             }
         }
         if !rows.is_empty() {
-            let end = block.slot;
-            self.found.push(Gap { end, rows });
+            self.found.push(Gap { end: slot, rows });
         }
-        Ok(())
+        Ok(true)
     }
 
     fn left_out(&self, known: &[F], headings: &[F]) -> Option<Vec<F>> {
         let forms = &self.asker.forms;
         forms.counter(known, forms.any(headings))
-    }
-
-    /// `F by if A { .. }` takes an `else` and nothing more.
-    fn after_if(&self, slot: usize) -> bool {
-        !self.asker.source[slot..].starts_with('}')
     }
 
     fn new_case(
