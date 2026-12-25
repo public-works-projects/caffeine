@@ -406,6 +406,7 @@ impl<'a> Book<'a> {
     // lines may match one input if their answers are equal, one question for
     // each pair. Adapted: the equality is forced from the headings and the
     // conditions, and the lines themselves may not be used.
+    // Compare [CockxEtAl2014] §5, Prop. 2, which may use the lines themselves.
     fn agree(&self, p: &Reader<'a>, body: &Body<'a>, work: &mut usize) -> Result<()> {
         let plain = body.entries.iter().filter(|entry| !entry.otherwise);
         let plain: Vec<_> = plain.collect();

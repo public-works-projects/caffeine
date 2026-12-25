@@ -511,6 +511,7 @@ impl<'a> Classes<'a> {
     // forest, links between joined terms are kept and the shortest path is
     // taken. `before` lets a congruence rest on earlier links only, so no
     // explanation is circular.
+    // Compare [FlattEtAl2022] §V: it also counts what an argument step costs.
     fn path(&mut self, left: Node, right: Node, before: usize) -> Vec<usize> {
         let written = |id: usize| self.links[id].equation.is_some();
         let level = self.joined(left, right);
@@ -615,10 +616,10 @@ impl Classes<'_> {
 
     // Keep the links that can lie on a path between two terms that repeats
     // no term, so that `through` need not try the others one by one.
-    // The biconnected components of a graph from one walk in depth, as Hopcroft
-    // and Tarjan do it. Their paper is not in the bibliography yet. A link lies on such a path if it is in one component with a link from
-    // the first term to the second. A hub may be met twice, so components
-    // that share one count as one.
+    // [Tarjan1972] §3, Lemma 3 and procedure BICONNECT, which Tarjan credits
+    // to Hopcroft and himself: links are in one component if one circle has
+    // both. Adapted: a link from the first term to the second closes the
+    // circle. A hub may be met twice, so components that share one are one.
     fn on_a_way(&mut self, (left, right): (Node, Node), before: usize, marked: &mut Vec<usize>) {
         let size = self.nodes.len();
         let mut near = BTreeMap::<usize, Vec<usize>>::new();
