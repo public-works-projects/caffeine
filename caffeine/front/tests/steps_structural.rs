@@ -4,7 +4,13 @@ use caffeine_front::service::suggest_steps_source;
 use serde_json::{Value, json};
 
 const OPEN: &str = include_str!("../../examples/steps/parts.open.caf");
-const PARTS: &str = include_str!("../../examples/steps/parts.caf");
+const PARTS: &str = "    P(a) implies (Q(a) and R(a)) by pair(a)
+    (P(a) and Q(a)) implies S(a) by finish(a)
+
+    S(a) by P(a) and Q(a)
+    close
+}
+";
 
 fn run(src: &str, events: &[&str]) -> Value {
     let raw = suggest_steps_source(src, |_| {
@@ -32,15 +38,18 @@ fn run(src: &str, events: &[&str]) -> Value {
 #[test]
 fn one_observed_pair_can_supply_multiple_goals_and_an_alternative() {
     let r = run(OPEN, &["requested (r1 v0)", "requested (r0 v0)"]);
-    assert_eq!(r["proposal"], PARTS, "{r}");
+    let (before, _) = OPEN.split_once("    close").unwrap();
+    assert_eq!(r["proposal"], format!("{before}{PARTS}"), "{r}");
     assert_eq!(r["lines"][0]["observed"]["event"], 1);
     assert_eq!(r["lines"][1]["observed"]["event"], 0);
     let smt = r["cases"][0]["smt"].as_str().unwrap();
     assert!(smt.contains("(not (and ") && smt.contains("(or "));
-    let partial = PARTS.replace("    S(a) by finish(a)\n", "");
+    let pair = "    Q(a) and R(a) by pair(a)\n";
+    let partial = OPEN.replace("    close", &format!("{pair}    close"));
     let r = run(&partial, &["requested (r1 v0)"]);
     let page = &r["cases"][0];
-    assert_eq!(r["proposal"], PARTS, "{r}");
+    let (_, rest) = PARTS.split_once('\n').unwrap();
+    assert_eq!(r["proposal"], format!("{before}{pair}{rest}"), "{r}");
     assert_eq!(page["facts"], json!(["P(a)", "Q(a)", "R(a)"]));
     assert_eq!(
         page["query"]
@@ -89,7 +98,7 @@ fn facts_from_a_pair_can_be_used_for_equality_and_local_implication() {
         spec trial { R() and P(b()) } proof trial { allow bundle\nclose }";
     let r = run(src, &[]);
     assert_eq!(r["lines"][1]["text"], "P(b) by a = b", "{r}");
-    assert_eq!(r["lines"][2]["text"], "R by P(b) implies R");
+    assert_eq!(r["lines"][2]["text"], "R by P(b)");
 }
 
 #[test]
@@ -101,7 +110,7 @@ fn a_residual_target_consumes_the_first_conjunct_only() {
         close }";
     assert_eq!(
         run(src, &[])["lines"][0]["text"],
-        "Q and R implies S by rule"
+        "(P and Q and R) implies S by rule"
     );
 }
 

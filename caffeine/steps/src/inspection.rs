@@ -1,14 +1,12 @@
 //! Read-only projection at an unfinished proof's insertion point. Discovery
 //! cannot extend the book. Any proposed text must go through check_source.
+mod outline;
+pub use crate::core::explain::{Joined, Pair, Why, Written};
 pub use crate::syntax::{Atom, Formula, Parameter, Spec, Term};
-use crate::{check::Signature, program::Program, replay::Origin};
+use crate::{check::Signature, program::Program};
+pub use outline::{Arm, Body, Item};
 use serde_json::Value;
 use std::collections::BTreeMap;
-
-pub struct FactOrigin {
-    pub span: crate::Span,
-    pub assumption: bool,
-}
 
 pub struct Prefix<'a> {
     signature: Signature<'a>,
@@ -16,24 +14,27 @@ pub struct Prefix<'a> {
     pub allows: Vec<(&'a str, crate::Span)>,
     pub not_offered: Vec<&'a str>,
     pub rules: Vec<Spec<'a>>,
-    pub facts: Vec<Formula<'a>>,
-    pub fact_origins: Vec<FactOrigin>,
     pub postulates: std::collections::BTreeSet<&'a str>,
-    pub insert: usize,
+    /// The target's proof as written.
+    pub body: Body<'a>,
     pub needs_close: bool,
 }
 
 /// Return the ordinary submitted report and, only at a missing or open
-/// close, the verified prefix before it. Never skip an earlier failing line.
+/// close, the target and its proof as written. A file with data types has
+/// `data` in its report, and no target yet.
 pub fn inspect(source: &str) -> (Value, Option<Prefix<'_>>) {
     let mut program = Program::default();
     let error = program.run(source).err();
     let offset = error.as_ref().map_or(source.len(), |e| e.span.start);
     let repair = program.repair(source, error.as_ref()).ok().flatten();
-    let report = program.report(source, offset, error);
+    let mut report = program.report(source, offset, error);
+    if !program.book.signature.forms.is_empty() {
+        report["data"] = true.into();
+    }
     (
         report,
-        repair.and_then(|needs_close| extract(program, offset, needs_close)),
+        repair.and_then(|needs_close| extract(program, source, offset, needs_close)),
     )
 }
 
@@ -62,8 +63,10 @@ impl Program<'_> {
         Ok(slot)
     }
 
-    /// The submitted document has one eligible insertion point regardless
-    /// of cursor position. The bool tells the writer to supply close.
+    /// A proof can be continued when every written line checks and only the
+    /// goals are left, or when
+    /// the first refused line stands below a block, whose arms may still lack
+    /// what the line rests on. The bool tells the writer to supply close.
     fn insertion(&self, source: &str, error: Option<&crate::Diagnostic>) -> Option<bool> {
         let error = error?;
         // The finder does not know data types yet.
@@ -71,41 +74,26 @@ impl Program<'_> {
             return None;
         }
         let proof = self.proofs.last()?;
-        // The current discovery adapter accepts only a flat proof or a single
-        // initial opening of the outer implication. Never export sibling facts.
-        let spec = &self.book.specs[proof.name];
-        let outer = matches!(spec.statement, Formula::Implies(..));
-        if proof.scopes.iter().any(|scope| scope.arm.is_some())
-            || proof.scopes.len() > 2
-            || (proof.scopes.len() == 2 && !outer)
-            || (outer
-                && proof
-                    .facts
-                    .first()
-                    .is_some_and(|f| !matches!(f.origin, Origin::Assume)))
-        {
-            return None;
-        }
         if error.status != "open"
             || proof.close.is_some()
             || !proof.span.contains(&error.span.start)
         {
             return None;
         }
-        match source.get(error.span.clone())? {
-            "close" => {
-                // An open close stops replay before the reader checks the brace.
-                // Inserting facts cannot repair a missing brace or a later line.
-                let tail = source.get(error.span.end..proof.span.end)?;
-                (crate::read::Reader::new(tail).ok()?.current() == "}").then_some(false)
-            }
-            "}" => Some(true),
-            _ => None,
-        }
+        // A missing brace or an unreadable later line has no outline.
+        let body = self.outline(source, proof).ok()?;
+        (body.rests_on_arms(error.span.start) || error.span.start == body.end)
+            .then(|| !source[body.end..].starts_with("close"))
     }
 }
 
-fn extract(mut program: Program<'_>, insert: usize, needs_close: bool) -> Option<Prefix<'_>> {
+fn extract<'a>(
+    mut program: Program<'a>,
+    source: &'a str,
+    offset: usize,
+    needs_close: bool,
+) -> Option<Prefix<'a>> {
+    let body = program.outline(source, program.proofs.last()?).ok()?;
     let proof = program.proofs.pop()?;
     let mut book = program.book;
     let target = book.specs.remove(proof.name)?;
@@ -115,30 +103,13 @@ fn extract(mut program: Program<'_>, insert: usize, needs_close: bool) -> Option
         .filter(|s| book.offered.contains(s.name))
         .collect();
     rules.sort_by_key(|s| s.span.start);
-    let allows: Vec<_> = proof.offers.at(insert).collect();
+    let allows: Vec<_> = proof.offers.at(offset).collect();
     let offered: std::collections::BTreeSet<_> = allows.iter().map(|&(name, _)| name).collect();
     // Both the query and the local writer consume this single list, in
     // declaration order. The solver's rule indices belong to this query.
     let (rules, omitted): (Vec<_>, Vec<_>) =
         rules.into_iter().partition(|s| offered.contains(s.name));
     let not_offered = omitted.into_iter().map(|s| s.name).collect();
-    let assumption = proof
-        .facts
-        .first()
-        .filter(|f| matches!(f.origin, Origin::Assume))
-        .map(|f| f.span.clone());
-    let (facts, fact_origins) = proof
-        .facts
-        .into_iter()
-        .filter(|f| !f.conditional() && !matches!(f.formula, Formula::And(_)))
-        .map(|fact| {
-            let origin = FactOrigin {
-                span: fact.span.clone(),
-                assumption: assumption.as_ref() == Some(&fact.span),
-            };
-            (fact.formula, origin)
-        })
-        .unzip();
     Some(Prefix {
         signature: book.signature,
         target,
@@ -146,9 +117,7 @@ fn extract(mut program: Program<'_>, insert: usize, needs_close: bool) -> Option
         not_offered,
         rules,
         postulates: book.standing.assumed().collect(),
-        facts,
-        fact_origins,
-        insert,
+        body,
         needs_close,
     })
 }
@@ -183,14 +152,6 @@ impl<'a> Prefix<'a> {
             subst.insert(param.name, arg);
         }
         rule.statement.instantiate(&subst, fuel, &rule.span).ok()
-    }
-}
-
-impl Formula<'_> {
-    /// Test the shape of a possible replacement. The writer must still
-    /// establish both the equivalence and the earlier formula in scope.
-    pub fn rewrites(&self, before: &Formula, after: &Formula) -> bool {
-        matches!(self, Self::Iff(l, r) if crate::replace::equivalent(before, after, l, r))
     }
 }
 

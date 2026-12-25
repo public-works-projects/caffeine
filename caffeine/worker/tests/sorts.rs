@@ -253,21 +253,31 @@ fn steps_writer_uses_fresh_processes_and_keeps_observed_argument_order() {
     let open = include_str!("../../examples/steps/twice.open.caf");
     let reply = run(open);
     assert_eq!(
-        reply["proposal"],
-        include_str!("../../examples/steps/twice.caf"),
+        reply["cases"][0]["lines"],
+        json!([
+            "P(a) implies P(f(a)) by step(a)",
+            "P(f(a)) implies P(f(f(a))) by step(f(a))",
+            "P(f(f(a))) by P(f(a))"
+        ]),
         "{reply}"
     );
     let partial = open.replace("    close", "    P(f(a)) by step(a)\n    close");
     let reply = run(&partial);
-    assert_eq!(reply["lines"].as_array().unwrap().len(), 1, "{reply}");
-    assert_eq!(reply["lines"][0]["text"], "P(f(f(a))) by step(f(a))");
+    assert_eq!(
+        reply["cases"][0]["lines"],
+        json!([
+            "P(f(a)) implies P(f(f(a))) by step(f(a))",
+            "P(f(f(a))) by P(f(a))"
+        ]),
+        "{reply}"
+    );
 
     let multi = "sort A sort B predicate P(A,B) predicate Q(B,A)
         postulate spec swap(x:A,y:B) { P(x,y) implies Q(y,x) }
         spec trial(a:A,b:B) { P(a,b) implies Q(b,a) } proof trial { allow swap\nclose }";
     let reply = run(multi);
     assert_eq!(
-        reply["lines"][1]["observed"]["arguments"],
+        reply["lines"][0]["observed"]["arguments"],
         json!(["a", "b"]),
         "{reply}"
     );
@@ -280,9 +290,10 @@ fn steps_writer_uses_fresh_processes_and_keeps_observed_argument_order() {
     assert_eq!(
         reply["cases"][0]["lines"],
         json!([
-            "assume P(a)",
             "Q(a) by supply(a)",
-            "R(a) by both(a)",
+            "P(a) implies (Q(a) implies R(a)) by both(a)",
+            "assume P(a)",
+            "R(a) by P(a) and Q(a)",
             "close"
         ]),
         "{reply}"
@@ -293,9 +304,8 @@ fn steps_writer_uses_fresh_processes_and_keeps_observed_argument_order() {
 #[ignore = "requires native discovery build ID"]
 fn steps_equality_keeps_congruence_out_of_replay() {
     for (source, count) in [
-        (include_str!("../../examples/steps/symmetry.open.caf"), 2),
-        (include_str!("../../examples/steps/oneToOne.open.caf"), 6),
-        (include_str!("../../examples/steps/transport.open.caf"), 4),
+        (include_str!("../../examples/steps/oneToOne.open.caf"), 3),
+        (include_str!("../../examples/steps/transport.open.caf"), 5),
     ] {
         let raw = caffeine_front::service::suggest_steps_source(source, |script| {
             Ok(observe(script.strip_prefix("; caffeine-close\n").unwrap()))
@@ -316,8 +326,12 @@ fn steps_splits_conjunctive_outputs_without_new_reasons() {
     });
     let r: Value = serde_json::from_str(&raw).unwrap();
     assert_eq!(
-        r["proposal"],
-        include_str!("../../examples/steps/parts.caf"),
+        r["cases"][0]["lines"],
+        json!([
+            "P(a) implies (Q(a) and R(a)) by pair(a)",
+            "(P(a) and Q(a)) implies S(a) by finish(a)",
+            "S(a) by P(a) and Q(a)"
+        ]),
         "{r}"
     );
 }

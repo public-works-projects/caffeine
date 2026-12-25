@@ -15,7 +15,6 @@ mod offers;
 mod program;
 mod read;
 mod record;
-mod replace;
 mod replay;
 mod report;
 mod standing;

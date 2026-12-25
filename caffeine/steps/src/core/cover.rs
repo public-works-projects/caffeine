@@ -111,7 +111,7 @@ impl<'a> Core<'a> {
 
     fn arm(
         &mut self,
-        state: &State,
+        state: &mut State,
         (side, place): (Lit, Option<usize>),
         claim: Lit,
         usable: Usable,

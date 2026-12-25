@@ -26,7 +26,7 @@ use serde_json::{Value, json};
 
 pub use stages::{Options, Stage, search};
 
-type Solver<'a> = dyn FnMut(String) -> Result<Observation, String> + 'a;
+pub(crate) type Solver<'a> = dyn FnMut(String) -> Result<Observation, String> + 'a;
 
 fn parse(source: &str) -> Result<Document, String> {
     parser::parse(source).map_err(|e| super::diagnostic("input", source, e))

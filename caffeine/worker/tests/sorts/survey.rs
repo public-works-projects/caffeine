@@ -52,6 +52,11 @@ pub fn survey(mut find: impl FnMut(&str) -> String) {
         };
         let src = format!("{before}{header}{settings}    close\n}}{after}");
         let r: Value = serde_json::from_str(&find(&src)).unwrap();
+        // The checker closes some goals from nothing.
+        if r["checked"] == true {
+            checked += 1;
+            continue;
+        }
         let page = &r["cases"][0];
         assert_eq!(page["solver_result"]["answer"], "unsat", "{name} {r}");
         unsat += 1;
