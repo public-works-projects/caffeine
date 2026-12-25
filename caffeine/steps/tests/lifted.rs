@@ -51,7 +51,7 @@ fn a_block_that_was_not_needed_is_noted() {
         "if A {\n} else {\n}\nR by lem(A)",
         "if A {\nQ by q\n} else {\nQ by q\n}\nR by A or not A",
         "if A {\nR by r\n} else {\nR by R\n}\nR by lem(A)",
-        "cases {\nA {\n}\nnot A {\n}\n}\nR by A or (not A and not A)",
+        "cases {\nA {\n}\nnot A {\n}\n}\nR by A or not A",
     ] {
         assert_eq!(
             warnings(&format!("R by r\n{arms}")),
@@ -59,7 +59,7 @@ fn a_block_that_was_not_needed_is_noted() {
             "{arms}"
         );
     }
-    let three = "R by r\ncases {\nA {\n}\nB {\n}\nelse {\n}\n}\n\
+    let three = "R by r\ncases {\nA {\n}\nelse B {\n}\nelse {\n}\n}\n\
         R by A or (not A and B) or (not A and not B)";
     let all = json!("All cases use the earlier proof of R. No assumption is needed.");
     assert_eq!(warnings(three), [all]);

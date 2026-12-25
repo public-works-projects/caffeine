@@ -2,6 +2,7 @@
 //! Schließen, §II.2.21, pp. 185–186. Each goal records its own introduction
 //! edge. Every implication use cites evidence in one scope.
 mod blocks;
+mod cases;
 pub(crate) use blocks::Arm;
 mod conditional;
 mod context;
@@ -311,6 +312,7 @@ impl<'a> Proof<'a> {
                     error
                 })
             }
+            Line::ByCases(..) => unreachable!("the cases are read first"),
             Line::Close => self.finish(span),
         }
     }

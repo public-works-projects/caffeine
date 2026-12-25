@@ -234,8 +234,8 @@ postulate spec signed { not P implies S }"#;
 fn ordered_arms_export_the_whole_path_including_earlier_failed_tests() {
     let declarations = "predicate A\npredicate B\npredicate F";
     for (path, partial, arm) in [
-        ("not A and B", "B", "B { F by rule } else {}"),
-        ("not A and not B", "not B", "B {} else { F by rule }"),
+        ("not A and B", "B", "else B { F by rule } else {}"),
+        ("not A and not B", "not B", "else B {} else { F by rule }"),
     ] {
         let declarations = format!("{declarations}\npostulate spec rule {{ ({path}) implies F }}");
         let goal = format!("({path}) implies F");

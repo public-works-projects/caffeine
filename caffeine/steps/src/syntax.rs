@@ -183,5 +183,7 @@ pub(crate) enum Line<'a> {
     Unrestrict(Formula<'a>),
     Unpack(Formula<'a>),
     By(Formula<'a>, Formula<'a>, Span),
+    // The cases after `by` are still to be read.
+    ByCases(Formula<'a>, Span),
     Close,
 }

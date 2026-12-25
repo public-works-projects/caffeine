@@ -52,7 +52,7 @@ proof route {
         A {
             F by first
         }
-        B {
+        else B {
             if C {
                 F by second
             } else {
@@ -207,7 +207,7 @@ proof t {
     A iff R by relate
     cases {
         A {}
-        B {
+        else B {
             not R by not A
         }
         else {
