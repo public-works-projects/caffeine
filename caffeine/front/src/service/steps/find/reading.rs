@@ -1,8 +1,8 @@
 //! Read the page from the top. Every arm is completed where it stands, and
 //! what a finished arm gives is had after its block.
 use super::form::{F, FALSE, Node};
-use super::gaps::{Gap, Gaps, Halt, Result, Said, Start, Supposed, Target, forms_of};
-use super::missing::{Common, Lacking, Whole};
+use super::gaps::{Gaps, Halt, Result, Said, Start, Supposed, Target, forms_of};
+use super::missing::{Common, Lacking, Place, Whole};
 use super::page::{Kind, Row};
 use super::{Had, Site, key::Key};
 use caffeine_steps::inspection::{Arm, Body, Formula, Item};
@@ -60,6 +60,7 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
                     arms,
                     slot,
                     other,
+                    values,
                     span,
                 } => {
                     if !before.is_empty() {
@@ -67,17 +68,24 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
                             form: s.form,
                             hidden: false,
                         });
-                        self.found.push(Gap::new(span.start, rows.collect()));
+                        self.gap(span.start, rows.collect());
                         flat.append(&mut before);
                     }
                     let here = [assumed, &flat].concat();
                     let (aim, other_aim) = self.aims(body, i, arms, &flat, target);
-                    let place = (span, *slot, *other);
+                    let forms = &self.asker.forms;
+                    let values = values.iter().map(|value| forms.term(value)).collect();
+                    let place = Place {
+                        span: span.clone(),
+                        slot: *slot,
+                        other: *other,
+                        values,
+                    };
                     let found = self.found.len();
-                    let mut new = self.block(arms, place, &said, &here, forms_of(&flat), aim);
+                    let mut new = self.block(arms, &place, &said, &here, forms_of(&flat), aim);
                     if let (Err(Halt::Open(_)), Some(aim)) = (&new, other_aim) {
                         self.found.truncate(found);
-                        new = self.block(arms, place, &said, &here, forms_of(&flat), aim);
+                        new = self.block(arms, &place, &said, &here, forms_of(&flat), aim);
                     }
                     said.extend(new?);
                 }
@@ -198,12 +206,13 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
     fn block(
         &mut self,
         arms: &'q [Arm<'a>],
-        (span, slot, other): (&Range<usize>, Option<usize>, Option<usize>),
+        place: &Place,
         said: &[Said<'a>],
         assumed: &[Supposed],
         flat: Vec<F>,
         (aim, named): Aim,
     ) -> Result<Vec<Said<'a>>> {
+        let span = &place.span;
         let mut failed: Vec<Supposed> = vec![];
         let mut said = self.visible_said(said, &flat);
         let outer = said.len();
@@ -239,7 +248,13 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
                 }
                 goal.form = tail;
             }
-            let inside = self.arm(&arm.body, &said, &here, &goal, guard)?;
+            let names = self.names.len();
+            let new = arm.names.iter();
+            let new = new.map(|(name, term)| (forms.term(term), (*name).to_owned()));
+            self.names.extend(new);
+            let inside = self.arm(&arm.body, &said, &here, &goal, guard);
+            self.names.truncate(names);
+            let inside = inside?;
             let forms = &self.asker.forms;
             reached &= self.covers(inside.iter().map(|row| row.form), aim.form);
             common.arm(forms, inside.iter().map(|row| row.form), &guards);
@@ -252,10 +267,11 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
             said.extend(gone);
         }
         let block = Lacking {
-            slot,
-            other: other.filter(|_| reached && self.others),
+            place: Place {
+                other: place.other.filter(|_| reached && self.others),
+                ..place.clone()
+            },
             headings,
-            span: span.clone(),
             failed,
             outer,
         };
@@ -330,7 +346,7 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
         let assumed = [assumed, &self.opened(body)].concat();
         let rows = self.inside(&said, &assumed, goal, guard)?;
         own.extend(self.new_said(&rows, vec![]));
-        self.found.push(Gap::new(body.end, rows));
+        self.gap(body.end, rows);
         Ok(own)
     }
 

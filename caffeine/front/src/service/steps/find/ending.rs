@@ -1,7 +1,7 @@
 //! The end of a half-written proof: each part of the goal that the page
 //! does not reach yet.
 use super::form::{F, FALSE};
-use super::gaps::{Gap, Gaps, Result, Said, Supposed, Target, Unwind, forms_of};
+use super::gaps::{Gaps, Result, Said, Supposed, Target, Unwind, forms_of};
 use super::page::{Kind, Row};
 use super::style::ORDER;
 use super::{Had, Site, arranged};
@@ -66,7 +66,7 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
             rows = arranged(&self.asker.forms, rows, &ORDER[self.first]);
         }
         let end = body.end;
-        self.found.push(Gap::new(end, rows));
+        self.gap(end, rows);
         Ok(())
     }
 

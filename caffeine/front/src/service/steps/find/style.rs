@@ -153,6 +153,16 @@ pub(super) mod price {
     pub const UNCLEAR_CASES: f64 = 6.0;
 }
 
+/// What the heading of a `match` calls a part. The first free one is taken.
+pub(super) fn short_names(part: &str) -> impl Iterator<Item = String> + '_ {
+    let letter: String = part.chars().take(1).collect();
+    let more = (2..).map({
+        let letter = letter.clone();
+        move |i| format!("{letter}{i}")
+    });
+    std::iter::once(letter).chain(more)
+}
+
 /// How deep blocks may nest, and how many equations of a chain one line
 /// may use. Equal arguments of one term are one step, however many.
 pub(super) const DEPTH: usize = 4;

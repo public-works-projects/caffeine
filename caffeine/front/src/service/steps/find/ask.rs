@@ -2,6 +2,7 @@
 //! query is one page of the reply. The same query is sent once.
 use super::super::query::Names;
 use super::super::{Known, Task};
+use super::data::Data;
 use super::form::Forms;
 use super::link::{Instance, Linker, Links};
 use crate::session::{self, Solver};
@@ -51,7 +52,7 @@ impl<'q, 'a> Asker<'q, 'a> {
             solve,
             pages: vec![],
             names: Names::new(scope),
-            forms: Forms::new(),
+            forms: Forms::new(Data::new(scope)),
             answers: BTreeMap::new(),
             gaps: vec![],
         }

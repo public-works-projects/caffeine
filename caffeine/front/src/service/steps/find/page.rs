@@ -69,6 +69,8 @@ pub(super) enum Word {
     /// `A {`, or `else A {` where the checker finds that a line in the
     /// case needs the denial of the cases above.
     Below,
+    /// `Cons(x, r) {`, one more form for a `match` of the page.
+    Form,
     /// `else A {`
     ElseCase,
     /// `else {`, where the guard is the denial of all cases above.
@@ -142,7 +144,9 @@ impl Row {
 /// Whether an arm holds cases for this goal and nothing else.
 pub(super) fn only_cases(forms: &Forms, arm: &Arm, goal: F) -> bool {
     match arm.rows.as_slice() {
-        [Row::Block(block)] => block.gives.is_some_and(|gives| forms.same(gives, goal)),
+        [Row::Block(block)] if !matches!(block.shape, Shape::Match(_)) => {
+            block.gives.is_some_and(|gives| forms.same(gives, goal))
+        }
         _ => false,
     }
 }
@@ -308,8 +312,8 @@ pub(super) fn price(forms: &Forms, rows: &[Row], depth: usize) -> f64 {
             }
             Row::Block(block) => {
                 let split = match block.shape {
-                    Shape::Cases => 0.0,
-                    _ => price::UNANNOUNCED,
+                    Shape::Cases | Shape::Match(_) => 0.0,
+                    Shape::If => price::UNANNOUNCED,
                 };
                 let arms = block.arms.iter().map(|arm| {
                     price::GUARD_ATOM * atoms(arm.guard) + self::price(forms, &arm.rows, depth + 1)

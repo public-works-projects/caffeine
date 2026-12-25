@@ -3,7 +3,7 @@
 //! New lines go to the end of an unfinished arm and the end of the proof.
 use super::super::{Known, Task};
 use super::ask::{Answer, Asker};
-use super::form::{F, Node};
+use super::form::{F, Node, T};
 use super::link::Instance;
 use super::page::{Cite, Kind, Line, Row};
 use super::style::{Impossible, ORDER, Rules, Style};
@@ -20,12 +20,18 @@ pub(super) struct Gap {
     pub rows: Vec<Row>,
     /// The rows are the `else` of the lone `if` that ends here.
     pub other: bool,
+    /// The names that headings of the page give here.
+    pub names: Vec<(T, String)>,
 }
 
-impl Gap {
-    pub fn new(end: usize, rows: Vec<Row>) -> Self {
-        let other = false;
-        Self { end, rows, other }
+impl Gaps<'_, '_, '_> {
+    pub(super) fn gap(&mut self, end: usize, rows: Vec<Row>) {
+        self.found.push(Gap {
+            end,
+            rows,
+            other: false,
+            names: self.names.clone(),
+        });
     }
 }
 
@@ -87,6 +93,7 @@ pub(super) struct Gaps<'g, 'q, 'a> {
     /// State every instance, then the goal, and explain nothing.
     pub bare: bool,
     pub(super) found: Vec<Gap>,
+    pub(super) names: Vec<(T, String)>,
 }
 
 pub(super) type Result<T> = std::result::Result<T, Halt>;
@@ -113,6 +120,7 @@ impl<'g, 'q, 'a> Gaps<'g, 'q, 'a> {
             start: Start::Page,
             bare: false,
             found: vec![],
+            names: vec![],
         }
     }
 
@@ -141,7 +149,7 @@ impl<'g, 'q, 'a> Gaps<'g, 'q, 'a> {
                 ..Site::default()
             };
             let rows = self.solve(&site, None)?;
-            self.found.push(Gap::new(body.end, rows));
+            self.gap(body.end, rows);
             return Ok(());
         }
         let said = self.arms_first(body, &[], &[], None)?;
@@ -396,7 +404,9 @@ fn bare(forms: &super::Forms, rows: &[Rc<Instance>], site: &Site) -> Vec<Row> {
         });
     }
     let mut cites = vec![];
-    for row in rows {
+    // A part that may not be there is never written.
+    let sure = |row: &&Rc<Instance>| row.args.iter().all(|&t| forms.sure(t));
+    for row in rows.iter().filter(sure) {
         let cite = vec![Cite::Rule(row.clone())];
         page.push(Row::Line(Line::new(row.form, cite, Kind::Rule)));
         cites.push(Cite::Fact(row.form));

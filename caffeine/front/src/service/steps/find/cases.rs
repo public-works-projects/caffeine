@@ -229,7 +229,14 @@ impl Search<'_, '_> {
         }
         let mut changed = false;
         for case in cases {
+            // Whether a value has a form is for a `match` to ask.
+            let positive = match self.forms.node(case) {
+                Node::Not(inner) => inner,
+                _ => case,
+            };
             if self.unknown(state, case)
+                && self.forms.test(positive).is_none()
+                && self.speaks(state, case)
                 && let Some(fact) = self.refuted(state, case)?
             {
                 changed |= self.add(state, fact);

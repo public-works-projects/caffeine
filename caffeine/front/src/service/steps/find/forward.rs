@@ -181,6 +181,10 @@ impl Search<'_, '_> {
                 }
             }
         }
+        // The rules that a form opens are read before equal terms are.
+        if self.look(state)? || state.clash.is_some() {
+            return Ok(true);
+        }
         Ok(self.swap(state)? || changed)
     }
 

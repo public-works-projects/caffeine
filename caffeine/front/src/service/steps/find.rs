@@ -9,6 +9,7 @@
 mod ask;
 mod blocks;
 mod cases;
+mod data;
 mod edit;
 mod ending;
 mod equal;
@@ -95,6 +96,9 @@ struct Search<'s, 'a> {
     terms: BTreeSet<T>,
     /// The same terms for the checker's own closure under equations.
     book: equal::Book<'a>,
+    rows: Vec<Rc<Instance>>,
+    /// The values that have forms. Empty in a file without data types.
+    values: Vec<T>,
     /// What the place is for. A rule that says just this is stated so.
     goal: Option<F>,
     banned: Cell<Key>,
@@ -121,6 +125,8 @@ impl<'s, 'a> Search<'s, 'a> {
             wanted: vec![],
             terms: BTreeSet::new(),
             book: equal::Book::default(),
+            rows: rows.to_vec(),
+            values: vec![],
             goal: site.goal,
             banned: Cell::new(0),
             direct: Cell::new(false),
@@ -141,7 +147,8 @@ impl<'s, 'a> Search<'s, 'a> {
         }
         let said = rows.iter().map(|row| row.form).chain(site.goal);
         let said: Vec<_> = said.flat_map(|f| forms.atoms(f)).collect();
-        if said.iter().any(|&atom| forms.sides(atom).is_some()) {
+        search.values_of(&[said.as_slice(), &search.wanted].concat());
+        if !search.values.is_empty() || said.iter().any(|&atom| forms.sides(atom).is_some()) {
             for atom in said.into_iter().chain(search.wanted.iter().copied()) {
                 for t in forms.operands(atom) {
                     forms.subterms(t, &mut search.terms);
@@ -175,8 +182,11 @@ impl<'s, 'a> Search<'s, 'a> {
             );
         }
         for row in rows {
-            let form = self.forms.tidy(row.form);
-            self.place(&mut root, form, How::Given(row.clone()));
+            // The others wait until the form of a value is known.
+            if row.args.iter().all(|&t| self.forms.sure(t)) {
+                let form = self.forms.tidy(row.form);
+                self.place(&mut root, form, How::Given(row.clone()));
+            }
         }
         root
     }

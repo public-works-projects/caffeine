@@ -16,7 +16,7 @@ pub(super) type Node = usize;
 pub(super) type Equation = (Level, Lit, Node, Node);
 
 /// Every written term once.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Terms<'a> {
     ids: BTreeMap<(&'a str, Vec<Node>), Node>,
     pub nodes: Rc<Vec<(&'a str, Vec<Node>)>>,

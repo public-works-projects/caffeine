@@ -26,7 +26,7 @@ pub(super) struct Book<'a> {
 }
 
 /// The equations known somewhere, and the terms that they join.
-struct Page<'a> {
+pub(super) struct Page<'a> {
     keys: Vec<Key>,
     joined: RefCell<Joined<'a>>,
     /// What `keys_of` has answered.
@@ -35,7 +35,10 @@ struct Page<'a> {
 
 impl<'a> Book<'a> {
     pub fn new(forms: &Forms<'a>, terms: &BTreeSet<T>) -> Self {
-        let mut book = Self::default();
+        let mut book = Self {
+            written: forms.data.empty.clone(),
+            ..Self::default()
+        };
         for &t in terms {
             let number = book.written.add(&forms.written(t));
             book.numbers.insert(t, number);
@@ -56,6 +59,13 @@ impl<'a> Page<'a> {
         keys
     }
 
+    /// The equations of the first two terms that cannot be equal, but are.
+    pub fn impossible(&self) -> Option<Vec<Key>> {
+        let all = self.joined.borrow().impossible();
+        let all = all.iter().map(|pairs| self.keys_of(pairs));
+        all.min_by_key(Vec::len)
+    }
+
     /// The work done since it stood at `before`.
     fn since(&self, before: usize) -> usize {
         self.joined.borrow().work() - before
@@ -64,7 +74,7 @@ impl<'a> Page<'a> {
 
 impl<'a> Search<'_, 'a> {
     /// The page's equations, and one more to try.
-    fn page(&self, state: &State, more: Option<(T, T)>) -> Result<Rc<Page<'a>>, Stop> {
+    pub(super) fn page(&self, state: &State, more: Option<(T, T)>) -> Result<Rc<Page<'a>>, Stop> {
         let number = |t| self.book.numbers.get(&t).copied();
         let row = |key, price, (s, t)| Some((key, (price, number(s)?, number(t)?)));
         let rows = state.facts.iter().filter_map(|(key, fact)| {
@@ -95,6 +105,16 @@ impl<'a> Search<'_, 'a> {
             *self.book.last.borrow_mut() = Some(page.clone());
         }
         Ok(page)
+    }
+
+    /// The form that a value is written in somewhere, and why it is equal.
+    pub(super) fn form_here(&self, page: &Page, v: T) -> Option<(T, Vec<Key>)> {
+        let number = *self.book.numbers.get(&v)?;
+        let joined = page.joined.borrow();
+        let form = joined.form(number)?;
+        let pair = joined.pair(number, form)?;
+        drop(joined);
+        Some((*self.book.terms.get(&form)?, page.keys_of(&[pair])))
     }
 
     /// The pairs of terms at the same places, if all of them are equal.
@@ -220,7 +240,7 @@ impl<'a> Search<'_, 'a> {
         for &atom in &atoms {
             let key = self.forms.key(atom);
             if let Some(sides) = self.forms.sides(atom)
-                && !apart.is_empty()
+                && (!apart.is_empty() || !self.forms.shapes(sides.0).is_empty())
                 && !state.facts.has(key)
                 && !state.facts.has(-key)
             {
@@ -341,6 +361,10 @@ impl<'a> Search<'_, 'a> {
         let before = page.since(0);
         let mut changed = false;
         let form = self.forms.not(atom);
+        if let Some(by) = page.impossible().filter(|by| by.contains(&TRIAL)) {
+            let by = by.into_iter().filter(|&key| key != TRIAL).collect();
+            changed |= self.swapped(state, form, by, &[]);
+        }
         for (a, b, facts) in apart {
             let old = state.facts.get(self.forms.key(form));
             if old.is_some_and(|old| old.cost <= state.cost(facts) + 1.0) {

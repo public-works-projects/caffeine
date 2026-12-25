@@ -39,6 +39,10 @@ impl<'a> Signature<'a> {
         self.names.contains(name)
     }
 
+    pub fn names(&self) -> impl Iterator<Item = &'a str> + '_ {
+        self.names.iter().copied()
+    }
+
     fn head(&mut self, name: &'a str, span: &Span, reason: bool) -> Result<()> {
         if self.parameters.contains(name) {
             return fail(

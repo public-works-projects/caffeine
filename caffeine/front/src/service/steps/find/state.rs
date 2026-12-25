@@ -1,6 +1,6 @@
 //! What is known at one place of a proof. Each fact keeps the one reason
 //! it will be written with, and what a reader pays for it so far.
-use super::form::{F, Node};
+use super::form::{F, Node, T};
 use super::key::Key;
 use super::link::Instance;
 use super::plan::Split;
@@ -39,6 +39,8 @@ pub(super) enum How {
     Equal {
         by: Vec<Key>,
     },
+    /// The checker knows it of all values, given what it comes from.
+    Data,
     /// The arms of one block share it. `needs` is what they take from
     /// outside for it.
     Joined {
@@ -50,6 +52,9 @@ pub(super) enum How {
 pub(super) struct Join {
     pub arms: Vec<State>,
     pub split: Split,
+    /// What the arms take from outside for all that they share. It is
+    /// written as one block, so none of it may rest on the block.
+    pub rests: Vec<Key>,
 }
 
 pub(super) struct Fact {
@@ -129,6 +134,8 @@ pub(super) struct State {
     pub guard: Option<F>,
     /// Each formula that was supposed, as a whole.
     pub opened: Vec<Key>,
+    /// The values whose form is known, each after its `A(p(v), ..)`.
+    pub opened_values: Vec<(T, T)>,
 }
 
 impl State {
@@ -148,6 +155,9 @@ impl State {
             if seen.insert(next)
                 && let Some(fact) = self.facts.get(next)
             {
+                if let How::Joined { join, .. } = &fact.how {
+                    open.extend(&join.rests);
+                }
                 open.extend(fact.inputs());
             }
         }

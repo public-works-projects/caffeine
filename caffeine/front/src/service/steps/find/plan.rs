@@ -1,7 +1,7 @@
 //! Close a goal from what is known, or split into cases. Among splits
 //! that work, the one that reads best is kept.
 use super::cases::Needs;
-use super::form::{F, Node};
+use super::form::{F, Node, T};
 use super::key::Key;
 use super::state::{Fact, How, Join, State};
 use super::used::Used;
@@ -13,6 +13,8 @@ use std::rc::Rc;
 pub(super) enum Shape {
     If,
     Cases,
+    /// The forms of this value.
+    Match(T),
 }
 
 #[derive(Clone)]
@@ -218,7 +220,10 @@ impl Search<'_, '_> {
         }
         let mut shared = vec![];
         for &f in &self.wanted {
-            if self.unknown(after, f) && live.iter().all(|arm| self.holds(arm, f)) {
+            if self.unknown(after, f)
+                && live.iter().all(|arm| self.holds(arm, f))
+                && self.speaks(after, f)
+            {
                 let costs = live.iter().map(|arm| arm.cost(&self.truth(arm, f).1));
                 shared.push((costs.fold(0.0, f64::max), f));
             }
@@ -230,20 +235,25 @@ impl Search<'_, '_> {
         if first {
             return Ok(false);
         }
-        let join = Rc::new(Join { arms, split });
-        for &(_, f) in &shared {
-            if !self.unknown(after, f) || after.clash.is_some() {
-                continue;
-            }
+        let level = after.level;
+        let needs = |f| {
             let mut needs = Needs::default();
-            for arm in &join.arms {
+            for arm in &arms {
                 let keys = match arm.clash {
                     Some(_) => arm.clashing(),
                     None => self.truth(arm, f).1,
                 };
-                self.needs(arm, &keys, after.level, &mut needs);
+                self.needs(arm, &keys, level, &mut needs);
             }
-            let needs = [join.split.known.clone(), needs.rules, needs.facts].concat();
+            [split.known.clone(), needs.rules, needs.facts].concat()
+        };
+        let needs: Vec<_> = shared.iter().map(|&(_, f)| needs(f)).collect();
+        let rests = needs.concat();
+        let join = Rc::new(Join { arms, split, rests });
+        for (&(_, f), needs) in shared.iter().zip(needs) {
+            if !self.unknown(after, f) || after.clash.is_some() {
+                continue;
+            }
             let join = join.clone();
             let how = How::Joined { join, needs };
             self.add(after, Fact::new(f, how, None, vec![], 4.0));
@@ -306,6 +316,7 @@ impl Search<'_, '_> {
     // only atoms written in the problem are split on.
     fn splits(&self, state: &State, goal: F) -> Result<Vec<(Vec<F>, Split)>, Stop> {
         let mut found = self.stated_splits(state);
+        found.extend(self.matches(state));
         // Where one "or" says it, or none has to, the splits here do too.
         if self.style.covering_cases
             && let Some((rules, ors)) = self.covering(state, goal)?
@@ -325,6 +336,8 @@ impl Search<'_, '_> {
             for atom in self.forms.atoms(f) {
                 if seen.contains(&atom)
                     || !self.unknown(state, atom)
+                    || self.forms.test(atom).is_some()
+                    || !self.speaks(state, atom)
                     || self.forms.key(atom).abs() == self.banned.get()
                 {
                     continue;

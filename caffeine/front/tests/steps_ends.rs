@@ -298,26 +298,6 @@ fn a_guess_at_what_cases_share_is_given_up_where_it_fails() {
 }
 
 #[test]
-fn a_file_with_data_types_is_left_alone_and_told_so() {
-    let head = "data Day { Work, Rest }\npredicate P(Day)\n\
-        postulate spec p(d: Day) { P(d) }\nspec goal(d: Day) { P(d) }\nproof goal {\n";
-    for body in [
-        "close\n}\n",
-        "match d {\nWork { }\nRest { }\n}\nclose\n}\n",
-        "}\n",
-    ] {
-        let raw = suggest_steps_source(&format!("{head}{body}"), |_| panic!("asked Z3"));
-        let reply: Value = serde_json::from_str(&raw).unwrap();
-        assert!(reply["proposal"].is_null());
-        let told = reply["error"].as_str().unwrap();
-        assert!(
-            told.starts_with("The finder does not write `match` yet"),
-            "{told}"
-        );
-    }
-}
-
-#[test]
 fn an_assume_can_go_before_the_first_block() {
     let rules = ["(A and B) implies C", "(not A and B) implies C"];
     let blocks = "    if A {\n    } else {\n    }\n";

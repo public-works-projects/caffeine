@@ -42,11 +42,15 @@ impl Layout<'_, '_> {
         let mut edit: Option<Edit> = None;
         for (i, gap) in gaps.iter().enumerate() {
             let mut printer = Printer::new(self.forms, self.style);
+            for (term, name) in &gap.names {
+                self.forms.shorten(*term, name.clone());
+            }
             match &gap.rows[..] {
                 [Row::Case(arm)] if gap.other => printer.other(arm),
                 rows => printer.print(rows, 0),
             }
             let mut lines = printer.lines;
+            self.forms.short.borrow_mut().clear();
             if self.needs_close && i + 1 == gaps.len() {
                 lines.push(Text::frame(0, "close"));
             }

@@ -1,6 +1,6 @@
 mod blocks;
 mod data;
-mod patterns;
+pub(crate) mod patterns;
 use crate::read::Reader;
 use crate::replay::{Book, Proof};
 use crate::{Result, Span, fail};
