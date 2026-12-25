@@ -957,3 +957,36 @@ fn a_goal_met_without_a_line_says_what_it_follows_from() {
     );
     assert!(said(TWICE).is_empty());
 }
+
+/// A row lifted out of its braces names the rule it still rests on, and a
+/// block that was not needed is a warning on the line that used it.
+#[test]
+fn a_lifted_row_names_its_rule_and_an_idle_block_is_remarked() {
+    let names = "predicate A\npredicate R\npostulate spec r { R }\n\
+                 postulate spec ar { A implies R }\npostulate spec nra { not R implies A }\n\
+                 spec t { R }\nproof t {\n";
+    let last = |proof: &str| -> (String, Vec<(bool, String)>) {
+        let source = format!("{names}{proof}\n close\n}}\n");
+        let reply = read(&source, source.rfind("close").unwrap());
+        assert_eq!(reply.status(), Status::Checked, "{:?}", reply.error);
+        let scope = reply.scope.unwrap();
+        let rows = scope.tree.as_ref().unwrap().detailed(&source);
+        let facts = rows
+            .into_iter()
+            .filter(|(row, _)| matches!(row, Row::Fact(0, ..)));
+        let detail = facts.last().unwrap().1.unwrap();
+        let remarks = detail.remarks.iter();
+        let remarks = remarks.map(|remark| (remark.warning, remark.message.to_owned()));
+        (detail.how.clone(), remarks.collect())
+    };
+    let lifted = last(" not R implies A by nra\n if A {\n  R by ar\n  unrestrict R\n }");
+    assert!(
+        lifted
+            .0
+            .starts_with("lifted out of its braces by unrestrict · got by the rule ar"),
+        "{lifted:?}"
+    );
+    let idle = last(" R by r\n if A {\n } else {\n }\n R by lem(A)");
+    let said = "Both cases use the earlier proof of R. Neither assumption is needed.";
+    assert!(idle.1.contains(&(true, said.to_owned())), "{idle:?}");
+}

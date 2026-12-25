@@ -204,6 +204,9 @@ struct Placed {
     /// The blocks and hypotheses the line used as implications.
     #[serde(default)]
     conditional_inputs: Vec<Conditional>,
+    /// Of a row lifted by `unrestrict`: the rule named on its own line,
+    /// when the row still rests on it outside the braces.
+    rule: Option<String>,
     #[serde(flatten)]
     fact: Fact,
 }
@@ -417,7 +420,12 @@ impl Tree {
             "wide" if cited_row => format!("follows from {typed}"),
             // Said below, once the rows the line used are known.
             "wide" => String::new(),
-            "unrestrict" => "lifted out of its braces by unrestrict".to_owned(),
+            "unrestrict" => match &fact.rule {
+                Some(rule) => {
+                    format!("lifted out of its braces by unrestrict · got by the rule {rule}")
+                }
+                None => "lifted out of its braces by unrestrict".to_owned(),
+            },
             "cover" => format!("by cases on {typed}"),
             "application" => format!("got by the rule {typed}"),
             "substitution" => format!("got by putting equals for equals, by {typed}"),
