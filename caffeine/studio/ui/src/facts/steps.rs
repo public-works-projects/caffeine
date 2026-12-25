@@ -102,11 +102,37 @@ impl FactsEditor {
         let allows = self.section(heading, allows, cx);
         // The facts and goals are the checker's tree of them.
         let tree = scope.tree.as_ref().map(|tree| self.tree(tree, current, cx));
+        // What a `terminates` asks is a note and no goal: it has its own
+        // list, and is not counted with the goals.
+        let asked = scope.tree.iter().flat_map(|tree| &tree.terminates);
+        let asked = asked.enumerate().map(|(at, one)| {
+            let row = ("terminates", at);
+            let kind = match one.met {
+                true => Kind::Checked,
+                false => Kind::Remark,
+            };
+            (self.leading(row, Some(one.span).filter(|_| current), cx))
+                .child(icons::icon("kind", kind))
+                .child(div().font_family(mono.clone()).child(one.call.clone()))
+                .child(
+                    div()
+                        .min_w_0()
+                        .max_w_full()
+                        .text_color(dim)
+                        .child(one.said().to_owned()),
+                )
+        });
+        let asked: Vec<_> = asked.collect();
+        let asked = (!asked.is_empty()).then(|| {
+            let heading = format!("Asked by terminates ({}), notes only", asked.len());
+            self.section(heading, asked, cx)
+        });
         let heading = format!("Variables here ({})", variables.len());
         let variables = self.section(heading, variables, cx);
         [variables]
             .into_iter()
             .chain(tree)
+            .chain(asked)
             .chain([allows])
             .collect()
     }

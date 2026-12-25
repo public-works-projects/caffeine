@@ -1044,6 +1044,26 @@ fn a_block_lifts_what_its_branches_share() {
     assert_eq!(said, ["Nothing is lifted. Missing: not S, not W"]);
 }
 
+/// What `terminates` asks is read apart from the goals, each with the
+/// checker's own answer.
+#[test]
+fn what_terminates_asks_is_no_goal() {
+    let source = "data N { Z, S(prev: N) }\npredicate P(N)\npostulate spec pz { P(Z) }\n\
+                  postulate spec ps(n: N) { P(n) implies P(S(n)) }\nspec s(n: N) { P(n) }\n\
+                  proof s {\n decreases n\n match n {\n Z { P(n) by pz }\n S(k) {\n \
+                  terminates s(k)\n terminates s(n)\n P(k) by s(k)\n P(n) by ps(k)\n }\n }\n \
+                  close\n}\n";
+    let reply = read(source, source.rfind("close").unwrap());
+    assert!(reply.status() == Status::Checked);
+    let tree = reply.scope.unwrap().tree.unwrap();
+    let asked: Vec<_> = (tree.terminates.iter())
+        .map(|one| (one.call.as_str(), one.met))
+        .collect();
+    assert_eq!(asked, [("s(k)", true), ("s(n)", false)]);
+    assert_eq!(tree.terminates[0].said(), "met");
+    assert!(tree.terminates[1].said().contains("smaller"));
+}
+
 /// A `match` is drawn by the headings as they were typed, says which form
 /// is missing on its last branch, and a file with data types is still
 /// brought to the finder, which says why it adds nothing.

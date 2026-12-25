@@ -123,6 +123,34 @@ pub struct Tree {
     /// Every block begun before the cursor.
     #[serde(default)]
     blocks: Vec<Block>,
+    /// What each `terminates` above the cursor asks. They are notes: a
+    /// proof is finished without them.
+    #[serde(default)]
+    pub terminates: Vec<Awaited>,
+}
+
+/// A use that a `terminates` asks about, and the checker's answer.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Awaited {
+    /// The use, as the checker writes it.
+    #[serde(rename = "use")]
+    pub call: String,
+    pub span: Span,
+    #[serde(default)]
+    pub met: bool,
+    /// Why it is not met; none also while there is no answer yet.
+    pub message: Option<String>,
+}
+
+impl Awaited {
+    /// The answer in words.
+    pub fn said(&self) -> &str {
+        match (self.met, &self.message) {
+            (true, _) => "met",
+            (false, Some(message)) => message,
+            (false, None) => "no answer yet at the cursor",
+        }
+    }
 }
 
 /// A block of arms, finished or not.

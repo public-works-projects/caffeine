@@ -179,6 +179,16 @@ impl AnswerEditor {
             .enumerate()
             .map(|(at, (form, line))| rest(("total", at), Kind::Postulate, Some(form)).child(line));
         let totals: Vec<_> = totals.collect();
+        // A finished text that assumes nothing says so.
+        let free = reply.filter(|reply| {
+            reply.status() == Status::Checked
+                && !reply.specs.is_empty()
+                && reply.postulates.is_empty()
+        });
+        let free = free.map(|_| {
+            let none = "No rules of the world: nothing is assumed.";
+            div().text_color(dim).child(none)
+        });
         div()
             .id("answer")
             .track_focus(&self.focus)
@@ -194,7 +204,15 @@ impl AnswerEditor {
                 pane.child(cases::block(after, cx).border_b_0())
             })
             .child(div().flex().flex_col().px_2().children(specs))
-            .child(div().flex().flex_col().px_2().py_1().children(totals))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .px_2()
+                    .py_1()
+                    .children(totals)
+                    .children(free),
+            )
             .overflow_y_scrollbar()
             .into_any_element()
     }
