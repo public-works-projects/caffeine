@@ -71,7 +71,8 @@ impl Program<'_> {
         // initial opening of the outer implication. Never export sibling facts.
         let spec = &self.book.specs[proof.name];
         let outer = matches!(spec.statement, Formula::Implies(..));
-        if proof.scopes.len() > 2
+        if proof.scopes.iter().any(|scope| scope.arm.is_some())
+            || proof.scopes.len() > 2
             || (proof.scopes.len() == 2 && !outer)
             || (outer
                 && proof

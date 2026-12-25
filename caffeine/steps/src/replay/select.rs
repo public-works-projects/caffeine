@@ -1,5 +1,6 @@
 //! R-STEPS-28. Check every destination against one frozen prefix.
 //! Only the placement layer interprets evidence IDs as actual binders.
+mod blocks;
 mod cover;
 mod views;
 use super::special::Site;
@@ -81,6 +82,9 @@ impl<'a> Proof<'a> {
         let mut covered = vec![false; self.scopes.len()];
         let mut plans = vec![];
         for (scope, evidence) in ids.iter().enumerate() {
+            if self.scopes[scope].frame != self.active {
+                continue;
+            }
             if self.scopes[scope].parent.is_some_and(|p| covered[p]) {
                 covered[scope] = true;
                 continue;
@@ -175,7 +179,7 @@ impl<'a> Proof<'a> {
         Ok(vec![Notice::Already(ids.into_iter().collect())])
     }
 
-    fn visible_ids(&mut self, scope: usize, span: &Span) -> Result<Vec<usize>> {
+    pub(super) fn visible_ids(&mut self, scope: usize, span: &Span) -> Result<Vec<usize>> {
         self.charge(self.facts.len(), span)?;
         let mut visible = vec![];
         for (id, f) in self.facts.iter().enumerate() {
@@ -228,6 +232,9 @@ impl<'a> LineCheck<'_, 'a> {
             None
         };
         let evidence = evidence.or(direct.as_deref());
+        if let Some(origin) = self.block_exit(proof, scope, &visible, evidence)? {
+            return Ok(Some((origin, notices)));
+        }
         let mut site = Site {
             proof,
             scope,

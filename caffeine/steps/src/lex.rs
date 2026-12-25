@@ -4,6 +4,11 @@ pub(crate) fn word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
+// Preserve earlier declarations and equalities using this contextual name.
+pub(crate) fn lift_keyword(next: &str, declared: bool) -> bool {
+    !matches!(next, "=" | "by" | "and" | "or" | "implies" | "iff") && !(next == "(" && declared)
+}
+
 pub(crate) fn reserved(text: &str) -> bool {
     matches!(
         text,

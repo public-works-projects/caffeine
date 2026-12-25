@@ -1,6 +1,8 @@
 //! R-STEPS-10/16. [Gentzen1935I] Gentzen, Untersuchungen über das logische
 //! Schließen, §II.2.21, pp. 185–186. Each goal records its own introduction
 //! edge. Every implication use cites evidence in one scope.
+mod blocks;
+pub(crate) use blocks::Arm;
 mod context;
 mod demand;
 mod iff;
@@ -107,6 +109,8 @@ impl Fact<'_> {
 }
 
 pub(crate) struct Scope {
+    pub frame: usize,
+    pub arm: Option<Arm>,
     label: usize,
     context: BTreeMap<usize, usize>,
     pub parent: Option<usize>,
@@ -129,6 +133,8 @@ pub(crate) struct Proof<'a> {
     pub close: Option<Span>,
     pub dependencies: BTreeSet<&'a str>,
     pub scopes: Vec<Scope>,
+    active: usize,
+    has_blocks: bool,
     pub goals: Vec<Goal<'a>>,
     pub(super) work: usize,
     statement_bytes: usize,
@@ -143,7 +149,11 @@ impl<'a> Proof<'a> {
             offers: Default::default(),
             close: None,
             dependencies: BTreeSet::new(),
+            active: 0,
+            has_blocks: false,
             scopes: vec![Scope {
+                frame: 0,
+                arm: None,
                 label: 0,
                 context: BTreeMap::new(),
                 parent: None,
@@ -178,13 +188,22 @@ impl<'a> Proof<'a> {
         span: Span,
         fuel: &mut usize,
     ) -> Result<()> {
+        self.atomic(&span, |proof| proof.transition(book, line, &span, fuel))
+    }
+
+    fn atomic(
+        &mut self,
+        span: &Span,
+        transition: impl FnOnce(&mut Self) -> Result<()>,
+    ) -> Result<()> {
+        let active = self.active;
+        let blocks = self.has_blocks;
         let before = self.facts.len();
         let scopes = self.scopes.len();
         let goals = self.goals.len();
         let deps = self.dependencies.clone();
-        let result = self
-            .transition(book, line, &span, fuel)
-            .and_then(|_| self.expand(before, scopes, &span))
+        let result = transition(self)
+            .and_then(|_| self.expand(before, scopes, span))
             .and_then(|_| {
                 // Bound every possible cursor projection, including open proofs.
                 let cost = self.statement_bytes.saturating_mul(self.facts.len());
@@ -200,6 +219,8 @@ impl<'a> Proof<'a> {
                 Ok(())
             });
         if result.is_err() {
+            self.active = active;
+            self.has_blocks = blocks;
             self.dependencies = deps;
             self.facts.truncate(before);
             self.scopes.truncate(scopes);
@@ -222,6 +243,10 @@ impl<'a> Proof<'a> {
     ) -> Result<()> {
         let spec = &book.specs[self.name];
         match line {
+            Line::Unrestrict(formula) => {
+                book.signature.formula(&formula, &spec.params, span)?;
+                self.lift(formula, span)
+            }
             Line::Assume(head) => {
                 book.signature.formula(&head, &spec.params, span)?;
                 self.open(head, span)
@@ -270,7 +295,7 @@ impl<'a> Proof<'a> {
                         ),
                     );
                 }
-                self.record(0, formula, Origin::Refl, span)
+                self.record(self.active, formula, Origin::Refl, span)
             }
             Formula::Atomic(Atom::Predicate(rule))
                 if !book.signature.symbols.contains_key(rule.name) =>

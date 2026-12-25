@@ -47,7 +47,7 @@ impl<'a> Site<'_, 'a> {
             )?;
             for child in 1..self.proof.scopes.len() {
                 let edge = &self.proof.scopes[child];
-                if edge.parent != Some(self.scope) {
+                if edge.arm.is_some() || edge.parent != Some(self.scope) {
                     continue;
                 }
                 let a = edge.assumption.unwrap();
@@ -190,7 +190,7 @@ impl<'a> Site<'_, 'a> {
         self.proof.charge(self.proof.scopes.len(), self.span)?;
         for child in 1..self.proof.scopes.len() {
             let edge = &self.proof.scopes[child];
-            if edge.parent != Some(self.scope) {
+            if edge.arm.is_some() || edge.parent != Some(self.scope) {
                 continue;
             }
             let a = edge.assumption.unwrap();

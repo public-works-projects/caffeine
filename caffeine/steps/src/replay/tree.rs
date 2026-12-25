@@ -35,6 +35,9 @@ impl<'a> Proof<'a> {
     ) -> Result<()> {
         let mut extra = 0usize;
         for f in &self.facts {
+            if self.scopes[f.scope].frame != self.active {
+                continue;
+            }
             extra = extra.saturating_add(f.iff_views.iter().map(|f| f.to_string().len()).sum());
             if (!f.identity && matches!(&f.formula, Formula::Implies(h, _) if **h == *head))
                 || f.iff_views.iter().any(|v| iff::licences(v, head))
@@ -43,7 +46,8 @@ impl<'a> Proof<'a> {
             }
         }
         for edge in &self.scopes {
-            if let (Some(parent), Some(a)) = (edge.parent, edge.assumption)
+            if edge.arm.is_none()
+                && let (Some(parent), Some(a)) = (edge.parent, edge.assumption)
                 && self.facts[a].formula == *head
             {
                 groups.remove(&parent);
@@ -74,7 +78,8 @@ impl<'a> Proof<'a> {
         )?;
         self.fact_licences(&head, &mut groups, span)?;
         for (id, g) in self.goals.iter().enumerate() {
-            if !g.identity
+            if self.scopes[g.scope].frame == self.active
+                && !g.identity
                 && g.opened.is_none()
                 && let Formula::Implies(h, _) = &g.formula
             {
@@ -112,6 +117,8 @@ impl<'a> Proof<'a> {
             context.insert(label, self.facts.len());
             let child = self.scopes.len();
             self.scopes.push(Scope {
+                frame: self.active,
+                arm: None,
                 label,
                 context,
                 parent: Some(parent),
@@ -316,6 +323,10 @@ impl<'a> Proof<'a> {
         let mut consumed = vec![false; self.scopes.len()];
         let base = self.facts[source].scope;
         for edge in first..self.scopes.len() {
+            if self.scopes[edge].arm.is_some() || self.scopes[edge].frame != self.scopes[base].frame
+            {
+                continue;
+            }
             if consumed[self.scopes[edge].parent.unwrap()] {
                 consumed[edge] = true;
                 continue;

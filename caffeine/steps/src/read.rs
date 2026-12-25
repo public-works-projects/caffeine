@@ -36,10 +36,16 @@ impl<'a> Reader<'a> {
     }
 
     pub fn proof_end(&self) -> usize {
-        self.tokens[self.index..]
-            .iter()
-            .find(|span| &self.source[(*span).clone()] == "}")
-            .map_or(self.source.len(), |span| span.end)
+        let mut depth = 0;
+        for span in &self.tokens[self.index..] {
+            match &self.source[span.clone()] {
+                "{" => depth += 1,
+                "}" if depth == 0 => return span.end,
+                "}" => depth -= 1,
+                _ => {}
+            }
+        }
+        self.source.len()
     }
 
     pub fn eat(&mut self, text: &str) -> bool {
@@ -79,6 +85,10 @@ impl<'a> Reader<'a> {
             }
         }
         Ok(items)
+    }
+
+    pub fn next(&self) -> &'a str {
+        &self.source[self.tokens[self.index + 1].clone()]
     }
 
     pub fn empty_tuple(&self) -> bool {
@@ -193,7 +203,7 @@ impl<'a> Reader<'a> {
         Ok(Formula::Or(parts))
     }
 
-    fn formula(&mut self, depth: usize) -> Result<Formula<'a>> {
+    pub fn formula(&mut self, depth: usize) -> Result<Formula<'a>> {
         self.relation(depth, true)
     }
 
@@ -383,11 +393,17 @@ impl<'a> Reader<'a> {
                 self.expect("close")?;
                 Line::Close
             }
+            "unrestrict"
+                if crate::lex::lift_keyword(self.next(), self.heads.contains_key("unrestrict")) =>
+            {
+                self.expect("unrestrict")?;
+                Line::Unrestrict(self.formula(0)?)
+            }
             "assume" => {
                 self.expect("assume")?;
                 Line::Assume(self.relation(0, false)?)
             }
-            "use" | "show" | "arith" | "match" | "cases" | "if" | "induction" => {
+            "use" | "show" | "arith" | "match" | "if" | "induction" => {
                 return fail(
                     "unsupported",
                     self.here(),
