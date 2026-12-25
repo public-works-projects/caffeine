@@ -5,7 +5,7 @@ use gpui_kit::{
     component::{
         Selectable, Sizable,
         button::{Button, ButtonVariants},
-        menu::{DropdownMenu, PopupMenu, PopupMenuItem},
+        menu::{PopupMenu, PopupMenuItem},
     },
     prelude::*,
     *,
@@ -24,36 +24,14 @@ pub fn button_width(label: &str) -> f32 {
 
 /// About how wide the control is when it is drawn in the header.
 pub fn width(control: &Control) -> f32 {
-    match control.menu {
-        true => button_width(shown(control)),
-        false => control
-            .options
-            .iter()
-            .map(|option| button_width(option))
-            .sum(),
-    }
-}
-
-fn shown(control: &Control) -> &str {
-    let current = control
-        .current
-        .and_then(|current| control.options.get(current));
-    current.map_or("None", |option| option.as_ref())
+    (control.options.iter())
+        .map(|option| button_width(option))
+        .sum()
 }
 
 /// The control as it stands in the header: a dropdown showing the current
 /// option, or a row of buttons with the current one marked.
 pub fn inline(control: &Control) -> AnyElement {
-    if control.menu {
-        let (control, name) = (control.clone(), control.name);
-        return Button::new(name)
-            .xsmall()
-            .ghost()
-            .compact()
-            .label(SharedString::new(shown(&control)))
-            .dropdown_menu(move |menu, _, _| options(menu, &control))
-            .into_any_element();
-    }
     let buttons = control.options.iter().enumerate().map(|(index, option)| {
         let pick = control.pick.clone();
         Button::new((control.name, index))

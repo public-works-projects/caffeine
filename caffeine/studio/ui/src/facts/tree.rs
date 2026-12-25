@@ -1,7 +1,6 @@
-//! The facts while Steps holds a proof as a tree of suppositions: one
-//! tree in place of the two lists. What rests on nothing comes first;
-//! each supposition is a row, with the facts and goals that rest on it
-//! set in beneath it. The rows are the lists' own.
+//! The facts and goals of a proof as Steps holds them: a tree of
+//! suppositions. What rests on nothing comes first; each supposition is
+//! a row, with the facts and goals that rest on it set in beneath it.
 
 use gpui_kit::{component::ActiveTheme, prelude::*, *};
 

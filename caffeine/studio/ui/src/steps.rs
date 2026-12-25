@@ -75,30 +75,12 @@ pub struct Scope {
     pub parameters: Vec<Parameter>,
     /// The proof block.
     pub span: Span,
-    /// What is still to be shown; none once `close` was accepted.
-    pub goal: Option<String>,
-    /// The part of the spec's statement the goal is.
-    pub goal_span: Option<Span>,
-    /// The parts of the goal, in order, each said to be met or not; none
-    /// once `close` was accepted, and none from a checker that does not
-    /// take a goal apart.
-    #[serde(default)]
-    pub goals: Vec<Goal>,
-    /// In the order the proof's lines gave them. A conjunction is listed
-    /// as its parts.
-    #[serde(default)]
-    pub facts: Vec<Fact>,
-    /// The conjunctions the parts were taken from, each as its line gave
-    /// it, with the reason and inputs of that line.
-    #[serde(default)]
-    pub conjunctions: Vec<Fact>,
     /// The specs an `allow` offers to the search for missing lines at
     /// the cursor, in the order written. Names of one `allow` have the
     /// span of the whole line between them.
     #[serde(default)]
     pub allows: Vec<Offer>,
-    /// The proof as a tree of suppositions, from a checker that holds it
-    /// so. With it the lists above show one path of the tree only.
+    /// The proof as a tree of suppositions.
     pub tree: Option<Tree>,
 }
 
@@ -576,23 +558,6 @@ impl Tree {
     }
 }
 
-/// One part of what a proof has to show.
-#[derive(Clone, Debug, Deserialize)]
-pub struct Goal {
-    pub formula: String,
-    #[serde(default)]
-    pub met: bool,
-    /// The facts in scope that meet it.
-    #[serde(default)]
-    pub witnesses: Vec<Witness>,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-pub struct Witness {
-    pub formula: String,
-    pub span: Span,
-}
-
 #[derive(Clone, Debug, Deserialize)]
 pub struct Fact {
     pub formula: String,
@@ -611,23 +576,10 @@ pub struct Fact {
     /// rule. None for `assume`.
     #[serde(default)]
     inputs: Vec<Input>,
-    /// Of a part of a conjunction: which part, from zero.
-    pub part: Option<usize>,
-    /// The earlier formulas an application or a local implication
-    /// actually used, in the order of its premises.
-    #[serde(default)]
-    pub witnesses: Vec<String>,
-    /// What each of those was needed for: the condition it met, or none
-    /// where it goes on meeting the condition of the one before it. A
-    /// reply may have no such list.
-    #[serde(default)]
-    pub needed: Vec<Option<String>>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
 struct Input {
-    #[serde(flatten)]
-    span: Span,
     /// `premise` or `equality`, lines of the proof; `rule`, a
     /// declaration; or a kind added since.
     kind: String,
@@ -711,116 +663,5 @@ impl Spec {
             true => self.name.clone(),
             false => format!("{}({})", self.name, parameters.join(", ")),
         }
-    }
-}
-
-impl Goal {
-    /// What met the goal, in plain words: a goal met by something other
-    /// than itself, as an `or` is by one of its sides, says both.
-    pub fn found(&self) -> Option<String> {
-        let found: Vec<&str> = (self.witnesses.iter())
-            .map(|witness| witness.formula.as_str())
-            .collect();
-        match found[..] {
-            [] => None,
-            [same] if same == self.formula => Some(format!("{same} is in scope")),
-            _ => Some(format!(
-                "needed {}; found {}",
-                self.formula,
-                found.join(", ")
-            )),
-        }
-    }
-}
-
-impl Scope {
-    /// The conjunction a part was taken from: the one on the part's line.
-    pub fn whole(&self, part: &Fact) -> Option<&Fact> {
-        let on_line = |whole: &&Fact| whole.span == part.span;
-        self.conjunctions
-            .iter()
-            .find(on_line)
-            .filter(|_| part.conjunct())
-    }
-}
-
-impl Fact {
-    /// A part of a conjunction as its tooltip says it: which part of
-    /// what, and how the whole was got.
-    pub fn part_of(&self, whole: &Fact) -> String {
-        let which = self
-            .part
-            .map_or_else(|| "a part".to_owned(), |part| format!("part {}", part + 1));
-        let got = match whole.assumed() {
-            true => "assumed".to_owned(),
-            false => format!("got by {}", whole.reason),
-        };
-        format!("{which} of {}, which was {got}", whole.formula)
-    }
-
-    /// Whether the checker says the fact was assumed.
-    pub fn assumed(&self) -> bool {
-        self.reason_kind == "assume"
-    }
-
-    /// Whether the checker says the fact is one part of a conjunction.
-    pub fn conjunct(&self) -> bool {
-        self.reason_kind == "conjunct"
-    }
-
-    /// How a fact that was not assumed was got, in plain words, with the
-    /// earlier formulas it used where the checker names them. A kind this
-    /// reader has not met is said as the checker names it.
-    pub fn how(&self) -> String {
-        let how = match self.reason_kind.as_str() {
-            "application" => "got by a rule".to_owned(),
-            "substitution" => "got by putting equals for equals".to_owned(),
-            "wide" => "follows from a formula in the proof".to_owned(),
-            other => format!("got by {other}"),
-        };
-        let used = self.used();
-        match used.is_empty() {
-            true => how,
-            false => format!("{how} · {}", used.join(" · ")),
-        }
-    }
-
-    /// What the step used, condition by condition, in plain words. A
-    /// condition met by something other than itself, as an `or` is by
-    /// one of its sides, says both. Without the checker's word on what
-    /// was needed, what was used is all there is to say.
-    fn used(&self) -> Vec<String> {
-        if self.needed.len() != self.witnesses.len() {
-            return match self.witnesses.is_empty() {
-                true => Vec::new(),
-                false => vec![format!("used {}", self.witnesses.join(", "))],
-            };
-        }
-        let mut conditions: Vec<(Option<&str>, Vec<&str>)> = Vec::new();
-        for (needed, found) in self.needed.iter().zip(&self.witnesses) {
-            match (needed, conditions.last_mut()) {
-                // No word on what was needed: the condition before goes on.
-                (None, Some(condition)) => condition.1.push(found),
-                (needed, _) => conditions.push((needed.as_deref(), vec![found])),
-            }
-        }
-        let said = conditions.into_iter().map(|(needed, found)| match needed {
-            Some(needed) if found != [needed] => {
-                format!("needed {needed}; found {}", found.join(", "))
-            }
-            _ => format!("used {}", found.join(", ")),
-        });
-        said.collect()
-    }
-
-    /// Everything the fact was got from.
-    pub fn inputs(&self) -> Vec<Span> {
-        self.inputs.iter().map(|input| input.span).collect()
-    }
-
-    /// The declaration of the rule an application applied.
-    pub fn rule(&self) -> Option<Span> {
-        let rule = self.inputs.iter().find(|input| input.kind == "rule")?;
-        Some(rule.span)
     }
 }

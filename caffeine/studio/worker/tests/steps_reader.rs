@@ -50,41 +50,31 @@ fn the_facts_grow_line_by_line() {
         "P(f(f(a))) by step(f(a))",
         "close",
     ];
-    for (count, line) in lines.iter().enumerate() {
-        let inside = read(TWICE, TWICE.find(line).unwrap() + 1);
-        let scope = inside.scope.unwrap();
-        assert_eq!(scope.facts.len(), count, "inside `{line}`");
-        // Until the premise is assumed the whole statement is the goal.
-        let goal = ["P(a) implies P(f(f(a)))", "P(f(f(a)))"][count.min(1)];
-        assert_eq!(scope.goal.as_deref(), Some(goal), "inside `{line}`");
+    let facts = |reply: Reply| -> Vec<String> {
+        let scope = reply.scope.unwrap();
         assert_eq!(scope.spec, "twice");
         assert_eq!(scope.parameters[0].written(), "a: A");
+        assert_eq!(text(TWICE, scope.parameters[0].span.unwrap()), "a");
+        let rows = plain(scope.tree.as_ref().unwrap()).into_iter();
+        let facts = rows.filter_map(|row| match row {
+            Row::Fact(_, formula, _) => Some(formula.to_owned()),
+            _ => None,
+        });
+        facts.collect()
+    };
+    // What is assumed is a supposition, not a fact got from one.
+    for (count, line) in lines.iter().enumerate() {
+        let inside = read(TWICE, TWICE.find(line).unwrap() + 1);
+        assert_eq!(
+            facts(inside).len(),
+            count.saturating_sub(1),
+            "inside `{line}`"
+        );
     }
-    let scope = after(TWICE, "by step(f(a))").scope.unwrap();
-    let formulas: Vec<&str> = scope
-        .facts
-        .iter()
-        .map(|fact| fact.formula.as_str())
-        .collect();
-    assert_eq!(formulas, ["P(a)", "P(f(a))", "P(f(f(a)))"]);
-    let reasons: Vec<&str> = scope
-        .facts
-        .iter()
-        .map(|fact| fact.reason.as_str())
-        .collect();
-    assert_eq!(reasons, ["assume", "step(a)", "step(f(a))"]);
-    assert!(scope.facts[0].assumed() && scope.facts[0].inputs().is_empty());
-    // An application leads first to its premise, then to the rule.
-    let last = &scope.facts[2];
-    assert_eq!(text(TWICE, last.span), "P(f(f(a))) by step(f(a))");
-    assert!(!last.assumed() && last.how() == "got by a rule · used P(f(a))");
-    assert_eq!(text(TWICE, last.inputs()[0]), "P(f(a)) by step(a)");
-    assert!(text(TWICE, last.rule().unwrap()).starts_with("postulate spec step"));
-    assert_eq!(text(TWICE, scope.goal_span.unwrap()), "P(f(f(a)))");
-    assert_eq!(text(TWICE, scope.parameters[0].span.unwrap()), "a");
-    // Once `close` is accepted nothing is outstanding.
-    let closed = after(TWICE, "    close").scope.unwrap();
-    assert_eq!(closed.goal, None);
+    assert_eq!(
+        facts(after(TWICE, "by step(f(a))")),
+        ["P(f(a))", "P(f(f(a)))"]
+    );
 }
 
 #[test]
@@ -124,9 +114,6 @@ fn a_broken_proof_says_what_is_wrong_and_where() {
     assert_eq!(error.message, "step(f(a)) needs P(f(a))");
     assert!(SECOND.contains(text(&missing, error.span)), "{error:?}");
     assert!(reply.status() == Status::Open && reply.specs.is_empty());
-    // The facts before the failed line stay, and it adds none.
-    let scope = after(&missing, "    close").scope.unwrap();
-    assert_eq!(scope.facts.len(), 1);
 
     let wrong = TWICE.replace(FIRST, "    P(a) by step(a)\n");
     let error = read(&wrong, 0).error.unwrap();
@@ -162,99 +149,6 @@ fn a_reply_of_another_checker_is_not_read_as_steps() {
     let other = r#"{"checker":"default","checked":true,"status":"checked","error":null}"#;
     assert!(Reply::parse(other).is_err());
     assert!(Reply::parse(r#"{"checked":true,"status":"checked"}"#).is_err());
-}
-
-/// A fact got by putting equals for equals leads to the fact it was made
-/// from and to the equation, both lines of the proof, and to no rule.
-#[test]
-fn a_substitution_leads_to_the_fact_and_the_equation() {
-    let replace = include_str!("../../../examples/steps/replace.caf");
-    let scope = after(replace, "R(y, x) by x = y").scope.unwrap();
-    let last = scope.facts.last().unwrap();
-    assert_eq!(
-        (last.formula.as_str(), last.reason.as_str()),
-        ("R(y, x)", "x = y")
-    );
-    assert_eq!(last.how(), "got by putting equals for equals");
-    assert!(!last.assumed() && last.rule().is_none());
-    let inputs: Vec<&str> = last
-        .inputs()
-        .into_iter()
-        .map(|span| text(replace, span))
-        .collect();
-    assert_eq!(inputs.len(), 2, "{inputs:?}");
-    assert_eq!(inputs[1], "x = y by equal(x, y)");
-}
-
-/// A kind of step added later is still a step the checker accepted.
-#[test]
-fn a_reason_of_a_kind_not_met_before_is_read() {
-    let reply = caffeine_steps::check_source(TWICE, TWICE.find("close").unwrap());
-    let later = reply.replace(
-        r#""reason_kind":"application""#,
-        r#""reason_kind":"rewriting""#,
-    );
-    let later = later.replace(r#""kind":"rule""#, r#""kind":"lemma""#);
-    let scope = Reply::parse(&later).unwrap().scope.unwrap();
-    let last = scope.facts.last().unwrap();
-    assert_eq!(last.how(), "got by rewriting · used P(f(a))");
-    assert!(!last.assumed() && last.rule().is_none() && last.inputs().len() == 2);
-}
-
-/// A conjunction is listed as its parts, each leading to the whole; and
-/// every part of the goal says whether it is met and by what.
-#[test]
-fn a_conjunction_is_its_parts_and_a_goal_has_parts_too() {
-    let parts = include_str!("../../../examples/steps/parts.caf");
-    let scope = read(parts, parts.rfind("close").unwrap() + 1)
-        .scope
-        .unwrap();
-    let part = scope
-        .facts
-        .iter()
-        .find(|fact| fact.formula == "R(a)")
-        .unwrap();
-    assert!(part.conjunct() && part.part == Some(1));
-    let whole = scope.whole(part).unwrap();
-    assert_eq!(whole.formula, "Q(a) and R(a)");
-    assert_eq!(
-        part.part_of(whole),
-        "part 2 of Q(a) and R(a), which was got by pair(a)"
-    );
-    let last = scope.facts.last().unwrap();
-    let how = "got by a rule · used P(a) · used Q(a) and R(a)";
-    assert_eq!(last.how(), how);
-    assert!(scope.whole(last).is_none());
-    assert_eq!(scope.goals.len(), 3);
-    assert!(scope.goals.iter().all(|goal| goal.met));
-    assert_eq!(scope.goals[2].found().as_deref(), Some("S(a) is in scope"));
-    assert_eq!(
-        text(parts, scope.goals[2].witnesses[0].span),
-        "S(a) by finish(a)"
-    );
-
-    let either = include_str!("../../../examples/steps/either.caf");
-    let scope = read(either, either.rfind("close").unwrap() + 1)
-        .scope
-        .unwrap();
-    let whole = scope.whole(&scope.facts[0]).unwrap();
-    assert_eq!(
-        scope.facts[0].part_of(whole),
-        "part 1 of P(a) and Q(a), which was assumed"
-    );
-    assert_eq!(
-        scope.goals[1].found().as_deref(),
-        Some("needed R(a) or P(a); found P(a)")
-    );
-
-    let open = include_str!("../../../examples/steps/parts.open.caf");
-    let scope = read(open, open.rfind("close").unwrap() + 1).scope.unwrap();
-    assert!(
-        scope
-            .goals
-            .iter()
-            .all(|goal| !goal.met && goal.found().is_none())
-    );
 }
 
 /// A tree of suppositions written by hand in the shape the checker

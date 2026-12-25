@@ -24,7 +24,6 @@ pub fn switch<E: 'static>(
             .iter()
             .map(|option| SharedString::new(*option))
             .collect(),
-        menu: false,
         pick: Rc::new(move |index, window, cx| {
             let _ = view.update(cx, |view, cx| pick(view, index, window, cx));
         }),

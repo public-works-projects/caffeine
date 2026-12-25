@@ -36,7 +36,6 @@ pub enum Kind {
     Held,
     /// A fact that holds whatever it was unpacked from says.
     Trivial,
-    Use,
     Goal,
     Allowed,
     /// A proof that is finished.
@@ -95,7 +94,6 @@ impl Kind {
             Self::Idle => file!("fugue", "flag-gray"),
             Self::Held => file!("fugue", "lock-small"),
             Self::Trivial => file!("fugue", "tick-white"),
-            Self::Use => file!("sharpdevelop", "Icons.16x16.Reference"),
             Self::Goal => file!("fugue", "target"),
             Self::Allowed => file!("fugue", "book-open-text"),
             Self::Proved => file!("fugue", "certificate"),
@@ -118,7 +116,6 @@ impl Kind {
             Self::Idle => "supposition that adds nothing",
             Self::Held => "held by the braces",
             Self::Trivial => "always true",
-            Self::Use => "use of a spec",
             Self::Goal => "goal",
             Self::Allowed => "allowed spec",
             Self::Proved => "proof finished",

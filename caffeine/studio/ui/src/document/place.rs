@@ -18,7 +18,6 @@ pub(super) struct Place {
     pinned: Option<Span>,
     /// What the part pointed at was got from, to be pointed out with it.
     hovered_with: Vec<Span>,
-    pinned_with: Vec<Span>,
     /// Where the source cursor is asked to go, and how many times it was.
     jump: (u64, usize),
 }
@@ -37,7 +36,6 @@ impl Document {
     /// Told by the source editor `view` where its cursor is.
     pub fn set_cursor(&mut self, view: EntityId, offset: usize, cx: &mut Context<Self>) {
         if self.place.cursor != offset && self.place.pinned.take().is_some() {
-            self.place.pinned_with.clear();
             cx.notify();
         }
         self.place.view = Some(view);
@@ -57,7 +55,7 @@ impl Document {
     pub fn pointed_with(&self) -> &[Span] {
         match self.place.hovered {
             Some(_) => &self.place.hovered_with,
-            None => &self.place.pinned_with,
+            None => &[],
         }
     }
 
@@ -69,15 +67,6 @@ impl Document {
             self.place.hovered_with = with.to_vec();
             cx.notify();
         }
-    }
-
-    /// Keep `span` pointed out until the cursor moves, with what the part
-    /// was got from; again to let go.
-    pub fn pin_with(&mut self, span: Span, with: &[Span], cx: &mut Context<Self>) {
-        let pinned = Some(span).filter(|_| self.place.pinned != Some(span));
-        self.place.pinned_with = pinned.map(|_| with.to_vec()).unwrap_or_default();
-        self.place.pinned = pinned;
-        cx.notify();
     }
 
     /// The cursor of the source editor in use, at a place Steps can be
@@ -93,7 +82,6 @@ impl Document {
     /// Keep `span` pointed out until the cursor moves, whatever was.
     pub(super) fn point(&mut self, span: Option<Span>, cx: &mut Context<Self>) {
         self.place.pinned = span;
-        self.place.pinned_with.clear();
         cx.notify();
     }
 
@@ -112,7 +100,6 @@ impl Document {
     pub(super) fn relocate(&mut self, cx: &mut Context<Self>) {
         (self.place.hovered, self.place.pinned) = (None, None);
         self.place.hovered_with.clear();
-        self.place.pinned_with.clear();
         self.step_here(cx);
     }
 }

@@ -28,8 +28,6 @@ pub struct Control {
     pub name: &'static str,
     pub options: Vec<SharedString>,
     pub current: Option<usize>,
-    /// Drawn as a dropdown showing the current option, not as a row of buttons.
-    pub menu: bool,
     /// Called with the index of the option chosen.
     pub pick: Rc<dyn Fn(usize, &mut Window, &mut App)>,
 }
