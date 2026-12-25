@@ -1,7 +1,9 @@
 //! Read-only projection at an unfinished proof's insertion point. Discovery
 //! cannot extend the book. Any proposed text must go through check_source.
+mod outline;
 pub use crate::syntax::{Atom, Formula, Parameter, Spec, Term};
 use crate::{check::Signature, program::Program, replay::Origin};
+pub use outline::{Arm, Body, Item};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -19,6 +21,8 @@ pub struct Prefix<'a> {
     pub facts: Vec<Formula<'a>>,
     pub fact_origins: Vec<FactOrigin>,
     pub postulates: std::collections::BTreeSet<&'a str>,
+    /// The target's proof as written.
+    pub body: Body<'a>,
     pub insert: usize,
     pub needs_close: bool,
 }
@@ -33,7 +37,7 @@ pub fn inspect(source: &str) -> (Value, Option<Prefix<'_>>) {
     let report = program.report(source, offset, error);
     (
         report,
-        repair.and_then(|needs_close| extract(program, offset, needs_close)),
+        repair.and_then(|needs_close| extract(program, source, offset, needs_close)),
     )
 }
 
@@ -101,7 +105,13 @@ impl Program<'_> {
     }
 }
 
-fn extract(mut program: Program<'_>, insert: usize, needs_close: bool) -> Option<Prefix<'_>> {
+fn extract<'a>(
+    mut program: Program<'a>,
+    source: &'a str,
+    insert: usize,
+    needs_close: bool,
+) -> Option<Prefix<'a>> {
+    let body = program.outline(source, program.proofs.last()?).ok()?;
     let proof = program.proofs.pop()?;
     let mut book = program.book;
     let target = book.specs.remove(proof.name)?;
@@ -144,6 +154,7 @@ fn extract(mut program: Program<'_>, insert: usize, needs_close: bool) -> Option
         postulates: book.standing.assumed().collect(),
         facts,
         fact_origins,
+        body,
         insert,
         needs_close,
     })
