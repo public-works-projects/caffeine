@@ -1,0 +1,227 @@
+//! Have the checker judge each proposal as a whole document. Where it
+//! refuses a new line, the line's next citation is tried.
+use super::ask::Asker;
+use super::edit::{Edit, Layout, Placed};
+use super::gaps::{Gap, Gaps, Halt};
+use super::page::{Cite, Kind, Line, Printer, Row, find as row_at, walk};
+use super::style::{ORDER, Style};
+use super::{WORK, form::Forms};
+use caffeine_steps::inspection::{Body, Item};
+use serde_json::{Value, json};
+use std::cell::Cell;
+use std::collections::BTreeSet;
+
+pub(in super::super) struct Found {
+    pub start: usize,
+    pub end: usize,
+    pub text: String,
+    pub proposal: String,
+    pub lines: Vec<Value>,
+    /// The cited rules, by their place in the prefix.
+    pub offers: BTreeSet<usize>,
+    /// False for the last resort, which only lists instances.
+    pub explained: bool,
+    pub replay: Option<usize>,
+}
+
+/// Citations that may be stepped through in one attempt.
+const STEPS: usize = 80;
+/// Replays spent on leaving out instances that nothing needs.
+const TRIMS: usize = 200;
+const REFUSED: &str = "The complete edited document did not pass Steps replay";
+
+pub(in super::super) fn find(asker: &mut Asker) -> Result<Found, String> {
+    let work = Cell::new(WORK);
+    let assumes = has_assume(&asker.scope.body);
+    let mut why = None;
+    let mut keep = |halt| match halt {
+        Halt::Solver(error) => Err(error),
+        Halt::Open(error) => {
+            why.get_or_insert(error);
+            Ok(())
+        }
+    };
+    for unwind in [false, true] {
+        for (first, &style) in ORDER.iter().enumerate() {
+            if unwind && !assumes {
+                break;
+            }
+            let mut gaps = Gaps::new(asker, &work);
+            (gaps.unwind, gaps.first) = (unwind, first);
+            let found = gaps.document().map(|()| gaps.take());
+            match found.and_then(|gaps| judge(asker, gaps, style)) {
+                Ok(found) => return Ok(found),
+                Err(halt) => keep(halt)?,
+            }
+        }
+    }
+    let mut gaps = Gaps::new(asker, &work);
+    gaps.bare = true;
+    if let Ok(mut rows) = gaps.document().map(|()| gaps.take())
+        && judge(asker, rows.clone(), ORDER[0]).is_ok()
+    {
+        trim(asker, &mut rows);
+        if let Ok(found) = judge(asker, rows, ORDER[0]) {
+            let explained = false;
+            return Ok(Found { explained, ..found });
+        }
+    }
+    Err(why.unwrap_or_else(|| REFUSED.into()))
+}
+
+fn has_assume(body: &Body) -> bool {
+    body.items.iter().any(|item| match item {
+        Item::Assume { .. } => true,
+        Item::Block { arms, .. } => arms.iter().any(|arm| has_assume(&arm.body)),
+        _ => false,
+    })
+}
+
+/// Leave out the instances that the closing line does not need.
+fn trim(asker: &Asker, gaps: &mut Vec<Gap>) {
+    let mut left = TRIMS;
+    for gap in 0..gaps.len() {
+        let mut at = 0;
+        while at < gaps[gap].rows.len() && left > 0 {
+            let rule = gaps[gap].rows[at].line().map(|line| line.kind);
+            if rule == Some(Kind::Rule) {
+                left -= 1;
+                let mut fewer = gaps.clone();
+                fewer[gap].rows.remove(at);
+                if judge(asker, fewer.clone(), ORDER[0]).is_ok() {
+                    *gaps = fewer;
+                    continue;
+                }
+            }
+            at += 1;
+        }
+    }
+}
+
+fn judge(asker: &Asker, mut gaps: Vec<Gap>, style: Style) -> Result<Found, Halt> {
+    let source = asker.source;
+    gaps.sort_by_key(|gap| gap.end);
+    let layout = Layout {
+        source,
+        forms: &asker.forms,
+        style,
+        needs_close: asker.scope.needs_close,
+    };
+    for _ in 0..STEPS {
+        let edit = layout.edit(&gaps);
+        if source.len() + edit.text.len() > caffeine_steps::MAX_SOURCE_BYTES {
+            let text = "Proposed proof exceeds the Steps source limit";
+            return Err(Halt::Open(text.into()));
+        }
+        let mut proposal = source.to_owned();
+        proposal.replace_range(edit.start..edit.end, &edit.text);
+        let bytes = json!({"bytes":proposal.len()});
+        let step = asker.trace.start("steps_replay", bytes);
+        let replay = step.id();
+        let judged = caffeine_steps::check_source(&proposal, edit.start);
+        let judged: Value =
+            serde_json::from_str(&judged).map_err(|error| Halt::Open(error.to_string()))?;
+        if judged["checked"] == true {
+            step.finish("checked", json!({"spec":asker.scope.target.name}));
+            return Ok(accepted(asker, &gaps, edit, proposal, replay, style));
+        }
+        step.finish("rejected", json!({"status":judged["status"]}));
+        if !retry(&mut gaps, &edit, &judged["error"]) {
+            break;
+        }
+    }
+    Err(Halt::Open(REFUSED.into()))
+}
+
+/// Change the refused line. False when it has no other form.
+fn retry(gaps: &mut [Gap], edit: &Edit, error: &Value) -> bool {
+    let Some(at) = error["span"]["start"].as_u64() else {
+        return false;
+    };
+    let at = at as usize;
+    let line = edit.placed.iter().find(|placed| placed.span.contains(&at));
+    let Some((placed, mut number)) = line.and_then(|p| Some((p, p.line.row?))) else {
+        return false;
+    };
+    match row_at(&mut gaps[placed.gap].rows, &mut number) {
+        Some(Row::Line(line)) if line.pick + 1 < line.cites.len() => {
+            line.pick += 1;
+            true
+        }
+        Some(Row::Assume { hidden, .. }) => !std::mem::replace(hidden, true),
+        _ => false,
+    }
+}
+
+fn accepted(
+    asker: &Asker,
+    gaps: &[Gap],
+    edit: Edit,
+    proposal: String,
+    replay: Option<usize>,
+    style: Style,
+) -> Found {
+    let printer = Printer::new(&asker.forms, style);
+    let mut offers = BTreeSet::new();
+    let rows: Vec<Vec<&Row>> = gaps.iter().map(|gap| listed(&gap.rows)).collect();
+    for line in rows.iter().flatten().filter_map(|row| row.line()) {
+        if let Cite::Rule(rule) = &line.cites[line.pick] {
+            offers.insert(rule.offer);
+        }
+    }
+    let goal = asker.scope.target.goal().to_string();
+    let lines = edit.placed.iter().map(|placed| {
+        let row = placed.line.row.map(|number| rows[placed.gap][number]);
+        report(&printer, placed, row, &goal)
+    });
+    Found {
+        lines: lines.collect(),
+        start: edit.start,
+        end: edit.end,
+        text: edit.text,
+        proposal,
+        offers,
+        explained: true,
+        replay,
+    }
+}
+
+fn listed(rows: &[Row]) -> Vec<&Row> {
+    let mut list = vec![];
+    walk(rows, &mut |row| list.push(row));
+    list
+}
+
+fn report(printer: &Printer, placed: &Placed, row: Option<&Row>, goal: &str) -> Value {
+    let framing = |kind: &str, formula: &str| json!({"kind":kind,"formula":formula,"premises":[]});
+    let mut reason = Value::Null;
+    let mut observed = Value::Null;
+    let constructed = match row {
+        Some(Row::Line(line)) => {
+            let cite = &line.cites[line.pick];
+            if let Cite::Rule(rule) = cite {
+                observed = rule.observed.clone();
+            }
+            reason = json!(format!("by {}", printer.cite(cite)));
+            constructed(printer.forms, line)
+        }
+        Some(Row::Assume { form, .. }) => framing("assume", &printer.forms.show(*form)),
+        _ if placed.line.text == "close" => framing("close", goal),
+        _ => Value::Null,
+    };
+    json!({"text":placed.line.text,"depth":placed.line.depth,"observed":observed,
+        "reason":reason,"constructed":constructed})
+}
+
+fn constructed(forms: &Forms, line: &Line) -> Value {
+    let kind = match (&line.cites[line.pick], line.kind) {
+        (Cite::Rule(rule), _) if rule.observed.is_null() => "ground_rule",
+        (Cite::Rule(_), _) => "application",
+        (Cite::Clash(_), _) => "clash",
+        (_, Kind::Equal) => "substitution",
+        (_, Kind::Cover { .. } | Kind::Close) => "cover",
+        _ => "local",
+    };
+    let premises: Vec<_> = line.from.iter().map(|&f| forms.show(f)).collect();
+    json!({"kind":kind,"formula":forms.show(line.form),"premises":premises})
+}

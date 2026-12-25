@@ -1,20 +1,32 @@
 //! Untrusted Steps discovery. A single goal with an incoming scope is the
-//! unit of search. Only the document adapter chooses the opening and edit.
+//! unit of search. Only the document adapter chooses the edit.
+mod find;
 mod query;
-mod write;
 
-use crate::{session, trace::Trace};
+use crate::trace::Trace;
 use caffeine_discovery::Observation;
-use caffeine_steps::inspection::{self, Formula, Prefix, Term};
+use caffeine_steps::inspection::{self, Formula, Prefix};
 use serde_json::{Value, json};
-use write::Line;
+use std::collections::BTreeSet;
+use std::ops::Range;
 
 struct Task<'p, 'a> {
     source: &'p str,
     scope: &'p Prefix<'a>,
-    facts: &'p [Formula<'a>],
+    facts: &'p [Known<'a>],
+    /// The outer condition, where the proof does not suppose it yet.
     opening: Option<&'p Formula<'a>>,
     goal: &'p Formula<'a>,
+    goal_span: Range<usize>,
+}
+
+/// Something that holds at the goal, and where the page says it.
+struct Known<'a> {
+    formula: Formula<'a>,
+    span: Range<usize>,
+    origin: &'static str,
+    /// The text at `span` is a line that says just this.
+    written: bool,
 }
 
 /// As with suggest_source, checked and diagnostic refer to the submission.
@@ -42,87 +54,57 @@ pub fn suggest_steps_source(
     });
     if let Some(prefix) = prefix {
         let mut failed = false;
-        let mut page = json!({"theorem":prefix.target.name,"name":"Direct","events":[],"lines":[],
+        let page = json!({"theorem":prefix.target.name,"name":"Direct","events":[],"lines":[],
             "unused_allows":null, "not_offered":prefix.not_offered, "allows":submitted["scope"]["allows"],
             "source_range":submitted["scope"]["span"]});
         trace.case(Some(0));
-        if let Err(error) = complete(
-            source,
-            &prefix,
-            &mut page,
-            &trace,
-            &mut reply,
-            &mut |script| solve(script).inspect_err(|_| failed = true),
-        ) {
-            reply["error"] = json!(error);
+        let mut solve = |script| solve(script).inspect_err(|_| failed = true);
+        let mut asker = find::Asker::new(source, &prefix, page.clone(), &trace, &mut solve);
+        let found = find::find(&mut asker);
+        let mut pages = asker.pages;
+        if pages.is_empty() {
+            pages.push(page);
+        }
+        match found {
+            Ok(found) => propose(source, &prefix, found, &trace, &mut pages, &mut reply),
+            Err(error) => reply["error"] = json!(error),
         }
         reply["solver_failed"] = json!(failed);
-        reply["cases"] = json!([page]);
+        reply["cases"] = Value::Array(pages);
     }
     trace.attach(&mut reply);
     reply.to_string()
 }
 
-fn complete(
+fn propose(
     source: &str,
     prefix: &Prefix,
-    page: &mut Value,
+    found: find::Found,
     trace: &Trace,
+    pages: &mut [Value],
     reply: &mut Value,
-    solve: &mut dyn FnMut(String) -> Result<Observation, String>,
-) -> Result<(), String> {
-    let opening = match &prefix.target.statement {
-        Formula::Implies(h, _)
-            if prefix.facts.is_empty() && prefix.target.statement.lem_pivot().is_none() =>
-        {
-            Some(h.as_ref())
-        }
-        _ => None,
-    };
-    let task = Task {
-        source,
-        scope: prefix,
-        facts: &prefix.facts,
-        opening,
-        goal: prefix.target.goal(),
-    };
-    let mut lines = search(&task, page, trace, solve)?;
-    if let Some(h) = opening {
-        lines.insert(0, Line::framing("assume", h.to_string()));
+) {
+    trace.edit(found.start, &found.text, Some(found.start), found.replay);
+    let texts: Vec<_> = found
+        .lines
+        .iter()
+        .map(|line| line["text"].clone())
+        .collect();
+    let unused = unused_allows(source, prefix, &found.offers);
+    for page in pages {
+        page["lines"] = json!(texts);
+        page["unused_allows"] = unused.clone();
     }
-    if prefix.needs_close {
-        lines.push(Line::framing("close", task.goal.to_string()));
-    }
-    let at = prefix.insert;
-    let text = insertion(source, at, &lines, prefix.needs_close)?;
-    let mut proposal = source.to_owned();
-    proposal.insert_str(at, &text);
-    let step = trace.start("steps_replay", json!({"bytes":proposal.len()}));
-    let replay = step.id();
-    let checked: Value = serde_json::from_str(&caffeine_steps::check_source(&proposal, at))
-        .map_err(|e| e.to_string())?;
-    if checked["checked"] != true {
-        step.finish("rejected", json!({"status":checked["status"]}));
-        return Err("The complete edited document did not pass Steps replay".into());
-    }
-    step.finish("checked", json!({"spec":prefix.target.name}));
-    trace.edit(at, &text, Some(at), replay);
-    page["unused_allows"] = unused_allows(source, prefix, &lines);
-    page["lines"] = json!(lines.iter().map(|line| &line.text).collect::<Vec<_>>());
-    reply["lines"] = Value::Array(lines.iter().map(Line::report).collect());
-    reply["edit"] = json!({"start":at,"end":at,"text":text});
-    reply["proposal"] = json!(proposal);
-    Ok(())
+    reply["lines"] = Value::Array(found.lines);
+    reply["edit"] = json!({"start":found.start,"end":found.end,"text":found.text});
+    reply["explained"] = json!(found.explained);
+    reply["proposal"] = json!(found.proposal);
 }
 
 // Count only citations in the final replayed edit. Requested instances
 // and applications discarded by the backward slice do not count as uses.
-fn unused_allows(source: &str, prefix: &Prefix, lines: &[Line]) -> Value {
-    let used: std::collections::BTreeSet<_> = lines
-        .iter()
-        .filter_map(|l| l.offer)
-        .map(|id| prefix.rules[id].name)
-        .collect();
+fn unused_allows(source: &str, prefix: &Prefix, offers: &BTreeSet<usize>) -> Value {
+    let used: BTreeSet<_> = offers.iter().map(|&id| prefix.rules[id].name).collect();
     let mut line = 1;
     let mut last = 0;
     let mut unused = vec![];
@@ -137,93 +119,4 @@ fn unused_allows(source: &str, prefix: &Prefix, lines: &[Line]) -> Value {
         }
     }
     Value::Array(unused)
-}
-
-fn search(
-    task: &Task,
-    page: &mut Value,
-    trace: &Trace,
-    solve: &mut dyn FnMut(String) -> Result<Observation, String>,
-) -> Result<Vec<Line>, String> {
-    let step = trace.start("steps_query", json!({"goal":task.goal.to_string()}));
-    let names = query::Names::new(task.scope);
-    let script = names.script(task, page);
-    page["goal"] = json!(task.goal.to_string());
-    page["facts"] = json!(
-        task.opening
-            .into_iter()
-            .flat_map(Formula::parts)
-            .map(ToString::to_string)
-            .chain(task.facts.iter().map(ToString::to_string))
-            .collect::<Vec<_>>()
-    );
-    step.finish("ok", json!({"bytes":script.len()}));
-    let obs = session::call_solver(script, page, solve, trace)?;
-    observations(task, &names, &obs.events, page);
-    let step = trace.start("steps_writer", json!({"events":obs.events.len()}));
-    let lines = match write::plan(task, &names, &obs.events, trace) {
-        Ok(lines) => lines,
-        Err(why) => {
-            step.finish("open", json!({"reason":why}));
-            return Err(why);
-        }
-    };
-    step.finish("derived", json!({"applications":lines.len()}));
-    Ok(lines)
-}
-
-fn observations<'a>(
-    task: &Task<'_, 'a>,
-    names: &query::Names<'a>,
-    events: &[String],
-    page: &mut Value,
-) {
-    let (kinds, mut descriptions) = session::render_events(events);
-    for (i, event) in events.iter().enumerate() {
-        if let Some(label) = kinds[i].and_then(session::queue_label)
-            && let Some((id, args)) = names.binding(task.scope, event)
-        {
-            let term = Term {
-                name: task.scope.rules[id].name,
-                args: Some(args),
-            };
-            descriptions[i] = format!("{label} · {term}");
-        }
-    }
-    page["event_kinds"] = json!(kinds);
-    page["observations"] = json!(descriptions);
-    page["events"] = json!(events);
-}
-
-fn insertion(
-    source: &str,
-    at: usize,
-    lines: &[Line],
-    before_brace: bool,
-) -> Result<String, String> {
-    let newline = if source.contains("\r\n") {
-        "\r\n"
-    } else {
-        "\n"
-    };
-    let left = source[..at].rsplit(['\r', '\n']).next().unwrap();
-    let base = if left.trim().is_empty() { left } else { "" };
-    let extra = if before_brace { "    " } else { "" };
-    let mut text = String::new();
-    if before_brace && !left.trim().is_empty() {
-        text.push_str(newline);
-    }
-    for (i, line) in lines.iter().enumerate() {
-        if i != 0 {
-            text.push_str(base);
-        }
-        text.push_str(extra);
-        text.push_str(&line.text);
-        text.push_str(newline);
-        if source.len() + text.len() + base.len() > caffeine_steps::MAX_SOURCE_BYTES {
-            return Err("Proposed proof exceeds the Steps source limit".into());
-        }
-    }
-    text.push_str(base);
-    Ok(text)
 }

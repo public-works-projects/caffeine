@@ -42,6 +42,20 @@ pub struct Arm<'a> {
     pub body: Body<'a>,
 }
 
+impl Body<'_> {
+    /// Whether the line at this byte comes right after a block, here or
+    /// inside an arm.
+    pub(super) fn follows_block(&self, at: usize) -> bool {
+        let here = self.items.windows(2).any(|pair| {
+            matches!(pair, [Item::Block { .. }, Item::Line { span, .. }] if span.start == at)
+        });
+        here || self.items.iter().any(|item| match item {
+            Item::Block { arms, .. } => arms.iter().any(|arm| arm.body.follows_block(at)),
+            _ => false,
+        })
+    }
+}
+
 impl Item<'_> {
     pub fn span(&self) -> &Span {
         match self {
