@@ -7,12 +7,14 @@ use super::*;
 use crate::syntax::Atom;
 
 mod atoms;
+pub(super) mod cache;
 mod clauses;
 pub(super) use clauses::disjunction;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Compiler<'a> {
     atoms: atoms::Interner<'a>,
+    pub(super) cache: Option<cache::Cache>,
     // Consecutive implications often share a large discharged condition.
     // Only the negative CNF is reused, within this single atom environment.
     antecedent: Option<(Formula<'a>, Cnf)>,
@@ -24,9 +26,18 @@ type Signed = [Cnf; 2];
 type Requested = [bool; 2];
 
 impl<'a> Compiler<'a> {
+    pub(super) fn compile(
+        &mut self,
+        formula: &Formula<'a>,
+        positive: bool,
+        budget: &mut Budget,
+    ) -> Option<Cnf> {
+        self.memoized(formula, positive, budget)
+    }
+
     // All inputs belong to one checked name environment. Failure leaves
     // the shared budget and interned IDs spent for this attempted line.
-    pub(super) fn compile(
+    pub(super) fn distribute(
         &mut self,
         formula: &Formula<'a>,
         positive: bool,

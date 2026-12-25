@@ -21,7 +21,12 @@ impl<'a> LineCheck<'_, 'a> {
         let Views { formulas, sources } = Views::new(proof, visible);
         let supplied = evidence.is_some();
         let Some(result) = wide::coverage(
-            &formulas,
+            wide::Input {
+                prefixes: &proof.wide_cache,
+                scope,
+                ids: &sources,
+                rows: &formulas,
+            },
             self.reason,
             self.target,
             supplied,

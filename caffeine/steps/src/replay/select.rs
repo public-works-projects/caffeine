@@ -300,7 +300,12 @@ impl<'a> LineCheck<'_, 'a> {
         let additional: Vec<_> = extra.iter().map(|(f, _)| f).collect();
         let Views { formulas, sources } = Views::new(proof, visible);
         let Some(report) = wide::check(
-            &formulas,
+            wide::Input {
+                prefixes: &proof.wide_cache,
+                scope,
+                ids: &sources,
+                rows: &formulas,
+            },
             &additional,
             self.target,
             self.reason,

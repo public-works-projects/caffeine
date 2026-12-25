@@ -3,7 +3,7 @@ use crate::syntax::Term;
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Interner<'a> {
     cells: BTreeMap<u64, Vec<(Atom<'a>, Lit)>>,
     len: usize,
@@ -15,8 +15,12 @@ impl<'a> Interner<'a> {
     }
 
     pub(super) fn find(&self, atom: &Atom<'a>, budget: &mut Budget) -> Option<Lit> {
+        self.probe(atom, budget)?
+    }
+
+    pub(super) fn probe(&self, atom: &Atom<'a>, budget: &mut Budget) -> Option<Option<Lit>> {
         let (hash, size) = fingerprint(atom, budget)?;
-        self.lookup(hash, size, atom, budget)?
+        self.lookup(hash, size, atom, budget)
     }
 
     pub(super) fn intern(&mut self, atom: &Atom<'a>, budget: &mut Budget) -> Option<Lit> {

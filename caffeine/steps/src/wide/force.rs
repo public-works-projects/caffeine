@@ -27,7 +27,7 @@ struct Trail {
 pub(super) fn force(db: &[Entry], target: &Clause, budget: &mut Budget) -> Option<Outcome> {
     let mut trail = Trail::index(db, target, budget)?;
     trail.seed(db, target, budget)?;
-    trail.propagate(db, budget)?;
+    trail.propagate(db, budget, usize::MAX)?;
     let Some(root) = trail.closing(db, budget)? else {
         return Some(Outcome {
             clash: false,
@@ -39,6 +39,32 @@ pub(super) fn force(db: &[Entry], target: &Clause, budget: &mut Budget) -> Optio
         clash: true,
         marked: db[root].marked,
         used: slice::ancestors(db, root, &trail.causes, budget)?,
+    })
+}
+
+// Folded clauses can only force a real literal after an auxiliary
+// sign is processed. Those signs follow the original denial and unit
+// seeds. If the earliest marked original row already has all its
+// reasons here, folding cannot change that row or its first causes.
+pub(super) fn mark_from_seeds(
+    db: &[Entry],
+    cut: &Clause,
+    marked: usize,
+    budget: &mut Budget,
+) -> Option<Outcome> {
+    let mut trail = Trail::index(db, cut, budget)?;
+    trail.seed(db, cut, budget)?;
+    let seeds = trail.queue.len();
+    trail.propagate(db, budget, seeds)?;
+    let clause = &db.get(marked)?.clause;
+    budget.charge(clause.len())?;
+    if clause.iter().any(|lit| trail.causes[lit ^ 1].is_none()) {
+        return None;
+    }
+    Some(Outcome {
+        clash: true,
+        marked: true,
+        used: slice::ancestors(db, marked, &trail.causes, budget)?,
     })
 }
 
@@ -99,9 +125,11 @@ impl Trail {
         Some(())
     }
 
-    fn propagate(&mut self, db: &[Entry], budget: &mut Budget) -> Option<()> {
+    fn propagate(&mut self, db: &[Entry], budget: &mut Budget, limit: usize) -> Option<()> {
         let mut next = 0;
-        while let Some(&lit) = self.queue.get(next) {
+        while next < limit
+            && let Some(&lit) = self.queue.get(next)
+        {
             next += 1;
             budget.charge(self.opposite[lit].len().checked_add(1)?)?;
             for i in 0..self.opposite[lit].len() {

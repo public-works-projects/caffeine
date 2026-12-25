@@ -102,3 +102,60 @@ fn a_direct_step_preserves_the_earlier_witness_needed_for_export() {
         assert_eq!(check(&src)["status"], "checked", "{src}");
     }
 }
+
+#[test]
+fn early_propagation_keeps_the_folded_evidence_when_the_cause_could_change() {
+    let src = "
+        predicate T predicate U predicate V predicate R predicate W
+        predicate X predicate Y
+        postulate spec seed { T }
+        postulate spec pos { not R implies (X iff Y) }
+        postulate spec neg { T implies not (X iff Y) }
+        postulate spec first { T implies U }
+        postulate spec second { U implies V }
+        postulate spec last { W implies (V implies R) }
+        spec t { R }
+        proof t {
+            T by seed
+            not R implies (X iff Y) by pos
+            T implies not (X iff Y) by neg
+            T implies U by first
+            U implies V by second
+            W implies (V implies R) by last
+            if W {
+                R by T
+                unrestrict R
+            }
+            close
+        }";
+    let doc: Value =
+        serde_json::from_str(&check_source(src, src.find("unrestrict").unwrap())).unwrap();
+    assert_eq!(doc["status"], "checked");
+    let facts = doc["scope"]["tree"]["facts"].as_array().unwrap();
+    let r = facts.iter().find(|row| row["formula"] == "R").unwrap();
+    assert_eq!(r["sources"], serde_json::json!([0, 1, 2]));
+    assert_eq!(r["support"], serde_json::json!([]));
+}
+
+#[test]
+fn disjunctive_links_reuse_originals_across_coverage_attempts() {
+    let n = 8;
+    let decls: String = (0..=n).map(|i| format!("predicate P{i}\n")).collect();
+    let guard = (0..n)
+        .map(|i| format!("(not P{i} or P{})", i + 1))
+        .collect::<Vec<_>>()
+        .join(" and ");
+    let steps: String = (0..n)
+        .map(|i| format!("P{} or Q by P{i} or Q\n", i + 1))
+        .collect();
+    let src = format!(
+        "{decls} predicate Q
+         spec t {{ ({guard}) implies ((P0 or Q) implies (P{n} or Q)) }}
+         proof t {{ assume {guard}\n assume P0 or Q\n{steps}close }}"
+    );
+    assert_eq!(check(&src)["status"], "checked");
+    assert_eq!(
+        check(&src.replace("P4 or Q by P3 or Q\n", ""))["checked"],
+        false
+    );
+}

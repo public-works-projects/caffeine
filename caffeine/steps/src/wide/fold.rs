@@ -5,42 +5,44 @@ use super::*;
 use crate::syntax::Formula;
 use std::collections::{BTreeMap, BTreeSet};
 
+mod candidates;
 mod guards;
-mod matching;
+pub(super) mod matching;
 #[cfg(test)]
 mod tests;
 
 pub(super) fn extend<'a>(
     rows: &[&Formula<'a>],
-    base: &BTreeMap<Clause, usize>,
+    data: &mut Database,
     compiler: &mut Compiler<'a>,
-    db: &mut Vec<Entry>,
     budget: &mut Budget,
 ) -> Option<()> {
     let mut folder = Folder {
         names: BTreeMap::new(),
         next: compiler.atoms().checked_mul(2)?,
         compiler,
-        db,
+        db: &mut data.db,
         budget,
     };
     for row in rows {
-        folder.visit(row, true, true, None)?;
+        folder.row(row)?;
     }
-    folder.binary_complements(base)?;
-    folder.finish(base)
+    folder.binary_complements(&data.base)?;
+    folder.finish(&data.base, &data.postings)
 }
 
 struct Folder<'a, 'b> {
-    names: BTreeMap<Name, [BTreeSet<Clause>; 2]>,
+    names: Names,
     next: Lit,
     compiler: &'b mut Compiler<'a>,
     db: &'b mut Vec<Entry>,
     budget: &'b mut Budget,
 }
 
-#[derive(Eq, Ord, PartialEq, PartialOrd)]
-struct Name {
+pub(super) type Names = BTreeMap<Name, [BTreeSet<Clause>; 2]>;
+
+#[derive(Clone, Eq, Ord, PartialEq, PartialOrd)]
+pub(super) struct Name {
     positive: Cnf,
     negative: Cnf,
     variables: BTreeSet<Lit>,
@@ -171,11 +173,15 @@ impl<'a> Folder<'a, '_> {
         Some(())
     }
 
-    fn finish(&mut self, base: &BTreeMap<Clause, usize>) -> Option<()> {
+    fn finish(
+        &mut self,
+        base: &BTreeMap<Clause, usize>,
+        postings: &matching::Postings,
+    ) -> Option<()> {
         if self.names.is_empty() {
             return Some(());
         }
-        let index = matching::Index::new(base, self.compiler.atoms(), self.budget)?;
+        let index = matching::Index::new(base, postings);
         for (name, offered) in std::mem::take(&mut self.names) {
             self.install(&index, &name, offered)?;
         }

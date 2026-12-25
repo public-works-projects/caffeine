@@ -46,7 +46,7 @@ pub(super) fn ordered_partition(parts: &[Formula], budget: &mut Budget) -> Optio
 }
 
 pub(crate) fn coverage<'a>(
-    rows: &[&Formula<'a>],
+    input: Input<'_, 'a>,
     split: &Formula<'a>,
     goal: &Formula<'a>,
     supplied: bool,
@@ -55,9 +55,8 @@ pub(crate) fn coverage<'a>(
     let Formula::Or(parts) = split else {
         return Some(Coverage::Unproved);
     };
-    let mut compiler = Compiler::default();
-    let mut data = Database::default();
-    let formulas = data.load(rows, &mut compiler, budget)?;
+    let rows = input.rows;
+    let (mut compiler, mut data, formulas) = input.load(budget)?;
     // Unlike ordinary forcing, a missing arm is a negative answer.
     // Do not diagnose against a database that omitted a premise.
     if formulas.len() != rows.len() {
@@ -70,7 +69,7 @@ pub(crate) fn coverage<'a>(
         if let Some(ids) = data.witnesses(&cuts) {
             ids
         } else {
-            fold::extend(&formulas, &data.base, &mut compiler, &mut data.db, budget)?;
+            fold::extend(&formulas, &mut data, &mut compiler, budget)?;
             let Some(ids) = data.exhaustion(&cuts, budget)? else {
                 return Some(Coverage::Unproved);
             };

@@ -8,16 +8,20 @@ pub(crate) use cover::{ArmEvidence, Coverage, coverage};
 mod fold;
 mod force;
 mod parts;
+mod prefix;
+pub(crate) use prefix::{Input, Prefixes};
 pub(crate) mod units;
 
 use crate::syntax::Formula;
 use cnf::Compiler;
+pub(crate) use cnf::cache::Cache;
 use std::collections::{BTreeMap, BTreeSet};
 
 type Lit = usize;
 type Clause = Vec<Lit>;
 type Cnf = Vec<Clause>;
 
+#[derive(Clone)]
 struct Entry {
     clause: Clause,
     // Indices of original cells. A folded assertion needs all its cells.
@@ -36,6 +40,7 @@ pub(crate) struct Budget {
     clauses: usize,
     slots: usize,
     product_too_large: bool,
+    base_trial: usize,
 }
 
 impl Default for Budget {
@@ -45,6 +50,7 @@ impl Default for Budget {
             clauses: 4096,
             slots: 65_536,
             product_too_large: false,
+            base_trial: 4096,
         }
     }
 }
@@ -82,10 +88,11 @@ pub(crate) enum Verdict {
     },
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Database {
     db: Vec<Entry>,
     base: BTreeMap<Clause, usize>,
+    postings: fold::matching::Postings,
     // One origin per loaded formula, including ones with no surviving
     // cells. Omitted oversized rows retain their original index gap.
     inputs: Vec<Option<usize>>,
@@ -95,12 +102,13 @@ struct Database {
 }
 
 impl Database {
-    fn insert(&mut self, cells: Cnf, source: Option<usize>) {
+    fn insert(&mut self, cells: Cnf, source: Option<usize>, budget: &mut Budget) -> Option<()> {
         self.inputs.push(source);
         for clause in cells {
             let next = self.db.len();
             let id = *self.base.entry(clause.clone()).or_insert(next);
             if id == next {
+                self.postings.insert(&clause, budget)?;
                 self.db.push(Entry {
                     clause,
                     sources: vec![id],
@@ -112,6 +120,7 @@ impl Database {
                 self.origin[id] = None;
             }
         }
+        Some(())
     }
 
     fn witnesses(&self, cells: &Cnf) -> Option<Vec<usize>> {
@@ -122,15 +131,48 @@ impl Database {
         Some(ids.into_iter().collect())
     }
 
+    fn prove_before_fold(&self, cuts: &[Clause], budget: &mut Budget) -> Option<Verdict> {
+        // Keep failed trials within a separate allowance shared by all
+        // placements of this line. The established fallback keeps its
+        // allowance even if a shallow proof could not be selected.
+        let limit = budget.work.min(budget.base_trial);
+        let mut trial = Budget {
+            work: limit,
+            ..Budget::default()
+        };
+        let result = (|| {
+            trial.charge(self.db.len())?;
+            let marked = self.db.iter().position(|e| e.marked)?;
+            self.prove_with(cuts, &mut trial, |db, cut, trial| {
+                force::mark_from_seeds(db, cut, marked, trial)
+            })
+        })();
+        let spent = limit - trial.work;
+        budget.base_trial -= spent;
+        if result.is_some() {
+            budget.charge(spent)?;
+        }
+        result
+    }
+
     // At a conflict we can reverse any path of unit steps toward
     // the citation: the opposite output plus the other inputs proves
     // the opposite of that path's input. Thus some marked closing row
     // exists iff some finite unit proof uses a marked source.
     fn prove(&self, goal: &[Clause], budget: &mut Budget) -> Option<Verdict> {
+        self.prove_with(goal, budget, force::force)
+    }
+
+    fn prove_with(
+        &self,
+        goal: &[Clause],
+        budget: &mut Budget,
+        force: impl Fn(&[Entry], &Clause, &mut Budget) -> Option<Outcome>,
+    ) -> Option<Verdict> {
         let mut marked = false;
         let mut used = BTreeSet::new();
         for cut in goal {
-            let result = force::force(&self.db, cut, budget)?;
+            let result = force(&self.db, cut, budget)?;
             if !result.clash {
                 return Some(Verdict::Stalled);
             }
@@ -182,22 +224,21 @@ pub(crate) fn true_by_form(formula: &Formula, budget: &mut Budget) -> Option<boo
 // A supplied reason is independently justified. An ordinary local
 // citation must be available in its entirety before marking any input.
 pub(crate) fn check<'a>(
-    rows: &[&Formula<'a>],
+    input: Input<'_, 'a>,
     discharged: &[&Formula<'a>],
     goal: &Formula<'a>,
     reason: &Formula<'a>,
     supplied: bool,
     budget: &mut Budget,
 ) -> Option<Report> {
+    let rows = input.rows;
     if let Some(verdict) = identity(rows, goal, reason, supplied) {
         return Some(Report {
             prior: vec![],
             verdict,
         });
     }
-    let mut compiler = Compiler::default();
-    let mut data = Database::default();
-    let mut formulas = data.load(rows, &mut compiler, budget)?;
+    let (mut compiler, mut data, mut formulas) = input.load(budget)?;
     let incomplete = formulas.len() != rows.len();
     let cuts = compiler.compile(goal, true, budget)?;
     let cells = compiler.compile(reason, true, budget)?;
@@ -211,7 +252,7 @@ pub(crate) fn check<'a>(
     };
 
     if supplied {
-        data.insert(cells.clone(), None);
+        data.insert(cells.clone(), None, budget)?;
         formulas.push(reason);
     }
     let intrinsic = cells.is_empty();
@@ -222,11 +263,24 @@ pub(crate) fn check<'a>(
     } else {
         if !intrinsic {
             for (id, row) in discharged.iter().enumerate() {
-                data.insert(compiler.compile(row, true, budget)?, Some(rows.len() + id));
+                data.insert(
+                    compiler.compile(row, true, budget)?,
+                    Some(rows.len() + id),
+                    budget,
+                )?;
                 formulas.push(row);
             }
         }
-        fold::extend(&formulas, &data.base, &mut compiler, &mut data.db, budget)?;
+        if !intrinsic
+            && !cuts.is_empty()
+            && let Some(done) = data.prove_before_fold(&cuts, budget)
+        {
+            return Some(Report {
+                prior,
+                verdict: done,
+            });
+        }
+        fold::extend(&formulas, &mut data, &mut compiler, budget)?;
         // R-STEPS-31. Refine the same database lazily. Once each
         // cut closes and one closure cites the reason, extra labels
         // cannot invalidate that proof and need not consume its budget.
@@ -296,17 +350,22 @@ impl Database {
     // R-STEPS-28. Skip a whole oversized premise only on preflight
     // failure. Never use a partial product. All costs already incurred
     // stay charged. Keep original indices despite the omission.
-    fn load<'p, 'a>(
+    fn weight(&self) -> usize {
+        self.db.iter().map(|entry| 3 * entry.clause.len() + 3).sum()
+    }
+
+    fn load_from<'p, 'a>(
         &mut self,
         rows: &[&'p Formula<'a>],
+        start: usize,
         compiler: &mut Compiler<'a>,
         budget: &mut Budget,
     ) -> Option<Vec<&'p Formula<'a>>> {
         let mut formulas = Vec::new();
-        for (id, &row) in rows.iter().enumerate() {
-            match compiler.compile(row, true, budget) {
+        for (id, &row) in rows.iter().enumerate().skip(start) {
+            match compiler.distribute(row, true, budget) {
                 Some(cells) => {
-                    self.insert(cells, Some(id));
+                    self.insert(cells, Some(id), budget)?;
                     formulas.push(row);
                 }
                 None if budget.product_too_large => budget.product_too_large = false,
@@ -345,7 +404,7 @@ pub(crate) fn trivial<'a>(
 ) -> Option<bool> {
     let mut compiler = Compiler::default();
     let mut data = Database::default();
-    if data.load(guards, &mut compiler, budget)?.len() != guards.len() {
+    if data.load_from(guards, 0, &mut compiler, budget)?.len() != guards.len() {
         return None;
     }
     let cuts = compiler.compile(row, true, budget)?;

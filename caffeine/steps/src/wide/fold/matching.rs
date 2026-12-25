@@ -1,8 +1,33 @@
 use super::*;
 
+use std::sync::Arc;
+
+#[derive(Clone, Default)]
+pub(in crate::wide) struct Postings(BTreeMap<Lit, Vec<Arc<Clause>>>);
+
+impl Postings {
+    pub(in crate::wide) fn insert(&mut self, clause: &Clause, budget: &mut Budget) -> Option<()> {
+        budget.charge(1 + clause.len())?;
+        let clause = Arc::new(clause.clone());
+        for &lit in clause.iter() {
+            budget.charge(search_cost(self.0.len()))?;
+            let cells = self.0.entry(lit).or_default();
+            budget.charge((1 + clause.len()).checked_mul(search_cost(cells.len()))?)?;
+            let index = cells.binary_search(&clause).err()?;
+            budget.charge(cells.len() - index)?;
+            cells.insert(index, Arc::clone(&clause));
+        }
+        Some(())
+    }
+
+    fn cells(&self, lit: Lit) -> &[Arc<Clause>] {
+        self.0.get(&lit).map_or(&[], Vec::as_slice)
+    }
+}
+
 pub(super) struct Index<'a> {
     base: &'a BTreeMap<Clause, usize>,
-    by_literal: Vec<Vec<&'a Clause>>,
+    postings: &'a Postings,
 }
 
 pub(super) struct Group {
@@ -11,21 +36,8 @@ pub(super) struct Group {
 }
 
 impl<'a> Index<'a> {
-    pub(super) fn new(
-        base: &'a BTreeMap<Clause, usize>,
-        atoms: usize,
-        budget: &mut Budget,
-    ) -> Option<Self> {
-        let slots = atoms.checked_mul(2)?;
-        budget.charge(slots)?;
-        let mut by_literal = vec![Vec::new(); slots];
-        for cell in base.keys() {
-            budget.charge(cell.len().checked_add(1)?)?;
-            for &literal in cell {
-                by_literal.get_mut(literal)?.push(cell);
-            }
-        }
-        Some(Self { base, by_literal })
+    pub(super) fn new(base: &'a BTreeMap<Clause, usize>, postings: &'a Postings) -> Self {
+        Self { base, postings }
     }
 
     pub(super) fn groups(
@@ -42,9 +54,9 @@ impl<'a> Index<'a> {
         budget.charge(anchor.len())?;
         let &literal = anchor
             .iter()
-            .min_by_key(|&&literal| self.by_literal[literal].len())?;
+            .min_by_key(|&&literal| self.postings.cells(literal).len())?;
         let mut groups = Vec::new();
-        for cell in &self.by_literal[literal] {
+        for cell in self.postings.cells(literal) {
             if let Some(guard) = residual(cell, anchor, variables, budget)?
                 && let Some(witnesses) = self.witnesses(side, &guard, budget)?
             {

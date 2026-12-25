@@ -92,7 +92,7 @@ impl<'a> LineCheck<'_, 'a> {
             {
                 continue;
             }
-            return self.join(proof, children, visible, evidence);
+            return self.join(proof, scope, children, visible, evidence);
         }
         Ok(None)
     }
@@ -116,6 +116,7 @@ impl<'a> LineCheck<'_, 'a> {
     fn join(
         &mut self,
         proof: &mut Proof<'a>,
+        scope: usize,
         children: &[usize],
         visible: &[usize],
         evidence: Option<&[Witness]>,
@@ -125,7 +126,12 @@ impl<'a> LineCheck<'_, 'a> {
         } else {
             let Views { formulas, sources } = Views::new(proof, visible);
             let Some(coverage) = wide::coverage(
-                &formulas,
+                wide::Input {
+                    prefixes: &proof.wide_cache,
+                    scope,
+                    ids: &sources,
+                    rows: &formulas,
+                },
                 self.reason,
                 self.target,
                 evidence.is_some(),

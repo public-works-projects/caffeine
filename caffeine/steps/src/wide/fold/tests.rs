@@ -25,27 +25,22 @@ fn iff(left: Form, right: Form) -> Form {
 fn added(rows: &[Form], cited: Option<usize>) -> Vec<Entry> {
     let mut compiler = Compiler::default();
     let mut budget = Budget::default();
-    let mut base = BTreeMap::new();
-    let mut db = Vec::new();
+    let mut data = Database::default();
     for (row, formula) in rows.iter().enumerate() {
-        for clause in compiler.compile(formula, true, &mut budget).unwrap() {
-            base.entry(clause.clone()).or_insert_with(|| {
-                let index = db.len();
-                db.push(Entry {
-                    clause,
-                    sources: vec![row],
-                    marked: cited == Some(row),
-                });
-                index
-            });
+        let cells = compiler.compile(formula, true, &mut budget).unwrap();
+        let first = data.db.len();
+        data.insert(cells, Some(row), &mut budget).unwrap();
+        for entry in &mut data.db[first..] {
+            entry.sources = vec![row];
+            entry.marked = cited == Some(row);
         }
     }
-    let before = db.len();
+    let before = data.db.len();
     let atoms = compiler.atoms();
     let rows = rows.iter().collect::<Vec<_>>();
-    extend(&rows, &base, &mut compiler, &mut db, &mut budget).unwrap();
+    extend(&rows, &mut data, &mut compiler, &mut budget).unwrap();
     assert_eq!(atoms, compiler.atoms());
-    db.split_off(before)
+    data.db.split_off(before)
 }
 
 #[test]

@@ -149,6 +149,7 @@ pub(crate) struct Proof<'a> {
     has_blocks: bool,
     pub goals: Vec<Goal<'a>>,
     pub(super) work: usize,
+    wide_cache: std::cell::RefCell<crate::wide::Prefixes<'a>>,
     statement_bytes: usize,
 }
 
@@ -176,6 +177,7 @@ impl<'a> Proof<'a> {
             }],
             goals: vec![],
             work: 1_048_576,
+            wide_cache: Default::default(),
             statement_bytes: statement.to_string().len(),
         };
         proof.add_goals(0, statement);
