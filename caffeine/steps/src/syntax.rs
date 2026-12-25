@@ -191,6 +191,7 @@ impl<'a> Spec<'a> {
 pub(crate) enum Line<'a> {
     Assume(Formula<'a>),
     Unrestrict(Formula<'a>),
+    Unpack(Formula<'a>),
     By(Formula<'a>, Formula<'a>, Span),
     Close,
 }

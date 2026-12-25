@@ -122,3 +122,54 @@ impl<'a> Proof<'a> {
         Ok(plans)
     }
 }
+
+// R-STEPS-34. [Gentzen1935I] §II.2.21, [Pfenning2023NaturalDeduction]
+// §§3–5 and p. 12. Project the selected direction. For the second,
+// assume ¬P and R, apply R → P, refute R, then discharge ¬P.
+// The author chooses orientation, never the source's visibility.
+impl<'a> Proof<'a> {
+    pub(super) fn unpack(
+        &mut self,
+        book: &Book<'a>,
+        formula: Formula<'a>,
+        span: &Span,
+    ) -> Result<()> {
+        let Formula::Iff(left, right) = &formula else {
+            return fail("invalid", span.clone(), "Expected an iff after unpack");
+        };
+        book.signature
+            .formula(&formula, &book.specs[self.name].params, span)?;
+        let citation = formula.to_string();
+        self.charge(self.facts.len().saturating_mul(1 + citation.len()), span)?;
+        let hits = self.query(span, |f| {
+            matches!(f, Formula::Iff(a, b)
+                if (a == left && b == right) || (a == right && b == left))
+        })?;
+        let eligible: Vec<_> = hits.iter().map(Option::is_some).collect();
+        if !eligible.contains(&true) {
+            return fail(
+                "open",
+                span.clone(),
+                format!("First establish {formula} in this scope"),
+            );
+        }
+        let positive = direction(left, right, false);
+        let negative = Formula::Implies(
+            Box::new(Formula::Not(left.clone())),
+            Box::new(Formula::Not(right.clone())),
+        );
+        for scope in self.highest(&eligible) {
+            for output in [&positive, &negative] {
+                let origin = Origin::Selected {
+                    reading: "unpack",
+                    citation: citation.clone(),
+                    cited: hits[scope].clone().unwrap(),
+                    partners: vec![],
+                    premise_rebinding: None,
+                };
+                self.record(scope, output.clone(), origin, span)?;
+            }
+        }
+        Ok(())
+    }
+}

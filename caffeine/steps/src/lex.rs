@@ -19,6 +19,7 @@ pub(crate) fn reserved(text: &str) -> bool {
             | "postulate"
             | "proof"
             | "assume"
+            | "unpack"
             | "implies"
             | "iff"
             | "lnc"
