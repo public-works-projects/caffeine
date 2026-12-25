@@ -111,6 +111,25 @@ impl<'a> Proof<'a> {
 // question further out: do the rows there, and the rule named on the line
 // itself, give the formula? The proof first found inside does not matter.
 impl<'a> Proof<'a> {
+    /// The rule that a line lifted out of its braces still rests on. It is
+    /// the one named on the line inside.
+    pub(crate) fn lifted_rule(&self, fact: &Fact<'a>) -> Option<&Term<'a>> {
+        let Origin::Selected {
+            reading: "unrestrict",
+            cited,
+            ..
+        } = &fact.origin
+        else {
+            return None;
+        };
+        // With no supposition to drop, the row inside is itself enough.
+        let inside = cited.first().filter(|row| !row.under.is_empty())?;
+        match &self.facts[inside.id].origin {
+            Origin::Application { reason, .. } => Some(reason),
+            _ => None,
+        }
+    }
+
     pub(crate) fn destination(
         &self,
         core: &mut Core<'a>,

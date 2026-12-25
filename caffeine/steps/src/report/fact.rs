@@ -80,13 +80,29 @@ impl Program<'_> {
                 ],
             ),
         };
-        json!({"formula":fact.formula.to_string(), "span":range(&fact.span),
-            "reason_kind":kind,"reason":reason, "inputs":inputs,"witnesses":[]})
+        let mut row = json!({"formula":fact.formula.to_string(), "span":range(&fact.span),
+            "reason_kind":kind,"reason":reason, "inputs":inputs,"witnesses":[]});
+        if let Some(rule) = proof.lifted_rule(fact) {
+            let inputs = row["inputs"].as_array_mut().expect("a list");
+            inputs.push(input("rule", &self.book.specs[rule.name].span));
+            row["rule"] = Value::from(rule.to_string());
+        }
+        row
     }
 }
 
 fn input(kind: &str, span: &Span) -> Value {
     json!({"kind":kind, "start":span.start, "end":span.end})
+}
+
+fn idle(fact: &Fact) -> String {
+    let more = matches!(&fact.origin, Origin::Selected { partners, .. } if partners.len() > 2);
+    let (cases, assumption) = match more {
+        true => ("All", "No"),
+        false => ("Both", "Neither"),
+    };
+    let formula = &fact.formula;
+    format!("{cases} cases use the earlier proof of {formula}. {assumption} assumption is needed.")
 }
 
 fn notices(fact: &Fact, public: &Occurrences) -> Vec<Value> {
@@ -95,7 +111,7 @@ fn notices(fact: &Fact, public: &Occurrences) -> Vec<Value> {
           "message":format!("{} is already in scope",fact.formula),
           "span":range(&fact.span),"witnesses":public.list(ids)}),
         Notice::IdleCover{assumptions,witnesses}=>json!({"code":"vacuous_cover","severity":"warning",
-          "message":format!("Both cases use the earlier proof of {}. Neither assumption is needed.",fact.formula),
+          "message":idle(fact),
           "span":range(&fact.span),"assumptions":public.list(assumptions),"witnesses":public.list(witnesses)}),
     }).collect()
 }

@@ -165,14 +165,13 @@ impl<'p, 'a> Writer<'p, 'a> {
 
     // The rule named on a line, or on the line that `unrestrict` moves.
     fn instance(&mut self, id: usize) -> Outcome<Option<Known>> {
-        let rule = match &self.proof.facts[id].origin {
-            Origin::Application { reason, .. } => reason,
-            Origin::Selected { reading, cited, .. } if *reading == "unrestrict" => {
-                return cited
-                    .first()
-                    .map_or(Ok(None), |used| self.instance(used.id));
-            }
-            _ => return Ok(None),
+        let fact = &self.proof.facts[id];
+        let rule = match &fact.origin {
+            Origin::Application { reason, .. } => Some(reason),
+            _ => self.proof.lifted_rule(fact),
+        };
+        let Some(rule) = rule else {
+            return Ok(None);
         };
         let spec = &self.program.book.specs[rule.name];
         let args = rule.args.as_deref().unwrap_or_default();
