@@ -142,8 +142,7 @@ fn a_verdict_does_not_depend_on_earlier_questions() {
         ANEW.set(anew);
         let mut program = Program::default();
         let error = program.run(source).err().map(|e| (e.span, e.message));
-        let left =
-            |p: &crate::replay::Proof| (p.facts.len(), p.work, p.lifting, p.core.allowance.0);
+        let left = |p: &crate::replay::Proof| (p.facts.len(), p.work);
         let left: Vec<_> = program.proofs.iter().map(left).collect();
         let at = source.rfind("close").unwrap_or(source.len());
         let reply = crate::check_source(source, at);
@@ -182,8 +181,8 @@ fn many_equal_terms_stay_cheap_and_one_limit_holds_for_the_file() {
     let mut program = Program::default();
     let error = program.run(&source).err();
     assert!(error.is_none(), "{:?}", error.map(|e| e.message));
-    let left = |at: usize| program.proofs[at].core.allowance.0;
-    let whole = crate::core::Core::default().allowance.0;
+    let left = |at: usize| program.proofs[at].work;
+    let whole = crate::core::FILE;
     assert!(whole - left(0) < 4_000_000, "{}", whole - left(0));
     assert!(left(1) < left(0));
     let mut core = crate::core::Core::default();

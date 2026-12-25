@@ -43,3 +43,18 @@ fn fold_direct_opening_only_at_the_opening_prefix() {
     assert_eq!(facts[2]["assumption"], 1);
     assert_eq!(facts[0]["reason"], "pq");
 }
+
+// An ordinary long chain, and three ordinary proofs in one file. The number
+// of lines or of proofs must not use up the work.
+#[test]
+fn ordinary_long_files_check() {
+    let files = [
+        include_str!("limits/long-chain.caf"),
+        include_str!("limits/three-proofs.caf"),
+    ];
+    for source in files {
+        let reply: serde_json::Value =
+            serde_json::from_str(&caffeine_steps::check_source(source, source.len())).unwrap();
+        assert_eq!(reply["checked"], true, "{}", reply["error"]);
+    }
+}

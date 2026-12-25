@@ -30,6 +30,7 @@ pub(crate) use approval::Approval;
 #[cfg(test)]
 pub(crate) use approval::deaf;
 use ask::Allowance;
+pub(crate) use ask::FILE;
 pub use classes::explain;
 pub(crate) use cover::{ArmEvidence, Cover};
 pub(crate) use forms::{Cases, Shape};

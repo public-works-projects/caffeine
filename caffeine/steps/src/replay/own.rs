@@ -118,7 +118,10 @@ impl<'a> Proof<'a> {
             claim,
         };
         let sizes = self.with_core(|_, core| core.sizes(place, &ask, work));
-        let mut sizes = sizes.map_err(|_| self.exhausted(&self.core))?;
+        let Ok(mut sizes) = sizes else {
+            let message = Self::limit(&self.core, "Steps comparison work limit exceeded");
+            return fail("unsupported", self.span.clone(), message);
+        };
         let table: Table = sizes
             .iter()
             .map(|row| row.iter().map(|cell| cell.relation).collect())
@@ -165,11 +168,10 @@ impl<'a> Proof<'a> {
             };
             Err(message)
         } else {
-            // It is only shown, so it spends work of its own.
-            let before = self.lifting.min(LINE);
+            let before = self.work.min(LINE);
             let mut work = before;
             let found = self.smaller(book, (&call, None), &span, &mut work);
-            self.lifting -= before - work;
+            self.work = self.work.saturating_sub(before - work);
             match found {
                 Ok(paths) => paths.into_iter().try_for_each(|path| path.map(|_| ())),
                 Err(error) => Err(error.message),

@@ -20,6 +20,8 @@ pub(crate) struct Program<'a> {
     pub declarations: Vec<(&'static str, &'a str)>,
     /// Only in a file that is read twice.
     links: Option<Links<'a>>,
+    // The work that the definitions leave to the proofs.
+    left: Option<usize>,
 }
 
 impl<'a> Program<'a> {
@@ -31,14 +33,13 @@ impl<'a> Program<'a> {
 
     fn read(&mut self, source: &'a str) -> Result<()> {
         let mut p = Reader::new(source)?;
-        let mut fuel = 65536;
         if p.declares_data() || p.cites_below() {
             self.book.twice = true;
             let proofs = self.declarations(&mut p)?;
             self.link(&mut p, &proofs)?;
             for place in proofs {
                 let (end, start) = (p.place(), p.go(place));
-                self.proof(&mut p, start, &mut fuel)?;
+                self.proof(&mut p, start)?;
                 p.go(end);
             }
         }
@@ -47,7 +48,7 @@ impl<'a> Program<'a> {
             match p.current() {
                 "sort" | "predicate" | "function" => self.signature(&mut p, start)?,
                 "spec" | "postulate" => self.statement(&mut p, start)?,
-                "proof" => self.proof(&mut p, start, &mut fuel)?,
+                "proof" => self.proof(&mut p, start)?,
                 _ => {
                     return fail(
                         "unsupported",
@@ -176,7 +177,9 @@ impl<'a> Program<'a> {
         Ok(())
     }
 
-    fn proof(&mut self, p: &mut Reader<'a>, start: usize, fuel: &mut usize) -> Result<()> {
+    fn proof(&mut self, p: &mut Reader<'a>, start: usize) -> Result<()> {
+        // Symbols copied into the rules that this proof names.
+        let mut fuel = 65536;
         p.expect("proof")?;
         let name = p.name()?;
         self.declared(name, &p.through(start), p)?;
@@ -189,11 +192,8 @@ impl<'a> Program<'a> {
             &self.book.specs[name].statement,
             &self.book.signature.forms,
         );
-        if let Some(previous) = self.proofs.last() {
-            proof.work = previous.work;
-            proof.lifting = previous.lifting;
-            proof.core.allowance.0 = previous.core.allowance.0;
-        }
+        let left = self.proofs.last().map(|previous| previous.work);
+        proof.work = left.or(self.left).unwrap_or(crate::core::FILE);
         let cited = p.cited().into_iter().map(|one| one.0);
         let cited = cited.filter(|used| self.book.specs.contains_key(used));
         proof.named = cited.collect();
@@ -207,7 +207,7 @@ impl<'a> Program<'a> {
             if matches!(p.current(), "}" | "") {
                 return fail("open", p.here(), "Missing final `close`");
             }
-            blocks::statement(p, &self.book, proof, fuel, 0)?;
+            blocks::statement(p, &self.book, proof, &mut fuel, 0)?;
         }
         p.expect("}")?;
         // A later rule may use only a fully checked, closed statement.

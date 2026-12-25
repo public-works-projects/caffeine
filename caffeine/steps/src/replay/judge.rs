@@ -4,8 +4,12 @@ use super::*;
 use crate::core::{Answer, Core, Exhausted, Line, Reason, RowId};
 use crate::key::Key;
 
-/// Work that one written line may spend.
+/// Work that the questions of one written line may take. It points at a step
+/// that is too large by itself, long before the file has used up its work.
 pub(super) const LINE: usize = 262_144;
+
+pub(super) const TOO_MUCH: &str =
+    "This file is too much work to check. Divide it into smaller files.";
 
 /// Its scope, its formula, and the rows that meet it.
 pub(crate) type MetGoal<'p, 'a> = (usize, &'p Formula<'a>, Vec<usize>);
@@ -65,13 +69,13 @@ impl<'a> Proof<'a> {
         let mut core = std::mem::take(&mut self.core);
         #[cfg(test)]
         if super::tests::ANEW.get() {
-            let left = std::mem::take(&mut core.allowance);
             (core, self.judged) = (Core::new(&self.forms), 0);
-            core.allowance = left;
         }
         self.inform(&mut core, self.judged, self.facts.len());
         self.judged = self.facts.len();
+        core.allowance.0 = self.work;
         let result = ask(self, &mut core);
+        self.work = core.allowance.0;
         self.core = core;
         result
     }
@@ -219,11 +223,9 @@ impl<'a> Proof<'a> {
             floor: 0,
             usable: &|row, at| self.usable(row, at),
         };
-        let mut own = LINE.min(*work);
-        let before = own;
-        let found = core.holds(scope, line, false, &mut own);
-        *work -= before - own;
-        let found = found.map_err(|_| self.exhausted(core))?;
+        // A goal is about the whole proof, so it is not held to one step.
+        let found = core.holds(scope, line, false, work);
+        let found = found.map_err(|_| self.exhausted())?;
         Ok(found.map(|held| {
             let rows: Vec<_> = held
                 .rows
@@ -272,16 +274,16 @@ impl<'a> Proof<'a> {
     /// Say so if the file as a whole is too much, else what was too much.
     pub(crate) fn limit(core: &Core, other: &'static str) -> &'static str {
         match core.allowance.0 {
-            0 => "This file is too much work to check. Divide it into smaller files.",
+            0 => TOO_MUCH,
             _ => other,
         }
     }
 
-    pub(super) fn exhausted(&self, core: &Core) -> crate::Diagnostic {
+    pub(super) fn exhausted(&self) -> crate::Diagnostic {
         crate::Diagnostic {
             span: self.span.clone(),
             status: "unsupported",
-            message: Self::limit(core, "Steps demand work limit exceeded").into(),
+            message: TOO_MUCH.into(),
         }
     }
 

@@ -9,9 +9,8 @@ use crate::replay::Definition;
 use crate::syntax::{Atom, Formula, Parameter, Term};
 use std::collections::BTreeSet;
 
-// Work for one question about a definition, and for all of them together.
+// Work for one question about a definition.
 const QUESTION: usize = 262_144;
-const QUESTIONS: usize = 1 << 25;
 
 /// The first line of a definition, up to its brace.
 pub(super) struct Head<'a> {
@@ -177,11 +176,13 @@ impl<'a> Program<'a> {
             p.go(head.place);
             bodies.push(self.book.body(p, head)?);
         }
-        let mut work = QUESTIONS;
+        let mut work = crate::core::FILE;
         for body in &bodies {
             self.book.agree(p, body, &mut work)?;
         }
         self.book.shrink(p, &bodies, &mut work)?;
+        // The proofs of the file have what is left.
+        self.left = Some(work);
         for body in bodies {
             let call = body.call();
             let rules = body.entries.iter().map(|entry| entry.formula(&call));
