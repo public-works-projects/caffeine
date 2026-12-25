@@ -380,11 +380,11 @@ fn the_tree_has_only_what_was_written() {
     // What the supposition holds stays under it: the author writes the
     // step that has Q() at the root, and without it R() is still needed.
     let drawn = [
-        "0 suppose P()",
-        "1 fact Q()",
-        "0 fact P()",
-        "0 fact Q()",
-        "0 fact R()",
+        "0 suppose P",
+        "1 fact Q",
+        "0 fact P",
+        "0 fact Q",
+        "0 fact R",
     ];
     assert_eq!(lifting, drawn);
     let open = include_str!("../../../examples/steps/lifting.open.caf");
@@ -393,12 +393,7 @@ fn the_tree_has_only_what_was_written() {
     // `assume` is and the facts written after it at the root below it.
     let dead = include_str!("../../../examples/steps/dead.caf");
     let dead = tree(dead, dead.find("    close").unwrap() + 4);
-    let drawn = [
-        "0 goal R() met false",
-        "0 suppose P()",
-        "1 fact Q()",
-        "1 fact R()",
-    ];
+    let drawn = ["0 goal R met false", "0 suppose P", "1 fact Q", "1 fact R"];
     assert_eq!(open, drawn);
     let drawn = [
         "0 fact A(a) or B(a)",
@@ -585,11 +580,10 @@ fn a_fact_says_what_it_follows_from_and_carries_its_remarks() {
             .filter(|row| matches!(row.0, Row::Fact(_, f, _) if f == formula));
         found.clone().nth(nth).unwrap().1.clone().unwrap()
     };
-    let wide = of("not S()", 0);
+    let wide = of("not S", 0);
     assert_eq!(
         wide.how,
-        "follows from not (X() and Y()) · with S() and W() implies X(), \
-         S() and W() implies Y(), W()"
+        "follows from not (X() and Y()) · with S and W implies X, S and W implies Y, W"
     );
     let from: Vec<&str> = wide.from.iter().map(|span| text(WIDE, *span)).collect();
     let lines = [
@@ -600,8 +594,8 @@ fn a_fact_says_what_it_follows_from_and_carries_its_remarks() {
     ];
     assert_eq!(from, lines);
     assert!(wide.remarks.is_empty());
-    assert_eq!(of("W()", 0).how, "got by the rule r4()");
-    let again = of("W()", 1);
+    assert_eq!(of("W", 0).how, "got by the rule r4()");
+    let again = of("W", 1);
     assert_eq!(again.how, "follows from W()");
     let [
         Remark {
@@ -614,7 +608,7 @@ fn a_fact_says_what_it_follows_from_and_carries_its_remarks() {
         panic!("{again:?}");
     };
     assert!(!warning);
-    assert_eq!(*message, "W() is already in scope");
+    assert_eq!(*message, "W is already in scope");
     assert_eq!(text(WIDE, about[0]), "W() by r4()");
 }
 
@@ -642,9 +636,9 @@ fn a_line_by_cases_says_its_cases_and_the_rows_it_used() {
          C() by A() or (not A() and B()) or (not A() and not B())\n  close\n}}\n"
     );
     assert_eq!(
-        how(&cases, "C()"),
-        "follows from A() or (not A() and B()) or (not A() and not B()) · with A() implies C(), \
-         not A() and B() implies C(), not A() and not B() implies C()"
+        how(&cases, "C"),
+        "follows from A() or (not A() and B()) or (not A() and not B()) · with A implies C, \
+         not A and B implies C, not A and not B implies C"
     );
     let routing = include_str!("../../../examples/steps/routing.caf");
     assert_eq!(
@@ -656,16 +650,16 @@ fn a_line_by_cases_says_its_cases_and_the_rows_it_used() {
          C() by lem(A())\n  close\n}}\n"
     );
     assert_eq!(
-        how(&lem, "C()"),
-        "follows from lem(A()) · with A() implies C(), not A() implies C()"
+        how(&lem, "C"),
+        "follows from lem(A()) · with A implies C, not A implies C"
     ); // The checker writes the name out; the words keep it as typed.
     let lnc = "predicate B()\npredicate X()\npostulate spec r1() { B() implies X() }\n\
                postulate spec r2() { B() implies not X() }\nspec t { not B() }\nproof t {\n  \
                B() implies X() by r1()\n  B() implies not X() by r2()\n  \
                not B() by lnc(  X() )\n  close\n}\n";
     assert_eq!(
-        how(lnc, "not B()"),
-        "follows from lnc( X() ) · with B() implies X(), B() implies not X()"
+        how(lnc, "not B"),
+        "follows from lnc( X() ) · with B implies X, B implies not X"
     );
 }
 
@@ -681,5 +675,51 @@ fn a_fact_opened_by_a_supposition_says_what_it_holds_under() {
     assert_eq!(
         found.unwrap().1.as_ref().unwrap().how,
         "holds under A(a) · with A(a) implies X(a)"
+    );
+}
+
+/// A name with no inputs may be written bare. The language's tokens give
+/// it the kind its other spelling has, where it is declared and where it
+/// is used, and a fact says its reason as the line spells it.
+#[test]
+fn a_bare_name_is_coloured_and_cited_as_its_other_spelling_is() {
+    let source = "predicate P\npredicate Q()\npostulate spec seed { P }\n\
+                  postulate spec pq { P() implies Q }\nspec t { Q() }\nproof t {\n \
+                  P by seed\n P implies Q() by pq()\n Q by P()\n close\n}\n";
+    let reply: serde_json::Value =
+        serde_json::from_str(&caffeine_steps::tokens_json(source)).unwrap();
+    assert_eq!(reply["resolved"], true);
+    let kinds = |word: &str| -> Vec<String> {
+        let tokens = reply["tokens"].as_array().unwrap().iter();
+        let of = tokens.filter(|token| {
+            let line = source.lines().nth(token["line"].as_u64().unwrap() as usize);
+            let line: Vec<char> = line.unwrap().chars().collect();
+            let from = token["start"].as_u64().unwrap() as usize;
+            let to = from + token["length"].as_u64().unwrap() as usize;
+            line[from..to].iter().collect::<String>() == word
+        });
+        of.map(|token| token["kind"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(kinds("P"), ["function"; 6]);
+    assert_eq!(kinds("Q"), ["function"; 5]);
+    assert_eq!(kinds("seed"), ["spec"; 2]);
+    assert_eq!(kinds("pq"), ["spec"; 2]);
+
+    let reply = read(source, source.rfind("close").unwrap());
+    assert_eq!(reply.status(), Status::Checked);
+    assert_eq!(reply.specs[0].heading(), "t");
+    let scope = reply.scope.unwrap();
+    let rows = scope.tree.as_ref().unwrap().detailed(source);
+    let hows: Vec<&str> = (rows.iter())
+        .filter_map(|row| row.1.as_ref().map(|detail| detail.how.as_str()))
+        .collect();
+    assert_eq!(
+        hows,
+        [
+            "got by the rule seed",
+            "got by the rule pq()",
+            "follows from P() · with P implies Q"
+        ]
     );
 }

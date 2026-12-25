@@ -243,16 +243,13 @@ impl Tree {
             ids.iter().filter_map(|id| self.fact(*id)).collect()
         };
         let reason = &fact.fact.reason;
-        // The checker gives a cited formula written out, so `lnc(X())` comes
-        // back as `X() or not X()`. What the line has after its `by` is
-        // what was typed; a line without one keeps the checker's text.
-        let line = source.get(fact.fact.span.start..fact.fact.span.end);
-        let typed = line.and_then(|line| {
-            let mut words = line.split_whitespace().skip_while(|word| *word != "by");
-            words.next()?;
-            let typed = words.collect::<Vec<_>>().join(" ");
-            (!typed.is_empty()).then_some(typed)
-        });
+        // The checker gives a cited formula in its own spelling, so
+        // `lnc(X())` comes back as `X or not X`. Where it says which
+        // bytes of the text the reason is, those are what was typed.
+        let typed = (fact.fact.reason_span)
+            .and_then(|span| source.get(span.start..span.end))
+            .map(|typed| typed.split_whitespace().collect::<Vec<_>>().join(" "))
+            .filter(|typed| !typed.is_empty());
         let typed = typed.as_ref().unwrap_or(reason);
         // A fact that came with a supposition holds under it.
         let scope = self.scopes.iter().find(|scope| scope.id == fact.scope);
@@ -265,8 +262,8 @@ impl Tree {
             }
             "wide" => format!("follows from {typed}"),
             "cover" => format!("by cases on {typed}"),
-            "application" => format!("got by the rule {reason}"),
-            "substitution" => format!("got by putting equals for equals, by {reason}"),
+            "application" => format!("got by the rule {typed}"),
+            "substitution" => format!("got by putting equals for equals, by {typed}"),
             other => format!("got by {other}: {reason}"),
         };
         // What the line named is in the words above already.
@@ -399,6 +396,8 @@ pub struct Fact {
     /// The line that gave the fact; empty for a fact no line gave.
     #[serde(default)]
     pub span: Span,
+    /// The reason as the line has it, where a line gave one.
+    reason_span: Option<Span>,
     /// What an application was given, each said to be a premise or the
     /// rule. None for `assume`.
     #[serde(default)]
@@ -495,10 +494,14 @@ impl Parameter {
 }
 
 impl Spec {
-    /// The name with its parameters, as the text heads the spec.
+    /// The name with its parameters, as the text heads the spec. One with
+    /// no parameters is its name alone, as the checker writes it.
     pub fn heading(&self) -> String {
         let parameters: Vec<String> = self.parameters.iter().map(Parameter::written).collect();
-        format!("{}({})", self.name, parameters.join(", "))
+        match parameters.is_empty() {
+            true => self.name.clone(),
+            false => format!("{}({})", self.name, parameters.join(", ")),
+        }
     }
 }
 
