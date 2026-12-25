@@ -13,10 +13,16 @@ pub(crate) type MetGoal<'p, 'a> = (usize, &'p Formula<'a>, Vec<usize>);
 impl<'a> Proof<'a> {
     // Only committed rows. A failed line never reaches the judge.
     fn inform(&self, core: &mut Core<'a>, judged: usize, end: usize) {
+        // Everything arrives in the order of the text, however much of it
+        // comes at once. So a judge made anew is the same judge.
+        let mut next = judged;
         for scope in &self.scopes[core.places()..] {
-            if scope.assumption.is_some_and(|a| a >= end) {
+            let first = scope.assumption.unwrap_or(next);
+            if scope.parent.is_some() && first >= end {
                 break;
             }
+            self.post(core, next, first);
+            next = next.max(first);
             let guards = scope.guards();
             let guards: Vec<_> = guards
                 .iter()
@@ -25,7 +31,11 @@ impl<'a> Proof<'a> {
             let block = scope.arm.as_ref().map(|arm| arm.block);
             core.place((scope.parent, block), &guards);
         }
-        for (id, fact) in self.facts[..end].iter().enumerate().skip(judged) {
+        self.post(core, next, end);
+    }
+
+    fn post(&self, core: &mut Core<'a>, first: usize, end: usize) {
+        for (id, fact) in self.facts[..end].iter().enumerate().skip(first) {
             // Places hold the suppositions. A part has its whole row, and
             // a conditional has the row inside its place.
             if !matches!(
@@ -46,6 +56,10 @@ impl<'a> Proof<'a> {
 
     pub(super) fn with_core<T>(&mut self, ask: impl FnOnce(&Self, &mut Core<'a>) -> T) -> T {
         let mut core = std::mem::take(&mut self.core);
+        #[cfg(test)]
+        if super::tests::ANEW.get() {
+            (core, self.judged) = (Core::new(&self.forms), 0);
+        }
         self.inform(&mut core, self.judged, self.facts.len());
         self.judged = self.facts.len();
         let result = ask(self, &mut core);

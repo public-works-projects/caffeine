@@ -2,12 +2,11 @@
 //! writes.
 //! [BarrettEtAl2007] C. Barrett, I. Shikanian and C. Tinelli, An Abstract
 //! Decision Procedure for a Theory of Inductive Data Types (2007), §3.3,
-//! rules Instantiate 1 and Split 2. DOI 10.3233/SAT190028
+//! rules Instantiate 1, Split 1 and Split 2. DOI 10.3233/SAT190028
 //! There a branch is taken for each form. Here nothing branches: that a
 //! value has one of its forms is a clause, and only what it forces counts.
 //! A part of the wrong form is not a chosen value here. Nothing is known of
-//! it, so rule Collapse 2 has no counterpart. Rule Cycle is left out too:
-//! that no value contains itself is not known yet.
+//! it, so rule Collapse 2 has no counterpart.
 //! `v = A(y, ..)` is the same as "v is A, and each part of v is its y", and
 //! `v is A` is short for `v = A(p(v), ..)`. Each clause here is true of all
 //! values, so it needs no row. A value that nobody tests gets no parts, so
@@ -77,6 +76,7 @@ impl<'a> Letters<'a> {
         if !self.tested.insert(value.clone()) {
             return;
         }
+        self.asked.push(value.clone());
         let forms = Rc::clone(&self.forms);
         let one = forms.of_kind(kind);
         let one = one.map(|form| self.is(value, &Forms::whole(form, value)));
@@ -123,11 +123,14 @@ const GAPS: usize = 4;
 
 impl<'a> Core<'a> {
     /// Whether the headings of a `match` cover everything: value by value,
-    /// form by form. After L. Maranget, Warnings for pattern matching,
-    /// §3.1, the matrices S(c, P), as read in the author's preprint. The
-    /// change here: a case that no heading names is not yet a gap. What no heading names must clash with the rows. The
-    /// answer does not depend on the order of the values. Else say what is
-    /// missing.
+    /// form by form. Else say what is missing. The answer does not depend on
+    /// the order of the values.
+    /// [Maranget2007] L. Maranget, Warnings for Pattern Matching (2007),
+    /// §3.1, the matrices S(c, P), and §5, algorithm I, for the missing form.
+    /// Sections as in the author's preprint. DOI 10.1017/S0956796807006223
+    /// Adapted: every form of the type is tried, up to GAPS gaps are kept,
+    /// and a case that no heading names is a gap only if the rows do not
+    /// exclude it.
     pub(super) fn cover_forms(
         &mut self,
         state: &mut State,
@@ -220,6 +223,10 @@ impl<'a> Core<'a> {
 
     // Whether the rows exclude the forms supposed. If they do not at once,
     // the values not yet looked at may still settle it.
+    // Local derivation, not in [Maranget2007]: rows of the proof can exclude
+    // forms. The forms supposed are denied together and forced. If that is
+    // not enough, the values left are split too. Each split names all forms
+    // of its type, so nothing is missed.
     fn refuted(
         &mut self,
         state: &mut State,

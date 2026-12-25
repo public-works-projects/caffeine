@@ -1,5 +1,7 @@
-//! [DavisLogemannLoveland1962]. Look for a situation that the rows allow and
-//! no case covers, then keep only what matters in it. For messages alone.
+//! [DavisEtAl1962] one-literal clause rule and splitting rule. Look for a
+//! situation that the rows allow and no case covers, then keep only what
+//! matters in it. Adapted: rows are formulas, not clauses, so a letter is
+//! forced when its other value makes a row false. For messages alone.
 use super::*;
 use crate::core::Core;
 use crate::key::Key;
@@ -167,6 +169,9 @@ impl<'a> Search<'a> {
 
     // Name only what rules the cases out. Leave out each letter that is not
     // needed for that, first those that hold.
+    // [BelovEtAl2012] §2, Algorithm 1, on the letters of one situation instead
+    // of clauses: forget a letter, and keep it only if some case would no
+    // longer be ruled out.
     fn shorten(&self, mut found: Situation) -> Situation {
         for sign in [true, false] {
             for id in 0..found.len() {

@@ -320,13 +320,15 @@ impl<'a> LineCheck<'_, 'a> {
         }
         if matches!(self.citation, Citation::Rule(_)) && !tail.same_key(self.target) {
             return format!(
-                "{label} concludes {tail}. The available facts do not establish {} here.",
-                self.target
+                "{label} concludes {tail}. The available facts do not establish {} here.{}",
+                self.target,
+                proof.forms.hint(self.target).trim_start_matches('.')
             );
         }
         format!(
-            "The available facts do not establish {} by {label} here.",
-            self.target
+            "The available facts do not establish {} by {label} here.{}",
+            self.target,
+            proof.forms.hint(self.target).trim_start_matches('.')
         )
     }
 }

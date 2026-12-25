@@ -299,6 +299,9 @@ impl Found {
     }
 
     // The branch was not needed. Its result holds without the cut.
+    // Compare [BaumgartnerFurbachNiemela1996] §5, level cut: if the label of a
+    // branch was not used to close it, the split was not needed and the other
+    // branches are dropped. Here the evidence of the branch tells.
     fn adopt(&mut self, one: Self, branch: &[Lit]) {
         self.plain = one.plain;
         self.plain_evidence = one.plain_evidence;

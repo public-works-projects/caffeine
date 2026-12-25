@@ -25,6 +25,14 @@ pub(super) struct Equality<'a> {
     forms: Rc<Forms<'a>>,
 }
 
+/// Where the atoms stood before a question.
+pub(super) struct Mark<'a> {
+    // None once an equation was written.
+    waiting: Option<Vec<(Lit, Atom<'a>)>>,
+    atoms: usize,
+    terms: usize,
+}
+
 const EQUALS: &str = "=";
 
 impl<'a> Equality<'a> {
@@ -49,6 +57,26 @@ impl<'a> Equality<'a> {
                 let args = args.into_iter().map(|t| self.terms.add(t)).collect();
                 self.atoms.push((lit, name, args));
             }
+        }
+    }
+
+    pub fn mark(&self) -> Mark<'a> {
+        Mark {
+            waiting: (!self.active).then(|| self.waiting.clone()),
+            atoms: self.atoms.len(),
+            terms: self.terms.nodes.len(),
+        }
+    }
+
+    /// Also drop every clause that equality wrote.
+    pub fn rewind(&mut self, mark: Mark<'a>) {
+        self.known.clear();
+        self.classes = Classes::default();
+        self.atoms.truncate(mark.atoms);
+        self.terms.truncate(mark.terms);
+        if let Some(waiting) = mark.waiting {
+            self.active = false;
+            self.waiting = waiting;
         }
     }
 
@@ -136,6 +164,7 @@ impl State {
             }
         }
         closure.clash(marks);
+        closure.circle(marks);
         closure.separate();
         spend(work, equality.atoms.len() + closure.classes.work)?;
         spend(work, closure.found.iter().map(Vec::len).sum())?;
@@ -265,7 +294,9 @@ impl<'a> Closure<'_, 'a> {
     }
 }
 
-// P(a) and not P(b) refute a = b, if that equation is written.
+// Local derivation: congruence read backwards. P(a) and not P(b) refute
+// a = b when all other arguments are equal. Only written equations are
+// asked for, so this makes no new terms.
 impl Closure<'_, '_> {
     fn separate(&mut self) {
         let db = self.db;
@@ -352,9 +383,8 @@ impl Closure<'_, '_> {
     }
 }
 
-// Two values of a data type are equal if and only if they have the same form
-// and equal parts. Local derivation. Every conclusion is again a clause that
-// is true by form, with the equations that led to it.
+// What forms say of equations. Every conclusion is again a clause that is
+// true by form, with the equations that led to it.
 impl Closure<'_, '_> {
     // Equal values of two forms.
     fn clash(&mut self, marks: bool) {
@@ -362,14 +392,50 @@ impl Closure<'_, '_> {
             let mut premises = BTreeSet::new();
             self.classes.explain(one, other, &mut premises);
             self.found.push(premises.into_iter().map(|l| !l).collect());
+        }
+        // A citation can join two other terms of the same two forms.
+        let pairs = if marks {
+            self.classes.clashing()
+        } else {
+            vec![]
+        };
+        for (one, other) in pairs {
             let mut premises = BTreeSet::new();
-            if marks && self.classes.explain_marked(one, other, &mut premises) {
+            if self.classes.explain_marked(one, other, &mut premises) {
                 self.found.push(premises.into_iter().map(|l| !l).collect());
             }
         }
     }
 
+    // A value that would be a part of itself.
+    fn circle(&mut self, marks: bool) {
+        for circle in self.classes.circles.clone() {
+            let mut premises = BTreeSet::new();
+            for &(a, b) in &circle {
+                self.classes.explain(a, b, &mut premises);
+            }
+            self.found.push(premises.into_iter().map(|l| !l).collect());
+            for at in 0..if marks { circle.len() } else { 0 } {
+                let mut premises = BTreeSet::new();
+                let (a, b) = circle[at];
+                if !self.classes.explain_marked(a, b, &mut premises) {
+                    continue;
+                }
+                for (_, &(a, b)) in circle.iter().enumerate().filter(|(i, _)| *i != at) {
+                    self.classes.explain(a, b, &mut premises);
+                }
+                self.found.push(premises.into_iter().map(|l| !l).collect());
+                break;
+            }
+        }
+    }
+
     // Written equations between values whose forms, or whose parts, differ.
+    // [BarrettEtAl2007] §3.3, Decompose and Refine with Empty, read
+    // backwards: values with two forms, or with one unequal part, are
+    // unequal. There the equation is supposed and refuted. Here its denial
+    // is concluded, only for written equations, and `seen` keeps the walk
+    // finite. Rule Cycle the same way: a value is not one of its parts.
     fn differing(&mut self, wanted: &BTreeMap<Vec<usize>, Vec<Row>>) {
         if self.db.forms.is_empty() {
             return;
@@ -414,6 +480,14 @@ impl Closure<'_, '_> {
                 self.classes.explain(a, b, premises);
             }
             return true;
+        }
+        for (whole, part) in [(left, right), (right, left)] {
+            if let Some(way) = self.classes.inside(whole, part) {
+                for (a, b) in way {
+                    self.classes.explain(a, b, premises);
+                }
+                return true;
+            }
         }
         let forms = [left, right].map(|node| self.classes.form(node));
         let [Some(one), Some(other)] = forms else {
