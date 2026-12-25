@@ -12,6 +12,7 @@ mod form;
 mod forward;
 mod gaps;
 mod key;
+mod leaf;
 mod link;
 mod missing;
 mod page;
@@ -22,6 +23,7 @@ mod reason;
 mod replay;
 mod state;
 mod style;
+mod told;
 mod used;
 mod write;
 
@@ -30,9 +32,10 @@ pub(super) use replay::{Found, find};
 
 use form::{F, Forms, Node, T};
 use key::Key;
+use leaf::Leaf;
 use link::Instance;
 use page::{Cite, Kind, Line, Row};
-use plan::{Leaf, Plan};
+use plan::Plan;
 use state::{How, State};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
@@ -252,9 +255,11 @@ impl<'s, 'a> Search<'s, 'a> {
             if page.silent && stated.len() == page.rows.len() {
                 rows.append(&mut page.rows);
             } else if apart {
-                let (rules, own) = page.rows.into_iter().partition(rule);
-                rows.extend::<Vec<_>>(rules);
-                rows.push(blocks::one_case(self.forms.all(suppose), own));
+                let (rules, own): (Vec<_>, Vec<_>) = page.rows.into_iter().partition(rule);
+                rows.extend(rules);
+                if !own.is_empty() {
+                    rows.push(blocks::one_case(self.forms, self.forms.all(suppose), own));
+                }
             } else {
                 let new = suppose.iter().filter(|f| !site.assumed.contains(f));
                 rows.extend(new.map(|&form| Row::Assume {

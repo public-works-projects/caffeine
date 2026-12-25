@@ -226,3 +226,74 @@ fn a_goal_that_can_fail_is_called_so() {
     let told = reply["error"].as_str().unwrap();
     assert_eq!(told, "B does not follow from the rules offered here.");
 }
+
+#[test]
+fn a_lone_if_gets_its_else() {
+    let rules = ["A implies B", "not A implies B"];
+    let text = source(&rules, "B", "    if A {\n        B by r0\n    }\n");
+    let reply = reply(&text);
+    let text = reply["proposal"].as_str().unwrap();
+    let end = "    if A {\n        B by r0\n    } else {\n        B by r1\n    }\n    close\n}\n";
+    assert!(text.ends_with(end), "{text}");
+}
+
+#[test]
+fn a_case_on_one_line_stays_so_or_is_broken_whole() {
+    let rules = ["A or B", "A implies C", "B implies D", "D implies C"];
+    let body = "\tcases {\n\t\tA { }\n\t\tB { D by r2 }\n\t}\n";
+    let body = format!("\tA or B by r0\n{body}");
+    let reply = reply(&source(&rules, "C", &body));
+    let text = reply["proposal"].as_str().unwrap();
+    assert!(text.contains("\n\t\tA { C by r1 }\n"), "{text}");
+    let broken = "\n\t\tB {\n\t\t\tD by r2\n\t\t\tC by r3\n\t\t}\n";
+    assert!(text.contains(broken), "{text}");
+}
+
+#[test]
+fn what_is_there_already_is_not_said_again() {
+    // The block leaves `not E` behind, and D is the goal itself.
+    let rules = ["E implies not B", "E implies B"];
+    let text = proof(&rules, "not E", "");
+    assert!(text.ends_with("false by lnc(B) }"), "{text}");
+    let rules = ["A iff D", "B implies (not D and A)"];
+    let text = proof(&rules, "B implies D", "");
+    assert!(text.ends_with("assume B D by A"), "{text}");
+}
+
+#[test]
+fn a_line_of_the_author_that_lacks_a_fact_is_named() {
+    let body = "    if A {\n    } else {\n        A or B by B\n    }\n";
+    let reply = reply(&source(&["not A implies B"], "A or B", body));
+    let told = reply["error"].as_str().unwrap();
+    let start = "Your line `A or B by B` still lacks something. Still need B";
+    assert!(told.starts_with(start), "{told}");
+}
+
+#[test]
+fn a_case_in_a_case_is_one_case() {
+    let rules = [
+        "(not E or C) implies A",
+        "(A or not B) implies D",
+        "D iff not A",
+    ];
+    let goal = "(B implies not C) and (not C implies E)";
+    let text = proof(&rules, goal, "");
+    assert!(text.contains("if B and C { A by r0"), "{text}");
+    let rules = ["(B and not A) implies C", "C iff (A iff B)"];
+    let text = proof(&rules, "A or not B", "");
+    assert!(
+        text.ends_with("if not A and B { C by r0 not C by not A and B false by lnc(C) }"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_guess_at_what_cases_share_is_given_up_where_it_fails() {
+    let rules = ["A or B", "A implies C", "B implies D", "D implies C"];
+    let body = "    A or B by r0\n    cases {\n        A { }\n        B { D by r2 }\n    }\n";
+    let text = proof(&rules, "C", body);
+    assert!(
+        text.contains("A { C by r1 } B { D by r2 C by r3 }"),
+        "{text}"
+    );
+}

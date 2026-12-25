@@ -1,6 +1,6 @@
 //! Write a split: what the arms share comes before the block, each arm
 //! ends at the common goal or in `false`, and the goal holds after it.
-use super::form::{F, FALSE, Node};
+use super::form::{F, FALSE, Forms, Node};
 use super::key::Key;
 use super::page::{Arm, Block, Cite, Kind, Line, Row, Word, only_cases, raised, walk};
 use super::plan::{End, Plan, Shape, Split};
@@ -277,17 +277,21 @@ impl Writer<'_, '_, '_> {
         }
         let live: Vec<_> = arms.iter().filter(|arm| !arm.impossible).collect();
         let live: Vec<_> = live.into_iter().map(|arm| arm.guard).collect();
+        if nothing_alive(&arms) {
+            let dead = arms.pop().expect("an arm");
+            let gone = forms.implies(dead.guard, FALSE);
+            let said = forms.key(dead.guard) == -forms.key(goal);
+            page.rows.push(block(Shape::If, vec![dead.case()], None));
+            if !said {
+                self.close(goal, vec![gone, split.or], page);
+            }
+            return;
+        }
         if any_silent {
             for arm in arms.into_iter().filter(|arm| !silent(arm)) {
                 page.rows.push(block(Shape::If, vec![arm.case()], None));
             }
             return self.close(goal, vec![split.or], page);
-        }
-        if nothing_alive(&arms) {
-            let dead = arms.pop().expect("an arm");
-            let gone = forms.implies(dead.guard, FALSE);
-            page.rows.push(block(Shape::If, vec![dead.case()], None));
-            return self.close(goal, vec![gone, split.or], page);
         }
         let arms = arms.into_iter().map(Heading::case).collect();
         page.rows.push(block(split.shape, arms, None));
@@ -323,8 +327,17 @@ impl Writer<'_, '_, '_> {
     }
 }
 
-/// `if S { .. }`
-pub(super) fn one_case(guard: F, rows: Vec<Row>) -> Row {
+/// `if S { .. }`, where `if A { if B { .. } }` is `if A and B { .. }`.
+pub(super) fn one_case(forms: &Forms, guard: F, mut rows: Vec<Row>) -> Row {
+    if let [Row::Block(inner)] = &mut rows[..]
+        && let [arm] = &mut inner.arms[..]
+    {
+        let (guard, rows) = (
+            forms.all(&[guard, arm.guard]),
+            std::mem::take(&mut arm.rows),
+        );
+        return one_case(forms, guard, rows);
+    }
     let word = Word::Case;
     block(Shape::If, vec![Arm { guard, word, rows }], None)
 }

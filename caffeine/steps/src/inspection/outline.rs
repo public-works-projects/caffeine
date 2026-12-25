@@ -38,6 +38,8 @@ pub enum Item<'a> {
         /// Where another case can go. None after an `else`, which leaves
         /// nothing out, and after a lone `if`, which need not be more.
         slot: Option<usize>,
+        /// Where an `else` can go, after a lone `if`.
+        other: Option<usize>,
         span: Span,
     },
 }
@@ -166,10 +168,13 @@ impl<'a> Program<'a> {
         let start = p.here().start;
         let mut arms = vec![];
         let mut slot = None;
+        let mut other = None;
         if p.eat("if") {
             arms.push(self.arm(p, depth)?);
             if p.current() == "else" {
                 arms.push(self.arm(p, depth)?);
+            } else {
+                other = Some(p.through(start).end);
             }
         } else {
             p.expect("cases")?;
@@ -184,6 +189,7 @@ impl<'a> Program<'a> {
         Ok(Item::Block {
             arms,
             slot,
+            other,
             span: p.through(start),
         })
     }

@@ -205,10 +205,9 @@ impl<'w, 's, 'a> Writer<'w, 's, 'a> {
             return;
         }
         if let Some(fact) = state.facts.get(key).filter(|_| keys.contains(&key)) {
+            // An impossible case leaves its denial behind.
             if let How::Refuted { .. } = fact.how {
-                let gone = forms.implies(forms.denied(goal), FALSE);
-                let cites = vec![Cite::Fact(gone), Cite::Fact(goal)];
-                return self.put(page, state, Line::new(goal, cites, Kind::Close), &[]);
+                return;
             }
             let there = matches!(fact.how, How::Supposed | How::Part | How::Had { .. })
                 || self.silent.contains(&key);
@@ -264,6 +263,10 @@ impl<'w, 's, 'a> Writer<'w, 's, 'a> {
             End::Known(keys) => self.finish(state, plan.goal, keys, page, last),
             End::Clash if last || state.guard.is_none() => {
                 let keys = state.clashing();
+                let goal = self.search.forms.key(plan.goal);
+                if keys.contains(&goal) {
+                    return self.finish(state, plan.goal, &[goal], page, last);
+                }
                 self.facts(state, &keys, page);
                 let form = state.facts[keys[0]].form;
                 let on = match self.search.forms.node(form) {

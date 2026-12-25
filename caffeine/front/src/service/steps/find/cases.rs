@@ -235,7 +235,7 @@ impl Search<'_, '_> {
         Ok(changed)
     }
 
-    fn refuted(&self, state: &State, case: F) -> Result<Option<Fact>, Stop> {
+    pub fn refuted(&self, state: &State, case: F) -> Result<Option<Fact>, Stop> {
         let mut inside = self.under(state, case)?;
         self.step(&mut inside, true)?;
         let direct = inside.clash.is_some();
