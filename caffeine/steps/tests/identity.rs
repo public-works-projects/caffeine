@@ -79,14 +79,14 @@ fn a_real_opening_leaves_early_and_late_identities_alone() {
         assert_eq!(r["checked"], true, "{r}");
         let facts = r["scope"]["tree"]["facts"].as_array().unwrap();
         assert_eq!(facts.len(), 4);
-        let id = facts.iter().find(|f| f["reason"] == "id()").unwrap();
+        let id = facts.iter().find(|f| f["reason"] == "id").unwrap();
         assert!(id["folded_into"].is_null());
         let opened: Vec<_> = facts
             .iter()
             .filter(|f| f["reason_kind"] == "opened")
             .map(|f| f["formula"].clone())
             .collect();
-        assert_eq!(json!(opened), json!(["Q()"]));
+        assert_eq!(json!(opened), json!(["Q"]));
     }
     let r = check("P() implies P()", "P() implies Q() by pq()\nassume P()");
     assert_eq!(r["checked"], true, "{r}");
@@ -129,6 +129,7 @@ fn shorthand_and_expanded_reasons_share_the_same_checked_line() {
             assert_eq!(doc["checked"], true, "{doc}");
             let mut fact = doc["scope"]["tree"]["facts"][0].clone();
             fact.as_object_mut().unwrap().remove("span");
+            fact.as_object_mut().unwrap().remove("reason_span");
             assert_eq!(&fact, reference.get_or_insert_with(|| fact.clone()));
         }
     }

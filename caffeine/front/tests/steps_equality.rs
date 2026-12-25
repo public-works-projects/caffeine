@@ -170,11 +170,11 @@ fn middle_edge_extends_in_both_directions() {
     assert_eq!(
         r["cases"][0]["lines"],
         json!([
-            "b() = a() by ba()",
-            "b() = c() by bc()",
-            "d() = c() by dc()",
-            "a() = c() by b() = a()",
-            "a() = d() by d() = c()"
+            "b = a by ba",
+            "b = c by bc",
+            "d = c by dc",
+            "a = c by b = a",
+            "a = d by d = c"
         ])
     );
 }

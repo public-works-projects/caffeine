@@ -3,6 +3,8 @@ use serde_json::Value;
 
 fn parse(text: &str) -> Formula<'_> {
     let mut read = Reader::new(text).ok().expect("lex formula");
+    read.heads
+        .extend([("A", 0), ("B", 0), ("C", 0), ("D", 0), ("E", 0), ("F", 0)]);
     let formula = read.formula(0).ok().expect("parse formula");
     assert_eq!(read.current(), "", "{text}");
     formula

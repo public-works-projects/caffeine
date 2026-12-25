@@ -66,12 +66,9 @@ fn introduction_records_only_the_successful_side() {
     let r = entails("P() and Q()", "(P() and R()) or Q()");
     let facts = r["scope"]["goals"][0]["witnesses"].as_array().unwrap();
     assert_eq!(facts.len(), 1);
-    assert_eq!(facts[0]["formula"], "Q()");
+    assert_eq!(facts[0]["formula"], "Q");
     let r = entails("P() and (P() or Q())", "P() or Q()");
-    assert_eq!(
-        r["scope"]["goals"][0]["witnesses"][0]["formula"],
-        "P() or Q()"
-    );
+    assert_eq!(r["scope"]["goals"][0]["witnesses"][0]["formula"], "P or Q");
 }
 
 #[test]
@@ -164,7 +161,7 @@ fn repeated_conditions_report_shared_actual_witnesses_and_a_restatement_notice()
     let reply = check(&src);
     assert_eq!(reply["checked"], true, "{reply}");
     let fact = &reply["scope"]["tree"]["facts"][4];
-    assert_eq!(fact["witnesses"], json!(["Q() and P() and S()"]));
+    assert_eq!(fact["witnesses"], json!(["Q and P and S"]));
     assert_eq!(fact["partners"], json!([[0]]));
     assert_eq!(fact["inputs"][1]["kind"], "rule");
     assert_eq!(fact["notices"][0]["code"], "already_in_scope");
@@ -287,6 +284,6 @@ fn opening_one_goal_preserves_the_root_sibling() {
     );
     assert_eq!(
         check(&source)["error"]["message"],
-        "Still need R() before close"
+        "Still need R before close"
     );
 }

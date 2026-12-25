@@ -233,7 +233,7 @@ fn separate_premises_retain_distinct_discharges_of_one_label() {
     let t = rows.last().unwrap();
     let p: Vec<_> = rows
         .iter()
-        .filter(|r| r["formula"] == "P()")
+        .filter(|r| r["formula"] == "P")
         .map(|r| r["id"].clone())
         .collect();
     assert_eq!(p.len(), 2);

@@ -158,19 +158,23 @@ proof again {
 fn refl_is_special_only_as_a_bare_reason() {
     let src = "sort A
 function k() -> A
-spec refl { k() = k() }
+spec refl(x: A) { x = x }
 proof refl {
-    k() = k() by refl
+    x = x by refl
     close
 }
 spec another { k() = k() }
 proof another {
-    k() = k() by refl()
+    k() = k() by refl(k())
     close
 }";
     let doc = check(src);
     assert_eq!(doc["checked"], true, "{doc}");
     assert_eq!(doc["scope"]["facts"][0]["reason_kind"], "application");
+    let grouped = src.replace("by refl\n", "by ((refl))\n");
+    assert_eq!(check(&grouped)["checked"], true);
+    let call = grouped.replace("((refl))", "((refl()))");
+    assert_eq!(check(&call)["status"], "invalid");
     let tokens: Value = serde_json::from_str(&tokens_json(src)).unwrap();
     assert_eq!(tokens["resolved"], true);
     let kinds: Vec<_> = tokens["tokens"]

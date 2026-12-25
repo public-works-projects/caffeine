@@ -147,11 +147,11 @@ proof four {{
 }
 
 #[test]
-fn nullary_rules_require_an_explicit_argument_list() {
+fn nullary_rules_accept_an_implicit_empty_tuple() {
     let src = "predicate A()\npredicate B()\npostulate spec r { A() implies B() }
 spec s { A() implies B() }\nproof s {\nassume A()\nB() by r()\nclose\n}";
     assert_eq!(check(src)["checked"], true);
-    rejected(&src.replace("by r()", "by r"), "parentheses");
+    assert_eq!(check(&src.replace("by r()", "by r"))["checked"], true);
 }
 
 #[test]

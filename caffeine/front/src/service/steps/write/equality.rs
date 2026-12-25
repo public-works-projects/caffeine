@@ -27,8 +27,8 @@ pub(super) struct Pool {
 }
 
 impl Pool {
-    // In a single checked signature, the spelling distinguishes every
-    // parameter from every ranked call, including nullary calls.
+    // Steps rejects local names that collide with declared symbols, so
+    // canonical text also distinguishes parameters from bare nullary calls.
     fn intern(&mut self, term: &Term) -> Result<usize> {
         let text = term.to_string();
         if let Some(&id) = self.ids.get(&text) {
@@ -212,10 +212,15 @@ impl Session<'_, '_> {
                 .map(|&i| self.pool.nodes[i].text.as_str())
                 .collect::<Vec<_>>()
                 .join(", ");
-            format!(
-                "{}{name}({text})",
-                anchor.map(|a| format!("{a} = ")).unwrap_or_default()
-            )
+            let call = if args.is_empty() {
+                name.into()
+            } else {
+                format!("{name}({text})")
+            };
+            match anchor {
+                Some(a) => format!("{a} = {call}"),
+                None => call,
+            }
         };
         let mut prior = render(from);
         for (i, (&a, &b)) in from.iter().zip(to).enumerate() {

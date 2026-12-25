@@ -157,6 +157,9 @@ impl Facts {
             };
             automatic.push(opened);
             let mut row = program.fact(proof, fact);
+            if let Some(reason) = &fact.reason_span {
+                row["reason_span"] = range(reason);
+            }
             if path[fact.scope] && !opened {
                 let table = if matches!(fact.formula, Formula::And(_)) {
                     &mut rows.conjunctions

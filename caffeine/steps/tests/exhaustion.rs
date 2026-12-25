@@ -49,7 +49,7 @@ fn the_author_can_supply_a_partition_without_publishing_a_split() {
         absent["error"]["message"]
             .as_str()
             .unwrap()
-            .contains("under not A() and not B()")
+            .contains("under not A and not B")
     );
     let incomplete = check(&program(&REN, "C()", "C() by A() or (not A() and B())"));
     assert_eq!(incomplete["status"], "open");
@@ -159,12 +159,12 @@ fn pivot_uses_an_earlier_split_only_when_present() {
         missing["error"]["message"]
             .as_str()
             .unwrap()
-            .contains("under not A()")
+            .contains("under not A")
     );
     let idle = check(&program(&["C()"], "C()", "C() by lem(A())"));
     assert_eq!(
         idle["error"]["message"],
-        "A() or not A() plays no part in reaching C()."
+        "A or not A plays no part in reaching C."
     );
 }
 

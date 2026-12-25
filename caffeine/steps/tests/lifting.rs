@@ -52,9 +52,9 @@ fn explicit_application_creates_a_separate_parent_occurrence() {
     let doc = check(LIFT);
     assert_eq!(doc["checked"], true, "{doc}");
     let facts = &doc["scope"]["tree"]["facts"];
-    assert_eq!(facts[2]["formula"], "Q()");
+    assert_eq!(facts[2]["formula"], "Q");
     assert_eq!(facts[2]["scope"], 1);
-    assert_eq!(facts[4]["formula"], "Q()");
+    assert_eq!(facts[4]["formula"], "Q");
     assert_eq!(facts[4]["scope"], 0);
     assert_eq!(facts[4]["sources"], json!([0, 3]));
     assert_eq!(facts[5]["support"], json!([]));

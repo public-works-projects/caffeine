@@ -31,6 +31,7 @@ pub(crate) struct Fact<'a> {
     directions: Vec<crate::key::Key<'a>>,
     pub formula: Formula<'a>,
     pub span: Span,
+    pub reason_span: Option<Span>,
     pub origin: Origin<'a>,
     pub scope: usize,
     pub support: Vec<usize>,
@@ -133,6 +134,7 @@ pub(crate) struct Proof<'a> {
     pub scopes: Vec<Scope>,
     pub goals: Vec<Goal<'a>>,
     pub(super) work: usize,
+    statement_bytes: usize,
 }
 
 impl<'a> Proof<'a> {
@@ -153,6 +155,7 @@ impl<'a> Proof<'a> {
             }],
             goals: vec![],
             work: 1_048_576,
+            statement_bytes: statement.to_string().len(),
         };
         proof.add_goals(0, statement);
         proof
@@ -187,10 +190,7 @@ impl<'a> Proof<'a> {
             .and_then(|_| self.expand(before, scopes, &span))
             .and_then(|_| {
                 // Bound every possible cursor projection, including open proofs.
-                let cost = book.specs[self.name]
-                    .statement_span
-                    .len()
-                    .saturating_mul(self.facts.len());
+                let cost = self.statement_bytes.saturating_mul(self.facts.len());
                 if cost > 1_048_576
                     || self.facts.len() + self.goals.len() + self.scopes.len() > 65_536
                 {
@@ -229,9 +229,13 @@ impl<'a> Proof<'a> {
                 book.signature.formula(&head, &spec.params, span)?;
                 self.open(head, span)
             }
-            Line::By(formula, reason) => {
+            Line::By(formula, reason, reason_span) => {
                 book.signature.formula(&formula, &spec.params, span)?;
+                let before = self.facts.len();
                 let result = self.derive(book, formula, reason, span, fuel);
+                for fact in &mut self.facts[before..] {
+                    fact.reason_span = Some(reason_span.clone());
+                }
                 result.map_err(|mut error| {
                     if error.status == "open"
                         && self.facts.is_empty()

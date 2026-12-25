@@ -15,7 +15,12 @@ impl<'a> Offers<'a> {
         if !p.eat(".") {
             p.expect("allow")?;
             loop {
-                names.push(p.name()?);
+                let name = p.name()?;
+                if p.heads.get(name) == Some(&0) && p.empty_tuple() {
+                    p.expect("(")?;
+                    p.expect(")")?;
+                }
+                names.push(name);
                 if !p.eat(",") {
                     break;
                 }

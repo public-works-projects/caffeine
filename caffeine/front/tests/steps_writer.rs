@@ -195,7 +195,7 @@ fn local_implication_and_parameterless_rules_need_no_invented_request() {
     let reply = run(source, &[]);
     assert_eq!(
         reply["cases"][0]["lines"],
-        json!(["A() by a()", "B(t) by A() implies B(t)"])
+        json!(["A by a", "B(t) by A implies B(t)"])
     );
     assert_eq!(reply["lines"][0]["constructed"]["kind"], "ground_rule");
     assert_eq!(reply["lines"][1]["constructed"]["kind"], "local");
@@ -231,13 +231,13 @@ fn grouped_conjunctions_keep_projections_and_whole_citations() {
             "postulate spec seed { (P() and Q()) and R() } postulate spec finish { P() implies T() }",
             "seed, finish",
             "T()",
-            "T() by finish()",
+            "T by finish",
         ),
         (
             "postulate spec seed { ((P() and Q()) and R()) or S() }",
             "seed",
             "(P() and (Q() and R())) or S()",
-            "(P() and Q()) and R() or S() by seed()",
+            "(P and Q) and R or S by seed",
         ),
     ] {
         let source =

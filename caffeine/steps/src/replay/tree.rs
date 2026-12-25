@@ -206,6 +206,7 @@ impl<'a> Proof<'a> {
             scope,
             formula,
             origin,
+            reason_span: None,
             span: span.clone(),
             support: vec![],
             cursor: 0,

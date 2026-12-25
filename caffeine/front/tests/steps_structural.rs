@@ -77,9 +77,9 @@ fn no_distribution_or_disjunction_elimination_even_with_unsat() {
         assert!(run(&src.replace("R() and P()", goal), &[])["proposal"].is_null());
     }
     let r = run(&src.replace("R() and P()", "Q() or P()"), &[]);
-    assert_eq!(r["lines"][0]["text"], "Q() or P() by given()");
+    assert_eq!(r["lines"][0]["text"], "Q or P by given");
     let r = run(&src.replace("R() and P()", "(P() or Q()) or R()"), &[]);
-    assert_eq!(r["lines"][0]["text"], "P() or Q() by given()");
+    assert_eq!(r["lines"][0]["text"], "P or Q by given");
 }
 
 #[test]
@@ -88,8 +88,8 @@ fn facts_from_a_pair_can_be_used_for_equality_and_local_implication() {
         postulate spec bundle { (a() = b() and P(a())) and (P(b()) implies R()) }
         spec trial { R() and P(b()) } proof trial { allow bundle\nclose }";
     let r = run(src, &[]);
-    assert_eq!(r["lines"][1]["text"], "P(b()) by a() = b()", "{r}");
-    assert_eq!(r["lines"][2]["text"], "R() by P(b()) implies R()");
+    assert_eq!(r["lines"][1]["text"], "P(b) by a = b", "{r}");
+    assert_eq!(r["lines"][2]["text"], "R by P(b) implies R");
 }
 
 #[test]
@@ -101,7 +101,7 @@ fn a_residual_target_consumes_the_first_conjunct_only() {
         close }";
     assert_eq!(
         run(src, &[])["lines"][0]["text"],
-        "Q() and R() implies S() by rule()"
+        "Q and R implies S by rule"
     );
 }
 

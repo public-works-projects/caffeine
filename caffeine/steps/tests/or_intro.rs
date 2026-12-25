@@ -17,20 +17,23 @@ fn introduction_uses_the_cited_disjunct_even_when_the_goal_is_already_met() {
     assert_eq!(good["checked"], true, "{good}");
     let facts = good["scope"]["tree"]["facts"].as_array().unwrap();
     assert_eq!(facts.len(), 4);
-    assert_eq!(facts[1]["formula"], "P()");
+    assert_eq!(facts[1]["formula"], "P");
     let row = &facts[3];
     assert_eq!(row["reading"], "wide");
     assert_eq!(row["reason_kind"], "wide");
     assert_eq!(row["scope"], 1);
     assert_eq!(row["support"], json!([0]));
-    assert_eq!(row["reason"], "P()");
+    assert_eq!(row["reason"], "P");
     assert_eq!(row["cited"], json!([0]));
     assert_eq!(row["sources"], json!([0]));
     assert_eq!(row["partners"], json!([]));
 
     let bad = check(BAD);
     assert_eq!(bad["status"], "open", "{bad}");
-    assert!(bad["error"]["message"].as_str().unwrap().contains("R()"));
+    assert_eq!(
+        bad["error"]["message"],
+        "R plays no part in reaching P or Q."
+    );
     assert_eq!(bad["scope"]["tree"]["facts"].as_array().unwrap().len(), 3);
     assert_eq!(
         check(&BAD.replace("P() or Q() by R()", ""))["checked"],

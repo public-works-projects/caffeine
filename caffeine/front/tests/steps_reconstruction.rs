@@ -52,7 +52,7 @@ fn clash_uses_both_rows_even_when_the_negative_is_derived() {
     let r = run(src, &[]);
     assert_eq!(
         r["cases"][0]["lines"],
-        json!(["P() by yes()", "not P() by no()", "false by lnc(P())"])
+        json!(["P by yes", "not P by no", "false by lnc(P)"])
     );
     assert!(r["lines"][2]["observed"].is_null());
     for name in ["yes", "no"] {
@@ -67,7 +67,7 @@ fn rewrite_requires_the_equivalence_and_the_unchanged_context() {
         postulate spec either { P() or R() }
         spec trial { Q() or R() } proof trial { allow pair, either\nclose }";
     let r = run(src, &[]);
-    assert_eq!(r["lines"][2]["text"], "Q() or R() by P() iff Q()");
+    assert_eq!(r["lines"][2]["text"], "Q or R by P iff Q");
     assert!(r["lines"][2]["observed"].is_null());
     assert_eq!(r["cases"][0]["unused_allows"], json!([]));
     let local = src.replace(
@@ -76,7 +76,7 @@ fn rewrite_requires_the_equivalence_and_the_unchanged_context() {
     );
     assert_eq!(
         run(&local, &[])["cases"][0]["lines"],
-        json!(["Q() or R() by P() iff Q()"])
+        json!(["Q or R by P iff Q"])
     );
     for bad in [
         src.replace("pair, either", "either"),
@@ -97,7 +97,7 @@ fn optional_rewrite_never_displaces_a_forward_proof_with_different_grouping() {
         spec trial { (S() and T()) or R() }
         proof trial { allow finish, mismatch, grouped, eq, seed\nclose }";
     let r = run(src, &[]);
-    assert_eq!(r["lines"][1]["reason"], "by finish()", "{r}");
+    assert_eq!(r["lines"][1]["reason"], "by finish", "{r}");
     let bad = run(&src.replace(", seed\n", "\n"), &[]);
     assert!(bad["proposal"].is_null());
     assert!(!bad["error"].as_str().unwrap().contains("replay"));
@@ -136,12 +136,7 @@ fn two_directions_require_separate_derivations() {
     let r = run(&src, &[]);
     assert_eq!(
         r["cases"][0]["lines"],
-        json!([
-            "assume P()",
-            "assume Q()",
-            "Q() by forward()",
-            "P() by backward()"
-        ])
+        json!(["assume P", "assume Q", "Q by forward", "P by backward"])
     );
     for keep in ["forward", "backward"] {
         let bad = src.replace("forward, backward", keep);
@@ -180,7 +175,7 @@ fn a_local_implication_can_supply_the_negative_half_of_a_clash() {
     let r = run(src, &[]);
     assert_eq!(
         r["cases"][0]["lines"],
-        json!(["not Q() by P() implies not Q()", "false by lnc(Q())"])
+        json!(["not Q by P implies not Q", "false by lnc(Q)"])
     );
 }
 
@@ -193,7 +188,7 @@ fn openings_merge_when_the_checker_treats_both_heads_as_one() {
     let r = run(src, &[]);
     assert_eq!(
         r["cases"][0]["lines"],
-        json!(["assume (P() and Q()) and R()", "F() by finish()"]),
+        json!(["assume (P and Q) and R", "F by finish"]),
         "{r}"
     );
 }
@@ -213,7 +208,7 @@ fn no_case_join_without_both_arms_and_the_disjunction() {
         "either, left, right",
     );
     let r = run(&src, &[]);
-    assert_eq!(r["lines"][5]["text"], "F() by A() or B()");
+    assert_eq!(r["lines"][5]["text"], "F by A or B");
     for keep in ["either, left", "either, right", "left, right"] {
         assert!(run(&src.replace("either, left, right", keep), &[])["proposal"].is_null());
     }
@@ -229,11 +224,7 @@ fn a_shared_alternative_uses_the_observed_disjunction_in_either_order() {
         let r = run(&src.replace("A() or B()", split), &[]);
         assert_eq!(
             r["cases"][0]["lines"],
-            json!([
-                "not A() implies B() by split()",
-                "assume not A()",
-                "C() by bc()"
-            ]),
+            json!(["not A implies B by split", "assume not A", "C by bc"]),
             "{r}"
         );
     }
@@ -293,7 +284,7 @@ fn identity_goals_request_the_whole_statement_and_never_open_it() {
         let r = run(&src, &[]);
         let page = &r["cases"][0];
         assert_eq!(page["facts"], json!([]));
-        assert_eq!(page["lines"], json!(["P() or not P() by lem(P())"]), "{r}");
+        assert_eq!(page["lines"], json!(["P or not P by lem(P)"]), "{r}");
         assert_eq!(r["lines"][0]["constructed"]["kind"], "lem");
         assert!(r["lines"][0]["observed"].is_null());
         assert!(!page["query"].as_str().unwrap().contains("assume"));
