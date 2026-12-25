@@ -18,6 +18,9 @@ pub struct Suggestion {
     /// what Caffeine made, in the writer's order.
     #[serde(default)]
     pub lines: Vec<Written>,
+    /// False when the finder could not write a proof that says why and
+    /// only lists rule instances; none when there is no proposal.
+    pub explained: Option<bool>,
     /// Why there is no session at all.
     pub error: Option<String>,
     /// The solver module must not be used again.
@@ -47,6 +50,9 @@ pub struct Edit {
 #[derive(Clone, Debug, Deserialize)]
 pub struct Written {
     pub text: String,
+    /// How far in the line is set, counted from the place it is put.
+    #[serde(default)]
+    pub depth: usize,
     /// Where the line says its formula came from, with its `by`; none
     /// for a line that says no such thing.
     pub reason: Option<String>,
@@ -122,7 +128,71 @@ pub struct SolverResult {
     pub reason_unknown: Option<String>,
 }
 
+/// A line of the proposal as the text will read with it.
+#[derive(Debug, PartialEq)]
+pub enum Shown<'a> {
+    /// The line left empty between the rules and the argument.
+    Blank,
+    /// A line the edit leaves as it was, `indent` columns in.
+    Kept { indent: usize, text: &'a str },
+    /// The writer's line at `line` of the reply's lines.
+    New { indent: usize, line: usize },
+}
+
 impl Suggestion {
+    /// The edit's text line by line, as it will stand in `source`: the
+    /// writer's lines in their places, what the edit keeps between them,
+    /// and the empty lines. Indentation is counted from the least indented
+    /// line. None when there is no edit for `source`, or its text does not
+    /// hold the writer's lines in their order.
+    pub fn page(&self, source: &str) -> Option<Vec<Shown<'_>>> {
+        let edit = self.edit.as_ref()?;
+        let left = source.get(..edit.start)?.rsplit(['\r', '\n']).next()?;
+        // The first piece goes on after what is left of its line.
+        let mut before = match left.trim().is_empty() {
+            true => left.chars().count(),
+            false => 0,
+        };
+        let mut next = 0;
+        let mut rows = vec![];
+        for piece in edit.text.split('\n') {
+            let text = piece.trim();
+            let indent = before + piece.chars().take_while(|c| c.is_whitespace()).count();
+            before = 0;
+            let written = self.lines.get(next).is_some_and(|line| line.text == text);
+            rows.push(match (text.is_empty(), written) {
+                (true, _) => Shown::Blank,
+                (_, true) => {
+                    next += 1;
+                    Shown::New {
+                        indent,
+                        line: next - 1,
+                    }
+                }
+                (_, false) => Shown::Kept { indent, text },
+            });
+        }
+        if next != self.lines.len() {
+            return None;
+        }
+        while rows.last() == Some(&Shown::Blank) {
+            rows.pop();
+        }
+        let first = rows.iter().position(|row| *row != Shown::Blank)?;
+        rows.drain(..first);
+        let indents = rows.iter().filter_map(|row| match row {
+            Shown::Kept { indent, .. } | Shown::New { indent, .. } => Some(*indent),
+            Shown::Blank => None,
+        });
+        let least = indents.min()?;
+        for row in &mut rows {
+            if let Shown::Kept { indent, .. } | Shown::New { indent, .. } = row {
+                *indent -= least;
+            }
+        }
+        Some(rows)
+    }
+
     pub fn parse(json: &str) -> Result<Self, String> {
         serde_json::from_str(json).map_err(|err| format!("unreadable reply: {err}"))
     }

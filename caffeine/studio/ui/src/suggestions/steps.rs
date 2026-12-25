@@ -17,7 +17,7 @@ use super::SuggestionsEditor;
 use crate::{
     cases::{self, Tone},
     icons::{self, Kind},
-    suggestion::{Case, Suggestion, Written},
+    suggestion::{Case, Shown, Suggestion, Written},
 };
 
 /// What Z3 reported for a line, in plain words.
@@ -64,7 +64,7 @@ fn constructed(line: &Written) -> String {
 /// A proposed line: the formula under the cup, and after it its reason,
 /// under the flask when Z3 reported the rule and arguments. A line Z3
 /// reported nothing for has the cup alone.
-fn line(at: usize, line: &Written, cx: &App) -> Div {
+fn line(at: usize, line: &Written, indent: usize, cx: &App) -> Div {
     let mono = cx.theme().mono_font_family.clone();
     // A line that supposes something has the flag of a supposition.
     let supposed = (line.constructed.as_ref()).is_some_and(|made| made.kind == "assume");
@@ -73,8 +73,9 @@ fn line(at: usize, line: &Written, cx: &App) -> Div {
         false => Kind::ByCaffeine,
     };
     let cup = icons::named(("made", at), by, constructed(line));
-    let row = div().flex().gap_x_2().child(cup);
     let text = |text: &str| div().font_family(mono.clone()).child(text.to_owned());
+    let row = div().flex().gap_x_2().child(cup);
+    let row = row.children((indent > 0).then(|| inset(indent, cx)));
     // The formula and the reason are each as the reply gives them; a line
     // it gives neither for is shown whole.
     let formula = line.constructed.as_ref().map(|made| made.formula.as_str());
@@ -83,6 +84,50 @@ fn line(at: usize, line: &Written, cx: &App) -> Div {
     };
     let flask = observed(line).map(|seen| icons::named(("seen", at), Kind::BySolver, seen));
     row.child(text(formula)).children(flask).child(text(reason))
+}
+
+/// The room `indent` columns of the text take.
+fn inset(indent: usize, cx: &App) -> Div {
+    let mono = cx.theme().mono_font_family.clone();
+    // A column is as wide as a letter of the text; the row's own gap
+    // comes after it, so one column less is asked for.
+    div()
+        .flex_none()
+        .font_family(mono)
+        .child("\u{a0}".repeat(indent.saturating_sub(1)))
+}
+
+/// A line the edit leaves as it was: no one made it now, so it has no
+/// icon, and it is dim beside the lines that are new.
+fn kept(indent: usize, text: &str, cx: &App) -> Div {
+    let theme = cx.theme();
+    (div().flex().gap_x_2())
+        .text_color(theme.muted_foreground)
+        .child(div().flex_none().w(px(16.)))
+        .children((indent > 0).then(|| inset(indent, cx)))
+        .child(
+            div()
+                .font_family(theme.mono_font_family.clone())
+                .child(text.to_owned()),
+        )
+}
+
+/// The proposal as the text will read with it; when the edit does not
+/// hold the lines in their order, the lines alone, each as far in as the
+/// reply says.
+fn proposal(reply: &Suggestion, source: &str, cx: &App) -> Vec<Div> {
+    let Some(page) = reply.page(source) else {
+        let lines = reply.lines.iter().enumerate();
+        return lines
+            .map(|(at, written)| line(at, written, 4 * written.depth, cx))
+            .collect();
+    };
+    let rows = page.into_iter().map(|row| match row {
+        Shown::Blank => div().h_3(),
+        Shown::Kept { indent, text } => kept(indent, text, cx),
+        Shown::New { indent, line: at } => line(at, &reply.lines[at], indent, cx),
+    });
+    rows.collect()
 }
 
 /// What the page is after and what Z3 said of it.
@@ -124,11 +169,16 @@ impl SuggestionsEditor {
             let none = said.unwrap_or_else(|| "Nothing to propose.".to_owned());
             return row.text_color(theme.muted_foreground).child(none);
         }
-        let row = row.child(
-            div()
+        let checked = match reply.explained {
+            Some(false) => div().text_color(theme.warning).child(
+                "Not explained: the finder could only list the rule instances. \
+                 Steps checked the text with these lines.",
+            ),
+            _ => div()
                 .text_color(theme.success)
                 .child("Steps checked the text with these lines."),
-        );
+        };
+        let row = row.child(checked);
         if stale {
             return row;
         }
@@ -158,10 +208,18 @@ impl SuggestionsEditor {
             .and_then(|reply| reply.cases.first())
             .map(|case| cases::proof(document, case))
             .unwrap_or_default();
+        let source = match stale {
+            true => SharedString::default(),
+            false => document.source().clone(),
+        };
         let body = reply.map(|reply| {
             let theme = cx.theme();
-            let lines = reply.lines.iter().enumerate();
-            let lines: Vec<Div> = lines.map(|(at, written)| line(at, written, cx)).collect();
+            let lines = proposal(&reply, &source, cx);
+            let asked = reply.cases.len();
+            let more = (asked > 1).then(|| {
+                let said = format!("Z3 was asked {asked} times: the Query view shows each.");
+                div().text_color(theme.muted_foreground).child(said)
+            });
             let none = (lines.is_empty() && reply.edit.is_some()).then(|| {
                 let only = "No line is missing but the close.";
                 div().text_color(theme.muted_foreground).child(only)
@@ -174,6 +232,7 @@ impl SuggestionsEditor {
                         .first()
                         .map(|case| heading(case, named.clone(), cx)),
                 )
+                .children(more)
                 .child(div().flex().flex_col().pl_2().children(lines))
                 .children(none)
                 .child(self.step_outcome(&reply, stale, cx))

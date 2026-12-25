@@ -6,6 +6,9 @@
 #[path = "../../ui/src/focus.rs"]
 mod focus;
 #[allow(dead_code)]
+#[path = "../../ui/src/suggestion.rs"]
+mod suggestion;
+#[allow(dead_code)]
 #[path = "../../ui/src/trace.rs"]
 mod trace;
 
@@ -44,4 +47,51 @@ fn a_whole_payload_is_a_row_for_each_key() {
     assert_eq!(row("ranks"), "[0]");
     assert!(trace::fields(&serde_json::json!({"omitted_bytes": 9000})).is_none());
     assert!(trace::fields(&serde_json::json!("text")).is_none());
+}
+
+/// The proposal is shown as the text will read with it: the empty line
+/// between the rules and the argument, each line as far in as the edit
+/// puts it, and what the edit keeps between its lines.
+#[test]
+fn a_proposal_is_laid_out_as_the_text_will_read() {
+    use suggestion::{Shown, Suggestion};
+    let written = |text: &str| json!({ "text": text, "depth": 0 });
+    let whole = "proof t {\n}\n";
+    let reply = json!({
+        "edit": { "start": 10, "end": 10, "text": "    P by p\n\n    Q by P\n    close\n" },
+        "lines": [written("P by p"), written("Q by P"), written("close")],
+        "explained": true,
+    });
+    let reply = Suggestion::parse(&reply.to_string()).unwrap();
+    let new = |indent, line| Shown::New { indent, line };
+    assert_eq!(
+        reply.page(whole).unwrap(),
+        [new(0, 0), Shown::Blank, new(0, 1), new(0, 2)]
+    );
+    assert_eq!(reply.explained, Some(true));
+
+    // An edit that fills an arm and goes on after the block: it starts
+    // after the indentation of the line it replaces.
+    let half = "proof t {\n    if G {\n    } else {\n        R by s\n    }\n    close\n}\n";
+    let start = half.find("} else").unwrap();
+    let end = half.find("close").unwrap();
+    let reply = json!({
+        "edit": { "start": start, "end": end,
+            "text": "    S by l\n    } else {\n        R by s\n    }\n    R by not G\n    " },
+        "lines": [written("S by l"), written("R by not G")],
+    });
+    let reply = Suggestion::parse(&reply.to_string()).unwrap();
+    let kept = |indent, text| Shown::Kept { indent, text };
+    assert_eq!(
+        reply.page(half).unwrap(),
+        [
+            new(4, 0),
+            kept(0, "} else {"),
+            kept(4, "R by s"),
+            kept(0, "}"),
+            new(0, 1)
+        ]
+    );
+    // A text the edit was not made for has no such page.
+    assert_eq!(reply.page("short"), None);
 }

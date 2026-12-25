@@ -24,6 +24,8 @@ pub struct QueryEditor {
     focus: FocusHandle,
     /// Show the SMT-LIB script rather than its Caffeine rendering.
     smt: bool,
+    /// Which of the queries of the run is shown, counted from zero.
+    page: usize,
     changed: Rc<dyn Fn(&mut App)>,
     _changes: Subscription,
 }
@@ -39,6 +41,7 @@ impl Editor for QueryEditor {
             readout: cx.new(|cx| Readout::new(checker, window, cx)),
             focus: cx.focus_handle(),
             smt: saved["form"].as_str() == Some("smt"),
+            page: 0,
             changed: ctx.changed.clone(),
             _changes: cx.observe_in(&ctx.document, window, |this, _, window, cx| {
                 this.refresh(window, cx)
@@ -58,7 +61,15 @@ impl Editor for QueryEditor {
 
     fn controls(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Vec<Control> {
         let form = controls::switch("Form", &FORMS, self.smt as usize, Self::set_form, cx);
-        vec![form]
+        let pages = self.pages(cx);
+        if pages < 2 {
+            return vec![form];
+        }
+        let names: Vec<String> = (1..=pages).map(|page| page.to_string()).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let at = self.page.min(pages - 1);
+        let page = controls::switch("Query", &names, at, Self::set_page, cx);
+        vec![page, form]
     }
 
     fn save(&self, _: &App) -> Value {
@@ -68,6 +79,22 @@ impl Editor for QueryEditor {
 }
 
 impl QueryEditor {
+    /// How many queries the run made.
+    fn pages(&self, cx: &App) -> usize {
+        let observed = self.document.read(cx).observed();
+        observed.map_or(0, |observed| observed.reply.cases.len())
+    }
+
+    /// The query shown: the one chosen, or the last when there are fewer.
+    fn case<'a>(&self, cases: &'a [Case]) -> Option<&'a Case> {
+        cases.get(self.page).or(cases.last())
+    }
+
+    fn set_page(&mut self, page: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.page = page;
+        self.refresh(window, cx);
+    }
+
     fn set_form(&mut self, form: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.smt = form == 1;
         self.chose(window, cx);
@@ -83,7 +110,7 @@ impl QueryEditor {
     fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = {
             let observed = self.document.read(cx).observed();
-            let case = observed.and_then(|observed| observed.reply.cases.first());
+            let case = observed.and_then(|observed| self.case(&observed.reply.cases));
             case.map(|case| self.text(case).to_owned())
                 .unwrap_or_default()
         };
@@ -104,14 +131,19 @@ impl QueryEditor {
     }
 
     /// One line of counts, then what the reply says about this query.
-    fn facts(&self, case: &Case, notes: &mut Notes) {
+    fn facts(&self, case: &Case, pages: usize, notes: &mut Notes) {
+        let which = match pages > 1 {
+            true => format!(" · query {} of {pages}", self.page.min(pages - 1) + 1),
+            false => String::new(),
+        };
         let sent = match case.solver.is_empty() {
             false => case.solver.clone(),
             true => "not sent to Z3".to_owned(),
         };
         let counts = format!(
-            "{} · lines {} · assertions {} · {sent}",
+            "{}{} · lines {} · assertions {} · {sent}",
             cases::label(case),
+            which,
             self.text(case).lines().count(),
             case.origins.len(),
         );
@@ -166,10 +198,11 @@ impl Render for QueryEditor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let document = self.document.read(cx);
         let observed = document.observed();
-        let case = (observed.as_ref()).and_then(|observed| observed.reply.cases.first());
+        let cases = observed.as_ref().map(|observed| &observed.reply.cases[..]);
+        let case = cases.and_then(|cases| self.case(cases));
         let mut notes = cases::standing(document);
         if let Some(case) = case {
-            self.facts(case, &mut notes);
+            self.facts(case, cases.map_or(0, <[Case]>::len), &mut notes);
         }
         let stale = observed.is_some_and(|observed| observed.stale);
         let body = div()

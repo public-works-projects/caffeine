@@ -136,7 +136,10 @@ pub fn standing(document: &Document) -> Notes {
         .unwrap_or_default();
     let stalled = observed.reply.edit.is_none() && !withheld.is_empty();
     if stalled {
-        let names = format!("Not offered to the search: {}", withheld.join(", "));
+        let names = withheld.join(", ");
+        let names = format!(
+            "Not offered to the search: {names}. To offer them, write in the proof: allow {names}"
+        );
         notes.push((names, Tone::Plain));
     }
     if let Some(error) = &observed.reply.error {
