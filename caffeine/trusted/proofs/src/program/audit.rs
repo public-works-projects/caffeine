@@ -12,15 +12,18 @@ impl<'a> Program<'a> {
             return Ok(());
         };
         self.book.standing = Standing::default();
+        let fault = Diagnostic {
+            status: "unsupported",
+            span,
+            message:            "Caffeine found a mistake of its own: what this proof cites does not fit what it is \
+             said to assume. Nothing in this file counts as proved. Please report it"
+                .into(),
+        };
         for proof in &mut self.proofs {
             proof.checked = false;
+            proof.error.get_or_insert_with(|| fault.clone());
         }
-        fail(
-            "unsupported",
-            span,
-            "Caffeine found a mistake of its own: what this proof cites does not fit what it is \
-             said to assume. Nothing in this file counts as proved. Please report it",
-        )
+        Err(fault)
     }
 
     // The first proof whose text and record do not fit.

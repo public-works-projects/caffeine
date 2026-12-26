@@ -5,11 +5,11 @@ use caffeine_language::key::Key;
 use caffeine_propagator::{Answer, Core, Exhausted, Line, Reason, RowId};
 
 /// Work that the questions of one written line may take. It points at a step
-/// that is too large by itself, long before the file has used up its work.
+/// that is too large by itself, long before the proof has used up its work.
 pub(super) const LINE: usize = 262_144;
 
-pub(crate) const TOO_MUCH: &str =
-    "This file is too much work to check. Divide it into smaller files.";
+pub(super) const TOO_MUCH: &str =
+    "This proof is too much work to check. Divide it into smaller proofs.";
 
 /// Its scope, its formula, and the rows that meet it.
 pub type MetGoal<'p, 'a> = (usize, &'p Formula<'a>, Vec<usize>);
@@ -271,7 +271,7 @@ impl<'a> Proof<'a> {
         part.map_or(row, |found| found.0)
     }
 
-    /// Say so if the file as a whole is too much, else what was too much.
+    /// Say so if the proof as a whole is too much, else what was too much.
     pub fn limit(core: &Core, other: &'static str) -> &'static str {
         match core.allowance.0 {
             0 => TOO_MUCH,

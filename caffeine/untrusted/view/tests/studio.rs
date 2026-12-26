@@ -162,6 +162,8 @@ fn missing_and_mismatched_assumptions_differ_and_replay_stops() {
     assert_eq!(earlier["status"], "invalid");
     assert_eq!(earlier["scope"]["facts"], json!([]));
     assert_eq!(earlier["error"], later["error"]);
-    assert_eq!(later["scope"], Value::Null);
-    assert_eq!(later["specs"], json!([]));
+    // The proof below has its own answer.
+    assert_eq!(later["scope"]["spec"], "later");
+    assert_eq!(later["specs"].as_array().unwrap().len(), 1);
+    assert_eq!(later["specs"][0]["name"], "later");
 }

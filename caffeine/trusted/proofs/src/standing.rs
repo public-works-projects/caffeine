@@ -55,6 +55,18 @@ impl<'a> Standing<'a> {
         self.work().saturating_mul(2 + further)
     }
 
+    /// This proof counts no longer.
+    pub fn withdraw(&mut self, name: &str, cited: &Names<'a>) {
+        let mut proofs = self.proofs.iter();
+        if let Some(at) = proofs.position(|proof| proof.0 == name && proof.1 == *cited) {
+            self.proofs.remove(at);
+            self.first.clear();
+            for (at, (name, _)) in self.proofs.iter().enumerate() {
+                self.first.entry(name).or_insert(at);
+            }
+        }
+    }
+
     pub fn postulated(&self, name: &str) -> bool {
         self.postulated.contains(name)
     }

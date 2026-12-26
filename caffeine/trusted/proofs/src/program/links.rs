@@ -21,6 +21,8 @@ pub struct Links<'a> {
     measures: BTreeMap<&'a str, (Option<Measure>, Span)>,
     // Members of a group with more than one proof.
     twice: Names<'a>,
+    // Those whose `decreases` line is wrong.
+    unread: Names<'a>,
 }
 
 /// What one proof may use.
@@ -66,33 +68,23 @@ fn near(word: &str) -> bool {
 }
 
 impl<'a> Program<'a> {
-    /// Read the first line of each proof and what it cites.
-    pub(super) fn link(&mut self, p: &mut Reader<'a>, proofs: &[usize]) -> Result<()> {
+    /// Read the first line of each proof and what it cites. A mistake there
+    /// is found again when that proof is judged.
+    pub(super) fn link(
+        &mut self,
+        p: &mut Reader<'a>,
+        proofs: &[usize],
+        seen: Seen<'_, 'a>,
+    ) -> Result<()> {
         let end = p.place();
         let mut found = Links {
             coming: self.book.standing.clone(),
             ..Links::default()
         };
         for &place in proofs {
-            let start = p.go(place);
-            p.expect("proof")?;
-            let name = p.name()?;
-            let head = p.through(start);
-            self.declared(name, &head, p)?;
-            p.expect("{")?;
-            let mut cited = Names::new();
-            for (used, span) in p.cited() {
-                if self.book.specs.contains_key(used) {
-                    found.links.push((name, used, span));
-                    cited.insert(used);
-                }
+            if let Err(error) = self.head(p, place, &mut found) {
+                self.fault(error, seen);
             }
-            cited.remove(name);
-            let measure = self.measure(p, name)?;
-            if found.measures.insert(name, (measure, head)).is_some() {
-                found.twice.insert(name);
-            }
-            found.coming.prove(name, cited);
         }
         p.go(end);
         let mut work = 0;
@@ -126,6 +118,39 @@ impl<'a> Program<'a> {
         self.book.standing.groups.clone_from(&found.coming.groups);
         self.links = Some(found);
         Ok(())
+    }
+
+    fn head(&self, p: &mut Reader<'a>, place: usize, found: &mut Links<'a>) -> Result<()> {
+        let start = p.go(place);
+        p.expect("proof")?;
+        let name = p.name()?;
+        let head = p.through(start);
+        self.declared(name, &head, p)?;
+        let open = p.expect("{");
+        let mut cited = Names::new();
+        if open.is_ok() {
+            for (used, span) in p.cited() {
+                if self.book.specs.contains_key(used) {
+                    found.links.push((name, used, span));
+                    cited.insert(used);
+                }
+            }
+        }
+        cited.remove(name);
+        // Whoever cites it waits for it, even if it is wrong.
+        found.coming.prove(name, cited);
+        let measure = open.and_then(|()| self.measure(p, name));
+        let (measure, wrong) = match measure {
+            Ok(measure) => (measure, Ok(())),
+            Err(error) => (None, Err(error)),
+        };
+        if wrong.is_err() {
+            found.unread.insert(name);
+        }
+        if found.measures.insert(name, (measure, head)).is_some() {
+            found.twice.insert(name);
+        }
+        wrong
     }
 
     /// `decreases ..`, if the proof starts with it.
@@ -214,8 +239,11 @@ impl<'a> Program<'a> {
             .iter()
             .find(|&&member| links.measures[member].0.is_none());
         if let Some(lacking) = lacking {
-            let message =
-                format!("{circle}. Each needs `decreases`. The proof of `{lacking}` has none");
+            let why = match links.unread.contains(lacking) {
+                true => format!("The first line of the proof of `{lacking}` is wrong"),
+                false => format!("The proof of `{lacking}` has none"),
+            };
+            let message = format!("{circle}. Each needs `decreases`. {why}");
             return fail("invalid", head, message);
         }
         let own = links.measures[name].0.as_ref().expect("a measure");
@@ -231,29 +259,5 @@ impl<'a> Program<'a> {
             return fail("invalid", head, message);
         }
         Ok(())
-    }
-
-    /// What a proof whose lines all hold still waits for.
-    pub fn waits(
-        &self,
-        proof: &Proof<'a>,
-        standing: &BTreeMap<&'a str, Names<'a>>,
-    ) -> Vec<&'a str> {
-        if !proof.checked {
-            return vec![];
-        }
-        if standing.contains_key(proof.name) {
-            return vec![];
-        }
-        let group = self.book.standing.group(proof.name).into_iter().flatten();
-        let others = proof.dependencies.iter().chain(group);
-        let open = others.filter(|name| **name != proof.name && !standing.contains_key(*name));
-        let mut open: Names = open.copied().collect();
-        // Of a group, name only those whose own lines are still open.
-        let done = |name: &&str| self.book.standing.proved(name);
-        if !open.iter().all(done) {
-            open.retain(|name| !done(name));
-        }
-        open.into_iter().collect()
     }
 }

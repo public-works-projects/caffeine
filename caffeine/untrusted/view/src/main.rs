@@ -80,16 +80,24 @@ fn usage() -> ExitCode {
 }
 
 fn display(path: &str, source: &str, reply: &Value) {
-    if let Some(message) = reply["error"]["message"].as_str() {
-        let offset = reply["error"]["span"]["start"].as_u64().unwrap() as usize;
+    let refusal = |status: &Value, error: &Value| {
+        let message = error["message"].as_str().unwrap();
+        let offset = error["span"]["start"].as_u64().unwrap() as usize;
         let prefix = source[..offset].replace("\r\n", "\n").replace('\r', "\n");
         let line = prefix.matches('\n').count() + 1;
         let col = prefix.rsplit('\n').next().unwrap().chars().count() + 1;
-        eprintln!(
-            "{path}:{line}:{col}: {}: {message}",
-            capital(reply["status"].as_str().unwrap())
-        );
+        let status = capital(status.as_str().unwrap());
+        eprintln!("{path}:{line}:{col}: {status}: {message}");
+    };
+    if !reply["error"].is_null() {
+        refusal(&reply["status"], &reply["error"]);
         for proof in reply["proofs"].as_array().unwrap() {
+            if !proof["error"].is_null() && proof["error"] != reply["error"] {
+                refusal(&proof["status"], &proof["error"]);
+            }
+            if proof["checked"] == true {
+                eprintln!("{}: checked", proof["spec"].as_str().unwrap());
+            }
             if let Some(waits) = proof["waits"].as_array() {
                 let waits: Vec<_> = waits.iter().filter_map(Value::as_str).collect();
                 let name = proof["spec"].as_str().unwrap();
@@ -99,6 +107,9 @@ fn display(path: &str, source: &str, reply: &Value) {
                     waits.join(", ")
                 );
             }
+        }
+        if !reply["stopped"].is_null() && reply["stopped"] != reply["error"] {
+            refusal(&"invalid".into(), &reply["stopped"]);
         }
         return;
     }

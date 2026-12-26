@@ -26,8 +26,11 @@ pub fn record_source(source: &str) -> std::result::Result<String, String> {
 /// byte offset. All reply spans are half-open ranges in the submitted text.
 pub fn check_source(source: &str, offset: usize) -> String {
     let mut program = program::Program::default();
+    let mut repair = Ok(None);
     let result = if source.is_char_boundary(offset) {
-        program.run(source)
+        program.walk(source, &mut |program, error| {
+            repair = View(program).repair(source, error);
+        })
     } else {
         fail(
             "invalid",
@@ -36,7 +39,7 @@ pub fn check_source(source: &str, offset: usize) -> String {
         )
     };
     View(&program)
-        .report(source, offset, result.err())
+        .report(source, offset, result.err(), repair)
         .to_string()
 }
 

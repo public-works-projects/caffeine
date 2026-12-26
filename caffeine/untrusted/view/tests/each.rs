@@ -1,0 +1,314 @@
+//! Each proof has its own answer and its own work.
+#![forbid(unsafe_code)]
+use caffeine_view::{check_source, inspection, record_source};
+use serde_json::{Value, json};
+
+const HEAD: &str = "predicate A predicate B
+postulate spec a { A }
+spec one { A } spec two { A } spec three { A } spec four { A }
+";
+
+fn run(src: &str) -> Value {
+    serde_json::from_str(&check_source(src, src.len())).unwrap()
+}
+
+fn proof(name: &str, by: &str) -> String {
+    format!("proof {name} {{ A by {by}\nclose }}\n")
+}
+
+/// The answer of each proof, in the order of the file.
+fn answers(doc: &Value) -> Vec<(&str, &str)> {
+    let rows = doc["proofs"].as_array().unwrap().iter();
+    let rows = rows.map(|row| {
+        assert_eq!(row["checked"] == true, row["status"] == "checked");
+        let failed = !matches!(row["status"].as_str(), Some("checked" | "waiting"));
+        assert_eq!(failed, !row["error"].is_null());
+        let word = |key: &str| row[key].as_str().unwrap();
+        (word("spec"), word("status"))
+    });
+    rows.collect()
+}
+
+fn proved(doc: &Value) -> Vec<&str> {
+    let specs = doc["specs"].as_array().unwrap().iter();
+    specs.map(|spec| spec["name"].as_str().unwrap()).collect()
+}
+
+#[test]
+fn a_mistake_stops_only_its_own_proof() {
+    let bad = proof("two", "B");
+    let good = [proof("one", "a"), proof("three", "a"), proof("four", "one")];
+    let src = format!("{HEAD}{}{bad}{}{}", good[0], good[1], good[2]);
+    let doc = run(&src);
+    let all = [
+        ("one", "checked"),
+        ("two", "invalid"),
+        ("three", "checked"),
+        ("four", "checked"),
+    ];
+    let status = doc["status"].as_str().unwrap();
+    let all = all.map(|(name, word)| (name, if name == "two" { status } else { word }));
+    assert_eq!(answers(&doc), all);
+    assert_eq!(proved(&doc), ["one", "three", "four"]);
+    assert_eq!(doc["checked"], false);
+    assert_eq!(doc["error"], doc["proofs"][1]["error"]);
+    let at = doc["error"]["span"]["start"].as_u64().unwrap() as usize;
+    assert!(src[at..].starts_with("A by B"));
+    assert!(doc["stopped"].is_null());
+    assert!(record_source(&src).is_err());
+    // The error is the one of the file cut off behind the broken proof.
+    assert_eq!(
+        run(&format!("{HEAD}{}{bad}", good[0]))["error"],
+        doc["error"]
+    );
+}
+
+#[test]
+fn what_rests_on_a_broken_proof_waits_for_it() {
+    // Read once, and read twice.
+    for data in ["", "data N { Z }\n"] {
+        for broken in [proof("one", "B"), "proof one { close }\n".into()] {
+            let steps = [
+                proof("two", "one"),
+                proof("three", "two"),
+                proof("four", "a"),
+            ];
+            let src = format!("{data}{HEAD}{broken}{}", steps.concat());
+            let doc = run(&src);
+            let words: Vec<_> = answers(&doc).into_iter().map(|row| row.1).collect();
+            assert_eq!(words[1..], ["waiting", "waiting", "checked"], "{doc}");
+            assert_eq!(doc["proofs"][1]["waits"], json!(["one"]));
+            assert_eq!(doc["proofs"][2]["waits"], json!(["two"]));
+            for at in [1, 2] {
+                assert_eq!(doc["proofs"][at]["unfinished"], json!(["one"]));
+            }
+            assert_eq!(proved(&doc), ["four"]);
+        }
+    }
+    // A mistake of its own counts first.
+    let doc = run(&format!(
+        "{HEAD}{}{}",
+        proof("one", "B"),
+        proof("two", "one, B")
+    ));
+    assert!(!doc["proofs"][1]["error"].is_null(), "{doc}");
+    // Another proof of the same statement carries it.
+    let both = [proof("one", "B"), proof("one", "a"), proof("two", "one")].concat();
+    assert_eq!(proved(&run(&format!("{HEAD}{both}"))), ["one", "two"]);
+    // But each proof has its own answer.
+    let both = [proof("one", "B"), proof("two", "a"), proof("two", "one")].concat();
+    let doc = run(&format!("{HEAD}{both}"));
+    assert_eq!(doc["proofs"][1]["status"], "checked");
+    assert_eq!(doc["proofs"][2]["unfinished"], json!(["one"]));
+    assert_eq!(doc["proofs"][2]["checked"], false);
+    // Nothing leans on itself by way of a broken proof.
+    let circle = [proof("one", "B"), proof("two", "one"), proof("one", "two")].concat();
+    let doc = run(&format!("{HEAD}{circle}"));
+    assert_eq!(proved(&doc), Vec::<&str>::new());
+    assert!(!doc["proofs"][2]["error"].is_null(), "{doc}");
+}
+
+const GROUP: &str = "data N { Z, S(prev: N) }
+predicate P(N) predicate Q(N)
+postulate spec z(n: N) { P(Z) and Q(Z) }
+postulate spec pq(n: N) { Q(n) implies P(S(n)) }
+postulate spec qp(n: N) { P(n) implies Q(S(n)) }
+spec allP(n: N) { P(n) }
+spec allQ(n: N) { Q(n) }
+spec user { P(Z) }
+spec alone { P(Z) }
+proof allP { decreases n
+match n { Z { P(n) by z(n) } S(k) { Q(k) by allQ(k)
+P(n) by pq(k) } }
+close }
+proof allQ { decreases n
+match n { Z { Q(n) by z(n) } S(k) { P(k) by allP(k)
+Q(n) by qp(k) } }
+close }
+proof user { P(Z) by allP(Z)
+close }
+proof alone { P(Z) by z(Z)
+close }
+";
+
+#[test]
+fn a_group_with_a_broken_member_is_not_finished() {
+    assert_eq!(run(GROUP)["checked"], true);
+    let doc = run(&GROUP.replace("Q(n) by qp(k)", "Q(n) by pq(k)"));
+    let words: Vec<_> = answers(&doc).into_iter().map(|row| row.1).collect();
+    assert_eq!(
+        [words[0], words[2], words[3]],
+        ["waiting", "waiting", "checked"]
+    );
+    for at in [0, 2] {
+        assert_eq!(doc["proofs"][at]["unfinished"], json!(["allQ"]));
+    }
+    assert_eq!(proved(&doc), ["alone"]);
+    // A postulate does not stand in for the broken member.
+    let assumed = GROUP.replace("Q(n) by qp(k)", "Q(n) by pq(k)");
+    let doc = run(&assumed.replace("spec allQ", "postulate spec allQ"));
+    assert_eq!(doc["proofs"][0]["unfinished"], json!(["allQ"]), "{doc}");
+    assert_eq!(proved(&doc), ["alone"]);
+    // The names of its headings are not left behind.
+    let doc = run(&GROUP.replace("P(n) by pq(k) }", "P(n) by qp(k) }"));
+    let words: Vec<_> = answers(&doc).into_iter().map(|row| row.1).collect();
+    assert_eq!(words[1..], ["waiting", "waiting", "checked"], "{doc}");
+    // A first line that is wrong. The other member cannot be judged.
+    let doc = run(&GROUP.replacen("proof allQ { decreases n", "proof allQ { decreases m", 1));
+    let words: Vec<_> = answers(&doc).into_iter().map(|row| row.1).collect();
+    assert_eq!(words, ["invalid", "invalid", "waiting", "checked"], "{doc}");
+    let other = doc["proofs"][0]["error"]["message"].as_str().unwrap();
+    assert!(
+        other.contains("The first line of the proof of `allQ` is wrong"),
+        "{other}"
+    );
+    assert_eq!(doc["error"], doc["proofs"][1]["error"]);
+    assert_eq!(doc["proofs"][2]["unfinished"], json!(["allP", "allQ"]));
+}
+
+const TERMS: &str = "sort S function f(S) -> S function g(S, S) -> S
+predicate P(S)
+postulate spec e(x: S, y: S) { x = y or A }
+postulate spec d(x: S, y: S) { x = y }
+postulate spec p(x: S) { P(x) }
+spec heavy(x0: S, x1: S, x2: S, x3: S, x4: S) { A or not A }
+";
+
+fn term(next: &mut impl FnMut(usize) -> usize, depth: usize) -> String {
+    match next(if depth == 0 { 1 } else { 4 }) {
+        0 => format!("x{}", next(5)),
+        1 => format!("f({})", term(next, depth - 1)),
+        _ => format!("g({}, {})", term(next, depth - 1), term(next, depth - 1)),
+    }
+}
+
+/// Many equations in blocks inside each other. Each further block asks about
+/// all of them again.
+fn heavy() -> String {
+    let mut seed = 1_u64;
+    let mut next = |n: usize| {
+        seed = seed.wrapping_mul(0x5851_F42D_4C95_7F2D).wrapping_add(11);
+        (seed >> 33) as usize % n
+    };
+    let mut s = String::from("proof heavy {\n");
+    for level in 0..9 {
+        for at in 0..24 {
+            if at < 2 && matches!(2 * level + at, 2..6) {
+                let x = 2 * level + at - 2;
+                s += &format!("x{x} = x{0} by d(x{x}, x{0})\n", x + 1);
+            } else if next(2) == 0 {
+                let x = term(&mut next, 2);
+                s += &format!("P({x}) by p({x})\n");
+            } else {
+                let (x, y) = (term(&mut next, 2), term(&mut next, 2));
+                s += &format!("{x} = {y} or A by e({x}, {y})\n");
+            }
+        }
+        s += &format!("if {} = {} {{\n", term(&mut next, 2), term(&mut next, 2));
+    }
+    s + &"if A { }\n".repeat(200) + &"}\n".repeat(9) + "close }\n"
+}
+
+#[test]
+fn a_heavy_proof_leaves_the_others_their_work() {
+    let heavy = heavy();
+    let head = HEAD
+        .replace("spec two { A }", "")
+        .replace("spec four { A }", "");
+    let src = format!(
+        "{head}{TERMS}{}{heavy}{}",
+        proof("one", "a"),
+        proof("three", "a")
+    );
+    let doc = run(&src);
+    let said = doc["error"]["message"].as_str().unwrap_or("none");
+    assert!(said.starts_with("This proof is too much work"), "{said}");
+    let all = [
+        ("one", "checked"),
+        ("heavy", "unsupported"),
+        ("three", "checked"),
+    ];
+    assert_eq!(answers(&doc), all);
+}
+
+#[test]
+fn a_declaration_or_an_open_brace_stops_the_walk() {
+    let (one, three) = (proof("one", "a"), proof("three", "a"));
+    // A wrong declaration: what stands above it keeps its answer.
+    let doc = run(&format!("{HEAD}{one}spec five {{ C }}\n{three}"));
+    assert_eq!(answers(&doc), [("one", "checked")]);
+    assert_eq!(doc["stopped"], doc["error"]);
+    // It does not hide an earlier mistake.
+    let doc = run(&format!(
+        "{HEAD}{}spec five {{ C }}\n{three}",
+        proof("one", "B")
+    ));
+    assert_eq!(doc["error"], doc["proofs"][0]["error"]);
+    assert_ne!(doc["stopped"], doc["error"]);
+    assert_eq!(doc["proofs"].as_array().unwrap().len(), 1);
+    // Braces that do not match.
+    for bad in [
+        "proof two { A by B\n",
+        "proof two { cases { A { A by B\nclose }\n",
+        "proof two\n",
+    ] {
+        let src = format!("{HEAD}{one}{bad}{three}");
+        let doc = run(&src);
+        assert_eq!(answers(&doc).len(), 2, "{src}");
+        let at = doc["stopped"]["span"]["start"].as_u64().unwrap() as usize;
+        assert!(src[at..].starts_with("proof three"), "{doc}");
+    }
+    let doc = run(&format!(
+        "{HEAD}{one}proof two {{ A by B\nclose }} }}\n{three}"
+    ));
+    assert!(!doc["stopped"].is_null());
+    // Wrong names stop only their proof.
+    for bad in [
+        "proof nobody { A by a\nclose }\n",
+        "proof two x { A by a\nclose }\n",
+    ] {
+        let doc = run(&format!("{HEAD}{one}{bad}{three}"));
+        assert_eq!(answers(&doc)[2], ("three", "checked"), "{doc}");
+        let end = doc["proofs"][1]["span"]["end"].as_u64().unwrap();
+        assert_eq!(end as usize, HEAD.len() + one.len() + bad.len() - 1);
+        assert!(doc["stopped"].is_null());
+    }
+}
+
+#[test]
+fn a_citation_that_turns_out_wrong_is_the_mistake_of_its_proof() {
+    let src = format!(
+        "data N {{ Z }}\n{HEAD}postulate two\n{}{}",
+        proof("one", "two"),
+        proof("two", "one")
+    );
+    let doc = run(&src);
+    if let Some(at) = doc["error"]["span"]["start"].as_u64() {
+        let mut rows = doc["proofs"].as_array().unwrap().iter();
+        let at_fault = rows.find(|row| {
+            let span = &row["span"];
+            (span["start"].as_u64().unwrap()..span["end"].as_u64().unwrap()).contains(&at)
+        });
+        assert_eq!(at_fault.unwrap()["error"], doc["error"]);
+        assert_eq!(at_fault.unwrap()["checked"], false);
+    }
+    assert_ne!(doc["checked"], true, "{doc}");
+}
+
+/// The finder still works at the first mistake.
+#[test]
+fn the_finder_sees_the_first_open_proof() {
+    let src = format!(
+        "{HEAD}{}proof two {{ close }}\n{}",
+        proof("one", "a"),
+        proof("three", "a")
+    );
+    let (doc, prefix) = inspection::inspect(&src);
+    assert_eq!(doc["can_suggest"], true);
+    let prefix = prefix.unwrap();
+    assert_eq!(prefix.target.name, "two");
+    assert_eq!(doc["proofs"][2]["checked"], true);
+    // Not `three`: it is proved further down.
+    assert!(prefix.not_offered.contains(&"one"));
+    assert!(!prefix.not_offered.contains(&"three"));
+}

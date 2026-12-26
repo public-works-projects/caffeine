@@ -83,6 +83,39 @@ impl<'a> Reader<'a> {
         start..self.tokens[self.index - 1].end
     }
 
+    /// Pass over the proof that begins at this place, however wrong it is. The
+    /// words that begin a declaration or a proof are reserved, so one of them
+    /// before the last brace shows that the braces do not match. The answer is
+    /// where it stands.
+    pub fn pass_proof(&mut self, place: usize) -> Option<Span> {
+        self.index = place + 1;
+        let mut depth = 0_usize;
+        loop {
+            match self.current() {
+                "" => return None,
+                "sort" | "predicate" | "function" | "spec" | "postulate" | "proof" => {
+                    return Some(self.here());
+                }
+                "{" => depth += 1,
+                "}" => depth = depth.saturating_sub(1),
+                _ => (),
+            }
+            let end = depth == 0 && self.current() == "}";
+            self.index += 1;
+            if end {
+                return None;
+            }
+        }
+    }
+
+    /// Forget what a proof has left behind: the names that its headings give
+    /// and the size of what they stand for.
+    pub fn begin_proof(&mut self) {
+        self.short.clear();
+        self.deepest = 0;
+        self.written_out = 0;
+    }
+
     pub fn proof_end(&self) -> usize {
         let mut depth = 0;
         for span in &self.tokens[self.index..] {

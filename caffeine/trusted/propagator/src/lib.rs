@@ -27,7 +27,7 @@ pub use approval::Approval;
 #[cfg(any(test, feature = "deaf"))]
 pub use approval::deaf;
 use ask::Allowance;
-pub use ask::FILE;
+pub use ask::PROOF;
 use caffeine_language::forms::Forms;
 use caffeine_language::key::Key;
 use caffeine_language::syntax::Formula;

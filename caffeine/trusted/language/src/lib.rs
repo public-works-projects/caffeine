@@ -16,6 +16,7 @@ pub const MAX_SOURCE_BYTES: usize = 65536;
 pub type Span = Range<usize>;
 pub type Result<T> = std::result::Result<T, Diagnostic>;
 
+#[derive(Clone)]
 pub struct Diagnostic {
     pub status: &'static str,
     pub message: String,

@@ -25,7 +25,10 @@ fn clauses_validate_demands_without_publishing_a_rewrite_or_opening() {
         wrong["error"]["span"]["start"],
         wrong_source.find("not (P(a) or Q(a)) by excl").unwrap()
     );
-    assert_eq!(wrong["specs"], json!([]));
+    // The two other proofs do not need the broken one.
+    let proved = wrong["specs"].as_array().unwrap().iter();
+    let proved: Vec<_> = proved.map(|spec| &spec["name"]).collect();
+    assert_eq!(proved, ["backwards", "hidden"]);
     for src in [
         FILE.replace("not Q(a) implies not P(a)", "Q(a) implies not P(a)")
             .replace("assume not Q(a)", "assume Q(a)"),

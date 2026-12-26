@@ -2,14 +2,18 @@ mod audit;
 mod blocks;
 mod data;
 mod definitions;
+mod each;
 mod links;
 pub mod patterns;
+mod waits;
 use crate::measure::Measure;
 use crate::replay::{Book, Proof};
 use caffeine_language::read::Reader;
-use caffeine_language::{Result, Span, fail};
+use caffeine_language::{Diagnostic, Result, Span, fail};
+pub use each::{Broken, Seen};
 pub use links::{Links, Uses};
 use std::collections::BTreeMap;
+pub use waits::Waits;
 
 #[derive(Default)]
 pub struct Program<'a> {
@@ -20,39 +24,42 @@ pub struct Program<'a> {
     pub declarations: Vec<(&'static str, &'a str)>,
     /// Only in a file that is read twice.
     links: Option<Links<'a>>,
-    // The work that is left for the rest of the file.
+    // The work that is left outside the lines of proofs. Each proof has
+    // its own.
     left: Option<usize>,
-    // A citation that was good until a proof further down.
-    later: Option<(Span, String)>,
+    // Citations that were good until a proof further down, each with the
+    // number of its proof.
+    later: Vec<(usize, Span, String)>,
+    /// Proofs that failed before their first line.
+    pub broken: Vec<Broken<'a>>,
+    first: Option<Diagnostic>,
+    /// Why the rest of the file was not read.
+    pub stopped: Option<Diagnostic>,
 }
 
 impl<'a> Program<'a> {
-    pub fn run(&mut self, source: &'a str) -> Result<()> {
-        let result = self.read(source);
-        self.audit()?;
-        result
-    }
-
-    // Work outside the lines of proofs. It counts like theirs.
+    // Definitions, and who rests on whom.
     fn charge(&mut self, units: usize, span: Span) -> Result<()> {
-        let left = self.left.unwrap_or(caffeine_propagator::FILE);
+        let left = self.left.unwrap_or(caffeine_propagator::PROOF);
         let Some(left) = left.checked_sub(units) else {
-            return fail("unsupported", span, crate::replay::TOO_MUCH);
+            let message = "This file is too much work to check. Divide it into smaller files.";
+            return fail("unsupported", span, message);
         };
         self.left = Some(left);
         Ok(())
     }
 
-    fn read(&mut self, source: &'a str) -> Result<()> {
+    fn read(&mut self, source: &'a str, seen: Seen<'_, 'a>) -> Result<()> {
         let mut p = Reader::new(source)?;
         let (below, several) = p.cites_below();
         self.book.twice = below || p.declares_data();
         if self.book.twice || several {
             let proofs = self.declarations(&mut p)?;
-            self.link(&mut p, &proofs)?;
+            self.link(&mut p, &proofs, seen)?;
             for place in proofs {
-                let (end, start) = (p.place(), p.go(place));
-                self.proof(&mut p, start)?;
+                let end = p.place();
+                p.go(place);
+                self.each(&mut p, seen)?;
                 p.go(end);
             }
         }
@@ -61,15 +68,16 @@ impl<'a> Program<'a> {
             match p.current() {
                 "sort" | "predicate" | "function" => self.signature(&mut p, start)?,
                 "spec" | "postulate" => self.statement(&mut p, start)?,
-                "proof" => self.proof(&mut p, start)?,
+                "proof" => self.each(&mut p, seen)?,
                 _ => {
                     return fail("unsupported", p.here(), "Expected a declaration or proof");
                 }
             }
         }
         self.charge(self.book.standing.work_of_all(), p.here())?;
-        if let Some((span, message)) = self.later.take() {
-            return fail("invalid", span, message);
+        self.blame_later(seen);
+        if self.first.is_some() {
+            return Ok(());
         }
         let pending = self
             .book
@@ -147,7 +155,7 @@ impl<'a> Program<'a> {
     // A spec takes one postulate, and none once it is proved.
     fn pending(&self, name: &str, span: Span, p: &mut Reader) -> Result<()> {
         self.declared(name, &span, p)?;
-        if self.stands(name) {
+        if self.stands(name) || self.book.unfinished.contains(name) {
             return fail(
                 "invalid",
                 span,
@@ -201,15 +209,13 @@ impl<'a> Program<'a> {
         let links = self.links.as_ref();
         let work = links.map_or(work, |links| work + links.work());
         self.charge(work, p.through(start))?;
-        let standing = self.book.standing.without(Some(name));
-        self.book.offered = standing;
+        self.book.offered = self.usable(name);
         let mut proof = Proof::new(
             name,
             start..p.proof_end(),
             &self.book.specs[name].statement,
             &self.book.signature.forms,
         );
-        proof.work = self.left.expect("it was charged");
         let cited = p.cited().into_iter();
         let cited: Vec<_> = cited
             .filter(|one| self.book.specs.contains_key(one.0))
@@ -224,7 +230,7 @@ impl<'a> Program<'a> {
                     && self.book.offered.contains(used)
                     && let Some(message) = uses.cited.insert(used, None).flatten()
                 {
-                    self.later.get_or_insert((span, message));
+                    self.later.push((self.proofs.len(), span, message));
                 }
             }
             proof.uses = Some(uses);
@@ -236,7 +242,6 @@ impl<'a> Program<'a> {
                 return fail("open", p.here(), "Missing final `close`");
             }
             blocks::statement(p, &self.book, proof, &mut fuel, 0)?;
-            self.left = Some(proof.work);
         }
         p.expect("}")?;
         // A later rule may use only a fully checked, closed statement.

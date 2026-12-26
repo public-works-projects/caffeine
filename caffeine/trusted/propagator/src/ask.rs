@@ -6,10 +6,10 @@ use super::letters::{Letters, Shape};
 use super::state::State;
 use super::{Core, Exhausted};
 
-/// All work on one file: what the rows and their equations give anew for
+/// All work on one proof: what the rows and their equations give anew for
 /// each question, the questions, and keeping the tree of rows. It is so high
-/// that only a tangle meets it, and it keeps every file to seconds.
-pub const FILE: usize = 1 << 25;
+/// that only a tangle meets it, and it keeps every proof to seconds.
+pub const PROOF: usize = 1 << 25;
 
 /// The work left for what the rows give by themselves. No single step pays
 /// for it, since the step did not cause it.
@@ -17,7 +17,7 @@ pub struct Allowance(pub usize);
 
 impl Default for Allowance {
     fn default() -> Self {
-        Self(FILE)
+        Self(PROOF)
     }
 }
 

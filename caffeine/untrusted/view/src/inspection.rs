@@ -30,17 +30,24 @@ pub struct Prefix<'a> {
 /// not know yet has the reason as `beyond` in its report, and no target.
 pub fn inspect(source: &str) -> (Value, Option<Prefix<'_>>) {
     let mut program = Program::default();
-    let error = program.run(source).err();
+    // The finder works at the first mistake, with what stands above it.
+    let mut there = None;
+    let result = program.walk(source, &mut |program, error| {
+        let view = View(program);
+        let repair = view.repair(source, error);
+        let needs_close = repair.as_ref().ok().copied().flatten();
+        let prefix = needs_close.and_then(|close| extract(program, source, error, close));
+        there = Some((repair, prefix, view.beyond()));
+    });
+    let error = result.err();
+    let view = View(&program);
+    let (repair, prefix, beyond) = there.unwrap_or_else(|| (Ok(None), None, view.beyond()));
     let offset = error.as_ref().map_or(source.len(), |e| e.span.start);
-    let repair = View(&program).repair(source, error.as_ref()).ok().flatten();
-    let mut report = View(&program).report(source, offset, error);
-    if let Some(why) = View(&program).beyond() {
+    let mut report = view.report(source, offset, error, repair);
+    if let Some(why) = beyond {
         report["beyond"] = why.into();
     }
-    (
-        report,
-        repair.and_then(|needs_close| extract(program, source, offset, needs_close)),
-    )
+    (report, prefix)
 }
 
 impl View<'_, '_> {
@@ -63,10 +70,10 @@ impl View<'_, '_> {
     pub fn repair(
         &self,
         source: &str,
-        error: Option<&caffeine_language::Diagnostic>,
+        error: &caffeine_language::Diagnostic,
     ) -> caffeine_language::Result<Option<bool>> {
         let slot = self.insertion(source, error);
-        if let (Some(_), Some(proof), Some(error)) = (slot, self.proofs.last(), error) {
+        if let (Some(_), Some(proof)) = (slot, self.proofs.last()) {
             for (name, span) in proof.offers.at(error.span.start) {
                 if !self.book.offered.contains(name) {
                     return caffeine_language::fail(
@@ -86,12 +93,7 @@ impl View<'_, '_> {
     /// goals are left, or when
     /// the first refused line stands below a block, whose arms may still lack
     /// what the line rests on. The bool tells the writer to supply close.
-    fn insertion(
-        &self,
-        source: &str,
-        error: Option<&caffeine_language::Diagnostic>,
-    ) -> Option<bool> {
-        let error = error?;
+    fn insertion(&self, source: &str, error: &caffeine_language::Diagnostic) -> Option<bool> {
         let proof = self.proofs.last()?;
         if error.status != "open"
             || self.beyond().is_some()
@@ -108,24 +110,21 @@ impl View<'_, '_> {
 }
 
 fn extract<'a>(
-    mut program: Program<'a>,
+    program: &Program<'a>,
     source: &'a str,
-    offset: usize,
+    error: &caffeine_language::Diagnostic,
     needs_close: bool,
 ) -> Option<Prefix<'a>> {
-    let body = View(&program)
-        .outline(source, program.proofs.last()?)
-        .ok()?;
-    let proof = program.proofs.pop()?;
-    let mut book = program.book;
-    let target = book.specs.remove(proof.name)?;
-    let mut rules: Vec<_> = book
-        .specs
-        .into_values()
+    let (proof, book) = (program.proofs.last()?, &program.book);
+    let body = View(program).outline(source, proof).ok()?;
+    let target = book.specs.get(proof.name)?.clone();
+    let others = book.specs.values().filter(|s| s.name != target.name);
+    let mut rules: Vec<_> = others
         .filter(|s| book.offered.contains(s.name))
+        .cloned()
         .collect();
     rules.sort_by_key(|s| s.span.start);
-    let allows: Vec<_> = proof.offers.at(offset).collect();
+    let allows: Vec<_> = proof.offers.at(error.span.start).collect();
     let offered: std::collections::BTreeSet<_> = allows.iter().map(|&(name, _)| name).collect();
     // Both the query and the local writer consume this single list, in
     // declaration order. The solver's rule indices belong to this query.
@@ -133,7 +132,7 @@ fn extract<'a>(
         rules.into_iter().partition(|s| offered.contains(s.name));
     let not_offered = omitted.into_iter().map(|s| s.name).collect();
     Some(Prefix {
-        signature: book.signature,
+        signature: book.signature.clone(),
         target,
         allows,
         not_offered,

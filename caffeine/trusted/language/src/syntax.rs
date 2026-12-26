@@ -1,6 +1,7 @@
 use crate::Span;
 use std::fmt::{self, Display};
 
+#[derive(Clone)]
 pub struct Parameter<'a> {
     pub name: &'a str,
     pub sort: &'a str,
@@ -289,6 +290,7 @@ impl Display for Formula<'_> {
     }
 }
 
+#[derive(Clone)]
 pub struct Spec<'a> {
     pub name: &'a str,
     pub params: Vec<Parameter<'a>>,

@@ -174,9 +174,10 @@ fn many_equal_terms_stay_cheap_and_one_limit_holds_for_the_file() {
     let error = program.run(&source).err();
     assert!(error.is_none(), "{:?}", error.map(|e| e.message));
     let left = |at: usize| program.proofs[at].work;
-    let whole = caffeine_propagator::FILE;
+    let whole = caffeine_propagator::PROOF;
     assert!(whole - left(0) < 4_000_000, "{}", whole - left(0));
-    assert!(left(1) < left(0));
+    // The next proof has its own.
+    assert!(left(1) > left(0));
     let mut core = caffeine_propagator::Core::default();
     core.place((None, None), &[]);
     core.allowance.0 = 1;
@@ -189,25 +190,6 @@ fn many_equal_terms_stay_cheap_and_one_limit_holds_for_the_file() {
     };
     for _ in 0..2 {
         assert!(core.judge(&[0], line(), &mut 1000).is_err());
-        assert!(crate::replay::Proof::limit(&core, "").starts_with("This file"));
+        assert!(crate::replay::Proof::limit(&core, "").starts_with("This proof"));
     }
-}
-
-// Working out what each proof may cite counts like the lines of proofs.
-#[test]
-fn a_long_chain_of_proofs_counts() {
-    let left = |proofs: usize| {
-        let mut source = String::from("predicate P postulate spec t0 { P }\n");
-        for at in 1..=proofs {
-            source += &format!(
-                "spec t{at} {{ P }}\nproof t{at} {{ P by t{}\nclose }}\n",
-                at - 1
-            );
-        }
-        let mut program = Program::default();
-        assert!(program.run(&source).is_ok());
-        caffeine_propagator::FILE - program.proofs[proofs - 1].work
-    };
-    assert!(left(400) > 400 * 400);
-    assert!(left(400) < caffeine_propagator::FILE / 4);
 }

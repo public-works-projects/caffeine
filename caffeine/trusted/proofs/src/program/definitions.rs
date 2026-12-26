@@ -176,12 +176,11 @@ impl<'a> Program<'a> {
             p.go(head.place);
             bodies.push(self.book.body(p, head)?);
         }
-        let mut work = caffeine_propagator::FILE;
+        let mut work = self.left.unwrap_or(caffeine_propagator::PROOF);
         for body in &bodies {
             self.book.agree(p, body, &mut work)?;
         }
         self.book.shrink(p, &bodies, &mut work)?;
-        // The proofs of the file have what is left.
         self.left = Some(work);
         for body in bodies {
             let call = body.call();

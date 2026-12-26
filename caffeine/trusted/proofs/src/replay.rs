@@ -25,11 +25,11 @@ use crate::standing::Standing;
 use caffeine_language::check::{Signature, arity};
 use caffeine_language::forms::Forms;
 use caffeine_language::syntax::{Atom, Formula, Line, Parameter, Spec, Term};
-use caffeine_language::{Result, Span, fail};
+use caffeine_language::{Diagnostic, Result, Span, fail};
 use caffeine_propagator::Approval;
 pub use context::{Witness, ids};
 use context::{discharge_at, rows};
-pub(crate) use judge::TOO_MUCH;
+use judge::TOO_MUCH;
 use select::Citation;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
@@ -42,6 +42,8 @@ pub struct Book<'a> {
     pub standing: Standing<'a>,
     // The specs that the present proof may cite.
     pub offered: BTreeSet<&'a str>,
+    /// The specs with a proof that failed. What cites one waits for it.
+    pub unfinished: BTreeSet<&'a str>,
     /// Whether the file is read twice.
     pub twice: bool,
 }
@@ -219,6 +221,8 @@ pub struct Proof<'a> {
     pub close: Option<Span>,
     // Closed, with nothing wrong up to its last brace.
     pub checked: bool,
+    /// What stopped it.
+    pub error: Option<Diagnostic>,
     // The specs cited as rules.
     /// The other statements that its lines use. Only `instance` writes it.
     pub dependencies: BTreeSet<&'a str>,
@@ -236,7 +240,7 @@ pub struct Proof<'a> {
     active: usize,
     has_blocks: bool,
     pub goals: Vec<Goal<'a>>,
-    // What is left for the whole file.
+    // What is left for this proof.
     pub work: usize,
     // The same for messages that say what a block lacks.
     telling: usize,
@@ -264,6 +268,7 @@ impl<'a> Proof<'a> {
             offers: Default::default(),
             close: None,
             checked: false,
+            error: None,
             dependencies: BTreeSet::new(),
             named: BTreeSet::new(),
             uses: None,
@@ -284,8 +289,8 @@ impl<'a> Proof<'a> {
                 span: span.start..span.start,
             }],
             goals: vec![],
-            work: caffeine_propagator::FILE,
-            telling: caffeine_propagator::FILE / 2,
+            work: caffeine_propagator::PROOF,
+            telling: caffeine_propagator::PROOF / 2,
             core: caffeine_propagator::Core::new(forms),
             judged: 0,
         };
@@ -522,7 +527,9 @@ impl<'a> Proof<'a> {
             }
             return self.instance(book, reason, span, fuel);
         }
-        let known = book.standing.postulated(reason.name) || book.standing.proved(reason.name);
+        let known = book.standing.postulated(reason.name)
+            || book.standing.proved(reason.name)
+            || book.unfinished.contains(reason.name);
         if known && !book.offered.contains(reason.name) {
             let (own, name) = (self.name, reason.name);
             let mut message = format!("`{own}` cannot be used in a proof of `{own}`");

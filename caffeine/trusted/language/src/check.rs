@@ -8,12 +8,13 @@ use crate::{Result, Span, fail};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
+#[derive(Clone)]
 pub struct Rank<'a> {
     pub inputs: Vec<&'a str>,
     pub output: Option<&'a str>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Signature<'a> {
     names: BTreeSet<&'a str>,
     parameters: BTreeSet<&'a str>,

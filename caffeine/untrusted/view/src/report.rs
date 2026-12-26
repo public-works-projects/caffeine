@@ -7,11 +7,15 @@ mod tree;
 
 use crate::View;
 use caffeine_language::{Diagnostic, Span, syntax::Spec};
-use caffeine_proofs::standing::rests_on;
+use caffeine_proofs::{program::Waits, replay::Proof, standing::rests_on};
 use serde_json::{Value, json};
 
 fn range(span: &Span) -> Value {
     json!({"start":span.start, "end":span.end})
+}
+
+fn diagnostic(e: &Diagnostic) -> Value {
+    json!({"message":e.message,"span":range(&e.span)})
 }
 
 fn parameters(spec: &Spec) -> Vec<Value> {
@@ -32,11 +36,19 @@ impl View<'_, '_> {
         Some(tree::scope(self, proof, spec, offset, closed))
     }
 
-    pub fn report(&self, source: &str, offset: usize, error: Option<Diagnostic>) -> Value {
+    /// `repair` is what the finder can do at the first mistake.
+    pub fn report(
+        &self,
+        source: &str,
+        offset: usize,
+        error: Option<Diagnostic>,
+        repair: caffeine_language::Result<Option<bool>>,
+    ) -> Value {
         let mut proved = Vec::new();
-        let standing = self.book.standing.stands();
-        for proof in self.proofs.iter().filter(|proof| proof.checked) {
-            if let Some(deps) = rests_on(&standing, &proof.dependencies) {
+        let waits = Waits::new(self);
+        let done = |proof: &&Proof| proof.checked && waits.directly(proof).is_empty();
+        for proof in self.proofs.iter().filter(done) {
+            if let Some(deps) = rests_on(&waits.standing, &proof.dependencies) {
                 let spec = &self.book.specs[proof.name];
                 proved.push(json!({
                     "name":proof.name,
@@ -51,25 +63,44 @@ impl View<'_, '_> {
         }
         // One spec can have several proofs. Only the place tells them apart.
         let proofs = self.proofs.iter().map(|proof| {
-            let waits = self.waits(proof, &standing);
-            let checked = proof.checked && waits.is_empty();
-            let mut row = json!({"spec":proof.name,"span":range(&proof.span),"checked":checked});
-            if !waits.is_empty() {
-                row["waits"] = json!(waits);
+            let open = waits.directly(proof);
+            let checked = proof.checked && open.is_empty();
+            let status = match &proof.error {
+                Some(error) => error.status,
+                None if checked => "checked",
+                None => "waiting",
+            };
+            let mut row = json!({
+                "spec":proof.name, "span":range(&proof.span), "checked":checked, "status":status,
+                "error":proof.error.as_ref().map(diagnostic),
+            });
+            if !open.is_empty() {
+                row["waits"] = json!(open);
+                row["unfinished"] = json!(waits.at_the_root(proof));
             }
-            row
+            (proof.span.start, row)
         });
-        let proofs = proofs.collect::<Vec<_>>();
+        let broken = self.broken.iter().map(|proof| {
+            let row = json!({
+                "spec":proof.name, "span":range(&proof.span), "checked":false,
+                "status":proof.error.status, "error":diagnostic(&proof.error),
+            });
+            (proof.span.start, row)
+        });
+        let mut proofs = proofs.chain(broken).collect::<Vec<_>>();
+        proofs.sort_by_key(|row| row.0);
+        let proofs: Vec<_> = proofs.into_iter().map(|row| row.1).collect();
         let status = error.as_ref().map_or("checked", |e| e.status);
-        let repair = self.repair(source, error.as_ref());
         let can_suggest = matches!(repair, Ok(Some(_)));
-        let diagnostic = |e: Diagnostic| json!({"message":e.message,"span":range(&e.span)});
         let mut reply = json!({
             "checker":"caffeine", "can_suggest":can_suggest, "status":status, "checked":status == "checked",
             "specs":proved, "proofs":proofs, "postulates":self.book.standing.assumed().collect::<Vec<_>>(),
-            "postulate_forms":self.postulates, "error": error.map(diagnostic),
-            "offer_error": repair.err().map(diagnostic),
+            "postulate_forms":self.postulates, "error": error.as_ref().map(diagnostic),
+            "offer_error": repair.err().as_ref().map(diagnostic),
         });
+        if let Some(stopped) = &self.stopped {
+            reply["stopped"] = diagnostic(stopped);
+        }
         if status == "checked" && !self.book.definitions.is_empty() {
             reply["definitions"] = self.book.definitions.keys().copied().collect();
         }
