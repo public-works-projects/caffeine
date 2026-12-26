@@ -3,16 +3,11 @@
 //! begin a block with reasons, so only a statement reads them here.
 use super::*;
 
-pub enum Said<'a> {
-    Line(Formula<'a>, Span),
-    Branches(Vec<Branch<'a>>),
-}
-
-/// Lines under conditions. Without a line it leaves its case open.
-pub struct Branch<'a> {
-    pub supposes: Vec<Formula<'a>>,
-    pub heading: Span,
-    pub lines: Vec<Said<'a>>,
+/// A line, and what is supposed around it.
+pub struct Under<'a> {
+    pub known: Vec<Formula<'a>>,
+    pub says: Formula<'a>,
+    pub span: Span,
 }
 
 /// A value after `match`, and one form that a heading compares it with.
@@ -25,7 +20,12 @@ pub struct Matched<'a> {
 /// What the reader knows inside a statement, and what it leaves to ask.
 #[derive(Default)]
 pub struct Text<'a> {
-    pub lines: Vec<Said<'a>>,
+    /// All that it says, line by line.
+    pub lines: Vec<Under<'a>>,
+    /// What is supposed in each empty branch: the cases left open.
+    pub open: Vec<Vec<Formula<'a>>>,
+    /// The conditions after `if`.
+    pub tests: Vec<(Formula<'a>, Span)>,
     pub matched: Vec<Matched<'a>>,
     /// Blocks without a last `else`: what holds if no branch does, and where.
     /// Such a case must be impossible.
@@ -34,6 +34,9 @@ pub struct Text<'a> {
     // What is supposed where the reader stands.
     pub(super) known: Vec<Formula<'a>>,
 }
+
+const ALONE: &str = "Expected the end of a line. A block that is part of a longer formula \
+    stands in parentheses";
 
 // What a branch supposes besides the denials that `else` brings. Without a
 // test it is all the rest.
@@ -50,22 +53,19 @@ pub fn all(mut parts: Vec<Formula>) -> Option<Formula> {
     }
 }
 
-/// The same as one formula. None if every branch is empty.
-pub fn says<'a>(lines: &[Said<'a>]) -> Option<Formula<'a>> {
-    let line = |line: &Said<'a>| match line {
-        Said::Line(formula, _) => Some(formula.clone()),
-        Said::Branches(branches) => all(branches.iter().filter_map(Branch::says).collect()),
-    };
-    all(lines.iter().filter_map(line).collect())
+// What a block says in which every branch is empty.
+fn nothing(says: &Formula) -> bool {
+    match says {
+        Formula::Not(inner) => matches!(**inner, Formula::False),
+        Formula::And(parts) => parts.iter().all(nothing),
+        Formula::Implies(_, tail) => nothing(tail),
+        _ => false,
+    }
 }
 
-impl<'a> Branch<'a> {
-    fn says(&self) -> Option<Formula<'a>> {
-        let lines = says(&self.lines)?;
-        Some(match all(self.supposes.clone()) {
-            Some(test) => Formula::Implies(Box::new(test), Box::new(lines)),
-            None => lines,
-        })
+impl<'a> Text<'a> {
+    fn mark(&self) -> (usize, usize) {
+        (self.lines.len(), self.open.len())
     }
 }
 
@@ -90,72 +90,93 @@ impl<'a> Reader<'a> {
             );
             return fail("invalid", self.here(), message);
         }
-        let block = Said::Branches(self.branches(depth)?);
-        let nothing = || Formula::Not(Box::new(Formula::False));
-        Ok(says(&[block]).unwrap_or_else(nothing))
+        let says = self.branches(depth)?;
+        if matches!(self.current(), "and" | "or" | "implies" | "iff") {
+            return fail("unsupported", self.here(), ALONE);
+        }
+        Ok(says.unwrap_or_else(|| Formula::Not(Box::new(Formula::False))))
     }
 
-    /// The lines up to the closing brace. Together they say all of it.
-    pub(super) fn lines(&mut self, depth: usize) -> Result<Vec<Said<'a>>> {
+    /// The lines up to the closing brace, as one formula. None if there is
+    /// no line, or none in any branch.
+    pub(super) fn lines(&mut self, depth: usize) -> Result<Option<Formula<'a>>> {
         self.expect("{")?;
-        let mut lines = vec![];
+        let (mut lines, mut first) = (vec![], true);
         while !self.eat("}") {
-            if !lines.is_empty() && !self.newline() {
-                let message = "Expected the end of a line. A block that is part of a longer \
-                    formula stands in parentheses";
-                return fail("unsupported", self.here(), message);
+            if !first && !self.newline() {
+                return fail("unsupported", self.here(), ALONE);
             }
-            lines.push(self.said(depth)?);
+            first = false;
+            lines.extend(self.said(depth)?);
         }
-        Ok(lines)
+        if first {
+            let text = self.text_mut();
+            text.open.push(text.known.clone());
+        }
+        Ok(all(lines))
     }
 
-    fn said(&mut self, depth: usize) -> Result<Said<'a>> {
+    fn said(&mut self, depth: usize) -> Result<Option<Formula<'a>>> {
         if self.at_branches() {
-            return Ok(Said::Branches(self.branches(depth)?));
+            return self.branches(depth);
         }
-        let (at, start) = (self.index, self.here().start);
-        let text = self.statement.as_ref().expect("a statement");
-        let before = (text.matched.len(), text.missing.len(), self.written_out);
-        // `A implies match ..` is a block with one branch.
-        let mut supposes = vec![self.disjunction(depth)?];
-        while self.eat("implies") && !self.at_branches() && supposes.len() < 40 {
-            supposes.push(self.disjunction(depth)?);
+        let start = self.here().start;
+        let (before, open) = self.mark();
+        let says = self.formula(depth)?;
+        let span = self.through(start);
+        let text = self.text_mut();
+        if text.open.len() > open && nothing(&says) {
+            return Ok(None);
         }
-        if !self.at_branches() {
-            self.index = at;
-            let text = self.statement.as_mut().expect("a statement");
-            text.matched.truncate(before.0);
-            text.missing.truncate(before.1);
-            self.written_out = before.2;
-            let formula = self.formula(depth)?;
-            return Ok(Said::Line(formula, self.through(start)));
+        // The lines of a block in it have their own places. They are all of
+        // it, or it stands here as one line.
+        let own = text.lines[before..].iter();
+        if own.map(|line| line.says.claims()).sum::<usize>() != says.claims() {
+            text.lines.truncate(before);
+            text.lines.push(Under {
+                known: text.known.clone(),
+                says: says.clone(),
+                span,
+            });
         }
-        let heading = self.through(start);
-        self.suppose(&supposes);
-        let lines = vec![Said::Branches(self.branches(depth + 1)?)];
-        self.forget(supposes.len());
-        Ok(Said::Branches(vec![Branch {
-            supposes,
-            heading,
-            lines,
-        }]))
+        Ok(Some(says))
     }
 
-    fn suppose(&mut self, formulas: &[Formula<'a>]) {
-        let text = self.statement.as_mut().expect("a statement");
-        text.known.extend_from_slice(formulas);
+    fn text_mut(&mut self) -> &mut Text<'a> {
+        self.statement.as_mut().expect("a statement")
     }
 
-    fn forget(&mut self, count: usize) {
-        let text = self.statement.as_mut().expect("a statement");
-        text.known.truncate(text.known.len() - count);
+    /// Suppose this for what is read next. Only a statement asks for it.
+    pub(super) fn suppose(&mut self, formulas: &[Formula<'a>]) {
+        if let Some(text) = &mut self.statement {
+            text.known.extend_from_slice(formulas);
+        }
+    }
+
+    pub(super) fn forget(&mut self, count: usize) {
+        if let Some(text) = &mut self.statement {
+            text.known.truncate(text.known.len() - count);
+        }
+    }
+
+    /// Where the lines of the next part begin.
+    pub(super) fn mark(&self) -> (usize, usize) {
+        self.statement.as_ref().map_or((0, 0), Text::mark)
+    }
+
+    /// The part read since then is not said, only a part of what is said. So
+    /// its lines say nothing, and its empty branches leave nothing open.
+    pub(super) fn not_said(&mut self, mark: (usize, usize)) {
+        if let Some(text) = &mut self.statement {
+            text.lines.truncate(mark.0);
+            text.open.truncate(mark.1);
+        }
     }
 
     /// `if A { F } else { G }` says `A implies F` and `not A implies G`.
     /// `match v { C(x) { F } else { G } }` says the same with `v = C(x)` for
     /// A, where x is short for the part of v.
-    fn branches(&mut self, depth: usize) -> Result<Vec<Branch<'a>>> {
+    fn branches(&mut self, depth: usize) -> Result<Option<Formula<'a>>> {
         if depth >= 40 {
             return fail("unsupported", self.here(), "Formula nesting limit exceeded");
         }
@@ -186,16 +207,20 @@ impl<'a> Reader<'a> {
                 failed.push(Formula::Not(Box::new(test.clone())));
                 supposes.push(test);
             }
-            let heading = self.through(start);
+            if form == "if"
+                && let Some(test) = supposes.last().filter(|_| !rest)
+            {
+                let (test, span) = (test.clone(), self.through(start));
+                self.text_mut().tests.push((test, span));
+            }
             self.suppose(&supposes);
             let lines = self.lines(depth + 1)?;
             self.forget(supposes.len());
             self.short.truncate(outer);
-            branches.push(Branch {
-                supposes,
-                heading,
-                lines,
-            });
+            branches.extend(lines.map(|lines| match all(supposes) {
+                Some(test) => Formula::Implies(Box::new(test), Box::new(lines)),
+                None => lines,
+            }));
             if rest {
                 break;
             }
@@ -204,7 +229,7 @@ impl<'a> Reader<'a> {
                 _ => self.current() != "}",
             };
             if !more {
-                let text = self.statement.as_mut().expect("a statement");
+                let text = self.text_mut();
                 let open = text.known.iter().cloned().chain(failed).collect();
                 text.missing.push((open, word));
                 break;
@@ -213,7 +238,7 @@ impl<'a> Reader<'a> {
         if form == "match" {
             self.expect("}")?;
         }
-        Ok(branches)
+        Ok(all(branches))
     }
 
     fn heading(
@@ -237,7 +262,9 @@ impl<'a> Reader<'a> {
             return Ok(Heading { otherwise, test });
         }
         if form == "if" {
+            let mark = self.mark();
             let test = Some(self.formula(depth)?);
+            self.not_said(mark);
             return Ok(Heading { otherwise, test });
         }
         let inputs = self.statement.as_ref().expect("a statement").inputs.clone();
@@ -251,7 +278,7 @@ impl<'a> Reader<'a> {
             if self.forms.named(pattern.name).is_some() {
                 tests.push(Formula::Atomic(Atom::Equal(value.clone(), term)));
             }
-            let text = self.statement.as_mut().expect("a statement");
+            let text = self.text_mut();
             text.matched.push(Matched {
                 value: value.clone(),
                 span: span.clone(),

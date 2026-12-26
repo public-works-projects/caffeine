@@ -222,6 +222,15 @@ impl<'a> Formula<'a> {
         self.map(&mut |term| term.long(keep))
     }
 
+    /// How many single claims `and` and `implies` hold together here.
+    pub fn claims(&self) -> usize {
+        match self {
+            Self::And(parts) => parts.iter().map(Self::claims).sum(),
+            Self::Implies(_, tail) => tail.claims(),
+            _ => 1,
+        }
+    }
+
     /// The same formula with other values.
     pub fn map(&self, each: &mut impl FnMut(&Term<'a>) -> Term<'a>) -> Self {
         let mut one = |part: &Self| Box::new(part.map(each));

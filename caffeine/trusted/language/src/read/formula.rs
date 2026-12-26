@@ -151,7 +151,10 @@ impl<'a> Reader<'a> {
             return fail("unsupported", self.here(), "Formula nesting limit exceeded");
         }
         if self.eat("not") {
-            return Ok(Formula::Not(Box::new(self.primary(depth + 1)?)));
+            let mark = self.mark();
+            let inner = self.primary(depth + 1)?;
+            self.not_said(mark);
+            return Ok(Formula::Not(Box::new(inner)));
         }
         if self.eat("false") {
             return Ok(Formula::False);
@@ -165,17 +168,20 @@ impl<'a> Reader<'a> {
             return self.grouped(depth);
         }
         if self.eat("iff") {
+            let mark = self.mark();
             self.expect("(")?;
             let left = self.formula(depth + 1)?;
             self.expect(",")?;
             let right = self.formula(depth + 1)?;
             self.expect(")")?;
+            self.not_said(mark);
             return Ok(Formula::Iff(Box::new(left), Box::new(right)));
         }
         Ok(Formula::Atomic(self.atom()?))
     }
 
-    pub(super) fn disjunction(&mut self, depth: usize) -> Result<Formula<'a>> {
+    fn disjunction(&mut self, depth: usize) -> Result<Formula<'a>> {
+        let mark = self.mark();
         let first = self.conjunction(depth)?;
         if !self.eat("or") {
             return Ok(first);
@@ -187,25 +193,31 @@ impl<'a> Reader<'a> {
                 break;
             }
         }
+        self.not_said(mark);
         Ok(Formula::Or(parts))
     }
 
     // R-STEPS-17/21. Implication associates to the right, below "or".
     // Keep mixed or repeated infix equivalences explicitly grouped.
     pub fn formula(&mut self, depth: usize) -> Result<Formula<'a>> {
+        let mark = self.mark();
         let mut tail = self.disjunction(depth)?;
         if self.eat("iff") {
             let right = self.disjunction(depth)?;
+            self.not_said(mark);
             self.end_relation()?;
             return Ok(Formula::Iff(Box::new(tail), Box::new(right)));
         }
         let mut heads = Vec::new();
         while self.eat("implies") {
+            self.not_said(mark);
+            self.suppose(std::slice::from_ref(&tail));
             let from = self.here().start;
             let next = self.next_operand(depth + heads.len(), from)?;
             heads.push(tail);
             tail = next;
         }
+        self.forget(heads.len());
         self.end_relation()?;
         for head in heads.into_iter().rev() {
             tail = Formula::Implies(Box::new(head), Box::new(tail));

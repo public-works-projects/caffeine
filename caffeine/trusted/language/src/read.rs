@@ -8,7 +8,7 @@ use crate::forms::Forms;
 use crate::lex::{reserved, tokens};
 use crate::syntax::{Atom, Formula, Line, Parameter, Spec, Term};
 use crate::{Result, Span, fail};
-pub use said::{Branch, Matched, Said, Text, all};
+pub use said::{Matched, Text, Under, all};
 use std::rc::Rc;
 
 pub struct Reader<'a> {
@@ -143,11 +143,11 @@ impl<'a> Reader<'a> {
     }
 
     pub fn next(&self) -> &'a str {
-        &self.source[self.tokens[self.index + 1].clone()]
+        self.text(self.index + 1)
     }
 
     pub fn empty_tuple(&self) -> bool {
-        self.current() == "(" && &self.source[self.tokens[self.index + 1].clone()] == ")"
+        self.current() == "(" && self.next() == ")"
     }
 
     /// The number of a line, as people count them.

@@ -117,7 +117,7 @@ attacker-41.caf: 2:1: Invalid: E: there is no way to build a first one. Every fo
 attacker-42.caf: checked
 attacker-43.caf: 6:18: Invalid: In a proof `if` is a block that stands alone, with a reason on each line inside. Here write its branches out with `implies`
 attacker-44.caf: 5:22: Invalid: In a proof `match` is a block that stands alone, with a reason on each line inside. Here write its branches out with `implies`
-attacker-45.caf: 5:1: Open: No proof submitted
+attacker-45.caf: 4:67: Unsupported: Expected the end of a line. A block that is part of a longer formula stands in parentheses
 attacker-46.caf: 4:50: Invalid: Write `else { if .. { .. } }`
 attacker-47.caf: 5:1: Open: No proof submitted
 attacker-48.caf: 5:1: Open: No proof submitted

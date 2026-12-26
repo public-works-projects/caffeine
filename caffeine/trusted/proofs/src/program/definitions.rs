@@ -104,7 +104,7 @@ impl<'a> Program<'a> {
         let advice = "Name it in a heading of `match`, or say so in a condition, as in";
         self.guarded(&spec, advice, " implies ..")?;
         let before = out.len();
-        self.lines(&spec, &text.lines, out)?;
+        self.lines(&spec, &text, out)?;
         let own = &out[before..];
         if own.is_empty() {
             return fail("invalid", span, format!("`{name}` says nothing"));

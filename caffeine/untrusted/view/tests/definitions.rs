@@ -50,7 +50,15 @@ fn whole_examples_are_answered() {
         }
         let message = doc["error"]["message"].as_str();
         let message = message.unwrap_or_else(|| panic!("{name} is checked"));
-        assert!(wanted.ends_with(message), "{name}: {message}");
+        // The place and the status as the program prints them.
+        let above = &source[..doc["error"]["span"]["start"].as_u64().unwrap() as usize];
+        let line = above.matches('\n').count() + 1;
+        let column = above.rsplit('\n').next().unwrap().chars().count() + 1;
+        let (place, said) = wanted.split_once(": ").unwrap();
+        assert_eq!(place, format!("{line}:{column}"), "{name}: {message}");
+        let (status, said) = said.split_once(": ").unwrap();
+        assert_eq!(status.to_lowercase(), doc["status"], "{name}: {message}");
+        assert_eq!(said, message, "{name}");
     }
 }
 
@@ -418,4 +426,49 @@ fn old_words_name_the_new_ones() {
     let old = "postulate spec q { Q() } spec s { Q() } proof s { Q() by q()\nclose }";
     refused(old, "Write `done`");
     checks(&old.replace("close", "done"));
+}
+
+// Parentheses around a block change nothing: not its empty branches, not
+// what is supposed there, and not where a mistake is.
+#[test]
+fn parentheses_around_a_block_change_nothing() {
+    let head = "function f(N) -> N\ndef spec f(n: N) {\n";
+    let open = "match n {\n Z { }\n S(k) { f(n) = k }\n}";
+    let under = "match n { Z { f(n) = Z } }";
+    let wrong = "match n {\n Z { f(n) = Z }\n S(k) { f(n) = k }\n}\n f(Z) = S(Z)";
+    let bare = "match n {\n Z { }\n S(k) { }\n}\n f(n) = n";
+    for (before, block, after) in [
+        ("", open, ""),
+        ("", open, "\n f(S(Z)) = Z"),
+        ("n = Z implies ", under, "\n not n = Z implies f(n) = Z"),
+        (
+            "R(n) implies n = Z implies ",
+            under,
+            "\n not (R(n) and n = Z) implies f(n) = Z",
+        ),
+        ("", wrong.split_once("\n f(Z)").unwrap().0, "\n f(Z) = S(Z)"),
+        (
+            "R(n) implies ",
+            bare.split_once("\n f(n)").unwrap().0,
+            "\n f(n) = n",
+        ),
+    ] {
+        let plain = run(&format!("{head}{before}{block}{after}\n}}"));
+        for [left, right] in [["(", ")"], ["((", "))"]] {
+            let src = format!("{head}{before}{left}{block}{right}{after}\n}}");
+            let doc = run(&src);
+            assert_eq!(doc["defined"], plain["defined"], "{src}\n{doc}");
+            let said = |doc: &Value| doc["error"]["message"].clone();
+            assert_eq!(said(&doc), said(&plain), "{src}");
+        }
+    }
+    refused(
+        "predicate P function f(N) -> N def spec f(n: N) { P match n { Z { f(n) = Z } else { } } }",
+        "Expected the end of a line",
+    );
+    // Under `not` an empty branch leaves nothing open.
+    refused(
+        &format!("{head} not (match n {{ Z {{ }} S(k) {{ R(k) }} }}) implies f(n) = n\n}}"),
+        "`f` says nothing about",
+    );
 }

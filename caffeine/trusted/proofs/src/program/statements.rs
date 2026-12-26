@@ -1,7 +1,7 @@
 //! Functions, predicates and statements as they are declared.
 use super::*;
 use crate::guard::Guard;
-use caffeine_language::read::{Said, Text};
+use caffeine_language::read::Text;
 use caffeine_language::syntax::{Formula, Spec};
 use caffeine_propagator::{Core, Exhausted, PROOF};
 
@@ -110,7 +110,16 @@ impl<'a> Program<'a> {
             let kind = self.book.matched(&one.value, &spec.params, &one.span)?;
             self.book.shape(&one.pattern, &one.value, kind)?;
         }
-        self.typed(&text.lines, &spec.params)?;
+        // Each line first, to blame the right one. An empty branch is not in the
+        // whole, so its condition is asked for alone.
+        let signature = &self.book.signature;
+        for (test, span) in &text.tests {
+            signature.formula(test, &spec.params, span)?;
+        }
+        for line in &text.lines {
+            signature.formula(&line.says, &spec.params, &line.span)?;
+        }
+        signature.formula(&spec.statement, &spec.params, &spec.statement_span)?;
         let mut work = self.left.unwrap_or(PROOF);
         for (open, span) in &text.missing {
             let open: Vec<_> = open.iter().collect();
@@ -128,24 +137,6 @@ impl<'a> Program<'a> {
             }
         }
         self.left = Some(work);
-        Ok(())
-    }
-
-    fn typed(&self, lines: &[Said<'a>], inputs: &[Parameter<'a>]) -> Result<()> {
-        let signature = &self.book.signature;
-        for line in lines {
-            match line {
-                Said::Line(formula, span) => signature.formula(formula, inputs, span)?,
-                Said::Branches(branches) => {
-                    for branch in branches {
-                        for test in &branch.supposes {
-                            signature.formula(test, inputs, &branch.heading)?;
-                        }
-                        self.typed(&branch.lines, inputs)?;
-                    }
-                }
-            }
-        }
         Ok(())
     }
 

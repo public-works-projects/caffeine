@@ -1,6 +1,6 @@
 data N { Z, S(prev: N) }
 predicate Good(N)
-spec s(n: N) { not match n { Z { } S(k) { Good(k) } } implies n is S }
+spec s(n: N) { not (match n { Z { } S(k) { Good(k) } }) implies n is S }
 proof s { assume not match n { S(k) { Good(k) } }
  match n { Z { false by not match n { S(k) { Good(k) } } } S(k) { n is S by n = S(k) } }
  done }

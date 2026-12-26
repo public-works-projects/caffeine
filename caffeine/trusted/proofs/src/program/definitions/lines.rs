@@ -5,7 +5,7 @@
 //! line uses stands on its left side, so it is an implication about the
 //! inputs alone.
 use super::*;
-use caffeine_language::read::{Said, all};
+use caffeine_language::read::{Text, all};
 
 impl std::fmt::Display for Answer<'_> {
     fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -26,30 +26,6 @@ struct Bare<'a> {
 
 // What each input of a spec stands for.
 type Meant<'a> = BTreeMap<&'a str, Term<'a>>;
-
-fn gather<'a>(
-    said: &[Said<'a>],
-    guard: &mut Vec<Formula<'a>>,
-    lines: &mut Vec<Bare<'a>>,
-    open: &mut Vec<Vec<Formula<'a>>>,
-) {
-    let outer = guard.len();
-    for one in said {
-        match one {
-            Said::Line(formula, span) => peel(formula, guard.clone(), span, lines),
-            Said::Branches(branches) => {
-                for branch in branches {
-                    guard.extend(branch.supposes.iter().cloned());
-                    if branch.lines.is_empty() {
-                        open.push(guard.clone());
-                    }
-                    gather(&branch.lines, guard, lines, open);
-                    guard.truncate(outer);
-                }
-            }
-        }
-    }
-}
 
 // `A implies ..` and `.. and ..` on one line.
 fn peel<'a>(
@@ -125,13 +101,15 @@ impl<'a> Program<'a> {
     pub(super) fn lines(
         &self,
         spec: &Spec<'a>,
-        said: &[Said<'a>],
+        text: &Text<'a>,
         out: &mut Vec<About<'a>>,
     ) -> Result<()> {
-        let (mut lines, mut open) = (vec![], vec![]);
-        gather(said, &mut vec![], &mut lines, &mut open);
+        let mut lines = vec![];
+        for line in &text.lines {
+            peel(&line.says, line.known.clone(), &line.span, &mut lines);
+        }
         for line in lines {
-            out.push(self.line(spec.name, line, &open)?);
+            out.push(self.line(spec.name, line, &text.open)?);
         }
         Ok(())
     }

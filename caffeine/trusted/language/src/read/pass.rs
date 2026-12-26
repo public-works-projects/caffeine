@@ -12,7 +12,8 @@ const RESERVED: [&str; 6] = [
 ];
 
 impl<'a> Reader<'a> {
-    fn text(&self, at: usize) -> &'a str {
+    // The word at this place, or nothing behind the end.
+    pub(super) fn text(&self, at: usize) -> &'a str {
         self.tokens
             .get(at)
             .map_or("", |span| &self.source[span.clone()])

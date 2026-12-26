@@ -1,5 +1,4 @@
 //! A statement with its name and its inputs.
-use super::said::says;
 use super::*;
 
 impl<'a> Reader<'a> {
@@ -49,14 +48,15 @@ impl<'a> Reader<'a> {
             ..Text::default()
         });
         let lines = self.lines(0);
-        let mut text = self.statement.take().expect("a statement");
-        text.lines = lines?;
+        let text = self.statement.take().expect("a statement");
         let nothing = || Formula::Not(Box::new(Formula::False));
-        let statement = says(&text.lines).unwrap_or_else(nothing);
+        let statement = lines?.unwrap_or_else(nothing);
+        let plain = text.tests.is_empty() && text.matched.is_empty();
         self.index -= 1;
         let statement_span = self.through(self.tokens[first].start);
+        // A block has no `implies` of its own to be found.
         let (head_span, conclusion_span) = match &text.lines[..] {
-            [Said::Line(..)] => self.sides(first, &statement, &statement_span),
+            [_] if plain => self.sides(first, &statement, &statement_span),
             _ => (statement_span.clone(), statement_span.clone()),
         };
         self.index += 1;
@@ -104,6 +104,9 @@ impl<'a> Reader<'a> {
             }
         }
         let (outer, i) = best;
+        if i == 0 {
+            return (span.clone(), span.clone());
+        }
         (
             tokens[outer].start..tokens[i - 1].end,
             tokens[i + 1].start..tokens[tokens.len() - 1 - outer].end,
