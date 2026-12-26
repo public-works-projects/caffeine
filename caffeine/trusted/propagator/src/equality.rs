@@ -235,14 +235,26 @@ impl<'a> Closure<'_, 'a> {
     // used, so give them on demand. Adapted: they are still written at once,
     // but the second try leaves out the marks of parts.
     fn open_to_mark(&self, lit: Lit) -> bool {
-        let written = |&id: &usize| match self.db.clauses[id].owner {
-            Owner::Equality => false,
-            Owner::Data => !self.db.brief,
-            _ => true,
+        if self.cited(lit) {
+            return false;
+        }
+        let goes_on = |data: bool| {
+            let mut clauses = self.db.falsifies[lit.index()].iter();
+            clauses.any(|&id| match self.db.clauses[id].owner {
+                Owner::Equality => false,
+                Owner::Data => data,
+                _ => true,
+            })
         };
-        !self.cited(lit)
-            && (self.state.level(!lit) < NEVER
-                || self.db.falsifies[lit.index()].iter().any(written))
+        if self.state.level(!lit) < NEVER || goes_on(false) {
+            return true;
+        }
+        let hidden = goes_on(true);
+        if self.db.brief && hidden {
+            self.db.hid.set(true);
+            return false;
+        }
+        hidden
     }
 
     // Equations between two terms already joined.

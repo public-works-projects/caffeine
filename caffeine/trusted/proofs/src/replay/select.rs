@@ -48,13 +48,28 @@ impl<'a> Proof<'a> {
             (Citation::Local, None) => Reason::Local(&reason),
             _ => Reason::Rule(&reason),
         };
-        let mut work = LINE;
-        let mut found = self.ask_paths(&target, source, false, &mut work);
         // Long written-out values have many parts, and each line asks of every
-        // part whether the citation gives it. Ask once more without that.
-        if found.is_err() && self.charge(LINE, span).is_ok() {
-            work = LINE;
-            found = self.ask_paths(&target, source, true, &mut work);
+        // part whether the citation gives it. So ask in brief first, without
+        // that. If that passed over something, a longer look could still place
+        // the line further out.
+        let (mut work, before) = (LINE, self.work);
+        let mut found = self.ask_paths(&target, source, true, &mut work);
+        let outermost = |answer: &Answer| match answer.verdict {
+            Verdict::Proven { place, .. } => place == self.active,
+            _ => true,
+        };
+        let is_final = |found: &(_, Vec<Answer>)| found.1.iter().all(outermost);
+        if self.core.passed_over() && !found.as_ref().is_ok_and(is_final) {
+            // The longer look does all of that again, so only it is paid. If
+            // it is too much, what the brief one found still counts.
+            let brief = before - std::mem::replace(&mut self.work, before);
+            let mut left = LINE;
+            let full = self.ask_paths(&target, source, false, &mut left);
+            if full.is_ok() {
+                (found, work) = (full, left);
+            } else {
+                self.charge(LINE + brief, span)?;
+            }
         }
         let Ok((leaves, answers)) = found else {
             return fail("unsupported", span.clone(), Self::limit(&self.core, LIMIT));

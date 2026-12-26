@@ -103,6 +103,8 @@ pub(super) struct Letters<'a> {
     pub(super) units: Vec<usize>,
     // As the question asks for it, see `Core::judge`.
     pub(super) brief: bool,
+    // Whether a brief question passed over anything.
+    pub(super) hid: std::cell::Cell<bool>,
 }
 
 // More letters than any reviewed proof needs. Past it no line is judged.
@@ -128,6 +130,7 @@ impl Default for Letters<'_> {
             tested: Tested::default(),
             units: vec![],
             brief: false,
+            hid: false.into(),
         }
     }
 }
