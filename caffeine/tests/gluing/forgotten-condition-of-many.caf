@@ -1,0 +1,10 @@
+data N { Z, S(prev: N) }
+predicate Q(N)
+function c(N) -> N
+function d(N) -> N
+function f(a: N) -> N
+def spec r(a: N) { if Q(c(a)) { f(a) = S(c(a)) } else if Q(c(d(a))) { f(a) = S(c(d(a))) } else if Q(c(c(a))) { f(a) = S(c(c(a))) } else if Q(c(d(d(a)))) { f(a) = S(c(d(d(a)))) } else if Q(c(d(c(a)))) { f(a) = S(c(d(c(a)))) } else if Q(c(c(d(a)))) { f(a) = S(c(c(d(a)))) } else if Q(c(c(c(a)))) { f(a) = S(c(c(c(a)))) } else if Q(c(d(d(d(a))))) { f(a) = S(c(d(d(d(a))))) } else if Q(c(d(d(c(a))))) { f(a) = S(c(d(d(c(a))))) } else if Q(c(d(c(d(a))))) { f(a) = S(c(d(c(d(a))))) } else if Q(c(d(c(c(a))))) { f(a) = S(c(d(c(c(a))))) } else if Q(c(c(d(d(a))))) { f(a) = S(c(c(d(d(a))))) } else if Q(c(c(d(c(a))))) { f(a) = S(c(c(d(c(a))))) } else if Q(c(c(c(d(a))))) { f(a) = S(c(c(c(d(a))))) } else if Q(c(c(c(c(a))))) { f(a) = S(c(c(c(c(a))))) } else if Q(c(d(d(d(d(a)))))) { f(a) = S(c(d(d(d(d(a)))))) } else if Q(c(d(d(d(c(a)))))) { f(a) = S(c(d(d(d(c(a)))))) } else if Q(c(d(d(c(d(a)))))) { f(a) = S(c(d(d(c(d(a)))))) } else if Q(c(d(d(c(c(a)))))) { f(a) = S(c(d(d(c(c(a)))))) } else if Q(c(d(c(d(d(a)))))) { f(a) = S(c(d(c(d(d(a)))))) } else if Q(c(d(c(d(c(a)))))) { f(a) = S(c(d(c(d(c(a)))))) } else if Q(c(d(c(c(d(a)))))) { f(a) = S(c(d(c(c(d(a)))))) } else if Q(c(d(c(c(c(a)))))) { f(a) = S(c(d(c(c(c(a)))))) } else if Q(c(c(d(d(d(a)))))) { f(a) = S(c(c(d(d(d(a)))))) } else if Q(c(c(d(d(c(a)))))) { f(a) = S(c(c(d(d(c(a)))))) } else if Q(c(c(d(c(d(a)))))) { f(a) = S(c(c(d(c(d(a)))))) } else if Q(c(c(d(c(c(a)))))) { f(a) = S(c(c(d(c(c(a)))))) } else if Q(c(c(c(d(d(a)))))) { f(a) = S(c(c(c(d(d(a)))))) } else { f(a) = Z } }
+spec s(a: N) { Q(c(c(c(c(a))))) implies f(a) = S(c(c(c(c(a))))) }
+proof s { assume Q(c(c(c(c(a)))))
+ f(a) = S(c(c(c(c(a))))) by r(a)
+ done }

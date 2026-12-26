@@ -41,6 +41,9 @@ impl<'e, 'a> Closure<'e, 'a> {
             if self.state.level(!no.0) == NEVER {
                 continue;
             }
+            if self.classes.spent() {
+                return;
+            }
             if no.1 == EQUALS {
                 self.apart(None, no, vec![(no.2[0], no.2[1])], &wanted, &mut best);
                 continue;
@@ -57,6 +60,9 @@ impl<'e, 'a> Closure<'e, 'a> {
         }
         for (row, reasons) in best.into_values() {
             for reason in reasons.into_iter().flatten() {
+                if self.classes.spent() {
+                    return;
+                }
                 self.refute(row, &reason);
             }
         }

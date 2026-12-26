@@ -180,7 +180,9 @@ impl<'a> Program<'a> {
             bodies[at].entries.push(line.entry);
         }
         let mut work = self.left.unwrap_or(PROOF);
-        let calls = smaller::calls_back(&bodies, &mut work);
+        let Some(calls) = smaller::calls_back(&bodies, &mut work) else {
+            return self.exhausted(bodies[0].entries[0].span.clone());
+        };
         for call in &calls {
             bodies[call.from].leads_back = true;
         }
@@ -189,8 +191,9 @@ impl<'a> Program<'a> {
             owed.push(self.agree(p, body, &mut work)?);
         }
         self.shrink(p, &bodies, &calls, &mut work)?;
+        let defined: BTreeSet<_> = bodies.iter().map(|body| body.name).collect();
         for (body, parts) in bodies.iter().zip(&owed) {
-            let (mut meaning, total) = self.meaning(body, &mut work)?;
+            let (mut meaning, total) = self.meaning(body, &defined, &mut work)?;
             for (kind, show) in [(false, Some(&parts[..])), (true, total.as_deref())] {
                 if let Some(show) = show
                     && let Some(name) = self.state(body, kind, show)

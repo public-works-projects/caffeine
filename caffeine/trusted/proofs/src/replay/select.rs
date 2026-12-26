@@ -93,7 +93,20 @@ impl<'a> Proof<'a> {
             answers.any(|answer| matches!(answer.verdict, Verdict::Proven { .. }))
         };
         let Some((leaves, answers)) = found.or_else(|| some.filter(shown)) else {
-            return fail("unsupported", span.clone(), Self::limit(&self.core, LIMIT));
+            let known = self.visible_ids(self.active, span)?;
+            let known: Vec<_> = known
+                .iter()
+                .flat_map(|&id| self.facts[id].views())
+                .collect();
+            let more = match &citation {
+                Citation::Local => None,
+                _ => lacking(&self.forms, &known, said, &target),
+            };
+            let limit = Self::limit(&self.core, LIMIT);
+            let message = more.map_or(limit.to_string(), |more| {
+                format!("{limit} Perhaps {more} is missing: state it first.")
+            });
+            return fail("unsupported", span.clone(), message);
         };
         let line = LineCheck {
             target: &target,

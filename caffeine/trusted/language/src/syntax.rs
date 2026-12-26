@@ -158,6 +158,20 @@ impl PartialEq for Formula<'_> {
 }
 
 impl<'a> Formula<'a> {
+    /// How many formulas and terms it is written with.
+    pub fn size(&self) -> usize {
+        1 + match self {
+            Self::False => 0,
+            Self::Atomic(Atom::Predicate(term)) => term.size(),
+            Self::Atomic(Atom::Equal(one, other) | Atom::Is(one, other)) => {
+                one.size() + other.size()
+            }
+            Self::Not(inner) => inner.size(),
+            Self::And(parts) | Self::Or(parts) => parts.iter().map(Self::size).sum(),
+            Self::Implies(one, other) | Self::Iff(one, other) => one.size() + other.size(),
+        }
+    }
+
     // R-STEPS-06. [Gentzen1935I] Untersuchungen über das logische
     // Schließen I, §II.2.21. Flatten conjunction only at the current
     // boundary. In particular, never expose an implication's conclusion.

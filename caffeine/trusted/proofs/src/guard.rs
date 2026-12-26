@@ -11,13 +11,62 @@
 //! of a condition to prove, and `v = A(..)` is false for another form of v
 //! even if a part in it is missing.
 use caffeine_language::check::Signature;
-use caffeine_language::forms::Forms;
+use caffeine_language::forms::{Form, Forms};
 use caffeine_language::syntax::{Atom, Formula, Parameter, Term};
 use std::collections::{BTreeMap, BTreeSet};
 
 type Names<'a> = BTreeSet<&'a str>;
 // The forms that a value can still have.
-type Known<'a> = BTreeMap<Term<'a>, Names<'a>>;
+type Known<'a> = BTreeMap<Term<'a>, Left<'a>>;
+
+// Of a type with many forms one test leaves all but one. So these are kept by
+// the names that are gone, and a long chain of tests takes no longer than it is.
+#[derive(Clone)]
+enum Left<'a> {
+    Only(Names<'a>),
+    AllBut(Names<'a>),
+}
+use Left::{AllBut, Only};
+
+impl Left<'_> {
+    fn and(self, other: Self) -> Self {
+        match (self, other) {
+            (Only(mut one), Only(other)) => {
+                one.retain(|form| other.contains(form));
+                Only(one)
+            }
+            (Only(mut some), AllBut(gone)) | (AllBut(gone), Only(mut some)) => {
+                some.retain(|form| !gone.contains(form));
+                Only(some)
+            }
+            (AllBut(one), AllBut(other)) => AllBut(both(one, other)),
+        }
+    }
+
+    fn or(self, other: Self) -> Self {
+        match (self, other) {
+            (Only(one), Only(other)) => Only(both(one, other)),
+            (Only(some), AllBut(mut gone)) | (AllBut(mut gone), Only(some)) => {
+                some.iter().for_each(|form| _ = gone.remove(form));
+                AllBut(gone)
+            }
+            (AllBut(mut one), AllBut(other)) => {
+                one.retain(|form| other.contains(form));
+                AllBut(one)
+            }
+        }
+    }
+}
+
+fn both<'a>(one: Names<'a>, other: Names<'a>) -> Names<'a> {
+    let (mut long, short) = if one.len() < other.len() {
+        (other, one)
+    } else {
+        (one, other)
+    };
+    long.extend(short);
+    long
+}
 
 /// A part of a value that may lack it.
 #[derive(Clone)]
@@ -26,7 +75,9 @@ pub struct Need<'a> {
     pub value: Term<'a>,
     /// The forms that have the part.
     pub has: Names<'a>,
-    known: Option<Names<'a>>,
+    // All others.
+    lacks: Names<'a>,
+    known: Left<'a>,
 }
 
 #[derive(Default)]
@@ -41,19 +92,26 @@ pub struct Guard<'g, 'a> {
     pub locals: &'g [Parameter<'a>],
 }
 
-fn meet<'a>(one: &Known<'a>, other: &Known<'a>) -> Known<'a> {
-    let mut all = one.clone();
-    for (value, forms) in other {
-        let known = all.entry(value.clone()).or_insert_with(|| forms.clone());
-        known.retain(|form| forms.contains(form));
+fn meet<'a>(one: Known<'a>, other: Known<'a>) -> Known<'a> {
+    let (mut all, few) = if one.len() < other.len() {
+        (other, one)
+    } else {
+        (one, other)
+    };
+    for (value, forms) in few {
+        let forms = match all.remove(&value) {
+            Some(known) => known.and(forms),
+            None => forms,
+        };
+        all.insert(value, forms);
     }
     all
 }
 
-fn join<'a>(one: &Known<'a>, other: &Known<'a>) -> Known<'a> {
-    let both = one.iter().filter_map(|(value, forms)| {
-        let more = other.get(value)?;
-        Some((value.clone(), forms.union(more).copied().collect()))
+fn join<'a>(one: Known<'a>, mut other: Known<'a>) -> Known<'a> {
+    let both = one.into_iter().filter_map(|(value, forms)| {
+        let more = other.remove(&value)?;
+        Some((value, forms.or(more)))
     });
     both.collect()
 }
@@ -61,9 +119,7 @@ fn join<'a>(one: &Known<'a>, other: &Known<'a>) -> Known<'a> {
 fn narrow<'a>(needs: Vec<Need<'a>>, known: &Known<'a>) -> Vec<Need<'a>> {
     let left = needs.into_iter().filter_map(|mut need| {
         if let Some(forms) = known.get(&need.value) {
-            let mut forms = forms.clone();
-            forms.retain(|form| need.known.as_ref().is_none_or(|old| old.contains(form)));
-            need.known = Some(forms);
+            need.known = need.known.and(forms.clone());
         }
         need.open().then_some(need)
     });
@@ -81,7 +137,10 @@ impl Need<'_> {
     }
 
     fn open(&self) -> bool {
-        self.known.as_ref().is_none_or(|k| !k.is_subset(&self.has))
+        match &self.known {
+            Only(some) => !some.is_subset(&self.has),
+            AllBut(gone) => !self.lacks.is_subset(gone),
+        }
     }
 }
 
@@ -106,15 +165,18 @@ impl<'a> Guard<'_, 'a> {
             && let Some(kind) = self.signature.kind(value, self.locals)
         {
             let all = forms.of_kind(kind);
-            let has = all.filter(|form| form.parts.iter().any(|part| part.0 == term.name));
+            let (has, lacks): (Vec<_>, Vec<_>) =
+                all.partition(|form| form.parts.iter().any(|part| part.0 == term.name));
+            let names = |some: Vec<&Form<'a>>| some.into_iter().map(|form| form.name).collect();
             let need = Need {
                 part: term.name,
                 value: value.clone(),
-                has: has.map(|form| form.name).collect(),
-                known: Some(match forms.of(value) {
-                    Some(form) => Names::from([form.name]),
-                    None => forms.of_kind(kind).map(|form| form.name).collect(),
-                }),
+                has: names(has),
+                lacks: names(lacks),
+                known: match forms.of(value) {
+                    Some(form) => Only(Names::from([form.name])),
+                    None => AllBut(Names::new()),
+                },
             };
             if need.open() {
                 out.push(need);
@@ -164,14 +226,14 @@ impl<'a> Guard<'_, 'a> {
                         && forms.of(value).is_none()
                     {
                         let whole = *written == Forms::whole(form, value);
-                        piece.test(forms, value, (form.name, form.kind), whole);
+                        piece.test(value, form.name, whole);
                     }
                 }
             }
             Atom::Is(value, whole) => {
                 self.parts(value, &mut piece.needs);
                 if let Some(form) = forms.of(whole) {
-                    piece.test(forms, value, (form.name, form.kind), true);
+                    piece.test(value, form.name, true);
                 }
             }
         }
@@ -181,12 +243,11 @@ impl<'a> Guard<'_, 'a> {
 }
 
 impl<'a> Piece<'a> {
-    fn test(&mut self, forms: &Forms<'a>, value: &Term<'a>, form: (&'a str, &str), whole: bool) {
-        self.yes.insert(value.clone(), Names::from([form.0]));
+    fn test(&mut self, value: &Term<'a>, form: &'a str, whole: bool) {
+        let own = Names::from([form]);
+        self.yes.insert(value.clone(), Only(own.clone()));
         if whole {
-            let others = forms.of_kind(form.1).map(|form| form.name);
-            let others = others.filter(|name| *name != form.0).collect();
-            self.no.insert(value.clone(), others);
+            self.no.insert(value.clone(), AllBut(own));
         }
     }
 
@@ -202,14 +263,16 @@ impl<'a> Piece<'a> {
         let mut needs = narrow(self.needs, &other.yes);
         needs.extend(narrow(other.needs, &self.yes));
         Self {
-            yes: meet(&self.yes, &other.yes),
-            no: join(&self.no, &other.no),
+            yes: meet(self.yes, other.yes),
+            no: join(self.no, other.no),
             needs,
         }
     }
 
     // Each side is read twice: with the other true, and with it false.
     fn iff(self, other: Self) -> Self {
+        let meet = |one: &Known<'a>, other: &Known<'a>| meet(one.clone(), other.clone());
+        let join = |one: &Known<'a>, other: &Known<'a>| join(one.clone(), other.clone());
         let (ab, ba) = (join(&self.no, &other.yes), join(&other.no, &self.yes));
         let first = join(&meet(&other.no, &ba), &meet(&other.yes, &ab));
         let second = join(&meet(&self.no, &ab), &meet(&self.yes, &ba));

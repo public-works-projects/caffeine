@@ -53,11 +53,15 @@ impl<'a> Program<'a> {
     fn charge(&mut self, units: usize, span: Span) -> Result<()> {
         let left = self.left.unwrap_or(caffeine_propagator::PROOF);
         let Some(left) = left.checked_sub(units) else {
-            let message = "This file is too much work to check. Divide it into smaller files.";
-            return fail("unsupported", span, message);
+            return self.exhausted(span);
         };
         self.left = Some(left);
         Ok(())
+    }
+
+    fn exhausted<T>(&self, span: Span) -> Result<T> {
+        let message = "This file is too much work to check. Divide it into smaller files.";
+        fail("unsupported", span, message)
     }
 
     // Judges all there is, and gives the end of the file.

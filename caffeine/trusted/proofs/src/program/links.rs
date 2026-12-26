@@ -4,6 +4,7 @@
 //! other are proved together, each at smaller values.
 use super::*;
 use crate::measure::circle;
+use crate::reach::reached;
 use crate::standing::{Names, Standing};
 use std::collections::BTreeSet;
 
@@ -32,24 +33,6 @@ pub struct Uses<'a> {
     pub group: BTreeMap<&'a str, Measure>,
     /// For a member of the group, the way there and back.
     pub ways: BTreeMap<&'a str, String>,
-}
-
-// The statements that can be reached from each, and how many were copied
-// to find them.
-fn reached<'a>(links: &[Link<'a>], work: &mut usize) -> BTreeMap<&'a str, Names<'a>> {
-    let mut leads = BTreeMap::<_, Names>::new();
-    for (user, used, _) in links {
-        leads.entry(*user).or_default().insert(*used);
-    }
-    let names: Vec<_> = leads.keys().copied().collect();
-    for middle in &names {
-        let further = leads[middle].clone();
-        for own in leads.values_mut().filter(|own| own.contains(middle)) {
-            own.extend(&further);
-            *work += further.len();
-        }
-    }
-    leads
 }
 
 impl Links<'_> {
@@ -92,10 +75,9 @@ impl<'a> Program<'a> {
             }
         }
         p.go(end);
-        let mut work = 0;
-        found.leads = reached(&found.links, &mut work);
+        found.leads = self.reached(&found.links, p.through(0))?;
         let users = found.leads.len().saturating_mul(found.coming.work());
-        self.charge(work.saturating_add(users), p.through(0))?;
+        self.charge(users, p.through(0))?;
         // One that stands without the user does not lead back to it.
         let mut without = BTreeMap::new();
         for (user, ..) in &found.links {
@@ -106,9 +88,7 @@ impl<'a> Program<'a> {
         found
             .links
             .retain(|(user, used, _)| !without[user].contains(used));
-        let mut work = 0;
-        let leads = reached(&found.links, &mut work);
-        self.charge(work, p.through(0))?;
+        let leads = self.reached(&found.links, p.through(0))?;
         let mut placed = BTreeSet::new();
         for (&name, own) in &leads {
             let mut group: Names = own.iter().copied().collect();
@@ -123,6 +103,15 @@ impl<'a> Program<'a> {
         self.book.standing.groups.clone_from(&found.coming.groups);
         self.links = Some(found);
         Ok(())
+    }
+
+    // The statements that can be reached from each.
+    fn reached(&mut self, links: &[Link<'a>], span: Span) -> Result<BTreeMap<&'a str, Names<'a>>> {
+        let before = self.left.unwrap_or(caffeine_propagator::PROOF);
+        let mut left = before;
+        let leads = reached(links.iter().map(|link| (link.0, link.1)), &mut left);
+        self.charge(before - left, span.clone())?;
+        leads.map_or_else(|| self.exhausted(span), Ok)
     }
 
     fn head(&self, p: &mut Reader<'a>, place: usize, found: &mut Links<'a>) -> Result<()> {

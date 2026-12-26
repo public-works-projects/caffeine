@@ -2,6 +2,8 @@
 //! definition. Whole examples stand under `tests/def-spec`,
 //! `tests/gluing` and `tests/match`.
 #![forbid(unsafe_code)]
+mod answers;
+
 use caffeine_view::{check_source, record_source, tokens_json};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -35,40 +37,10 @@ fn proof(params: &str, says: &str, body: &str) -> String {
     format!("spec s({params}) {{ {says} }} proof s {{ {body}\ndone }}")
 }
 
-/// Each line of `answers.txt` names a file with the first line of its answer.
 #[test]
 fn whole_examples_are_answered() {
-    answered("def-spec", 226);
-    answered("gluing", 57);
-}
-
-fn answered(folder: &str, count: usize) {
-    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests");
-    let folder = tests.join(folder);
-    let answers = std::fs::read_to_string(folder.join("answers.txt")).unwrap();
-    assert_eq!(answers.lines().count(), count);
-    for line in answers.lines() {
-        let (name, wanted) = line.split_once(": ").unwrap();
-        let source = std::fs::read_to_string(folder.join(name)).unwrap();
-        let doc: Value = serde_json::from_str(&check_source(&source, 0)).unwrap();
-        if wanted == "checked" {
-            assert_eq!(doc["checked"], true, "{name}: {}", doc["error"]);
-            continue;
-        }
-        let message = doc["error"]["message"].as_str();
-        let message = message.unwrap_or_else(|| panic!("{name} is checked"));
-        // The place and the status as the program prints them. A proof to copy
-        // stands on lines of its own.
-        let message = message.lines().next().unwrap();
-        let above = &source[..doc["error"]["span"]["start"].as_u64().unwrap() as usize];
-        let line = above.matches('\n').count() + 1;
-        let column = above.rsplit('\n').next().unwrap().chars().count() + 1;
-        let (place, said) = wanted.split_once(": ").unwrap();
-        assert_eq!(place, format!("{line}:{column}"), "{name}: {message}");
-        let (status, said) = said.split_once(": ").unwrap();
-        assert_eq!(status.to_lowercase(), doc["status"], "{name}: {message}");
-        assert_eq!(said, message, "{name}");
-    }
+    answers::answered("def-spec", 226);
+    answers::answered("gluing", 59);
 }
 
 #[test]

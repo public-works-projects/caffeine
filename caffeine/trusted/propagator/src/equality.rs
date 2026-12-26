@@ -162,10 +162,12 @@ impl State {
             classes: if kept.fits(&equality.terms, &holding) {
                 kept
             } else {
-                Classes::new(&equality.terms, &holding, &equality.forms)
+                Classes::new(&equality.terms, &holding, &equality.forms, *work)
             },
             found: vec![],
         };
+        // All of this is paid below. Go no further than that can be paid.
+        closure.classes.limit = *work;
         let mut groups = BTreeMap::<_, Vec<Row>>::new();
         for row in &equality.atoms {
             groups.entry(closure.key(row)).or_default().push(row);
@@ -177,8 +179,7 @@ impl State {
                 .mark(|lit| cited(lit).iter().any(|&l| l < NEVER))
         };
         for ((name, classes), rows) in &groups {
-            // It is paid below. Go no further than that can be paid.
-            if closure.classes.work > *work {
+            if closure.classes.spent() {
                 return Err(Exhausted);
             }
             if *name == EQUALS && classes[0] == classes[1] {
@@ -260,6 +261,9 @@ impl<'a> Closure<'_, 'a> {
     // Equations between two terms already joined.
     fn join(&mut self, rows: &[Row], marks: bool) {
         for row in rows {
+            if self.classes.spent() {
+                return;
+            }
             let (left, right) = (row.2[0], row.2[1]);
             let level = self.state.level(row.0);
             if level > self.classes.joined(left, right) {
@@ -296,6 +300,9 @@ impl<'a> Closure<'_, 'a> {
                 .iter()
                 .filter(|row| self.state.level(sign(row)) > least)
             {
+                if self.classes.spent() {
+                    return;
+                }
                 let pairs = self.pairs(first, row);
                 let joined = pairs.iter().map(|&(a, b)| self.classes.joined(a, b));
                 if self.state.level(sign(row)) <= joined.fold(least, Level::max) {
@@ -319,6 +326,9 @@ impl<'a> Closure<'_, 'a> {
 
     fn carry_mark(&mut self, known: &[Row], row: Row, sign: impl Fn(Row) -> Lit) {
         for &from in known.iter().filter(|from| from.0 != row.0) {
+            if self.classes.spent() {
+                return;
+            }
             let pairs = self.pairs(from, row);
             for at in 0..pairs.len() {
                 let mut premises = BTreeSet::from([sign(from)]);

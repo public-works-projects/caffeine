@@ -88,6 +88,9 @@ impl<'a, L: Copy + Ord> Classes<'a, L> {
         }
         self.work += self.written.len();
         for at in 0..self.written.len() {
+            if self.spent() {
+                return;
+            }
             let form = self.written[at];
             if above.contains_key(&self.class[form])
                 && let Some(mut circle) = self.way(&[form], form)
@@ -98,8 +101,9 @@ impl<'a, L: Copy + Ord> Classes<'a, L> {
         }
     }
 
-    /// All equal terms that are written in two different forms.
-    pub fn clashing(&self) -> Vec<(Node, Node)> {
+    /// Equal terms that are written in two different forms: all pairs, or as
+    /// many as this.
+    pub fn clashing(&self, most: usize) -> Vec<(Node, Node)> {
         let mut pairs = vec![];
         let clashing = self.clashes.iter().map(|pair| self.class[pair.0]);
         for class in clashing.collect::<BTreeSet<_>>() {
@@ -108,6 +112,9 @@ impl<'a, L: Copy + Ord> Classes<'a, L> {
                 let other = forms[at + 1..].iter();
                 let other = other.filter(|&&other| self.nodes[one].0 != self.nodes[other].0);
                 pairs.extend(other.map(|&other| (one, other)));
+                if pairs.len() > most {
+                    return pairs;
+                }
             }
         }
         pairs
@@ -129,6 +136,9 @@ impl<'a, L: Copy + Ord> Classes<'a, L> {
     pub fn round(&mut self) -> Vec<Vec<(Node, Node)>> {
         let mut found = vec![];
         for form in self.written.clone() {
+            if self.spent() {
+                break;
+            }
             let args: BTreeSet<_> = self.nodes[form].1.iter().copied().collect();
             for arg in args {
                 let next = self.held.get(&self.class[arg]);

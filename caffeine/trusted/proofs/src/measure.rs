@@ -10,6 +10,7 @@
 use caffeine_language::read::Reader;
 use caffeine_language::syntax::Parameter;
 use caffeine_language::{Result, Span, fail};
+use std::collections::{BTreeMap, BTreeSet};
 
 pub const HOW: &str = "Write `decreases a` with the input that gets smaller, or \
     `decreases a, b` to compare b where a stays the same. `max(a, b)`, `min(a, b)` and \
@@ -246,6 +247,11 @@ pub fn circle(
     to: &str,
     line: impl Fn(usize) -> usize,
 ) -> String {
+    let mut uses = BTreeMap::<&str, Vec<usize>>::new();
+    for (id, link) in links.iter().enumerate() {
+        uses.entry(link.0).or_default().push(id);
+    }
+    let mut seen = BTreeSet::new();
     let mut steps: Vec<(usize, Option<usize>)> = vec![];
     let mut at = None;
     loop {
@@ -253,8 +259,8 @@ pub fn circle(
         if at.is_some() && here == from {
             break;
         }
-        for (id, link) in links.iter().enumerate() {
-            if link.0 == here && !steps.iter().any(|step| links[step.0].1 == link.1) {
+        for &id in uses.get(here).into_iter().flatten() {
+            if seen.insert(links[id].1) {
                 steps.push((id, at));
             }
         }

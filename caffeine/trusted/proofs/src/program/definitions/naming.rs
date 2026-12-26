@@ -80,20 +80,44 @@ impl<'a> Search<'_, 'a> {
         let tests = self.whole_case(gap, work);
         let tests = tests.or_else(|| self.denials(gap, work));
         if let Some(tests) = tests {
-            let tests: Vec<_> = tests.iter().map(|test| self.test(test, names)).collect();
-            let text = tests.join(" and ");
+            let words: Vec<_> = tests.iter().map(|test| self.test(test, names)).collect();
+            let text = words.join(" and ");
             if text.chars().count() <= SHORT && !names.lacking {
-                return format!(" if `{text}`");
+                return format!(" if `{text}`{}", self.unless(tests.iter()));
             }
             names.used.clear();
         }
         let mut steps: Vec<_> = gap.near.iter().map(|line| line.spec).collect();
         let mut seen = BTreeSet::new();
         steps.retain(|step| seen.insert(*step));
+        let unless = self.unless(gap.near.iter().flat_map(|line| &line.guard));
         match steps[..] {
-            [step] => format!(" where `{step}` does not apply"),
-            _ => format!(" where none of `{}` applies", steps.join("`, `")),
+            [step] => format!(" where `{step}` does not apply{unless}"),
+            _ => format!(" where none of `{}` applies{unless}", steps.join("`, `")),
         }
+    }
+
+    // The value of a function is taken to be unknown in a condition. Where
+    // steps say what it is, the condition may never come about.
+    fn unless<'t>(&self, mut tests: impl Iterator<Item = &'t Formula<'a>>) -> String
+    where
+        'a: 't,
+    {
+        let defined = tests.any(|test| {
+            let mut terms = vec![];
+            test.terms(&mut terms);
+            terms.iter().any(|term| self.defined.contains(term.name))
+        });
+        if !defined {
+            return String::new();
+        }
+        let name = self.body.name;
+        let given = match self.inputs.as_deref() {
+            Some([]) => String::new(),
+            Some(inputs) => format!("({})", inputs.join(", ")),
+            None => "(..)".into(),
+        };
+        format!(", unless `proof total {name}{given}` shows that this never happens")
     }
 
     // The case that was found, without what it does not need, if that is all

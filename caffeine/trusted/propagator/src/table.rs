@@ -71,9 +71,11 @@ impl Letters<'_> {
         if !self.count(iff, &mut counts) || counts.values().all(|&n| n < 2) {
             return;
         }
+        // Each row looks at every atom where it is written.
+        let written: usize = counts.values().sum();
         let atoms: Vec<_> = counts.into_keys().collect();
         let rows = 1 << atoms.len();
-        self.work += rows * rows;
+        self.work += rows * (rows + written);
         let table: Vec<_> = (0..rows).map(|row| self.truth(iff, &atoms, row)).collect();
         // A cube fixes some atoms. Smaller cubes come first.
         let mut cubes: Vec<_> = (0..rows)

@@ -69,6 +69,9 @@ impl<L: Copy + Ord> Classes<'_, L> {
             self.on_a_way((left, right), before, &mut open);
         }
         open.into_iter().find_map(|id| {
+            if self.spent() {
+                return None;
+            }
             let marked = self.marked(id);
             marked.then(|| self.through(left, right, id, before))?
         })

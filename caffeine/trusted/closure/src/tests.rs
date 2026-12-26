@@ -65,7 +65,7 @@ fn an_explanation_is_enough() {
             .map(|i| (next(3), i, nodes[next(14)], nodes[next(14)]))
             .collect();
         equations.sort_unstable();
-        let mut classes = Classes::new(&terms, &equations, forms);
+        let mut classes = Classes::new(&terms, &equations, forms, usize::MAX);
         for (&left, &right) in nodes.iter().flat_map(|a| nodes.iter().map(move |b| (a, b))) {
             if classes.class(left) != classes.class(right) {
                 continue;
@@ -78,7 +78,7 @@ fn an_explanation_is_enough() {
                 let used: Vec<_> = used.copied().collect();
                 let level = used.iter().map(|one| one.0).max().unwrap_or(0);
                 assert!(level <= classes.joined(left, right));
-                let again = Classes::new(&terms, &used, forms);
+                let again = Classes::new(&terms, &used, forms, usize::MAX);
                 // With two forms in one class only the clash counts.
                 let same = again.class(left) == again.class(right);
                 assert!(same || !again.clashes.is_empty());

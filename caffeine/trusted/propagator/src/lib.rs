@@ -497,6 +497,21 @@ impl<'a> Core<'a> {
         Ok(follows.then(Approval::grant).flatten())
     }
 
+    // The rows are these formulas alone. Each is paid for before the next.
+    fn supposing(
+        forms: &Rc<Forms<'a>>,
+        premises: &[&Formula<'a>],
+        work: &mut usize,
+    ) -> Result<Self, Exhausted> {
+        let mut core = Self::new(forms);
+        core.place((None, None), &[]);
+        for (row, premise) in premises.iter().enumerate() {
+            core.post(0, premise, row);
+            core.charge(work)?;
+        }
+        Ok(core)
+    }
+
     /// Whether the claim follows from these formulas alone.
     pub fn follows(
         forms: &Rc<Forms<'a>>,
@@ -504,11 +519,7 @@ impl<'a> Core<'a> {
         claim: &Formula<'a>,
         work: &mut usize,
     ) -> Result<bool, Exhausted> {
-        let mut core = Self::new(forms);
-        core.place((None, None), &[]);
-        for (row, premise) in premises.iter().enumerate() {
-            core.post(0, premise, row);
-        }
+        let mut core = Self::supposing(forms, premises, work)?;
         core.ask(0, |core| {
             let claim = core.db.formula(claim);
             core.charge(work)?;

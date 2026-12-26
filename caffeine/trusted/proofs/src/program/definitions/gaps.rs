@@ -35,6 +35,8 @@ pub(super) struct Search<'s, 'a> {
     pub book: &'s Book<'a>,
     pub body: &'s Body<'a>,
     pub lines: Vec<&'s Entry<'a>>,
+    // All functions that some step says something about.
+    pub defined: &'s BTreeSet<&'a str>,
     // What is supposed to be shown.
     pub facts: Vec<Formula<'a>>,
     // What the inputs are called, if there are names enough.
@@ -62,6 +64,7 @@ impl<'a> Program<'a> {
     pub(super) fn meaning(
         &self,
         body: &Body<'a>,
+        defined: &BTreeSet<&'a str>,
         work: &mut usize,
     ) -> Result<(Meaning<'a>, Option<Vec<Part<'a>>>)> {
         let inputs = self.inputs_named(body);
@@ -69,6 +72,7 @@ impl<'a> Program<'a> {
             book: &self.book,
             body,
             lines: body.entries.iter().collect(),
+            defined,
             facts: vec![],
             inputs: inputs.map(|all| all.iter().map(|one| one.name).collect()),
             known: vec![],

@@ -1,6 +1,7 @@
 //! Whether a definition that uses itself comes to an end.
 use super::lines::conditions;
 use super::*;
+use crate::reach::reached;
 use caffeine_propagator::Size;
 
 // How the inputs of a use compare with those given, one row for each.
@@ -179,24 +180,23 @@ impl<'a> Program<'a> {
 }
 
 // The uses that lead back to where they stand.
-pub(super) fn calls_back<'a>(bodies: &[Body<'a>], work: &mut usize) -> Vec<Call<'a>> {
+// None if there are too many of them.
+pub(super) fn calls_back<'a>(bodies: &[Body<'a>], work: &mut usize) -> Option<Vec<Call<'a>>> {
     let number = |name: &str| bodies.iter().position(|body| body.name == name);
     let mut leads: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); bodies.len()];
     for (from, body) in bodies.iter().enumerate() {
         let calls = body.entries.iter().flat_map(|line| line.calls(&|_| true));
         leads[from].extend(calls.filter_map(|(call, _)| number(call.name)));
     }
-    for middle in 0..leads.len() {
-        let further = leads[middle].clone();
-        for own in leads.iter_mut().filter(|own| own.contains(&middle)) {
-            own.extend(&further);
-            *work = work.saturating_sub(further.len());
-        }
-    }
+    let links = leads.iter().enumerate();
+    let links = links.flat_map(|(from, own)| own.iter().map(move |&to| (from, to)));
+    let leads = reached(links, work)?;
     let mut calls = vec![];
     for (from, body) in bodies.iter().enumerate() {
         // Those that lead back. All others have their values already.
-        let back = |name: &str| number(name).filter(|&to| leads[to].contains(&from));
+        let back = |name: &str| {
+            number(name).filter(|to| leads.get(to).is_some_and(|own| own.contains(&from)))
+        };
         for (entry, line) in body.entries.iter().enumerate() {
             for (call, known) in line.calls(&|name| back(name).is_some()) {
                 if let Some(to) = back(call.name) {
@@ -212,7 +212,7 @@ pub(super) fn calls_back<'a>(bodies: &[Body<'a>], work: &mut usize) -> Vec<Call<
             }
         }
     }
-    calls
+    Some(calls)
 }
 
 impl<'a> Entry<'a> {

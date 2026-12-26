@@ -200,3 +200,32 @@ fn a_refused_or_unfinished_line_changes_nothing() {
     }
     assert!(proven > 100 && starved > 1000, "{proven} {starved}");
 }
+
+// What is posted before a question is paid for as it is written, whoever
+// asks. Else a small allowance would not stop a large input.
+#[test]
+fn large_premises_need_a_large_allowance() {
+    let mut random = Random(0x2545_f491_4f6c_dd1d);
+    let premises: Vec<_> = (0..4000).map(|_| random.formula(3)).collect();
+    let premises: Vec<_> = premises.iter().collect();
+    let forms = Rc::new(caffeine_language::forms::Forms::default());
+    let claim = atom(0);
+    let term = Term {
+        name: "x",
+        args: None,
+        short: None,
+    };
+    let ask = Sizes {
+        args: std::slice::from_ref(&term),
+        given: std::slice::from_ref(&term),
+        kind: &|_| None,
+        claim: None,
+    };
+    let (mut work, mut other) = (1000, 1000);
+    assert!(Core::follows(&forms, &premises, &claim, &mut work).is_err());
+    assert!(Core::sizes_under(&forms, &premises, &ask, &mut other).is_err());
+    let (mut work, mut other) = (1 << 25, 1 << 25);
+    assert!(Core::follows(&forms, &premises, &claim, &mut work).is_ok());
+    assert!(Core::sizes_under(&forms, &premises, &ask, &mut other).is_ok());
+    assert!(work.max(other) < (1 << 25) - 1000);
+}

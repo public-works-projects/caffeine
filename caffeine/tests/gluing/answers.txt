@@ -55,3 +55,5 @@ gap-of-eight-steps.caf: checked
 gap-names-of-parts.caf: checked
 gap-names-of-two-inputs.caf: checked
 gap-only-where-equal.caf: checked
+forgotten-condition-of-many.caf: 9:2: Unsupported: Too much work for one step. State an intermediate result or divide the formula. Perhaps not Q(c(a)) is missing: state it first.
+gap-that-may-never-happen.caf: checked

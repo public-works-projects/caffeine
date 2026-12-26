@@ -111,14 +111,27 @@ pub struct Classes<'a, L> {
     /// Values that would be a part of themselves: the equal pairs on the way.
     pub circles: BTreeSet<Vec<(Node, Node)>>,
     pub work: usize,
+    /// Past so much work every answer may be cut short, and none may be used.
+    /// Whoever asks sees that by the work.
+    pub limit: usize,
 }
 
 impl<'a, L: Copy + Ord> Classes<'a, L> {
+    /// Whether the answers since then may be cut short.
+    pub fn spent(&self) -> bool {
+        self.work > self.limit
+    }
+
     pub fn fits(&self, terms: &Terms, equations: &[Equation<L>]) -> bool {
         self.nodes.len() == terms.nodes.len() && self.made_for == equations
     }
 
-    pub fn new(terms: &Terms<'a>, equations: &[Equation<L>], forms: &Forms<'a>) -> Self {
+    pub fn new(
+        terms: &Terms<'a>,
+        equations: &[Equation<L>],
+        forms: &Forms<'a>,
+        limit: usize,
+    ) -> Self {
         let size = terms.nodes.len();
         let mut classes = Self {
             made_for: equations.to_vec(),
@@ -136,6 +149,7 @@ impl<'a, L: Copy + Ord> Classes<'a, L> {
             held: BTreeMap::new(),
             circles: BTreeSet::new(),
             work: size,
+            limit,
         };
         let mut signatures = BTreeMap::new();
         if !equations.is_empty() || !forms.is_empty() {
