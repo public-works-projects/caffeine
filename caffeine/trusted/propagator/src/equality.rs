@@ -192,6 +192,7 @@ impl State {
         };
         for ((name, classes), rows) in &groups {
             if closure.classes.spent() {
+                *work = 0;
                 return Err(Exhausted);
             }
             if name.text() == EQUALS && classes[0] == classes[1] {

@@ -225,6 +225,8 @@ fn large_premises_need_a_large_allowance() {
     let (mut work, mut other) = (1000, 1000);
     assert!(Core::follows(&forms, &premises, &claim, &mut work).is_err());
     assert!(Core::sizes_under(&forms, &premises, &ask, &mut other).is_err());
+    // Work that was too much was done, so none of it is given back.
+    assert_eq!((work, other), (0, 0));
     let (mut work, mut other) = (1 << 25, 1 << 25);
     assert!(Core::follows(&forms, &premises, &claim, &mut work).is_ok());
     assert!(Core::sizes_under(&forms, &premises, &ask, &mut other).is_ok());

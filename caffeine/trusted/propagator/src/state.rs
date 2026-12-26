@@ -455,7 +455,9 @@ impl State {
     }
 }
 
+// Work that was too much has been done all the same, so nothing is left.
 pub(super) fn spend(work: &mut usize, amount: usize) -> Outcome {
-    *work = work.checked_sub(amount).ok_or(Exhausted)?;
-    Ok(())
+    let left = work.checked_sub(amount);
+    *work = left.unwrap_or(0);
+    left.map_or(Err(Exhausted), |_| Ok(()))
 }
