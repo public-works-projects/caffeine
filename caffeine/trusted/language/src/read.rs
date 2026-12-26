@@ -80,8 +80,10 @@ impl<'a> Reader<'a> {
         self.tokens[self.index].clone()
     }
 
+    /// From there to the end of the last word that was read, if any was.
     pub fn through(&self, start: usize) -> Span {
-        start..self.tokens[self.index - 1].end
+        let last = self.index.checked_sub(1).map(|at| self.tokens[at].end);
+        start..last.map_or(start, |end| end.max(start))
     }
 
     /// Forget what a proof has left behind: the names that its headings give
