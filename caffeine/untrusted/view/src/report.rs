@@ -5,7 +5,7 @@ mod occurrences;
 mod room;
 mod tree;
 
-use crate::View;
+use crate::{View, misspelt::Hint};
 use caffeine_language::{Diagnostic, Span, syntax::Spec};
 use caffeine_proofs::{program::Waits, replay::Proof, standing::rests_on};
 use serde_json::{Value, json};
@@ -114,6 +114,11 @@ impl View<'_, '_> {
                 })
             });
             reply["defined"] = rows.collect();
+        }
+        let hints = crate::misspelt::hints(source);
+        if !hints.is_empty() {
+            let row = |hint: Hint| json!({"message":hint.message, "span":range(&hint.span)});
+            reply["hints"] = hints.into_iter().map(row).collect();
         }
         reply["scope"] = self.scope(source, offset).unwrap_or(Value::Null);
         reply
