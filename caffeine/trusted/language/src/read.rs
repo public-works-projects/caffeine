@@ -49,6 +49,14 @@ impl std::fmt::Display for Pattern<'_> {
 const MEANING: usize = 256;
 const WRITTEN_OUT: usize = 262_144;
 
+// The reserved words that only a declaration or a proof begins with.
+fn begins(word: &str) -> bool {
+    matches!(
+        word,
+        "sort" | "predicate" | "function" | "spec" | "postulate" | "proof"
+    )
+}
+
 impl<'a> Reader<'a> {
     pub fn new(source: &'a str) -> Result<Self> {
         let ends = source.match_indices(['\n', '\r']);
@@ -93,9 +101,7 @@ impl<'a> Reader<'a> {
         loop {
             match self.current() {
                 "" => return None,
-                "sort" | "predicate" | "function" | "spec" | "postulate" | "proof" => {
-                    return Some(self.here());
-                }
+                word if begins(word) => return Some(self.here()),
                 "{" => depth += 1,
                 "}" => depth = depth.saturating_sub(1),
                 _ => (),
@@ -118,8 +124,9 @@ impl<'a> Reader<'a> {
 
     pub fn proof_end(&self) -> usize {
         let mut depth = 0;
-        for span in &self.tokens[self.index..] {
+        for (at, span) in self.tokens.iter().enumerate().skip(self.index) {
             match &self.source[span.clone()] {
+                word if begins(word) => return self.tokens[at - 1].end,
                 "{" => depth += 1,
                 "}" if depth == 0 => return span.end,
                 "}" => depth -= 1,
@@ -700,6 +707,10 @@ impl<'a> Reader<'a> {
             match text(at) {
                 "{" => depth += 1,
                 "}" => depth = depth.saturating_sub(1),
+                word if begins(word) => depth = 0,
+                _ => (),
+            }
+            match text(at) {
                 _ if depth > 0 => (),
                 "spec" => _ = declared.insert(text(at + 1)),
                 "postulate" if text(at + 1) != "spec" => stands.push((text(at + 1), None)),
@@ -761,8 +772,11 @@ impl<'a> Reader<'a> {
                 );
             }
         };
+        let place = self.index;
         self.index += 1;
         match kind {
+            // The proof itself will say if its braces do not match.
+            "proof" => _ = self.pass_proof(place),
             "sort" => _ = self.name()?,
             "postulate" => {
                 self.name()?;

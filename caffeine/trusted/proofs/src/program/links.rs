@@ -206,6 +206,9 @@ impl<'a> Program<'a> {
                 || group.is_some_and(|group| group.contains(used))
             {
                 None
+            } else if self.book.unread {
+                // What it lacks may stand where nothing was read.
+                None
             } else if !(coming.proved(used) || coming.postulated(used)) {
                 Some(format!("`{name}` cites `{used}`, which has no proof"))
             } else if back() {

@@ -8,12 +8,18 @@ use caffeine_language::forms::{Form, Forms};
 use std::rc::Rc;
 
 impl<'a> Program<'a> {
-    /// Read all declarations. The places of the proofs are left.
+    /// Read all declarations. The places of the proofs are left. The end is
+    /// where nobody can say what comes next.
     pub(super) fn declarations(&mut self, p: &mut Reader<'a>) -> Result<Vec<usize>> {
         let mut places = BTreeMap::<_, Vec<usize>>::new();
         while !p.current().is_empty() {
             let at = p.place();
-            let kind = p.skip_item()?;
+            let Ok(kind) = p.skip_item() else {
+                // The proofs above it have their answers first.
+                p.go(at);
+                self.book.unread = true;
+                break;
+            };
             places.entry(kind).or_default().push(at);
         }
         let end = p.place();

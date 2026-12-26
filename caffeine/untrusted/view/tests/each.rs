@@ -359,3 +359,37 @@ fn a_proof_waits_for_what_stands_only_by_its_own_statement() {
     assert_eq!(doc["proofs"][4]["waits"], json!(["three"]));
     assert_eq!(doc["proofs"][4]["unfinished"], json!(["one"]));
 }
+
+// A brace that is missing hides neither the proofs below it nor that the
+// reading stopped. Who cites something there is not to blame.
+#[test]
+fn nothing_vanishes_below_a_missing_brace() {
+    let (user, last) = (proof("one", "two"), proof("two", "a"));
+    let doc = |middle: &str, last: &str| run(&format!("{HEAD}{user}{middle}{last}"));
+    // Without the first brace the end of the proof is still clear.
+    let headless = "proof three\nA by a\nclose }\n";
+    let reply = doc(headless, &last);
+    let all = [("one", "checked"), ("three", "invalid"), ("two", "checked")];
+    assert_eq!(answers(&reply), all);
+    assert!(reply["stopped"].is_null());
+    let reply = doc(headless, "postulate two\n");
+    assert_eq!(answers(&reply), all[..2]);
+    assert_eq!(reply["postulates"], json!(["a", "two"]));
+    // Without the last one it is not, so the rest is not judged.
+    let reply = doc("proof three { A by a\nclose\n", &last);
+    let all = [("one", "waiting"), ("three", "invalid")];
+    assert_eq!(answers(&reply), all);
+    assert_eq!(reply["proofs"][0]["waits"], json!(["two"]));
+    assert!(!reply["stopped"].is_null());
+    // Nor is what comes after a line that begins nothing.
+    let reply = doc("proof three { A by a\nclose } }\n", &last);
+    let all = [("one", "waiting"), ("three", "checked")];
+    assert_eq!(answers(&reply), all);
+    assert!(!reply["stopped"].is_null());
+    let reply = doc("} spec five { A }", &proof("three", "five"));
+    assert_eq!(answers(&reply), all[..1]);
+    let late = "} spec five { A } postulate five";
+    let reply = run(&format!("{HEAD}{user}{}{late}", proof("four", "five")));
+    let message = reply["proofs"][1]["error"]["message"].as_str().unwrap();
+    assert!(message.contains("could be read"), "{message}");
+}
