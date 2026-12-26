@@ -149,6 +149,7 @@ impl State {
         work: &mut usize,
     ) -> Result<(Vec<Vec<Lit>>, Classes<'a, Lit>), Exhausted> {
         let equality = &db.equality;
+        spend(work, equality.atoms.len())?;
         let equations = equality.atoms.iter().filter(|row| row.1 == EQUALS);
         let mut holding: Vec<_> = equations
             .filter(|row| self.level(row.0) < NEVER)
@@ -189,7 +190,7 @@ impl State {
         closure.clash(marks);
         closure.circle(marks);
         closure.separate();
-        spend(work, equality.atoms.len() + closure.classes.work)?;
+        spend(work, closure.classes.work)?;
         spend(work, closure.found.iter().map(Vec::len).sum())?;
         let Closure {
             mut classes, found, ..
