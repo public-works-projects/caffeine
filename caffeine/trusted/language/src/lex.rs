@@ -26,7 +26,6 @@ pub fn reserved(text: &str) -> bool {
             | "lem"
             | "done"
             | "by"
-            | "todo"
             | "show"
             | "use"
             | "allow"
