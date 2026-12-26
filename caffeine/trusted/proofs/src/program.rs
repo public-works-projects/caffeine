@@ -49,7 +49,8 @@ impl<'a> Program<'a> {
         Ok(())
     }
 
-    fn read(&mut self, source: &'a str, seen: Seen<'_, 'a>) -> Result<()> {
+    // Judges all there is, and gives the end of the file.
+    fn read(&mut self, source: &'a str, seen: Seen<'_, 'a>) -> Result<Span> {
         let mut p = Reader::new(source)?;
         let (below, several) = p.cites_below();
         self.book.twice = below || p.declares_data();
@@ -75,10 +76,11 @@ impl<'a> Program<'a> {
             }
         }
         self.charge(self.book.standing.work_of_all(), p.here())?;
-        self.blame_later(seen);
-        if self.first.is_some() {
-            return Ok(());
-        }
+        Ok(p.here())
+    }
+
+    // Every statement needs a reason, and the file something to check.
+    fn complete(&self, end: Span) -> Result<()> {
         let pending = self
             .book
             .specs
@@ -93,7 +95,7 @@ impl<'a> Program<'a> {
             );
         }
         if self.proofs.is_empty() && self.book.definitions.is_empty() {
-            return fail("open", p.here(), "No proof submitted");
+            return fail("open", end, "No proof submitted");
         }
         Ok(())
     }
@@ -220,10 +222,13 @@ impl<'a> Program<'a> {
         let cited: Vec<_> = cited
             .filter(|one| self.book.specs.contains_key(one.0))
             .collect();
-        proof.named = cited.iter().map(|one| one.0).collect();
+        for (used, span) in &cited {
+            proof.named.entry(used).or_insert_with(|| span.clone());
+        }
         if self.links.is_some() {
             let own = self.measure(p, name)?;
-            let mut uses = self.uses(p, name, proof.named.clone(), own.as_ref())?;
+            let named = proof.named.keys().copied().collect();
+            let mut uses = self.uses(p, name, named, own.as_ref())?;
             // Of two proofs that lean on each other the later one is to blame.
             for (used, span) in cited {
                 if used != name

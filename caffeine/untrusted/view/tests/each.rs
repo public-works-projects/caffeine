@@ -312,3 +312,50 @@ fn the_finder_sees_the_first_open_proof() {
     assert!(prefix.not_offered.contains(&"one"));
     assert!(!prefix.not_offered.contains(&"three"));
 }
+
+// Which proofs lean on each other is a question about the good ones. A bad
+// one beside them hides nothing, wherever it stands.
+#[test]
+fn a_failed_proof_hides_no_circle() {
+    let circle = [proof("two", "a"), proof("one", "two"), proof("two", "one")];
+    let bad = ["proof one { close }\n".to_owned(), proof("one", "B")];
+    for data in ["", "data N { Z }\n"] {
+        for bad in &bad {
+            for at in 0..=3 {
+                let mut all = circle.to_vec();
+                all.insert(at, bad.clone());
+                let doc = run(&format!("{data}{HEAD}{}", all.concat()));
+                let mut words = answers(&doc);
+                words.remove(at);
+                let word = |at: usize| words[at].1;
+                assert_eq!([word(0), word(1)], ["checked", "checked"], "{at} {doc}");
+                assert_eq!(word(2), "invalid", "{at} {doc}");
+                assert_eq!(proved(&doc), ["two", "one"]);
+            }
+        }
+    }
+    // A good one beside them that does not lean back makes it no circle.
+    let mut all = circle.to_vec();
+    all.push(proof("one", "a"));
+    let doc = run(&format!("{HEAD}{}", all.concat()));
+    assert!(answers(&doc).iter().all(|row| row.1 == "checked"), "{doc}");
+}
+
+// `three` stands by `two`. Its other proof does not, but waits. So what
+// proves `two` by `three` waits as well.
+#[test]
+fn a_proof_waits_for_what_stands_only_by_its_own_statement() {
+    let all = [
+        proof("one", "B"),
+        proof("two", "a"),
+        proof("three", "two"),
+        proof("three", "one"),
+        proof("two", "three"),
+    ];
+    let doc = run(&format!("{HEAD}{}", all.concat()));
+    let words = answers(&doc);
+    assert_eq!(words[1..3], [("two", "checked"), ("three", "checked")]);
+    assert_eq!(words[3..], [("three", "waiting"), ("two", "waiting")]);
+    assert_eq!(doc["proofs"][4]["waits"], json!(["three"]));
+    assert_eq!(doc["proofs"][4]["unfinished"], json!(["one"]));
+}

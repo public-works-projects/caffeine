@@ -9,6 +9,8 @@ pub struct Waits<'p, 'a> {
     pub standing: BTreeMap<&'a str, Names<'a>>,
     // The proofs of each spec whose lines all hold.
     proofs: BTreeMap<&'a str, Vec<&'p Proof<'a>>>,
+    // What stands for the proofs of a spec that others lead back to.
+    apart: BTreeMap<&'a str, Names<'a>>,
 }
 
 impl<'p, 'a> Waits<'p, 'a> {
@@ -18,10 +20,31 @@ impl<'p, 'a> Waits<'p, 'a> {
             proofs.entry(proof.name).or_default().push(proof);
         }
         let all = &program.book.standing;
+        let standing = all.stands();
+        // With one proof each, what leads back does not stand at all.
+        let turning = match program.proofs.len() > proofs.len() {
+            true => all.turning(),
+            false => Names::new(),
+        };
+        let apart = turning.into_iter().map(|name| {
+            let mut stands = all.without(Some(name));
+            let group = all.group(name).into_iter().flatten();
+            stands.extend(group.filter(|name| standing.contains_key(*name)));
+            (name, stands)
+        });
         Self {
             all,
-            standing: all.stands(),
             proofs,
+            apart: apart.collect(),
+            standing,
+        }
+    }
+
+    // Whether a proof of `name` can lean on this spec.
+    fn stands_for(&self, name: &str, used: &str) -> bool {
+        match self.apart.get(name) {
+            Some(stands) => stands.contains(used),
+            None => self.standing.contains_key(used),
         }
     }
 
@@ -46,7 +69,7 @@ impl<'p, 'a> Waits<'p, 'a> {
         }
         let needs = self.needs(proof.name, proof);
         let mut open: Names = needs
-            .filter(|name| *name != proof.name && !self.standing.contains_key(name))
+            .filter(|name| *name != proof.name && !self.stands_for(proof.name, name))
             .chain(self.open_in_group(proof.name))
             .collect();
         // Of a group, name only those whose own lines are still open.
@@ -64,7 +87,7 @@ impl<'p, 'a> Waits<'p, 'a> {
         let mut seen = Names::from([proof.name]);
         let mut next: Vec<_> = self.needs(proof.name, proof).collect();
         while let Some(name) = next.pop() {
-            if self.standing.contains_key(name) || !seen.insert(name) {
+            if self.stands_for(proof.name, name) || !seen.insert(name) {
                 continue;
             }
             open.extend(self.open_in_group(name));

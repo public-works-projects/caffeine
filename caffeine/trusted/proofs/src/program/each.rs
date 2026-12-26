@@ -23,17 +23,30 @@ impl<'a> Program<'a> {
     }
 
     pub fn walk(&mut self, source: &'a str, seen: Seen<'_, 'a>) -> Result<()> {
-        if let Err(error) = self.read(source, seen) {
-            self.stopped = Some(error.clone());
-            self.fault(error, seen);
-        }
+        let end = self
+            .read(source, seen)
+            .map_err(|error| self.stop(error, seen));
         // Also if the walk stopped early.
         self.blame_later(seen);
+        if let Err(error) = self.blame_circles(seen) {
+            self.stop(error, seen);
+        }
+        if self.first.is_none()
+            && let Ok(end) = end
+            && let Err(error) = self.complete(end)
+        {
+            self.stop(error, seen);
+        }
         if let Err(error) = self.audit() {
             seen(self, &error);
             return Err(error);
         }
         self.first.clone().map_or(Ok(()), Err)
+    }
+
+    fn stop(&mut self, error: Diagnostic, seen: Seen<'_, 'a>) {
+        self.stopped.get_or_insert_with(|| error.clone());
+        self.fault(error, seen);
     }
 
     pub(super) fn fault(&mut self, error: Diagnostic, seen: Seen<'_, 'a>) {
@@ -82,11 +95,14 @@ impl<'a> Program<'a> {
     }
 
     /// What a proof of this statement may cite: all that stands without it,
-    /// once each proof that failed is put right.
+    /// once each statement that has only failed proofs is put right. One that
+    /// failed beside a good one changes nothing.
     pub(super) fn usable(&self, name: &str) -> Names<'a> {
         let mut hoped = self.book.standing.clone();
         for failed in &self.book.unfinished {
-            hoped.prove(failed, Names::new());
+            if !self.book.standing.proved(failed) {
+                hoped.prove(failed, Names::new());
+            }
         }
         hoped.without(Some(name))
     }
@@ -94,20 +110,64 @@ impl<'a> Program<'a> {
     /// Of two proofs that lean on each other the later one is to blame.
     pub(super) fn blame_later(&mut self, seen: Seen<'_, 'a>) {
         for (at, span, message) in std::mem::take(&mut self.later) {
-            let error = Diagnostic {
-                status: "invalid",
-                span,
-                message,
-            };
-            self.fault(error.clone(), seen);
-            let proof = &mut self.proofs[at];
-            if proof.checked {
-                proof.checked = false;
-                proof.error = Some(error);
-                let standing = &mut self.book.standing;
-                standing.withdraw(proof.name, &proof.dependencies);
+            self.blame(at, span, message, seen);
+        }
+    }
+
+    fn blame(&mut self, at: usize, span: Span, message: String, seen: Seen<'_, 'a>) {
+        let error = Diagnostic {
+            status: "invalid",
+            span,
+            message,
+        };
+        self.fault(error.clone(), seen);
+        let proof = &mut self.proofs[at];
+        if proof.checked {
+            proof.checked = false;
+            proof.error = Some(error);
+            let standing = &mut self.book.standing;
+            standing.withdraw(proof.name, &proof.dependencies);
+            self.book.unfinished.insert(proof.name);
+        }
+    }
+
+    // The names alone say who rests on whom only while each statement has one
+    // proof. With several, ask again by the proofs that count.
+    fn blame_circles(&mut self, seen: Seen<'_, 'a>) -> Result<()> {
+        let mut names = Names::new();
+        let all = self.proofs.iter().map(|proof| proof.name);
+        let several = all
+            .chain(self.broken.iter().map(|proof| proof.name))
+            .filter(|name| !names.insert(name))
+            .count();
+        if several == 0 {
+            return Ok(());
+        }
+        let turning = self.book.standing.turning();
+        for at in (0..self.proofs.len()).rev() {
+            let (name, span) = (self.proofs[at].name, self.proofs[at].span.clone());
+            if !self.proofs[at].checked || !turning.contains(name) {
+                continue;
+            }
+            self.charge(self.book.standing.work(), span)?;
+            let usable = self.usable(name);
+            let standing = &self.book.standing;
+            let group = standing.group(name);
+            let bad = self.proofs[at].named.iter().find(|(used, _)| {
+                **used != name
+                    && !usable.contains(*used)
+                    && group.is_none_or(|group| !group.contains(*used))
+                    && standing.leads(used, name)
+            });
+            if let Some((used, span)) = bad {
+                let message = format!(
+                    "`{used}` rests on `{name}`. `{name}` cannot be used in a proof of `{name}`"
+                );
+                let span = span.clone();
+                self.blame(at, span, message, seen);
             }
         }
+        Ok(())
     }
 }
 

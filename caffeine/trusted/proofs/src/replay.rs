@@ -226,8 +226,8 @@ pub struct Proof<'a> {
     // The specs cited as rules.
     /// The other statements that its lines use. Only `instance` writes it.
     pub dependencies: BTreeSet<&'a str>,
-    /// Those named in its text, found without judging a line.
-    pub named: BTreeSet<&'a str>,
+    /// Those named in its text, and where first. Found without judging a line.
+    pub named: BTreeMap<&'a str, Span>,
     /// What it may cite, and the statements proved together with it. Only in
     /// a file that is read twice.
     pub uses: Option<Uses<'a>>,
@@ -270,7 +270,7 @@ impl<'a> Proof<'a> {
             checked: false,
             error: None,
             dependencies: BTreeSet::new(),
-            named: BTreeSet::new(),
+            named: BTreeMap::new(),
             uses: None,
             awaited: vec![],
             active: 0,

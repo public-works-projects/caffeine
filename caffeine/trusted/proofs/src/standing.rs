@@ -81,6 +81,48 @@ impl<'a> Standing<'a> {
         assumed.filter(|name| !self.proved(name))
     }
 
+    /// The specs that lead back to themselves by checked proofs, and those
+    /// that lead to one of them.
+    pub fn turning(&self) -> Names<'a> {
+        let mut waits: BTreeMap<_, usize> = self.first.keys().map(|name| (*name, 0)).collect();
+        let mut users = BTreeMap::<_, Vec<_>>::new();
+        for (name, cited) in &self.proofs {
+            for used in cited.iter().filter(|used| self.proved(used)) {
+                *waits.get_mut(name).expect("a proved spec") += 1;
+                users.entry(*used).or_default().push(*name);
+            }
+        }
+        let ready = waits.iter().filter(|(_, count)| **count == 0);
+        let mut ready: Vec<_> = ready.map(|(name, _)| *name).collect();
+        while let Some(done) = ready.pop() {
+            waits.remove(done);
+            for name in users.remove(done).unwrap_or_default() {
+                let count = waits.get_mut(name).expect("it still waits");
+                *count -= 1;
+                if *count == 0 {
+                    ready.push(name);
+                }
+            }
+        }
+        waits.into_keys().collect()
+    }
+
+    /// Whether some checked proofs lead from one spec to another.
+    pub fn leads(&self, from: &str, to: &str) -> bool {
+        let mut cites = BTreeMap::<&str, Vec<_>>::new();
+        for (name, cited) in &self.proofs {
+            cites.entry(name).or_default().push(cited);
+        }
+        let mut next = vec![from];
+        while let Some(name) = next.pop() {
+            if name == to {
+                return true;
+            }
+            next.extend(cites.remove(name).into_iter().flatten().flatten());
+        }
+        false
+    }
+
     pub fn group(&self, name: &str) -> Option<&Names<'a>> {
         self.groups.iter().find(|group| group.contains(name))
     }
@@ -257,6 +299,11 @@ mod tests {
             }
             for barred in [None, Some(NAMES[next(7)])] {
                 assert_eq!(all.without(barred), slowly(&all, barred));
+            }
+            let turning = all.turning();
+            for (name, cited) in &all.proofs {
+                let mut back = cited.iter().map(|used| all.leads(used, name));
+                assert!(!back.any(|back| back) || turning.contains(name));
             }
             let stands = all.stands();
             assert!(stands.keys().eq(&all.without(None)));

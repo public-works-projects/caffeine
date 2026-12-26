@@ -30,14 +30,14 @@ impl<'a> Program<'a> {
     fn unrecorded(&self) -> Option<Span> {
         let checked = || self.proofs.iter().filter(|proof| proof.checked);
         for proof in checked() {
-            let named = proof.named.iter().filter(|name| **name != proof.name);
+            let named = proof.named.keys().filter(|name| **name != proof.name);
             if !named.eq(&proof.dependencies) {
                 return Some(proof.span.clone());
             }
         }
         let standing = self.book.standing.stands();
         let fits = |proof: &Proof<'a>, assumed: &Names<'a>| {
-            let mut named = proof.named.iter().filter(|name| **name != proof.name);
+            let mut named = proof.named.keys().filter(|name| **name != proof.name);
             named.all(|name| {
                 let below = standing.get(name);
                 below.is_some_and(|below| below.is_subset(assumed))
