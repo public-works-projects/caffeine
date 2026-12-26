@@ -194,6 +194,12 @@ impl<'a> Core<'a> {
         answers
     }
 
+    /// Whether the brief questions since the last call passed over anything. If
+    /// not, the longer ones have the same answers.
+    pub fn passed_over(&self) -> bool {
+        self.db.hid.take()
+    }
+
     fn judged(
         &mut self,
         leaves: &[usize],
@@ -216,7 +222,7 @@ impl<'a> Core<'a> {
         let answers = leaves.iter().map(|&leaf| {
             let mut state = self.visit(leaf)?;
             let answer = self.answer(&mut state, claim, reason, line, work)?;
-            match self.db.brief && !answer.verdict.is_plain(line.reason) {
+            match self.db.brief && self.db.hid.get() && !answer.verdict.is_plain(line.reason) {
                 true => Err(Exhausted),
                 false => Ok(answer),
             }
