@@ -479,3 +479,33 @@ fn a_missing_brace_above_a_type_is_the_mistake() {
         assert_eq!(at, head.len() + "\nspec q(n: N) { P(n)\n".len());
     }
 }
+
+// The list of `allow` ends with its line, also if a statement in it has a name
+// that begins a declaration elsewhere.
+#[test]
+fn a_rule_called_def_or_data_can_be_allowed() {
+    for name in ["def", "data"] {
+        for list in [name.to_owned(), format!("p, {name}"), format!("{name}, p")] {
+            let source = format!(
+                "sort T predicate P(T) predicate B(T)
+postulate spec p(x: T) {{ B(x) implies P(x) }}
+postulate spec {name}(x: T) {{ B(x) }}
+spec goal(x: T) {{ P(x) }}
+proof goal {{
+    allow {list}
+    B(x) by {name}(x)
+    P(x) by p(x)
+    done
+}}
+spec next(x: T) {{ B(x) }}
+proof next {{
+    allow {list}
+    cases {{ P(x) {{ B(x) by {name}(x) }} else {{ B(x) by {name}(x) }} }}
+    done
+}}"
+            );
+            let doc: Value = serde_json::from_str(&check_source(&source, 0)).unwrap();
+            assert_eq!(doc["checked"], true, "{list}: {}", doc["error"]);
+        }
+    }
+}
