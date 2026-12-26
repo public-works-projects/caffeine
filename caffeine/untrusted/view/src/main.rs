@@ -117,14 +117,16 @@ fn display(path: &str, source: &str, reply: &Value) {
                 );
             }
         }
+        if let Some(names) = defined(reply) {
+            eprintln!("{names}");
+        }
         if !reply["stopped"].is_null() && reply["stopped"] != reply["error"] {
             refusal(&"invalid".into(), &reply["stopped"]);
         }
         return;
     }
-    if let Some(names) = reply["definitions"].as_array() {
-        let names: Vec<_> = names.iter().filter_map(Value::as_str).collect();
-        println!("Definitions checked: {}", names.join(", "));
+    if let Some(names) = defined(reply) {
+        println!("{names}");
     }
     for spec in reply["specs"].as_array().unwrap() {
         println!(
@@ -148,4 +150,10 @@ fn assumes(spec: &Value) -> Option<String> {
 fn capital(word: &str) -> String {
     let (first, rest) = word.split_at(1);
     first.to_uppercase() + rest
+}
+
+fn defined(reply: &Value) -> Option<String> {
+    let names = reply["definitions"].as_array()?.iter();
+    let names: Vec<_> = names.filter_map(Value::as_str).collect();
+    Some(format!("Definitions checked: {}", names.join(", ")))
 }

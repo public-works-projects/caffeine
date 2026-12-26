@@ -101,7 +101,8 @@ impl View<'_, '_> {
         if let Some(stopped) = &self.stopped {
             reply["stopped"] = diagnostic(stopped);
         }
-        if status == "checked" && !self.book.definitions.is_empty() {
+        // A definition stands or falls without the proofs.
+        if !self.book.definitions.is_empty() {
             reply["definitions"] = self.book.definitions.keys().copied().collect();
         }
         let hints = crate::misspelt::hints(source);
