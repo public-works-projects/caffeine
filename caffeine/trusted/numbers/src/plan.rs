@@ -42,7 +42,6 @@ pub(crate) enum Step {
     Scale(usize, Poly),
     // The first row less the second, which is `= 0`.
     Less(usize, usize),
-    Square(Poly),
 }
 
 // More rows than this have no single reason that a reader could follow.
@@ -169,7 +168,6 @@ impl<'a> Planner<'_, 'a> {
                     Step::Times(one, other) => Way::Times(one, other, then),
                     Step::Scale(at, by) => Way::Scale(at, by, then),
                     Step::Less(one, zero) => Way::Less(one, zero, then),
-                    Step::Square(p) => Way::Square(p, then),
                 }
             })
         }))
@@ -186,8 +184,9 @@ impl<'a> Planner<'_, 'a> {
             How::Add => Ok(()),
             How::Square(term) => {
                 let p = self.atoms.poly(term, work)?;
-                rows.push(Row::AtLeastZero(p.times(&p, work)?));
-                steps.push(Step::Square(p));
+                let square = p.times(&p, work)?;
+                steps.push(Step::First(square.clone(), square_of(p, rows.len())));
+                rows.push(Row::AtLeastZero(square));
                 Ok(())
             }
             How::Multiply(Some(term)) => {
@@ -304,6 +303,23 @@ pub(crate) fn known(
     rows.push(Row::AtLeastZero(p.clone()));
     steps.push(Step::First(p.clone(), why));
     Ok(Some(end))
+}
+
+// Why `p*p >= 0`, where `end` is the place of the next row. That row says the
+// opposite. If `p >= 0`, then p times p is not negative. If `-p - 1 >= 0`, that
+// times itself is not negative, and `p*p = (-p - 1)*(-p - 1) + 2*(-p - 1) + 1`.
+fn square_of(p: Poly, end: usize) -> Way {
+    let sum = |taken: &[(usize, i64)]| {
+        let taken = taken.iter().map(|&(at, times)| (at, Int::from(times)));
+        Box::new(Way::Sum(taken.collect()))
+    };
+    let below = Way::Times(
+        end + 1,
+        end + 1,
+        sum(&[(end, 1), (end + 1, 2), (end + 2, 1)]),
+    );
+    let above = Way::Times(end + 1, end + 1, sum(&[(end, 1), (end + 2, 1)]));
+    Way::First(p, Box::new([below, above]))
 }
 
 // `p >= 0`, or `p <= 0`, and `not p = 0`.

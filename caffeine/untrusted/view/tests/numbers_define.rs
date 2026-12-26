@@ -116,3 +116,22 @@ spec s() { P(0, size()) } proof s { P(0, size()) by r(0, size())\ndone }",
     // A name stands in it, so it is asked for.
     refused(&of("f(m*m + 5) = 1", "f(m*m + 5)"), "needs m*m + 5 >= 5");
 }
+
+#[test]
+fn a_gap_below_many_steps_is_named() {
+    let step = |n: usize| format!("n >= {n} implies f(n) = 1\n");
+    for count in [2, 13, 40] {
+        for steps in [
+            (1..=count).map(step).collect::<String>(),
+            (1..=count).rev().map(step).collect(),
+        ] {
+            let src = format!("function f(n: Int) -> Int def spec f(n: Int) {{ {steps} }}");
+            let gaps = &run(&src)["defined"][0]["gaps"];
+            assert_eq!(
+                *gaps,
+                serde_json::json!(["`f(n)` if `not n >= 1`"]),
+                "{src}"
+            );
+        }
+    }
+}

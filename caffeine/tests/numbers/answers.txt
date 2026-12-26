@@ -91,3 +91,7 @@ not-calculated-2.caf: 7:1: Open: P(n + n) does not give P(2*n). Only comparisons
 not-calculated-3.caf: 7:1: Open: P(n) does not give P(n + 1 - 1). Only comparisons of whole numbers can be calculated with
 not-calculated-4.caf: 6:51: Open: fibMore(2) concludes fib(2) = fib(2 - 1) + fib(2 - 2). The available facts do not establish fib(2) = fib(0) + fib(0) here.
 dividing-several.caf: 3:1: Open: dividing x + y = 2*z and x - y = 1 by 2 does not give false. Only the first fact, `x + y = 2*z`, is divided. To divide what several facts add up to, write a line for that first
+told-apart.caf: checked
+told-apart-letters.caf: 4:1: Open: Mk(n) = Mk(2) does not give false. Only comparisons of whole numbers can be calculated with
+told-apart-same.caf: 4:1: Open: Mk(1 + 1) = Mk(2) does not give false. Only comparisons of whole numbers can be calculated with
+told-apart-sum.caf: 5:1: Open: P(Mk(1 + a)) does not give P(Mk(a + 1)). Only comparisons of whole numbers can be calculated with
