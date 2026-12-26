@@ -254,9 +254,15 @@ impl<'a> Proof<'a> {
         let supplied = fact.rule.is_some();
         let found = core.holds(fact.scope, line, supplied, work).ok()?;
         let mut found = found.filter(|held| held.place < frame);
-        // It may need the path that the branch supposes again.
-        if let (None, Some(path)) = (&found, self.scopes[fact.scope].again) {
-            found = core.holds(path, line, supplied, work).ok()?;
+        // It may need the path that the branch supposes again. That path can
+        // repeat one still further out.
+        if found.is_none() {
+            for path in self.repeats(fact.scope) {
+                let Some(held) = core.holds(path, line, supplied, work).ok()? else {
+                    break;
+                };
+                found = Some(held);
+            }
         }
         let Some(held) = found else {
             return Some(None);
@@ -268,17 +274,37 @@ impl<'a> Proof<'a> {
         }))
     }
 
-    // A row outside this brace that says it, though no line here does.
-    fn said_outside(&mut self, formula: &Formula<'a>, span: &Span) -> Result<Option<usize>> {
-        let Some(outer) = self.scopes[self.active].parent else {
-            return Ok(None);
+    // The path outside this brace that a scope inside it supposes again,
+    // then the one that this path repeats, and so on outwards.
+    fn repeats(&self, scope: usize) -> impl Iterator<Item = usize> {
+        let once = |mut scope: usize| {
+            while scope > self.scopes[scope].frame {
+                if let Some(path) = self.scopes[scope].again {
+                    return Some(path);
+                }
+                scope = self.scopes[scope].parent?;
+            }
+            None
         };
-        let row = self.row_for(outer, &Key::of(formula), span)?;
-        let says = |row: &usize| {
-            let fact = &self.facts[*row];
-            !fact.conditional() && fact.formula == *formula && self.ancestor(fact.scope, outer)
-        };
-        Ok(row.filter(says))
+        std::iter::successors(once(scope), move |&path| once(path))
+    }
+
+    // Rows outside this brace that say it, though no line here does. One
+    // for the place of the block, or for each path that the branch repeats.
+    fn said_outside(&mut self, formula: &Formula<'a>, span: &Span) -> Result<Vec<usize>> {
+        let again = (self.active..self.scopes.len()).flat_map(|scope| self.repeats(scope));
+        let outer = self.scopes[self.active].parent.into_iter().chain(again);
+        let outer: BTreeSet<_> = outer.collect();
+        let mut found = vec![];
+        for outer in outer {
+            let row = self.row_for(outer, &Key::of(formula), span)?;
+            let says = |&row: &usize| {
+                let fact = &self.facts[row];
+                !fact.conditional() && fact.formula == *formula && self.ancestor(fact.scope, outer)
+            };
+            found.extend(row.filter(says).filter(|row| !found.contains(row)));
+        }
+        Ok(found)
     }
 
     fn repeat(&mut self, row: usize, span: &Span) -> Result<()> {
@@ -295,7 +321,10 @@ impl<'a> Proof<'a> {
         };
         let new = self.facts.len();
         self.record(scope, formula, origin, span)?;
-        self.facts[new].notices = vec![Notice::Already(vec![row])];
+        // Another path may have it by the same suppositions.
+        if let Some(fact) = self.facts.get_mut(new) {
+            fact.notices = vec![Notice::Already(vec![row])];
+        }
         Ok(())
     }
 
@@ -334,8 +363,12 @@ impl<'a> Proof<'a> {
         };
         self.charge(LINE - work, span)?;
         if found.is_empty() {
-            if let Some(row) = self.said_outside(&formula, span)? {
-                return self.repeat(row, span);
+            let said = self.said_outside(&formula, span)?;
+            for &row in &said {
+                self.repeat(row, span)?;
+            }
+            if !said.is_empty() {
+                return Ok(());
             }
             return fail(
                 "open",

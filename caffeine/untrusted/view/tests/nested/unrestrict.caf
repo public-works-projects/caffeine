@@ -1,0 +1,21 @@
+predicate A
+predicate B
+predicate C
+predicate D
+predicate X
+predicate Y
+postulate spec xy { X implies Y }
+spec t { (A implies A) and (C implies C) }
+proof t {
+  assume A
+  assume C
+  if B {
+    X implies Y by xy
+    assume X
+    Y by X
+    if D {
+      unrestrict Y
+    }
+  }
+close
+}
