@@ -3,6 +3,8 @@
 //! is still judged, but `standing` never lists it, so it counts only once
 //! that proof does. A mistake in a declaration stops the walk: nobody can
 //! say what the lines below it mean.
+//! Compare [BarrasTankinkTassi2015] §2.1: an error does not leave the proof
+//! that it is in. Adapted: whoever cites the broken proof waits for it.
 use super::*;
 use crate::standing::Names;
 

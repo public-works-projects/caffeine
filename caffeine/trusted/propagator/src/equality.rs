@@ -230,6 +230,9 @@ impl<'a> Closure<'_, 'a> {
 
     // The mark matters where the letter is denied, or where a written
     // clause goes on from it.
+    // Compare [NieuwenhuisOliverasTinelli2006] §5.1: few reasons are ever
+    // used, so give them on demand. Adapted: they are still written at once,
+    // but the second try leaves out the marks of parts.
     fn open_to_mark(&self, lit: Lit) -> bool {
         let written = |&id: &usize| match self.db.clauses[id].owner {
             Owner::Equality => false,
