@@ -66,7 +66,7 @@ fn else_if_is_an_if_in_an_else() {
     let doc = same(&def(chain), &def(nested));
     assert_eq!(
         doc["defined"][0]["gaps"],
-        json!(["`f(_)` if `not P and not R(n)`"])
+        json!(["`f(a)` if `not P and not R(a)`"])
     );
     same(
         &def("else if R(n) { f(n) = n }"),
@@ -105,4 +105,52 @@ fn a_forgotten_condition_is_named() {
     refused(&ask("not P and R(n)"), "f(n) needs not Q");
     refused(&ask("not P and not Q"), "f(n) needs R(n)");
     refused(&ask("not (P or Q)"), "f(n) needs R(n)");
+}
+
+// Each case of a long definition can be cited, for what its own conditions
+// cost.
+#[test]
+fn a_function_with_many_cases_can_be_used() {
+    const CASES: usize = 40;
+    let each = |of: &dyn Fn(usize) -> String, with: &str| {
+        let all: Vec<_> = (0..CASES).map(of).collect();
+        all.join(with)
+    };
+    let head = each(
+        &|at| format!("predicate Q{at}(N) function c{at}(N) -> N"),
+        "\n",
+    );
+    for value in [|at: usize| format!("c{at}(a)"), |_| "a".to_owned()] {
+        let chain = each(
+            &|at| format!("if Q{at}(a) {{ f(a) = {} }}", value(at)),
+            " else ",
+        );
+        let head = format!(
+            "{head}\nfunction last(N) -> N function f(a: N) -> N
+             def spec r(a: N) {{ {chain} else {{ f(a) = last(a) }} }}\n"
+        );
+        for case in [0, 1, CASES / 2, CASES - 1, CASES] {
+            let known = (0..case).map(|at| format!("not Q{at}(a)"));
+            let known = known.chain((case < CASES).then(|| format!("Q{case}(a)")));
+            let known = known.collect::<Vec<_>>().join(" and ");
+            let answer = match case {
+                CASES => "last(a)".to_owned(),
+                _ => value(case),
+            };
+            let says = format!("{known} implies f(a) = {answer}");
+            for proof in [
+                format!("assume {known}\nf(a) = {answer} by r(a)"),
+                format!("{says} by r(a)"),
+            ] {
+                let source =
+                    format!("{head}spec s(a: N) {{ {says} }}\nproof s {{\n{proof}\ndone }}");
+                let doc = run(&source);
+                assert_eq!(doc["checked"], true, "{case}: {}", doc["error"]);
+                // Not where the case is another one.
+                let wrong = proof.replace(&format!("= {answer} by"), "= c1(c1(a)) by");
+                let doc = run(&source.replace(&proof, &wrong));
+                assert_eq!(doc["checked"], false, "{case}");
+            }
+        }
+    }
 }

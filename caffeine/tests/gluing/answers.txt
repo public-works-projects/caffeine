@@ -52,3 +52,6 @@ total-of-a-deep-form.caf: checked
 vouch-by-a-named-equation.caf: checked
 gap-below-fourteen-forms.caf: checked
 gap-of-eight-steps.caf: checked
+gap-names-of-parts.caf: checked
+gap-names-of-two-inputs.caf: checked
+gap-only-where-equal.caf: checked

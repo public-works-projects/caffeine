@@ -1,0 +1,7 @@
+// #84 old 4: advice
+data N { Z, S(prev: N) }
+function g(N) -> N
+predicate Q(N)
+function f(n: N) -> N
+def spec one(k: N) { g(k) is S implies f(S(S(k))) = Z }
+def spec two(n: N) { Q(n) implies f(n) = Z }

@@ -37,6 +37,8 @@ pub(super) struct Search<'s, 'a> {
     pub lines: Vec<&'s Entry<'a>>,
     // What is supposed to be shown.
     pub facts: Vec<Formula<'a>>,
+    // What the inputs are called, if there are names enough.
+    pub inputs: Option<Vec<&'a str>>,
     // The splits on the way here.
     pub known: Vec<Formula<'a>>,
     pub found: Vec<Gap<'s, 'a>>,
@@ -62,11 +64,13 @@ impl<'a> Program<'a> {
         body: &Body<'a>,
         work: &mut usize,
     ) -> Result<(Meaning<'a>, Option<Vec<Part<'a>>>)> {
+        let inputs = self.inputs_named(body);
         let mut search = Search {
             book: &self.book,
             body,
             lines: body.entries.iter().collect(),
             facts: vec![],
+            inputs: inputs.map(|all| all.iter().map(|one| one.name).collect()),
             known: vec![],
             found: vec![],
             splits: 0,
@@ -228,7 +232,7 @@ impl<'s, 'a> Search<'s, 'a> {
     }
 
     // An input, or a part of one.
-    fn of_input(&self, value: &Term<'a>) -> bool {
+    pub fn of_input(&self, value: &Term<'a>) -> bool {
         match value.args.as_deref() {
             None => true,
             Some([whole]) => self.book.signature.forms.is_part(value.name) && self.of_input(whole),
@@ -237,7 +241,7 @@ impl<'s, 'a> Search<'s, 'a> {
     }
 
     // A part is there once its whole has the form that it is a part of.
-    fn there(&self, value: &Term<'a>) -> bool {
+    pub fn there(&self, value: &Term<'a>) -> bool {
         let forms = &self.book.signature.forms;
         value.args.iter().flatten().all(|arg| {
             let form = self.form(arg).and_then(|form| forms.of(form));

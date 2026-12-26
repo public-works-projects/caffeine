@@ -39,7 +39,7 @@ fn proof(params: &str, says: &str, body: &str) -> String {
 #[test]
 fn whole_examples_are_answered() {
     answered("def-spec", 226);
-    answered("gluing", 54);
+    answered("gluing", 57);
 }
 
 fn answered(folder: &str, count: usize) {
@@ -233,14 +233,14 @@ fn every_input_without_an_answer_is_named() {
     );
     assert_eq!(
         gaps(&format!("{f} def spec a(n: N) {{ R(n) implies f(n) = n }}")),
-        json!(["`f(_)` if `not R(n)`"])
+        json!(["`f(b)` if `not R(b)`"])
     );
     // One line for each form, however many conditions leave it out.
     assert_eq!(
         gaps(&format!(
             "{f} def spec a(n: N) {{ R(n) and Q implies f(n) = n }}"
         )),
-        json!(["`f(_)` if `not (R(n) and Q)`"])
+        json!(["`f(b)` if `not (R(b) and Q)`"])
     );
     // Citing it there says so.
     let half = format!("{f} def spec a(n: N) {{ match n {{ Z {{ }} S(k) {{ f(n) = k }} }} }}");

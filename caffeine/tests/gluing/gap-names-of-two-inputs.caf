@@ -1,0 +1,6 @@
+// #52 two steps, same letter for both inputs
+data N { Z, S(prev: N) }
+predicate Q(N)
+function f(N, N) -> N
+def spec r(n: N, m: N) { Q(n) implies f(n, m) = Z }
+def spec l(m: N, n: N) { Q(n) implies f(m, n) = Z }

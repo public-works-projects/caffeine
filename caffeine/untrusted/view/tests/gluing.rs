@@ -297,7 +297,7 @@ fn a_gap_has_one_line_for_each_form() {
         gaps(head),
         json!([
             "`f(Y, _)` where none of `b`, `e` applies",
-            "`f(Z, _)` if `not (P(n) and not Q(n)) and not (P(n) and not R(n) and Q(n))`"
+            "`f(Z, h)` if `not (P(h) and not Q(h)) and not (P(h) and not R(h) and Q(h))`"
         ])
     );
     // What is to be shown has the same shape.
@@ -306,4 +306,32 @@ fn a_gap_has_one_line_for_each_form() {
     let message = doc["error"]["message"].as_str().unwrap();
     let wanted = "k is Y implies (P(n) and Q(n) and R(n) or P(n) and Q(n) and not R(n))";
     assert!(message.contains(wanted), "{message}");
+}
+
+// Every value that a condition speaks of stands in the pattern.
+#[test]
+fn a_gap_is_named_in_the_words_of_its_pattern() {
+    for (name, wanted) in [
+        ("only-where-equal", vec!["`f(S(c), b)` if `S(c) = b`"]),
+        (
+            "names-of-two-inputs",
+            vec!["`f(a, b)` if `not Q(a) and not Q(b)`"],
+        ),
+        (
+            "names-of-parts",
+            vec![
+                "`f(Z)` if `not Q(Z)`",
+                "`f(S(Z))` if `not Q(S(Z))`",
+                "`f(S(S(k)))` if `g(k) is Z and not Q(S(S(k)))`",
+            ],
+        ),
+    ] {
+        let doc = run(&example(&format!("gap-{name}.caf")));
+        assert_eq!(doc["defined"][0]["gaps"], json!(wanted), "{name}");
+    }
+    // The names in the line of the function come first.
+    let doc = run("sort N predicate Q(N) function f(low: N, high: N) -> N
+        def spec s(a: N, b: N) { Q(b) implies f(a, b) = a }");
+    let gaps = &doc["defined"][0]["gaps"];
+    assert_eq!(*gaps, json!(["`f(_, high)` if `not Q(high)`"]));
 }

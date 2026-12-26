@@ -1,5 +1,6 @@
 //! How a gap is called: `max(_, _)` if `not Le(a, b) and not Le(b, a)`, or
 //! where none of some steps applies. Every gap has one line.
+use super::frame::LETTERS;
 use super::gaps::{Gap, Search};
 use super::lines::conditions;
 use super::*;
@@ -10,6 +11,37 @@ use caffeine_language::read::all;
 const SHORT: usize = 60;
 // How many conditions of a case are tried without.
 const TESTS: usize = 12;
+
+// What the values of a pattern are called.
+struct Names<'a> {
+    // By the steps that may apply there.
+    given: Vec<(Term<'a>, &'a str)>,
+    // In the text so far.
+    used: Vec<(Term<'a>, &'a str)>,
+    // Whether there was no name for some value.
+    lacking: bool,
+}
+
+impl<'a> Names<'a> {
+    fn of(gap: &Gap<'_, 'a>) -> Self {
+        fn read<'a>(term: &Term<'a>, given: &mut Vec<(Term<'a>, &'a str)>) {
+            given.extend(term.short.map(|name| (term.long(&|_| false), name)));
+            term.args.iter().flatten().for_each(|arg| read(arg, given));
+        }
+        let mut given = vec![];
+        for test in gap.near.iter().flat_map(|line| &line.guard) {
+            test.map(&mut |term| {
+                read(term, &mut given);
+                term.clone()
+            });
+        }
+        Self {
+            given,
+            used: vec![],
+            lacking: false,
+        }
+    }
+}
 
 fn not<'a>(test: &Formula<'a>) -> Formula<'a> {
     match test {
@@ -28,7 +60,9 @@ impl<'a> Search<'_, 'a> {
                 let all = self.known.iter().chain(&line.guard);
                 !self.exclude(all, work)
             });
-            let text = self.place() + &self.rest(&gap, work);
+            let mut names = Names::of(&gap);
+            let rest = self.rest(&gap, &mut names, work);
+            let text = self.place(&names) + &rest;
             match gap.case {
                 Some(_) => sure.push(text),
                 None => unsure.push(text),
@@ -39,18 +73,19 @@ impl<'a> Search<'_, 'a> {
     }
 
     // Which of the inputs of these forms are left out.
-    fn rest(&mut self, gap: &Gap<'_, 'a>, work: &mut usize) -> String {
+    fn rest(&mut self, gap: &Gap<'_, 'a>, names: &mut Names<'a>, work: &mut usize) -> String {
         if gap.near.is_empty() {
             return String::new();
         }
         let tests = self.whole_case(gap, work);
         let tests = tests.or_else(|| self.denials(gap, work));
         if let Some(tests) = tests {
-            let tests: Vec<_> = tests.iter().map(|test| self.test(test)).collect();
+            let tests: Vec<_> = tests.iter().map(|test| self.test(test, names)).collect();
             let text = tests.join(" and ");
-            if text.chars().count() <= SHORT {
+            if text.chars().count() <= SHORT && !names.lacking {
                 return format!(" if `{text}`");
             }
+            names.used.clear();
         }
         let mut steps: Vec<_> = gap.near.iter().map(|line| line.spec).collect();
         let mut seen = BTreeSet::new();
@@ -122,39 +157,89 @@ impl<'a> Search<'_, 'a> {
         Some(none)
     }
 
-    fn test(&self, test: &Formula<'a>) -> String {
-        match test {
+    // A condition in the names of the pattern.
+    fn test(&self, test: &Formula<'a>, names: &mut Names<'a>) -> String {
+        let forms = &self.book.signature.forms;
+        let test = match test {
             Formula::Atomic(Atom::Equal(value, form))
-                if self
-                    .book
-                    .signature
-                    .forms
+                if forms
                     .of(form)
                     .is_some_and(|own| *form == Forms::whole(own, value)) =>
             {
-                Formula::Atomic(Atom::Is(value.clone(), form.clone())).to_string()
+                Formula::Atomic(Atom::Is(value.clone(), form.clone()))
             }
-            test => test.to_string(),
+            test => test.clone(),
+        };
+        let said = test.map(&mut |term| self.say(&term.long(&|_| false), names));
+        said.to_string()
+    }
+
+    // An input, or a part of one, as it stands in the pattern.
+    fn say(&self, term: &Term<'a>, names: &mut Names<'a>) -> Term<'a> {
+        if let Some(form) = self.form(term) {
+            let own = self.book.signature.forms.of(form).expect("a form");
+            let parts = own.parts.iter();
+            let parts = parts.map(|part| self.say(&term.part(part.0), names));
+            return Term::call(own.name, parts.collect());
+        }
+        if self.of_input(term) && self.there(term) {
+            return Term {
+                name: self.called(term, names),
+                args: None,
+                short: None,
+            };
+        }
+        let args = term.args.as_ref();
+        Term {
+            name: term.name,
+            args: args.map(|args| args.iter().map(|arg| self.say(arg, names)).collect()),
+            short: None,
         }
     }
 
-    // The forms that were reached, as `insert(_, Cons(_, _))`.
-    fn place(&self) -> String {
+    // The name in the line of the function, or the one that a step gives to
+    // this part, or a letter. No name stands for two values.
+    fn called(&self, value: &Term<'a>, names: &mut Names<'a>) -> &'a str {
+        if let Some((_, name)) = names.used.iter().find(|known| known.0 == *value) {
+            return name;
+        }
+        let inputs = self.inputs.as_deref().unwrap_or_default();
+        let own = self.body.params.iter().zip(inputs);
+        let mut own = own.filter(|(input, _)| input.local() == *value);
+        let name = own.next().map(|(_, name)| *name).or_else(|| {
+            let given = names.given.iter().filter(|known| known.0 == *value);
+            let given = given.map(|known| known.1).chain(LETTERS);
+            let free = |name: &&str| {
+                let taken = self.book.signature.taken(name) || inputs.contains(name);
+                !taken && names.used.iter().all(|known| known.1 != *name)
+            };
+            given.filter(|_| value.args.is_some()).find(free)
+        });
+        names.lacking |= name.is_none();
+        let name = name.unwrap_or("_");
+        names.used.push((value.clone(), name));
+        name
+    }
+
+    // The forms that were reached, as `insert(_, Cons(x, _))`.
+    fn place(&self, names: &Names<'a>) -> String {
         let params = self.body.params.iter().map(Parameter::local);
-        let args: Vec<_> = params.map(|input| self.shape(&input)).collect();
+        let args: Vec<_> = params.map(|input| self.shape(&input, names)).collect();
         match args.is_empty() {
             true => format!("`{}`", self.body.name),
             false => format!("`{}({})`", self.body.name, args.join(", ")),
         }
     }
 
-    fn shape(&self, value: &Term<'a>) -> String {
+    fn shape(&self, value: &Term<'a>, names: &Names<'a>) -> String {
         let Some(form) = self.form(value) else {
-            return "_".into();
+            let known = names.used.iter().find(|known| known.0 == *value);
+            return known.map_or("_", |known| known.1).into();
         };
         let own = self.book.signature.forms.of(form).expect("a form");
         let parts = own.parts.iter();
-        let parts: Vec<_> = parts.map(|part| self.shape(&value.part(part.0))).collect();
+        let parts = parts.map(|part| self.shape(&value.part(part.0), names));
+        let parts: Vec<_> = parts.collect();
         match form.args.as_deref() {
             Some([]) | None => own.name.into(),
             _ => format!("{}({})", own.name, parts.join(", ")),

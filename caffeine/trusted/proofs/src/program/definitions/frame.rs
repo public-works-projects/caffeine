@@ -6,6 +6,9 @@ use super::lines::conditions;
 use super::*;
 use caffeine_language::read::all;
 
+/// What a value without a name can be called.
+pub(super) const LETTERS: [&str; 12] = ["a", "b", "c", "d", "e", "g", "h", "i", "j", "k", "m", "n"];
+
 /// Its place among other conditions, whichever of the steps comes first in the
 /// file. A form comes before the conditions, and before the forms of its parts.
 pub(super) fn order<'a>(formula: &Formula<'a>) -> (bool, usize, Vec<Term<'a>>, String) {
@@ -89,7 +92,6 @@ pub(super) fn put<'a>(term: &Term<'a>, body: &Body<'a>, inputs: &[Parameter<'a>]
 impl<'a> Program<'a> {
     /// The inputs of a function, each with a name that is free.
     pub(super) fn inputs_named(&self, body: &Body<'a>) -> Option<Vec<Parameter<'a>>> {
-        const LETTERS: [&str; 12] = ["a", "b", "c", "d", "e", "g", "h", "i", "j", "k", "m", "n"];
         let mut inputs = self.inputs[body.name].0.clone();
         for at in 0..inputs.len() {
             if inputs[at].name == "_" || self.book.signature.taken(inputs[at].name) {

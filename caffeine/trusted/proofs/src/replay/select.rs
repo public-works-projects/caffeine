@@ -2,6 +2,7 @@
 //! judge alone accepts it. This layer names the evidence with its actual
 //! binders and explains a refusal.
 mod cover;
+mod narrow;
 use super::judge::LINE;
 use super::*;
 use caffeine_language::key::Key;
@@ -20,6 +21,29 @@ pub(super) enum Citation<'a> {
     Local,
 }
 
+impl Citation<'_> {
+    // What the judge is asked, if this is what the citation says.
+    fn asks<'p, 'a>(
+        &self,
+        written: &'p Formula<'a>,
+        defined: bool,
+        says: &'p Formula<'a>,
+    ) -> Reason<'p, 'a> {
+        let known = matches!(self, Self::Local);
+        match (known, defined) {
+            (_, true) => Reason::Defined {
+                says,
+                written,
+                known,
+            },
+            (true, false) => Reason::Local(says),
+            (false, false) => Reason::Rule(says),
+        }
+    }
+}
+
+// The open ends that were asked about, and the answer for each.
+type Answers = (Vec<usize>, Vec<Answer>);
 type Placed<'a> = (usize, Origin<'a>, Vec<Notice>);
 
 struct LineCheck<'p, 'a> {
@@ -40,42 +64,37 @@ impl<'a> Proof<'a> {
         citation: Citation<'a>,
         span: &Span,
     ) -> Result<()> {
-        let source = match (&citation, &says) {
-            (_, Some(says)) => Reason::Defined {
-                says,
-                written: &reason,
-                known: matches!(citation, Citation::Local),
-            },
-            (Citation::Local, None) => Reason::Local(&reason),
-            _ => Reason::Rule(&reason),
+        let said = says.as_ref().unwrap_or(&reason);
+        let asked = |said| citation.asks(&reason, says.is_some(), said);
+        let mut work = LINE;
+        let narrow = match (&citation, &says) {
+            (Citation::Local, None) => None,
+            _ => self.narrow(said, &target, &mut work),
         };
-        // Long written-out values have many parts, and each line asks of every
-        // part whether the citation gives it. So ask in brief first, without
-        // that. If that passed over something, a longer look could still place
-        // the line further out.
-        let (mut work, before) = (LINE, self.work);
-        let mut found = self.ask_paths(&target, source, true, &mut work);
-        let outermost = |answer: &Answer| match answer.verdict {
-            Verdict::Proven { place, .. } => place == self.active,
-            _ => true,
+        let some = narrow.as_ref().and_then(|narrow| {
+            let found = self.ask_paths(&target, asked(narrow), true, &mut work);
+            found.ok()
+        });
+        self.charge(LINE - work, span)?;
+        // Then the whole can add nothing.
+        let outermost = |answer: &Answer| {
+            matches!(answer.verdict,
+            Verdict::Proven { place, .. } if place == self.active)
         };
-        let is_final = |found: &(_, Vec<Answer>)| found.1.iter().all(outermost);
-        if self.core.passed_over() && !found.as_ref().is_ok_and(is_final) {
-            // The longer look does all of that again, so only it is paid. If
-            // it is too much, what the brief one found still counts.
-            let brief = before - std::mem::replace(&mut self.work, before);
-            let mut left = LINE;
-            let full = self.ask_paths(&target, source, false, &mut left);
-            if full.is_ok() {
-                (found, work) = (full, left);
-            } else {
-                self.charge(LINE + brief, span)?;
-            }
-        }
-        let Ok((leaves, answers)) = found else {
+        let enough = some
+            .as_ref()
+            .is_some_and(|some| some.1.iter().all(outermost));
+        let found = match enough {
+            true => None,
+            false => self.ask_whole(&target, asked(said), span)?,
+        };
+        let shown = |some: &(_, Vec<Answer>)| {
+            let mut answers = some.1.iter();
+            answers.any(|answer| matches!(answer.verdict, Verdict::Proven { .. }))
+        };
+        let Some((leaves, answers)) = found.or_else(|| some.filter(shown)) else {
             return fail("unsupported", span.clone(), Self::limit(&self.core, LIMIT));
         };
-        self.charge(LINE - work, span)?;
         let line = LineCheck {
             target: &target,
             reason: &reason,
@@ -94,6 +113,42 @@ impl<'a> Proof<'a> {
             _ => Some(reason.clone()),
         };
         self.publish(&line, rule.as_ref(), plans)
+    }
+
+    // Ask with all that the citation says. None if that is too much work.
+    fn ask_whole(
+        &mut self,
+        target: &Formula<'a>,
+        source: Reason<'_, 'a>,
+        span: &Span,
+    ) -> Result<Option<Answers>> {
+        // Long written-out values have many parts, and each line asks of every
+        // part whether the citation gives it. So ask in brief first, without
+        // that. If that passed over something, a longer look could still place
+        // the line further out.
+        let (mut work, before) = (LINE, self.work);
+        let mut found = self.ask_paths(target, source, true, &mut work);
+        let outermost = |answer: &Answer| match answer.verdict {
+            Verdict::Proven { place, .. } => place == self.active,
+            _ => true,
+        };
+        let is_final = |found: &Answers| found.1.iter().all(outermost);
+        if self.core.passed_over() && !found.as_ref().is_ok_and(is_final) {
+            // The longer look does all of that again, so only it is paid. If
+            // it is too much, what the brief one found still counts.
+            let brief = before - std::mem::replace(&mut self.work, before);
+            let mut left = LINE;
+            let full = self.ask_paths(target, source, false, &mut left);
+            if full.is_ok() {
+                (found, work) = (full, left);
+            } else {
+                self.charge(LINE + brief, span)?;
+            }
+        }
+        if found.is_ok() {
+            self.charge(LINE - work, span)?;
+        }
+        Ok(found.ok())
     }
 
     // The outermost scope on each path that takes the line.
