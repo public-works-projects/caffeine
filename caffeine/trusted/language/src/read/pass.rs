@@ -1,26 +1,46 @@
 //! Passing over parts of a file without reading what they say.
 use super::*;
 
-// The reserved words that only a declaration or a proof begins with.
-fn begins(word: &str) -> bool {
-    matches!(
-        word,
-        "sort" | "predicate" | "function" | "spec" | "postulate" | "proof"
-    )
-}
+// The words that each kind of declaration begins with, and proofs.
+const RESERVED: [&str; 6] = [
+    "sort",
+    "predicate",
+    "function",
+    "spec",
+    "postulate",
+    "proof",
+];
 
 impl<'a> Reader<'a> {
-    /// Pass over the proof that begins at this place, however wrong it is. The
-    /// words that begin a declaration or a proof are reserved, so one of them
-    /// before the last brace shows that the braces do not match. The answer is
-    /// where it stands.
+    fn text(&self, at: usize) -> &'a str {
+        self.tokens
+            .get(at)
+            .map_or("", |span| &self.source[span.clone()])
+    }
+
+    // Whether a declaration or a proof begins here, and nothing else can.
+    // `data` and `def` are ordinary names, but no line of a proof has two
+    // names side by side.
+    fn begins(&self, at: usize) -> bool {
+        let [word, name, brace] = [0, 1, 2].map(|more| self.text(at + more));
+        let named = || name.starts_with(crate::lex::word) && !reserved(name);
+        match word {
+            "data" => brace == "{" && named(),
+            "def" => matches!(brace, "(" | "->" | "{" | "decreases") && named(),
+            word => RESERVED.contains(&word),
+        }
+    }
+
+    /// Pass over the proof that begins at this place, however wrong it is. If
+    /// something else begins before its last brace, the braces do not match.
+    /// The answer is where that stands.
     pub fn pass_proof(&mut self, place: usize) -> Option<Span> {
         self.index = place + 1;
         let mut depth = 0_usize;
         loop {
             match self.current() {
                 "" => return None,
-                word if begins(word) => return Some(self.here()),
+                _ if self.begins(self.index) => return Some(self.here()),
                 "{" => depth += 1,
                 "}" => depth = depth.saturating_sub(1),
                 _ => (),
@@ -37,7 +57,7 @@ impl<'a> Reader<'a> {
         let mut depth = 0;
         for (at, span) in self.tokens.iter().enumerate().skip(self.index) {
             match &self.source[span.clone()] {
-                word if begins(word) => return self.tokens[at - 1].end,
+                _ if self.begins(at) => return self.tokens[at - 1].end,
                 "{" => depth += 1,
                 "}" if depth == 0 => return span.end,
                 "}" => depth -= 1,
@@ -110,19 +130,14 @@ impl<'a> Reader<'a> {
     /// Whether some `data T {` or `def f` stands outside all braces.
     pub fn declares_data(&self) -> bool {
         let mut depth = 0_usize;
-        self.tokens.windows(3).any(|next| {
-            let [text, name, brace] = [0, 1, 2].map(|at| &self.source[next[at].clone()]);
-            match text {
+        (0..self.tokens.len()).any(|at| {
+            match self.text(at) {
                 "{" => depth += 1,
                 "}" => depth = depth.saturating_sub(1),
+                word if RESERVED.contains(&word) => depth = 0,
                 _ => (),
             }
-            let first = match text {
-                "data" => brace == "{",
-                "def" => matches!(brace, "(" | "->" | "{" | "decreases"),
-                _ => false,
-            };
-            depth == 0 && first && name.starts_with(crate::lex::word) && !reserved(name)
+            depth == 0 && matches!(self.text(at), "data" | "def") && self.begins(at)
         })
     }
 
@@ -163,7 +178,7 @@ impl<'a> Reader<'a> {
             match text(at) {
                 "{" => depth += 1,
                 "}" => depth = depth.saturating_sub(1),
-                word if begins(word) => depth = 0,
+                _ if self.begins(at) => depth = 0,
                 _ => (),
             }
             match text(at) {

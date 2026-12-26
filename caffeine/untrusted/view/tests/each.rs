@@ -410,3 +410,30 @@ fn the_reply_about_a_long_circle_stays_short() {
     let message = doc["error"]["message"].as_str().unwrap();
     assert!(message.contains(", 295 more, t299 uses t0"), "{message}");
 }
+
+#[test]
+fn a_file_may_begin_with_words_that_cannot_be_read() {
+    for src in [
+        "dat N { Z }\ndata L { Nil }",
+        "x\nspec a { P }\nproof a { P by b\nclose }\nspec b { P }",
+    ] {
+        let doc = run(src);
+        let message = doc["error"]["message"].as_str().unwrap();
+        assert!(message.starts_with("Expected a declaration"), "{doc}");
+        assert_eq!(doc["error"]["span"]["start"], 0);
+    }
+}
+
+// The brace is the mistake, not what stands below it.
+#[test]
+fn a_definition_is_no_part_of_an_open_proof() {
+    let head = "data M { X, Y } predicate P postulate spec p { P } spec a { P }\n";
+    for next in ["def f(m: M) -> M { f(m) = Y }", "data K { L }"] {
+        let src = format!("{head}proof a {{ P by p\nclose\n{next} spec b {{ P }}");
+        let doc = run(&src);
+        let at = doc["error"]["span"]["start"].as_u64().unwrap() as usize;
+        assert!(src[at..].starts_with(next), "{doc}");
+        assert_eq!(doc["stopped"]["span"], doc["error"]["span"]);
+        assert_eq!(answers(&doc), [("a", "invalid")]);
+    }
+}
