@@ -1,0 +1,44 @@
+//! What the program itself prints, and how it ends.
+use std::{fs, path::PathBuf, process::Command};
+
+const GOOD: &str = "predicate P predicate Q postulate spec h { P }
+spec good { P }
+proof good {
+    P by h
+    done
+}
+";
+
+fn ask(args: &[&str]) -> (Option<i32>, String, String) {
+    let program = Command::new(env!("CARGO_BIN_EXE_caffeine"))
+        .args(args)
+        .output()
+        .unwrap();
+    let text = |bytes| String::from_utf8(bytes).unwrap();
+    (
+        program.status.code(),
+        text(program.stdout),
+        text(program.stderr),
+    )
+}
+
+// Each test has a file of its own, since they run side by side.
+fn file(name: &str, text: &str) -> String {
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    fs::write(&path, text).unwrap();
+    path.to_str().unwrap().to_owned()
+}
+
+#[test]
+fn a_checked_proof_names_what_it_assumes() {
+    let whole = ask(&[&file("whole.caf", GOOD)]);
+    assert_eq!(whole.0, Some(0));
+    assert!(
+        whole.1.contains("Checked good  P\n  Assumes h\n"),
+        "{whole:?}"
+    );
+    let open = format!("{GOOD}spec open {{ Q }} proof open {{ done }}");
+    let part = ask(&[&file("part.caf", &open)]);
+    assert_eq!(part.0, Some(1));
+    assert!(part.2.contains("good: checked\n  Assumes h\n"), "{part:?}");
+}
