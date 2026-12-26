@@ -2,9 +2,25 @@ name: Caffeine independent replay
 on:
   push:
     branches: [caffeine]
-    paths: ['caffeine/**', 'src/smt/**', 'src/math/lp/**', 'src/ast/**', 'src/api/api_solver.cpp', '.github/workflows/caffeine.yml']
+    # What the worker is built from: Ninja's inputs and header dependencies of
+    # `caffeine_native`, and the files that CMake reads. `caffeine-z3` turns
+    # shell and test off, but the build still searches their headers.
+    paths: &inputs
+      - '.github/workflows/caffeine.yml'
+      - 'caffeine/**'
+      - 'src/**'
+      - '!src/shell/**'
+      - '!src/test/**'
+      - 'src/**/*.h'
+      - 'cmake/**'
+      - 'CMakeLists.txt'
+      - 'z3.pc.cmake.in'
+      - 'scripts/VERSION.txt'
+      - 'scripts/mk_genfile_common.py'
+      - 'scripts/mk_pat_db.py'
+      - 'scripts/update_api.py'
   pull_request:
-    paths: ['caffeine/**', 'src/smt/**', 'src/math/lp/**', 'src/ast/**', 'src/api/api_solver.cpp', '.github/workflows/caffeine.yml']
+    paths: *inputs
   workflow_dispatch:
 
 permissions:
