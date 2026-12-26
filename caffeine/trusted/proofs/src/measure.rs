@@ -235,6 +235,10 @@ pub fn hint(params: &[Parameter], sized: &[usize], table: &Table) -> String {
     format!(". `decreases multiset({names})` would allow this use")
 }
 
+// A longer circle is shown by its first steps and its last. Each proof in
+// it has the whole of it in its message.
+const SHOWN: usize = 8;
+
 /// The lines of a circle: who uses whom, and where.
 pub fn circle(
     links: &[(&str, &str, Span)],
@@ -267,9 +271,15 @@ pub fn circle(
     }
     way.extend(links.iter().position(|link| (link.0, link.1) == (from, to)));
     way.reverse();
-    let way = way.iter().map(|&id| {
+    let say = |&id: &usize| {
         let (user, used, span) = &links[id];
         format!("{user} uses {used} (line {})", line(span.start))
-    });
-    way.collect::<Vec<_>>().join(", ")
+    };
+    let mut said: Vec<_> = way.iter().take(SHOWN).map(say).collect();
+    if way.len() > SHOWN {
+        said.truncate(SHOWN / 2);
+        said.push(format!("{} more", way.len() - SHOWN / 2 - 1));
+        said.extend(way.last().map(say));
+    }
+    said.join(", ")
 }

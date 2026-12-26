@@ -393,3 +393,20 @@ fn nothing_vanishes_below_a_missing_brace() {
     let message = reply["proofs"][1]["error"]["message"].as_str().unwrap();
     assert!(message.contains("could be read"), "{message}");
 }
+
+// Each proof of a circle says who uses whom, a long circle in short.
+#[test]
+fn the_reply_about_a_long_circle_stays_short() {
+    let mut source = String::from("predicate A\n");
+    for at in 0..300 {
+        source += &format!("spec t{at} {{ A }}\n");
+    }
+    for at in 0..300 {
+        source += &proof(&format!("t{at}"), &format!("t{}", (at + 1) % 300));
+    }
+    let reply = check_source(&source, source.len());
+    assert!(reply.len() < 20 * source.len(), "{}", reply.len());
+    let doc: Value = serde_json::from_str(&reply).unwrap();
+    let message = doc["error"]["message"].as_str().unwrap();
+    assert!(message.contains(", 295 more, t299 uses t0"), "{message}");
+}
