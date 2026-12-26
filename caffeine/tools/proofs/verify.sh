@@ -3,7 +3,8 @@
 # Aeneas, check every proof of the crate against the translation with Lean, and
 # compare the assumptions of each statement with the expected ones.
 #   nix develop ./tools/proofs -c bash tools/proofs/verify.sh trusted/limbs
-# The crate keeps its proofs in `proofs`, and names them in `proofs/parts.sh`.
+# The crate keeps its proofs in `proofs`, and names its statements in
+# `proofs/parts.sh`. Every file there is checked, after the files it imports.
 # AENEAS_BIN: folder with charon and aeneas, nightly-2026.12.22-6aaefc2.
 # LEAN_PATH: the libraries of the matching Aeneas backend. Lean 4.36.0, the
 # Rust nightly of flake.nix, cargo and coreutils must be on PATH.
@@ -33,13 +34,19 @@ for target in "$native" wasm32-unknown-unknown wasm32-unknown-emscripten; do
     # The proofs are about the native translation, so Wasm must have the same.
     [[ $target == "$native" ]] || diff -r "$native/$model" "$target/$model"
 done
+modules=$(cd "$crate/proofs" && find . -name '*.lean' -printf '%P\n' | while read -r file; do
+    echo "${file%.lean} ${file%.lean}"
+    sed -n 's/^import //p' "$file" | tr . / | while read -r other; do
+        [[ ! -f $other.lean ]] || echo "$other ${file%.lean}"
+    done
+done | tsort)
 cp -r "$native/$model" "$crate/proofs/." .
 export LEAN_PATH="$PWD:$LEAN_PATH"
-for module in "$model/Types" "$model/Funs" "${modules[@]}"; do
+for module in "$model/Types" "$model/Funs" $modules; do
     echo "Checking $module"
     lean -DwarningAsError=true -o "$module.olean" "$module.lean"
 done
-printf 'import %s\n' "${last[@]}" >Audit.lean
+printf 'import %s\n' ${modules//\//.} >Audit.lean
 for one in "${contracts[@]}"; do
     echo "#print axioms Trial.$one" >>Audit.lean
     uses="propext, Classical.choice, Quot.sound"
