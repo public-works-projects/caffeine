@@ -1,4 +1,4 @@
-//! Fixed-capacity schoolbook base conversion, in the sense of [MelquiondRieuHelft2023] WhyMP §3.5
+//! Fixed-capacity schoolbook base conversion, in the sense of [MelquiondRieuHelft2023] WhyMP §3.6
 //! (https://guillaume.melquiond.fr/doc/21-jsc.pdf#page=12).
 
 fn carry_decimal(out: &mut [u32], mut carry: u64) -> u64 {

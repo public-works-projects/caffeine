@@ -3,7 +3,8 @@
 //! some line asks for, then on a condition that some line has, and ask again.
 //! What is left when nothing remains to split is an input without an answer,
 //! and the splits on the way there say which.
-//! Compare [Maranget2007] §3.1, which splits on the forms of patterns alone.
+//! Compare [Maranget2007] §3.1: it proves the split on forms, for patterns
+//! alone. Conditions, empty branches and the limit are ours.
 use super::agree::apart;
 use super::lines::denied;
 use super::*;

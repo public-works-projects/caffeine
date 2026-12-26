@@ -70,7 +70,8 @@ impl<'a> Core<'a> {
         }
         // [CruzFilipeEtAl2017] §2, asymmetric tautology: deny every case and force.
         // A clash says that the cases are all. Adapted: only the alternatives of
-        // the question itself are split, and nothing else is tried.
+        // the question itself are split, and nothing else is tried. The paper is
+        // about clauses: places, rows and equality are ours.
         let within = (floor, usable);
         let source = match cases {
             Some(cases) => match self.cover_forms(&mut state, cases, within, work)? {

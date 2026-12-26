@@ -2,7 +2,8 @@
 //! separate program can replay without search. Each accepted row becomes one
 //! record row. Its steps are found again from the evidence stored with that
 //! row alone, so a record also shows that the stated evidence is enough.
-//! Nothing here runs unless a record is asked for.
+//! Nothing here runs unless a record is asked for. The paper proves a checker
+//! of clauses right. Places, rules and equality are ours, and not covered.
 mod equal;
 mod refute;
 mod things;

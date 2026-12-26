@@ -1,6 +1,8 @@
-//! R-STEPS-28. [PlaistedGreenbaum1986] §2, structure-preserving clause
-//! form. Every written sub-formula has one letter and short defining
-//! clauses, so nothing is distributed. `and`, `or`, `implies` and `not`
+//! R-STEPS-28. [PlaistedGreenbaum1986] §§1 and 1.1, structure-preserving
+//! clause form. Every written sub-formula has one letter and short defining
+//! clauses, so nothing is distributed. They need one direction for each
+//! polarity. Here a letter is defined in both, so it is equal to its formula.
+//! `and`, `or`, `implies` and `not`
 //! share one signed group. The defining clauses never carry evidence.
 use super::RowId;
 use super::equality::Equality;
