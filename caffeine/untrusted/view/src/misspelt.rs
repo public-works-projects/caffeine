@@ -159,7 +159,7 @@ impl<'a> Words<'a> {
                 let places = &self.places[name];
                 let next = places.partition_point(|place| *place < inside.start);
                 if places.get(next).is_none_or(|place| *place >= inside.end) {
-                    found.push((at, self.message(name, sort)));
+                    found.extend(self.message(name, sort).map(|message| (at, message)));
                 }
             });
         }
@@ -239,11 +239,15 @@ impl<'a> Words<'a> {
         }
     }
 
-    fn message(&self, name: &str, sort: Option<&str>) -> String {
-        let mut forms = self.forms.iter().filter(|form| Some(form.1.0) == sort);
-        match forms.find(|form| near(name, form.0)) {
-            Some((form, _)) => format!("`{name}` is not a form. Did you mean `{form}`?"),
-            None => format!("`{name}` is not a form"),
-        }
+    // None if the type has no forms: its declaration is not finished.
+    fn message(&self, name: &str, sort: Option<&str>) -> Option<String> {
+        let forms = self.forms.iter().filter(|form| Some(form.1.0) == sort);
+        let forms: Vec<_> = forms.map(|form| form.0).collect();
+        let meant = match forms.iter().find(|form| near(name, form)) {
+            Some(form) => format!(". Did you mean `{form}`?"),
+            None => String::new(),
+        };
+        let known = sort.is_none() || !forms.is_empty();
+        known.then(|| format!("`{name}` is not a form{meant}"))
     }
 }
