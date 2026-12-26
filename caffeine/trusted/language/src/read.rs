@@ -11,7 +11,7 @@ use crate::lex::{reserved, tokens};
 use crate::syntax::{Atom, Formula, Line, Parameter, Spec, Term};
 use crate::{Result, Span, fail};
 pub use pass::Item;
-pub use said::{Matched, Text, Under, all};
+pub use said::{Matched, Missing, Text, Under, all};
 pub use spec::{Head, OfFunction};
 use std::rc::Rc;
 

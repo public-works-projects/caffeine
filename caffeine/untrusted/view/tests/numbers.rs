@@ -154,7 +154,7 @@ fn depth_and_length_have_limits() {
     refused(&says(&format!("a = {}a", "-".repeat(600))), "nesting limit");
     refused(
         &says(&format!("a = {}", "9".repeat(4097))),
-        "limit exceeded",
+        "at most 4096 digits",
     );
 }
 

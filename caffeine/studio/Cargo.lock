@@ -798,10 +798,28 @@ name = "caffeine-language"
 version = "0.1.0"
 
 [[package]]
+name = "caffeine-limbs"
+version = "0.1.0"
+
+[[package]]
+name = "caffeine-numbers"
+version = "0.1.0"
+dependencies = [
+ "caffeine-language",
+ "caffeine-limbs",
+ "caffeine-ordered",
+]
+
+[[package]]
+name = "caffeine-ordered"
+version = "0.1.0"
+
+[[package]]
 name = "caffeine-proofs"
 version = "0.1.0"
 dependencies = [
  "caffeine-language",
+ "caffeine-numbers",
  "caffeine-propagator",
 ]
 

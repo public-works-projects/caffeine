@@ -17,6 +17,20 @@ pub struct Matched<'a> {
     pub pattern: Pattern<'a>,
 }
 
+/// A block without a last `else`. What none of its branches covers must be
+/// impossible.
+pub struct Missing<'a> {
+    /// What is supposed around the block.
+    pub known: Vec<Formula<'a>>,
+    /// The denial of each branch.
+    pub denied: Vec<Formula<'a>>,
+    /// Where each heading of a `match` begins in `matched`, with one entry for
+    /// each value.
+    pub headings: Vec<usize>,
+    pub values: usize,
+    pub span: Span,
+}
+
 /// What the reader knows inside a statement, and what it leaves to ask.
 #[derive(Default)]
 pub struct Text<'a> {
@@ -27,9 +41,7 @@ pub struct Text<'a> {
     /// The conditions after `if`.
     pub tests: Vec<(Formula<'a>, Span)>,
     pub matched: Vec<Matched<'a>>,
-    /// Blocks without a last `else`: what holds if no branch does, and where.
-    /// Such a case must be impossible.
-    pub missing: Vec<(Vec<Formula<'a>>, Span)>,
+    pub missing: Vec<Missing<'a>>,
     pub(super) inputs: Vec<Parameter<'a>>,
     // What is supposed where the reader stands.
     pub(super) known: Vec<Formula<'a>>,
@@ -196,10 +208,11 @@ impl<'a> Reader<'a> {
             }
             self.expect("{")?;
         }
-        let (mut failed, mut branches) = (vec![], vec![]);
+        let (mut failed, mut branches, mut headings) = (vec![], vec![], vec![]);
         loop {
             let outer = self.short.len();
             let start = self.here().start;
+            headings.push(self.text_mut().matched.len());
             let found = self.heading(form, &values, failed.is_empty(), depth + 1)?;
             let mut supposes = match found.otherwise {
                 true => failed.clone(),
@@ -241,8 +254,13 @@ impl<'a> Reader<'a> {
             };
             if !more {
                 let text = self.text_mut();
-                let open = text.known.iter().cloned().chain(failed).collect();
-                text.missing.push((open, word));
+                text.missing.push(Missing {
+                    known: text.known.clone(),
+                    denied: failed,
+                    headings,
+                    values: values.len(),
+                    span: word,
+                });
                 break;
             }
         }

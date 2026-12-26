@@ -47,9 +47,6 @@ pub fn tokens(source: &str, mut comment: impl FnMut(Span)) -> Result<Vec<Span>> 
         return fail("unsupported", 0..0, "Caffeine accepts at most 65536 bytes");
     }
     let mut tokens: Vec<Span> = Vec::new();
-    // An empty argument list has no semantic tokens. The byte limit
-    // still bounds the raw spans retained for highlighting and edits.
-    let mut count = 0_usize;
     let mut chars = source.char_indices().peekable();
     while let Some((start, c)) = chars.next() {
         // Some editors put a byte-order mark first. It says nothing.
@@ -67,15 +64,14 @@ pub fn tokens(source: &str, mut comment: impl FnMut(Span)) -> Result<Vec<Span>> 
             chars.next();
         }
         let end = chars.peek().map_or(source.len(), |(next, _)| *next);
-        if c == ')' && tokens.last().is_some_and(|s| &source[s.clone()] == "(") {
-            count -= 1;
-        } else {
-            count += 1;
-        }
+        // A token has at least one byte, so the limit above bounds them too.
         // A name is short, a number may be long.
-        let longest = if c.is_ascii_digit() { 4096 } else { 128 };
-        if count > 8192 + usize::from(c == '(') || end - start > longest {
-            return fail("unsupported", start..end, "Token or name limit exceeded");
+        let (longest, message) = match c.is_ascii_digit() {
+            true => (4096, "A number has at most 4096 digits"),
+            false => (128, "A name has at most 128 bytes"),
+        };
+        if end - start > longest {
+            return fail("unsupported", start..end, message);
         }
         tokens.push(start..end);
     }
