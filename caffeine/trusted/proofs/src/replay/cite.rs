@@ -1,0 +1,178 @@
+//! What stands behind a line: what the statement or definition named after
+//! `by` says at the values given to it.
+use super::*;
+
+impl<'a> Proof<'a> {
+    pub(super) fn derive(
+        &mut self,
+        book: &Book<'a>,
+        formula: Formula<'a>,
+        reason: Formula<'a>,
+        span: &Span,
+        fuel: &mut usize,
+    ) -> Result<()> {
+        match reason {
+            Formula::Atomic(Atom::Predicate(Term {
+                name: "refl",
+                args: None,
+                ..
+            })) => {
+                let approval = match formula.atom() {
+                    Some(Atom::Equal(..)) => self.confirm(&[], &formula, span)?,
+                    _ => None,
+                };
+                let Some(approval) = approval else {
+                    return fail(
+                        "invalid",
+                        span.clone(),
+                        format!(
+                            "refl requires the same term on both sides of `=`, found {formula}"
+                        ),
+                    );
+                };
+                self.record(self.active, formula, Origin::Refl(approval), span)
+            }
+            Formula::Atomic(Atom::Predicate(rule))
+                if book.defines()
+                    && self.uses.as_ref().is_some_and(|uses| {
+                        rule.name == self.name || uses.ways.contains_key(rule.name)
+                    }) =>
+            {
+                let (says, instance) = self.itself(book, (&rule, &formula), span, fuel)?;
+                self.select(formula, instance, None, Citation::Own(rule, says), span)
+            }
+            Formula::Atomic(Atom::Predicate(rule))
+                if !book.signature.symbols.contains_key(rule.name) =>
+            {
+                let instance = self.specialize(book, &rule, span, fuel)?;
+                self.select(formula, instance, None, Citation::Rule(rule), span)
+            }
+            Formula::Atomic(Atom::Predicate(call))
+                if book.signature.symbols[call.name].output.is_some() && book.defines() =>
+            {
+                let says = self.defined(book, &call, span, fuel)?;
+                self.select(formula, says, None, Citation::Definition(call), span)
+            }
+            reason => {
+                book.signature
+                    .formula(&reason, &book.specs[self.name].params, span)?;
+                let mut calls = vec![];
+                reason.predicates(&mut calls);
+                calls.retain(|call| book.definitions.contains_key(call.name));
+                calls.sort_unstable();
+                calls.dedup();
+                let says = calls
+                    .iter()
+                    .map(|call| self.defined(book, call, span, fuel));
+                let mut says = says.collect::<Result<Vec<_>>>()?;
+                let citation = match &reason {
+                    Formula::Atomic(Atom::Predicate(call)) if !says.is_empty() => {
+                        Citation::Definition(call.clone())
+                    }
+                    _ => Citation::Local,
+                };
+                let says = match says.len() {
+                    0 | 1 => says.pop(),
+                    _ => Some(Formula::And(says)),
+                };
+                self.select(formula, reason, says, citation, span)
+            }
+        }
+    }
+
+    // The lines of a definition at these values.
+    pub(super) fn defined(
+        &self,
+        book: &Book<'a>,
+        call: &Term<'a>,
+        span: &Span,
+        fuel: &mut usize,
+    ) -> Result<Formula<'a>> {
+        let name = call.name;
+        let Some(definition) = book.definitions.get(name) else {
+            let message = match self.forms.named(name) {
+                Some(_) => format!("`{name}` is a form. It is no reason"),
+                None => format!("`{name}` has no definition"),
+            };
+            return fail("invalid", span.clone(), message);
+        };
+        let args = call.args.as_deref().unwrap_or_default();
+        arity(call, args.len(), definition.params.len(), span)?;
+        let locals = &book.specs[self.name].params;
+        let mut values = BTreeMap::new();
+        for (param, arg) in definition.params.iter().zip(args) {
+            book.signature.check(arg, locals, Some(param.sort), span)?;
+            values.insert(param.name, arg);
+        }
+        definition.says.instantiate(&values, fuel, span)
+    }
+
+    pub(super) fn specialize(
+        &mut self,
+        book: &Book<'a>,
+        reason: &Term<'a>,
+        span: &Span,
+        fuel: &mut usize,
+    ) -> Result<Formula<'a>> {
+        if let Some(uses) = &self.uses
+            && book.specs.contains_key(reason.name)
+        {
+            // A name that the first reading did not see is never used.
+            let refusal = match uses.cited.get(reason.name) {
+                Some(refusal) => refusal.clone(),
+                None => Some(format!("Write `{}` directly after `by`", reason.name)),
+            };
+            if let Some(message) = refusal {
+                return fail("invalid", span.clone(), message);
+            }
+            return self.instance(book, reason, span, fuel);
+        }
+        let known = book.standing.postulated(reason.name)
+            || book.standing.proved(reason.name)
+            || book.unfinished.contains(reason.name);
+        if known && !book.offered.contains(reason.name) {
+            let (own, name) = (self.name, reason.name);
+            let mut message = format!("`{own}` cannot be used in a proof of `{own}`");
+            if name != own {
+                message = format!("`{name}` rests on `{own}`. {message}");
+            }
+            return fail("invalid", span.clone(), message);
+        }
+        if !known {
+            let name = reason.name;
+            let message = format!("No earlier postulate or completed proof named `{name}`");
+            return fail("invalid", span.clone(), message);
+        }
+        self.instance(book, reason, span, fuel)
+    }
+
+    // What a statement says at the values given to it. No line can use a
+    // statement without this, so here it is recorded.
+    pub(super) fn instance(
+        &mut self,
+        book: &Book<'a>,
+        reason: &Term<'a>,
+        span: &Span,
+        fuel: &mut usize,
+    ) -> Result<Formula<'a>> {
+        let locals = &book.specs[self.name].params;
+        let rule = &book.specs[reason.name];
+        if rule.name != self.name {
+            self.dependencies.insert(rule.name);
+        }
+        let Some(args) = &reason.args else {
+            return fail(
+                "invalid",
+                span.clone(),
+                "Write the rule arguments in parentheses",
+            );
+        };
+        arity(reason, args.len(), rule.params.len(), span)?;
+        let mut substitution = BTreeMap::new();
+        for (param, arg) in rule.params.iter().zip(args) {
+            book.signature.check(arg, locals, Some(param.sort), span)?;
+            substitution.insert(param.name, arg);
+        }
+        rule.statement.instantiate(&substitution, fuel, span)
+    }
+}
