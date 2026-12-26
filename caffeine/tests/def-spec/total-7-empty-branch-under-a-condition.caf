@@ -1,0 +1,4 @@
+data N { Z, S(prev: N) }
+predicate A(N)
+function f(N) -> N
+def spec f(n: N) { A(n) implies match n { Z { } S(k) { f(n) = k } } }

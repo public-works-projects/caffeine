@@ -1,0 +1,7 @@
+sort X
+predicate A(X)
+predicate B(X)
+postulate spec r(x: X) { if A(x) { B(x) } else { not B(x) } }
+spec g(x: X) { if A(x) { B(x) } else { not B(x) } }
+proof g { if A(x) { B(x) by r(x) } else { not B(x) by r(x) }
+ close }

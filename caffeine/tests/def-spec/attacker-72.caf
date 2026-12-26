@@ -1,0 +1,11 @@
+// #72 else-if swallowing: the inner if is the test
+data N { Z, S(prev: N) }
+predicate A(N)
+predicate B(N)
+predicate C(N)
+predicate D(N)
+postulate spec s(n: N) { if A(n) { B(n) } else if B(n) { C(n) } else { D(n) } { A(n) } else { } }
+spec t(n: N) { A(n) implies B(n) }
+proof t { assume A(n)
+ B(n) by s(n)
+ close }

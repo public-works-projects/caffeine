@@ -1,0 +1,4 @@
+// #61 if else-if vs match else order
+data N { Z, S(prev: N) }
+function f(N) -> N
+def spec f(n: N) { match n { S(_) { f(n) = Z } S(Z) { f(n) = S(Z) } Z { f(n) = Z } } }

@@ -1,0 +1,3 @@
+data N { Z, S(prev: N) }
+function f(N) -> N
+def spec bad(n: N) { S(n) = f(n) }

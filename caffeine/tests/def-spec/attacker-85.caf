@@ -1,0 +1,11 @@
+// #85 goal under empty branch, same reason
+data B { Yes, No }
+data W { E, C(x: B, r: W) }
+predicate P(B)
+predicate Q(W)
+function g(W) -> W
+postulate spec okay(b: B) { b = b }
+spec s(b: B) { b = b }
+proof s { cases { match b { No { } Yes { } } { (b = No implies not false) and (b = Yes implies not false) by match b { No { } Yes { } } } else { } }
+ b = b by okay(b)
+ close }

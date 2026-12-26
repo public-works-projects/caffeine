@@ -1,0 +1,4 @@
+// #41 def spec in the middle: uninhabited sort
+data E { C(e: E) }
+function f(E) -> E
+def spec a(e: E) { f(e) = e }

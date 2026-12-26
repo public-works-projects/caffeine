@@ -1,0 +1,3 @@
+data C { R, G, B }
+function f(C) -> C
+def spec a(c: C) { not (c is R or c is G) implies f(c) = R }

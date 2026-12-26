@@ -1,0 +1,4 @@
+sort X
+predicate A(X)
+predicate B(X)
+def spec either(x: X) { A(x) or B(x) }

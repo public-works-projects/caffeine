@@ -1,0 +1,7 @@
+// #76 no gap check after test, then block only with blocks
+data N { Z, S(prev: N) }
+predicate P(N)
+spec s(n: N) { P(n) implies P(n) }
+proof s { assume P(n)
+ if (match n { S(k) { P(k) } }) { } else { }
+ close }

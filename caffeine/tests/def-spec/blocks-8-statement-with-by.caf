@@ -1,0 +1,8 @@
+sort X
+predicate A(X)
+predicate B(X)
+predicate C(X)
+postulate spec r(x: X) { if A(x) { B(x) } else { C(x) } }
+spec g(x: X) { B(x) or C(x) }
+proof g { if A(x) { B(x) } else { C(x) } by r(x)
+ close }

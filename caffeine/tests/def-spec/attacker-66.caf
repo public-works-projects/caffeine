@@ -1,0 +1,4 @@
+// #66 match on a not-there part
+data N { Z, S(prev: N) }
+predicate P(N)
+postulate spec a(n: N) { match prev(n) { Z { P(n) } S(k) { P(k) } } }

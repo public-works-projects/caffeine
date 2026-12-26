@@ -1,0 +1,12 @@
+sort Item
+data List { Nil, Cons(head: Item, tail: List) }
+predicate Le(Item, Item)
+function merge(p: List, q: List) -> List decreases p, q
+def spec mergeNil(q: List) { merge(Nil, q) = q }
+def spec mergeOne(x: Item, r: List) { merge(Cons(x, r), Nil) = Cons(x, r) }
+def spec mergeLeft(x: Item, r: List, y: Item, s: List) {
+    Le(x, y) implies merge(Cons(x, r), Cons(y, s)) = Cons(x, merge(r, Cons(y, s)))
+}
+def spec mergeRight(x: Item, r: List, y: Item, s: List) {
+    not Le(x, y) implies merge(Cons(x, r), Cons(y, s)) = Cons(y, merge(Cons(x, r), s))
+}

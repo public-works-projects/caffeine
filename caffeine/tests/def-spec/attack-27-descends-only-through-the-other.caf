@@ -1,0 +1,5 @@
+data N { Z, S(prev: N) }
+function f(N) -> N
+function g(N) -> N
+def spec a(k: N) { f(S(k)) = g(S(k)) }
+def spec b(k: N) { g(S(k)) = f(k) }

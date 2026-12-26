@@ -1,0 +1,4 @@
+// #02 const not self
+data N { Z, S(prev: N) }
+function c -> N
+def spec a { c = S(c) }

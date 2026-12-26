@@ -1,0 +1,7 @@
+// #44 not match
+data N { Z, S(prev: N) }
+predicate P(N)
+spec s(n: N) { not (match n { Z { P(n) } S(k) { P(k) } }) implies match n { Z { not P(n) } S(k) { not P(k) } } }
+proof s { assume not match n { Z { P(n) } S(k) { P(k) } }
+ match n { Z { not P(n) } S(k) { not P(k) } } by not match n { Z { P(n) } S(k) { P(k) } }
+ close }

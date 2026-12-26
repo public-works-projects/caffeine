@@ -17,10 +17,13 @@ proof plusNothing {
 }
 
 // n may grow whenever m gets smaller
-def ack(m: N, n: N) -> N decreases m, n {
-    ack(Z, n) = S(n)
-    ack(S(a), Z) = ack(a, S(Z))
-    ack(S(a), S(b)) = ack(a, ack(S(a), b))
+function ack(m: N, n: N) -> N decreases m, n
+def spec ack(m: N, n: N) {
+    match m, n {
+        Z, _ { ack(m, n) = S(n) }
+        S(a), Z { ack(m, n) = ack(a, S(Z)) }
+        S(a), S(b) { ack(m, n) = ack(a, ack(S(a), b)) }
+    }
 }
 
 // take one from the first pile, then swap the piles (swap.caf)

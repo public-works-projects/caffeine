@@ -166,8 +166,11 @@ proof goal {
 #[test]
 fn a_proof_with_definitions_is_left_alone_and_told_so() {
     let source = "data List { Empty, More(rest: List) }
-def same(p: List) -> List {
+function same(List) -> List
+def spec same(p: List) {
     same(Empty) = Empty
+}
+def spec sameMore(r: List) {
     same(More(r)) = More(same(r))
 }
 spec goal(p: List) { same(p) = p }

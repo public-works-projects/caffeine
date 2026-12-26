@@ -1,0 +1,9 @@
+// #04 def spec f and postulate spec f
+data N { Z, S(prev: N) }
+function f(N) -> N
+def spec f(n: N) { f(n) = Z }
+postulate spec f(n: N) { f(n) = S(Z) }
+spec bad(n: N) { false }
+proof bad { f(n) = S(Z) by f(n)
+ false by f(n)
+ close }

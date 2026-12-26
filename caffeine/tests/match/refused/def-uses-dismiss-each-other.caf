@@ -1,3 +1,6 @@
 data N { Z, S(prev: N) }
 predicate R(N)
-def P(a: N) decreases a { P(a) iff not ((P(a) and P(a)) or (P(a) and P(a))) }
+predicate P(a: N) decreases a
+def spec P(a: N) {
+    P(a) iff not ((P(a) and P(a)) or (P(a) and P(a)))
+}

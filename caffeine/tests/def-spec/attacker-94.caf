@@ -1,0 +1,6 @@
+// #94 two deep
+sort Item
+data List { Nil, Cons(head: Item, tail: List) }
+data N { Z, S(prev: N) }
+function third(List) -> Item
+def spec third(p: List) { match p { Cons(a, Cons(b, r)) { third(p) = b } else { } } }

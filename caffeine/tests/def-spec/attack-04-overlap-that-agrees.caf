@@ -1,0 +1,5 @@
+data N { Z, S(prev: N) }
+function add(N, N) -> N
+def spec a(n: N) { add(Z, n) = n }
+def spec b(m: N) { m = Z implies add(m, Z) = m }
+def spec c(m: N, n: N) { add(S(m), n) = S(add(m, n)) }

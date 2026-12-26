@@ -4,10 +4,13 @@ data Light {
     Green,
     Amber
 }
-def next(l: Light) -> Light {
-    next(Red) = Green
-    next(Green) = Amber
-    next(Amber) = Red
+function next(Light) -> Light
+def spec next(l: Light) {
+    match l {
+        Red { next(l) = Green }
+        Green { next(l) = Amber }
+        Amber { next(l) = Red }
+    }
 }
 spec round(l: Light) { next(next(next(l))) = l }
 proof round {

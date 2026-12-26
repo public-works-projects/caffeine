@@ -1,7 +1,10 @@
 sort Thing
 data List { Empty, Cons(head: Thing, tail: List) }
 
-def interleave(p: List, q: List) -> List decreases multiset(p, q) {
- interleave(Empty, q) = q
- interleave(Cons(x, r), q) = Cons(x, interleave(q, r))
+function interleave(p: List, q: List) -> List decreases multiset(p, q)
+def spec interleave(p: List, q: List) {
+    match p {
+        Empty { interleave(p, q) = q }
+        Cons(x, r) { interleave(p, q) = Cons(x, interleave(q, r)) }
+    }
 }

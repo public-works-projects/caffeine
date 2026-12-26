@@ -1,0 +1,4 @@
+sort Item
+data List { Nil, Cons(head: Item, tail: List) }
+function append(List, List) -> List
+def spec assoc(p: List, q: List, s: List) { append(append(p, q), s) = append(p, append(q, s)) }

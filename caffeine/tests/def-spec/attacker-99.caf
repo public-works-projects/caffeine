@@ -1,0 +1,7 @@
+// #99 statement, first _ three deep
+sort Item
+data List { Nil, Cons(head: Item, tail: List) }
+data N { Z, S(prev: N) }
+predicate Q(List)
+function third(List) -> Item
+postulate spec long(p: List) { match p { Cons(_, Cons(a, Cons(b, r))) { Q(r) } else { } } }

@@ -1,0 +1,4 @@
+// #33 parameter vanishing: k only in trivially true test
+data N { Z, S(prev: N) }
+function f(N) -> N
+def spec a(n: N, m: N) { m = m implies f(n) = Z }

@@ -1,0 +1,7 @@
+// #06 def spec f plus proof f
+data N { Z, S(prev: N) }
+function f(N) -> N
+def spec f(n: N) { f(n) = Z }
+spec f(n: N) { f(n) = S(Z) }
+proof f { f(n) = Z by f(n)
+ close }

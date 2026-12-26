@@ -1,0 +1,9 @@
+// #42 prove false from unlisted: postulate about same fn, unlisted
+data N { Z, S(prev: N) }
+function f(N) -> N
+def spec f(n: N) { f(n) = Z }
+postulate spec p(n: N) { f(n) = S(Z) }
+spec bad { false }
+proof bad { f(Z) = Z by f(Z)
+ false by p(Z)
+ close }

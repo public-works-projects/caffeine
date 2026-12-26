@@ -1,0 +1,5 @@
+// #29 iff right side match ok
+data N { Z, S(prev: N) }
+predicate P(N)
+predicate Q(N)
+def spec a(n: N) { P(n) iff match n { Z { Q(n) } S(k) { not P(k) } } }

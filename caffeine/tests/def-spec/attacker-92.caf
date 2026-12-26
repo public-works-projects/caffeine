@@ -1,0 +1,7 @@
+// #92 numbers three deep
+sort Item
+data List { Nil, Cons(head: Item, tail: List) }
+data N { Z, S(prev: N) }
+function third(List) -> Item
+function f(N) -> N
+def spec f(n: N) { match n { S(S(S(k))) { f(n) = f(k) } else { f(n) = n } } }

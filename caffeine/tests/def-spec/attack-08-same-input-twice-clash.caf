@@ -1,0 +1,5 @@
+sort X
+data B { Yes, No }
+function same(X, X) -> B
+def spec a(x: X) { same(x, x) = Yes }
+def spec b(x: X, y: X) { same(x, y) = No }

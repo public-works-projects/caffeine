@@ -1,0 +1,7 @@
+data N { Z, S(prev: N) }
+predicate A(N)
+predicate B(N)
+postulate spec one(n: N) { A(n) or B(n) }
+function f(N) -> N
+def spec a(n: N) { A(n) implies f(n) = Z }
+def spec b(n: N) { not A(n) and B(n) implies f(n) = S(Z) }

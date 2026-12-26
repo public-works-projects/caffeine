@@ -1,0 +1,3 @@
+// #40 def with empty branches only
+data N { Z, S(prev: N) }
+def spec a(n: N) { match n { Z { } S(k) { } } }

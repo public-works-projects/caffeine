@@ -1,0 +1,5 @@
+// #105 equal functions
+sort A
+function hash(A) -> A
+function id(A) -> A
+def spec noCollision(x: A) { hash(x) = x }

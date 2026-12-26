@@ -1,0 +1,5 @@
+data Bit { Yes, No }
+data Pair { P(a: Bit, b: Bit), E }
+function f(Pair, Bit) -> Bit
+def spec l0(x: Bit, y: Bit) { if y = x { } else { f(P(x, y), Yes) = y } }
+def spec l1(z: Bit, p: Pair) { if z = No { f(p, z) = No } else { } }

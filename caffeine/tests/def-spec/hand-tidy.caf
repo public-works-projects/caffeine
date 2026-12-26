@@ -1,0 +1,7 @@
+data Number { Zero, Next(before: Number) }
+data Expr { Num(number: Number), Add(left: Expr, right: Expr) }
+function tidy(Expr) -> Expr
+def spec tidyZero(a: Expr) { tidy(Add(a, Num(Zero))) = a }
+def spec tidyNext(a: Expr, n: Number) { tidy(Add(a, Num(Next(n)))) = Add(a, Num(Next(n))) }
+def spec tidyAdd(a: Expr, b: Expr, c: Expr) { tidy(Add(a, Add(b, c))) = Add(a, Add(b, c)) }
+def spec tidyNum(n: Number) { tidy(Num(n)) = Num(n) }

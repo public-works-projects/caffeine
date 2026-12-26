@@ -1,0 +1,3 @@
+data N { Z, S(prev: N) }
+function f(N) -> N
+define f(n: N) { f(n) = n }

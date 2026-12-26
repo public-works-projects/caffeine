@@ -1,0 +1,4 @@
+data N { Z, S(prev: N) }
+function add(N, N) -> N
+function double(N) -> N
+def spec double(n: N) { add(n, n) = double(n) }

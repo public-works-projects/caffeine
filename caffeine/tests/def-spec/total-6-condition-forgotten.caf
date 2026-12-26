@@ -1,0 +1,6 @@
+sort X
+data List { Nil, Cons(head: X, tail: List) }
+predicate Le(X, X)
+function insert(X, List) -> List
+def spec insertNil(a: X) { insert(a, Nil) = Cons(a, Nil) }
+def spec insertHere(a: X, b: X, r: List) { Le(a, b) implies insert(a, Cons(b, r)) = Cons(a, Cons(b, r)) }

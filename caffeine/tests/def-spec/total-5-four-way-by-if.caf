@@ -1,0 +1,6 @@
+sort X
+predicate A(X)
+predicate B(X)
+data C { R, G }
+function f(X) -> C
+def spec f(x: X) { if A(x) { if B(x) { f(x) = R } else { f(x) = G } } else { if B(x) { f(x) = G } else { f(x) = R } } }

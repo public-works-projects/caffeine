@@ -1,0 +1,224 @@
+adv-101.caf: 6:27: Invalid: `k` does not stand in `f(n)`, so `f` cannot depend on it. An input of a spec stands for any value. Only a heading takes a part out of one: `match g(n) { S(k) { .. } .. }`
+adv-101b.caf: 5:27: Invalid: `k` does not stand in `f(n)`, so `f` cannot depend on it
+adv-106.caf: checked
+adv-107b.caf: checked
+adv-107c.caf: checked
+adv-120b.caf: checked
+adv-121.caf: checked
+adv-121b-is-three.caf: checked
+adv-121c-is-gap.caf: 3:20: Invalid: `f` says nothing about `f(R)` and 1 more. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`
+adv-20.caf: checked
+adv-58.caf: checked
+adv-58proof.caf: checked
+adv-58two.caf: 5:69: Invalid: `f` (line 5) and `f` (line 5) can both apply to one input, and it does not follow that they agree: Yes and No. Say in one of them when it applies
+adv-58twoproof.caf: checked
+adv-88-written-out.caf: checked
+adv-88.caf: 10:5: Invalid: In a proof `match` is a block that stands alone, with a reason on each line inside. Here write its branches out with `implies`
+adv-96.caf: checked
+adv-by-another-name.caf: checked
+adv-by-function-only.caf: 7:11: Invalid: No statement has the name `append`. What it is stands in `appendNil` and `appendCons`. Cite that
+adv-by-predicate-only.caf: 6:11: Open: Still need Even(Z) before using it. What it is stands in `evenZero` and `evenNext`. Cite that
+adv-same-name-twice.caf: 4:1: Invalid: Two specs have the name `f`
+attack-01-nothing-behind.caf: 3:1: Open: Nothing stands behind `safe`. Give it a proof, or write `postulate spec safe` if you assume it, or `def spec safe` if it only says what a function is
+attack-02-defined-safe.caf: checked
+attack-03-two-that-disagree.caf: 4:16: Invalid: `one` (line 3) and `two` (line 4) can both apply to one input, and it does not follow that they agree: Z and S(Z). Say in one of them when it applies
+attack-04-overlap-that-agrees.caf: checked
+attack-05-overlap-true-but-needs-induction.caf: 5:26: Invalid: `b` (line 4) and `c` (line 5) can both apply to one input, and it does not follow that they agree: m and S(add(m, n)). Say in one of them when it applies
+attack-06-value-from-nowhere.caf: 3:26: Invalid: `k` does not stand in `f(n)`, so `f` cannot depend on it
+attack-07-same-input-twice.caf: checked
+attack-08-same-input-twice-clash.caf: 5:26: Invalid: `a` (line 4) and `b` (line 5) can both apply to one input, and it does not follow that they agree: Yes and No. Say in one of them when it applies
+attack-09-a-law-on-the-left.caf: 4:45: Invalid: On the left stand inputs and forms, and `append(p, q)` is neither
+attack-10-a-form-on-the-left.caf: 3:22: Invalid: `S(n)` stands on the left, so this line is about `S`. That is no `function` or `predicate` that could be defined
+attack-11-turned-around.caf: 4:20: Invalid: `f` and `g` use each other. Name the inputs of `f` on its own line, with what gets smaller: `f(a: ..) .. decreases a`
+attack-12-about-the-wrong-one.caf: 4:1: Invalid: The spec `double` also says what `add` is. Choose a name that is not that of a function
+attack-13-an-or.caf: 4:25: Invalid: By definition a line can only say what a function is, `f(..) = ..`, or a predicate, `P(..)`, `not P(..)` or `P(..) iff ..`. Anything else needs a proof
+attack-14-false.caf: 3:22: Invalid: By definition a line can only say what a function is, `f(..) = ..`, or a predicate, `P(..)`, `not P(..)` or `P(..) iff ..`. Anything else needs a proof
+attack-15-proof-too.caf: 4:1: Invalid: `a` is true by definition. There is nothing to prove
+attack-16-never-ends.caf: 3:20: Invalid: `f` uses itself. Name the inputs of `f` on its own line, with what gets smaller: `f(a: ..) .. decreases a`
+attack-17-circle-in-pieces.caf: 4:20: Invalid: `P` and `Q` use each other. Name the inputs of `P` on its own line, with what gets smaller: `P(a: ..) .. decreases a`
+attack-18-liar-by-condition.caf: 3:20: Invalid: `P` uses itself. Name the inputs of `P` on its own line, with what gets smaller: `P(a: ..) .. decreases a`
+attack-19-condition-about-the-value.caf: 3:26: Invalid: `k` does not stand in `f(n)`, so `f` cannot depend on it
+attack-20-match-with-a-gap.caf: 3:29: Invalid: These branches leave something out. If you mean that, write an empty branch, as in `else { }`
+attack-21-not-match-with-a-gap.caf: 4:22: Invalid: In a proof `match` is a block that stands alone, with a reason on each line inside. Here write its branches out with `implies`
+attack-22-define-a-part.caf: 2:14: Invalid: `prev(Z)` is there only if `Z is S`. Name it in a heading of `match`, or say so in a condition, as in `Z is S implies ..`
+attack-23-two-names.caf: 4:1: Invalid: Duplicate declaration `a`. Rename one declaration.
+attack-24-add-to-an-assumed-one.caf: checked
+attack-25-misspelt-input-in-a-form.caf: 4:20: Invalid: `a` (line 3) and `b` (line 4) can both apply to one input, and it does not follow that they agree: Z and k. Say in one of them when it applies
+attack-26-false-by-far-apart-lines.caf: 3:20: Invalid: `f` says nothing about `f(S(_), S(_))`. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`
+attack-27-descends-only-through-the-other.caf: 4:20: Invalid: `g(S(k))` needs something smaller than what it was given, and the forms do not show that. They use each other: f uses g (line 4), g uses f (line 5)
+attack-27b-with-rank.caf: checked
+attack-28-define-without-spec.caf: 3:1: Unsupported: Expected a declaration or proof. Nothing from here on was checked
+attack-29-reads-as-double.caf: 4:24: Invalid: `add` says nothing about `add(_, _)` if `not input 2 = n`. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`
+attack-30-both-lines-at-once.caf: checked
+attack-31-both-lines-refused.caf: 6:13: Open: gS(n) concludes g(S(n)) = Z. The available facts do not establish g(n) = Z here.
+attack-32-define-changes-a-gap.caf: checked
+attack-33-left-side-inside-a-branch.caf: 4:46: Invalid: On the left stand inputs and forms, and `t` is only a part of the value that its heading takes apart
+attack-34-branch-not-written.caf: 3:25: Invalid: These branches leave something out. If you mean that, write an empty branch, as in `else { }`
+attack-35-branch-written-empty.caf: checked
+attack-36-first-branch-elsewhere.caf: checked
+attack-37-nested-left-side.caf: 4:40: Invalid: `f` says nothing about `f(E)`. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`
+attacker-01.caf: 5:14: Invalid: `a` (line 4) and `b` (line 5) can both apply to one input, and it does not follow that they agree: Z and S(c). Say in one of them when it applies
+attacker-02.caf: 4:14: Invalid: `c` leads back to itself, but it has no inputs. So nothing can get smaller, and it can never use itself
+attacker-03.caf: 4:1: Invalid: Duplicate declaration `f`. Rename one declaration.
+attacker-04.caf: 5:1: Invalid: Duplicate declaration `f`. Rename one declaration.
+attacker-05.caf: 4:1: Invalid: Duplicate declaration `f`. Rename one declaration.
+attacker-06.caf: 5:1: Invalid: Duplicate declaration `f`. Rename one declaration.
+attacker-07.caf: 5:1: Invalid: The spec `g` also says what `f` is. Choose a name that is not that of a function
+attacker-08.caf: 5:34: Unsupported: Group one side in parentheses, as in `(A implies B) iff C` or `A implies (B iff C)`
+attacker-09.caf: 5:20: Invalid: `P` and `Q` use each other. Name the inputs of `P` on its own line, with what gets smaller: `P(a: ..) .. decreases a`
+attacker-10.caf: 4:20: Invalid: By definition a line can only say what a function is, `f(..) = ..`, or a predicate, `P(..)`, `not P(..)` or `P(..) iff ..`. Anything else needs a proof
+attacker-100.caf: 7:27: Invalid: Unknown parameter `_`
+attacker-101.caf: 6:27: Invalid: `k` does not stand in `f(n)`, so `f` cannot depend on it. An input of a spec stands for any value. Only a heading takes a part out of one: `match g(n) { S(k) { .. } .. }`
+attacker-102.caf: 5:31: Invalid: `Le` says nothing about `Le(_, _)` if `not Lt(a, b)`. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`
+attacker-103.caf: checked
+attacker-104.caf: checked
+attacker-105.caf: checked
+attacker-106.caf: checked
+attacker-107.caf: 4:23: Invalid: `Safe` says nothing about `Safe(_)`. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`
+attacker-108.caf: 6:30: Invalid: This heading names no form, so it says nothing. Write `else { .. }` as the last branch
+attacker-109.caf: checked
+attacker-11.caf: checked
+attacker-110.caf: 5:11: Invalid: No `def spec` says what `f` is
+attacker-12.caf: checked
+attacker-120.caf: 4:21: Invalid: `f` says nothing about `f(Z, _)` and 1 more. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`
+attacker-121.caf: checked
+attacker-122.caf: checked
+attacker-123.caf: 4:21: Invalid: `f` says nothing about `f(Z, Z)` and 1 more. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`
+attacker-124.caf: 4:21: Invalid: `f` says nothing about `f(Z, Z)` and 1 more. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`
+attacker-13.caf: 4:43: Invalid: `N` is already declared. Choose a new name
+attacker-14.caf: 4:63: Unsupported: Expected the end of a line. A block that is part of a longer formula stands in parentheses
+attacker-15.caf: 4:69: Unsupported: Expected the end of a line. A block that is part of a longer formula stands in parentheses
+attacker-16.caf: 4:53: Invalid: `k` already stands for a value here. Choose a new name
+attacker-17.caf: 4:38: Invalid: `c` is already declared. Choose a new name
+attacker-18.caf: 4:36: Invalid: This heading names no form, so it says nothing. Write `else { .. }` as the last branch
+attacker-19.caf: checked
+attacker-20.caf: checked
+attacker-21.caf: 4:37: Invalid: `f` uses itself. Name the inputs of `f` on its own line, with what gets smaller: `f(a: ..) .. decreases a`
+attacker-22.caf: 4:90: Invalid: `f(j)` needs something smaller than what it was given, and the forms do not show that
+attacker-23.caf: 3:18: Invalid: Two inputs have the name `n`
+attacker-24.caf: 3:18: Invalid: Two inputs have the name `n`
+attacker-25.caf: 4:26: Invalid: `f` uses itself. Name the inputs of `f` on its own line, with what gets smaller: `f(a: ..) .. decreases a`
+attacker-26.caf: 4:26: Invalid: `f` uses itself. Name the inputs of `f` on its own line, with what gets smaller: `f(a: ..) .. decreases a`
+attacker-27.caf: 5:20: Invalid: `n` does not stand in `P(Z)`, so `P` cannot depend on it
+attacker-28.caf: 4:20: Invalid: `P` uses itself. Name the inputs of `P` on its own line, with what gets smaller: `P(a: ..) .. decreases a`
+attacker-29.caf: checked
+attacker-30.caf: 4:58: Unsupported: Expected the end of a line. A block that is part of a longer formula stands in parentheses
+attacker-31.caf: checked
+attacker-32.caf: checked
+attacker-33.caf: 4:26: Invalid: `m` does not stand in `f(n)`, so `f` cannot depend on it
+attacker-34.caf: checked
+attacker-35.caf: 4:30: Invalid: `P` uses itself. Name the inputs of `P` on its own line, with what gets smaller: `P(a: ..) .. decreases a`
+attacker-36.caf: 4:12: Invalid: Parameter `f` is already in use. Rename the parameter.
+attacker-37.caf: 4:20: Invalid: `f` says nothing about `f(Z)`. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`
+attacker-38.caf: 4:1: Invalid: Duplicate declaration `S`. Rename one declaration.
+attacker-39.caf: 3:14: Invalid: `S(Z)` stands on the left, so this line is about `S`. That is no `function` or `predicate` that could be defined
+attacker-40.caf: 3:1: Invalid: `a` says nothing
+attacker-41.caf: 2:1: Invalid: E: there is no way to build a first one. Every form needs one already
+attacker-42.caf: checked
+attacker-43.caf: 6:18: Invalid: In a proof `if` is a block that stands alone, with a reason on each line inside. Here write its branches out with `implies`
+attacker-44.caf: 5:22: Invalid: In a proof `match` is a block that stands alone, with a reason on each line inside. Here write its branches out with `implies`
+attacker-45.caf: 5:1: Open: No proof submitted
+attacker-46.caf: 4:50: Invalid: Write `else { if .. { .. } }`
+attacker-47.caf: 5:1: Open: No proof submitted
+attacker-48.caf: 5:1: Open: No proof submitted
+attacker-49.caf: checked
+attacker-51.caf: 6:13: Open: The definition alone does not give sub(S(Z), Z) = S(Z) by `sub(S(Z), Z)`
+attacker-52.caf: checked
+attacker-53.caf: checked
+attacker-54.caf: 4:20: Invalid: `P` says nothing about `P(Z)` and 1 more. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`
+attacker-55.caf: 5:24: Invalid: `Odd` says nothing about `Odd(_)` if `not Even(n)`. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`
+attacker-56.caf: 4:20: Invalid: `f` says nothing about `f(Z, _)` and 1 more. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`
+attacker-57.caf: checked
+attacker-58.caf: checked
+attacker-59.caf: checked
+attacker-60.caf: checked
+attacker-61.caf: 4:55: Invalid: `f` (line 4) and `f` (line 4) can both apply to one input, and it does not follow that they agree: Z and S(Z). Say in one of them when it applies
+attacker-62.caf: 5:20: Invalid: `P` and `Q` use each other. Name the inputs of `P` on its own line, with what gets smaller: `P(a: ..) .. decreases a`
+attacker-63.caf: checked
+attacker-64.caf: 8:16: Invalid: This line has no reason. Write `by` and what gives it
+attacker-65.caf: 7:16: Invalid: This line has no reason. Write `by` and what gives it
+attacker-66.caf: 4:26: Invalid: `prev(n)` is there only if `n is S`. Say so beside it, as in `n is S implies ..`
+attacker-67.caf: 4:26: Invalid: `prev(n)` is there only if `n is S`. Say so beside it, as in `n is S implies ..`
+attacker-68.caf: checked
+attacker-69.caf: 5:14: Invalid: On the left stand inputs and forms, and `c` is neither
+attacker-70.caf: 5:1: Open: No proof submitted
+attacker-71.caf: 7:41: Invalid: Expected `{`
+attacker-72.caf: 7:48: Invalid: Write `else { if .. { .. } }`
+attacker-73.caf: 5:19: Invalid: In a proof `match` is a block that stands alone, with a reason on each line inside. Here write its branches out with `implies`
+attacker-74.caf: 6:19: Invalid: In a proof `match` is a block that stands alone, with a reason on each line inside. Here write its branches out with `implies`
+attacker-75.caf: 5:31: Invalid: Write the block alone, `match ..` without `not P(n) or P(n) by`. What every branch shows is lifted out of it
+attacker-76.caf: 6:6: Invalid: In a proof `match` is a block that stands alone, with a reason on each line inside. Here write its branches out with `implies`
+attacker-80.caf: 9:1: Open: No proof submitted
+attacker-81.caf: checked
+attacker-82.caf: 9:43: Open: okay(y) plays no part in reaching w = w.
+attacker-83.caf: 9:1: Open: No proof submitted
+attacker-84.caf: 9:1: Open: No proof submitted
+attacker-85.caf: 9:19: Invalid: In a proof `match` is a block that stands alone, with a reason on each line inside. Here write its branches out with `implies`
+attacker-86.caf: 8:43: Unsupported: Expected the end of a line. A block that is part of a longer formula stands in parentheses
+attacker-87.caf: 8:48: Unsupported: Expected the end of a line. A block that is part of a longer formula stands in parentheses
+attacker-88.caf: 10:5: Invalid: In a proof `match` is a block that stands alone, with a reason on each line inside. Here write its branches out with `implies`
+attacker-90.caf: checked
+attacker-91.caf: 6:55: Invalid: `third` says nothing about `third(Nil)` and 2 more. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`
+attacker-92.caf: checked
+attacker-93.caf: 7:21: Invalid: `f` says nothing about `f(Z)` and 2 more. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`
+attacker-94.caf: checked
+attacker-95.caf: checked
+attacker-96.caf: checked
+attacker-97.caf: checked
+attacker-98.caf: 8:1: Open: No proof submitted
+attacker-99.caf: 8:1: Open: No proof submitted
+attacker-old.caf: 3:1: Invalid: Write `def spec`. Its function has a line of its own: `function second(..) -> ..`, or `predicate second(..)`, and then `def spec second(..) { match .. }`, or one `def spec` for each case
+attacker-old3.caf: 1:1: Open: No proof submitted
+blocks-1-goal-by-block.caf: checked
+blocks-10-behind-by.caf: 7:10: Invalid: Write the block alone, `if ..` without `B(x) by`. What every branch shows is lifted out of it
+blocks-11-nested-goal.caf: checked
+blocks-12-goal-by-another-such-spec.caf: checked
+blocks-13-negated.caf: checked
+blocks-14-gap-written-out.caf: checked
+blocks-15-deep-written-out.caf: checked
+blocks-16-assume-by-citing-one.caf: checked
+blocks-2-goal-by-if.caf: checked
+blocks-3-cite-in-a-branch.caf: 8:2: Open: The case B(x) gives B(x) or C(x) immediately. Use one block with explicit arms for this split.
+blocks-3b-cite-across-the-branches.caf: checked
+blocks-4-supposed-in-a-spec.caf: 4:18: Invalid: In a proof `match` is a block that stands alone, with a reason on each line inside. Here write its branches out with `implies`
+blocks-5-supposed-written-out.caf: checked
+blocks-5b-supposed-with-is.caf: 5:2: Invalid: Expected `assume (n = Z implies false) and (n = S(prev(n)) implies Good(prev(n)))`, found `assume not n = Z and (n is S implies Good(prev(n)))`
+blocks-6-behind-iff-as-a-goal.caf: checked
+blocks-7-behind-iff-by-the-definition.caf: checked
+blocks-8-statement-with-by.caf: 7:21: Invalid: This line has no reason. Write `by` and what gives it
+blocks-9-block-with-by-behind.caf: 6:58: Invalid: An `if` has its reasons inside, one on each line, and none behind it
+gaps-1-spec-gap-refused.caf: 3:26: Invalid: These branches leave something out. If you mean that, write an empty branch, as in `else { }`
+gaps-10-assume-with-a-gap.caf: 4:22: Invalid: In a proof `match` is a block that stands alone, with a reason on each line inside. Here write its branches out with `implies`
+gaps-11-assume-whole-with-empty-branch.caf: 4:18: Invalid: In a proof `match` is a block that stands alone, with a reason on each line inside. Here write its branches out with `implies`
+gaps-12-all-branches-open.caf: checked
+gaps-13-spec-after-a-proof-with-a-gap.caf: 6:21: Invalid: This line has no reason. Write `by` and what gives it
+gaps-14-wrong-branch-still-open.caf: 5:2: Open: Still need n = S(prev(n)) implies Good(prev(n)) before close; try `assume n = S(prev(n))`
+gaps-2-spec-if-refused.caf: 4:26: Invalid: These branches leave something out. If you mean that, write an empty branch, as in `else { }`
+gaps-3-empty-branch-by-block.caf: checked
+gaps-4-empty-branch-by-line.caf: 5:28: Invalid: This line has no reason. Write `by` and what gives it
+gaps-5-empty-branch-block-with-both.caf: checked
+gaps-6-empty-else-if.caf: checked
+gaps-7-empty-else-by-assume.caf: checked
+gaps-8-cite-one-with-an-empty-branch.caf: checked
+gaps-9-nothing-to-get-from-the-empty-one.caf: 5:11: Open: g(Z) concludes Good(prev(Z)). The available facts do not establish Good(Z) here.
+hand-evenOdd.caf: checked
+hand-gap.caf: 5:38: Invalid: `nth` says nothing about `nth(Nil, _)`. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`
+hand-lines.caf: checked
+hand-match.caf: checked
+hand-merge.caf: checked
+hand-mixed.caf: checked
+hand-tidy.caf: checked
+hand-tidyRest.caf: checked
+total-1-last.caf: 4:26: Invalid: `last` says nothing about `last(Nil)`. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`
+total-10-three-way.caf: checked
+total-11-equal-unknown.caf: 4:26: Invalid: `f` says nothing about `f(_, _)` if `not x = y and not A(x) and not A(y)`. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`
+total-12-covers-but-by-a-fact.caf: 6:20: Invalid: `f` says nothing about `f(_)` if `not A(n) and not B(n)`. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`
+total-13-overflow.caf: checked
+total-2-last-with-an-empty-branch.caf: checked
+total-3-empty-branch-and-a-line-for-it.caf: checked
+total-4-four-way-condition.caf: checked
+total-5-four-way-by-if.caf: checked
+total-6-condition-forgotten.caf: 5:28: Invalid: `insert` says nothing about `insert(_, Cons(_, _))` if `not Le(a, b)`. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`
+total-7-empty-branch-under-a-condition.caf: 4:56: Invalid: `f` says nothing about `f(Z)` if `not A(n)` and 1 more. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`
+total-8-twice.caf: 4:24: Invalid: `add` says nothing about `add(_, _)` if `not input 2 = n`. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`
+total-9-empty-branch-on-another-left-side.caf: 4:49: Invalid: `f` says nothing about `f(E)`. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`

@@ -1,0 +1,4 @@
+// #32 parameter unused
+data N { Z, S(prev: N) }
+function f(N) -> N
+def spec a(n: N, m: N) { f(n) = Z }

@@ -1,0 +1,7 @@
+// #74 same, alone, bare
+data N { Z, S(prev: N) }
+predicate P(N)
+postulate spec h(n: N) { P(n) }
+spec s(n: N) { P(n) }
+proof s { cases { match n { S(k) { P(k) } } { P(n) by h(n) } else { P(n) by h(n) } }
+ close }

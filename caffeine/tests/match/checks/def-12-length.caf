@@ -8,9 +8,12 @@ data List {
     Empty,
     Cons(head: Thing, tail: List)
 }
-def length(t: List) -> Nat {
-    length(Empty) = Zero
-    length(Cons(x, r)) = Succ(length(r))
+function length(List) -> Nat
+def spec length(t: List) {
+    match t {
+        Empty { length(t) = Zero }
+        Cons(x, r) { length(t) = Succ(length(r)) }
+    }
 }
 spec two(a: Thing, b: Thing) { length(Cons(a, Cons(b, Empty))) = Succ(Succ(Zero)) }
 proof two {

@@ -1,7 +1,10 @@
 data N { Z, S(prev: N) }
 
-def plus(a: N, b: N) -> N decreases a {
- plus(a, Z) = a
- plus(Z, b) = b
- else plus(S(k), b) = S(plus(k, b))
+function plus(N, N) -> N
+def spec plus(a: N, b: N) {
+    match a, b {
+        _, Z { plus(a, b) = a }
+        Z, _ { plus(a, b) = b }
+        else S(k), _ { plus(a, b) = S(plus(k, b)) }
+    }
 }

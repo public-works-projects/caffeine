@@ -1,0 +1,10 @@
+// #104 iff turned round
+sort Item
+predicate Safe(Item)
+predicate Good(Item)
+def spec goodIsSafe(x: Item) { Good(x) iff Safe(x) }
+def spec safe(x: Item) { Safe(x) }
+spec all(x: Item) { Good(x) }
+proof all { Safe(x) by safe(x)
+ Good(x) by goodIsSafe(x)
+ close }

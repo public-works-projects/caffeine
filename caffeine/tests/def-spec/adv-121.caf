@@ -1,0 +1,4 @@
+// #121 same with match, no decreases, `if`
+data N { Z, S(prev: N) }
+function f(N, N) -> N
+def spec f(a: N, b: N) { match b { Z { if a is Z { } else { f(a, b) = f(prev(a), S(Z)) } } S(_) { } } }

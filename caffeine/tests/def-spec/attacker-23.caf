@@ -1,0 +1,4 @@
+// #23 dup input names
+data N { Z, S(prev: N) }
+function f(n: N, n: N) -> N decreases n
+def spec a(n: N, m: N) { f(n, S(m)) = f(n, m) }

@@ -1,0 +1,3 @@
+data N { Z, S(prev: N) }
+function before(N) -> N
+def spec before(n: N) { match n { S(k) { before(n) = k } } }

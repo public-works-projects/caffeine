@@ -1,0 +1,4 @@
+// #70 else test without if
+data N { Z, S(prev: N) }
+predicate P(N)
+postulate spec s(n: N) { if n is S { P(n) } else P(n) { n = Z } else { n = Z } }

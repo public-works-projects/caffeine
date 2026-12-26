@@ -1,0 +1,3 @@
+// #39 def on a form equality
+data N { Z, S(prev: N) }
+def spec a { S(Z) = Z }

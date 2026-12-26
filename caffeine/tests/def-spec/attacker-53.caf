@@ -1,0 +1,8 @@
+// #53 shared name, a part only
+data N { Z, S(prev: N) }
+function f(N, N) -> N
+def spec f(a: N, b: N) { f(S(a), b) = f(a, b) }
+def spec z(b: N) { f(Z, b) = b }
+spec one { f(S(Z), Z) = f(Z, Z) }
+proof one { f(S(Z), Z) = f(Z, Z) by f(Z, Z)
+ close }

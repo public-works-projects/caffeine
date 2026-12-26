@@ -1,0 +1,4 @@
+// #46 case order in if else-if
+data N { Z, S(prev: N) }
+predicate P(N)
+postulate spec s(n: N) { if n is S { P(n) } else if P(n) { n = Z } }

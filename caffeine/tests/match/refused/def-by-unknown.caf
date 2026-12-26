@@ -1,6 +1,12 @@
 data M { A, B(prev: M) }
 predicate R(M)
-def Held(m: M) { not Held(A)  Held(B(k)) iff R(k) }
+predicate Held(M)
+def spec Held(m: M) {
+    match m {
+        A { not Held(m) }
+        B(k) { Held(m) iff R(k) }
+    }
+}
 predicate Q
 spec s(m: M) { Q implies Held(m) }
 proof s { assume Q

@@ -1,0 +1,4 @@
+sort Item
+data List { Nil, Cons(head: Item, tail: List) }
+def second(p: List) -> Item { second(Cons(_, Cons(b, _))) = b }
+def third(p: List) -> Item { third(Cons(_, Cons(_, Cons(c, _)))) = c }

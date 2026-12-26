@@ -1,0 +1,4 @@
+// #45 not match n {..} or X (scope)
+data N { Z, S(prev: N) }
+predicate P(N)
+postulate spec s(n: N) { not match n { Z { P(n) } S(k) { P(k) } } or P(n) }

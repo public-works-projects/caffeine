@@ -1,0 +1,4 @@
+// #107 a condition that never holds looks defined
+data N { Z, S(prev: N) }
+predicate Safe(N)
+def spec safe(n: N) { n is S and n = Z implies Safe(n) }

@@ -1,0 +1,4 @@
+// #109 overlapped
+data N { Z, S(prev: N) }
+function f(N) -> N
+def spec f(n: N) { match n { S(S(Zz)) { f(n) = Z } else { f(n) = n } } }

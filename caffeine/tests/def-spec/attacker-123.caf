@@ -1,0 +1,4 @@
+// #123 separate with not
+data N { Z, S(prev: N) }
+function f(N, N) -> N
+def spec f1(a: N) { not a is Z implies f(a, Z) = f(prev(a), S(Z)) }

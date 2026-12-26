@@ -4,9 +4,12 @@ use serde_json::Value;
 
 const APPEND: &str = "sort T
 data List { Nil, Cons(head: T, tail: List) }
-def append(p: List, q: List) -> List {
-    append(Nil, q) = q
-    append(Cons(x, r), q) = Cons(x, append(r, q))
+function append(List, List) -> List
+def spec append(p: List, q: List) {
+    match p {
+        Nil { append(p, q) = q }
+        Cons(x, r) { append(p, q) = Cons(x, append(r, q)) }
+    }
 }
 ";
 

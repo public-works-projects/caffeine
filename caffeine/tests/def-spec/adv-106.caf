@@ -1,0 +1,7 @@
+// #106 name of a spec says one, content another, shared name with swapped inputs, claims true thing falsely read
+data N { Z, S(prev: N) }
+predicate Less(N, N)
+def spec Less(big: N, small: N) { match small, big { _, Z { not Less(small, big) } Z, S(_) { Less(small, big) } S(a), S(b) { Less(small, big) iff Less(a, b) } } }
+spec odd { Less(Z, S(Z)) }
+proof odd { Less(Z, S(Z)) by Less(S(Z), Z)
+ close }

@@ -1,0 +1,6 @@
+// #20 match on a call, def
+data N { Z, S(prev: N) }
+function f(N) -> N
+function g(N) -> N
+def spec f(n: N) { match g(n) { Z { f(n) = Z } S(k) { f(n) = k } } }
+def spec gi(n: N) { g(n) = S(n) }

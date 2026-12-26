@@ -1,0 +1,4 @@
+// #15 same name in two branches and siblings
+data N { Z, S(prev: N) }
+predicate P(N)
+postulate spec a(n: N, m: N) { match n { Z { P(n) } S(k) { P(k) } } and match m { Z { P(n) } S(k) { P(k) } } }

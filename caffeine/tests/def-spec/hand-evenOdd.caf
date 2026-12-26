@@ -1,0 +1,23 @@
+data N { Z, S(prev: N) }
+predicate Even(N)
+predicate Odd(N)
+def spec zero { Even(Z)
+    not Odd(Z) }
+def spec evenNext(k: N) { Even(S(k)) iff Odd(k) }
+def spec oddNext(k: N) { Odd(S(k)) iff Even(k) }
+
+spec evenOrOdd(n: N) { Even(n) or Odd(n) }
+proof evenOrOdd {
+    decreases n
+    match n {
+        Z { Even(n) by zero
+            Even(n) or Odd(n) by Even(n) }
+        S(k) {
+            Even(k) or Odd(k) by evenOrOdd(k)
+            Even(n) iff Odd(k) by evenNext(k)
+            Odd(n) iff Even(k) by oddNext(k)
+            Even(n) or Odd(n) by Even(k) or Odd(k)
+        }
+    }
+    close
+}

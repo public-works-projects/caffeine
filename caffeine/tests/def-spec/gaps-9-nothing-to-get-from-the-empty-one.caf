@@ -1,0 +1,6 @@
+data N { Z, S(prev: N) }
+predicate Good(N)
+postulate spec g(n: N) { match n { Z { } S(k) { Good(k) } } }
+spec h { Good(Z) }
+proof h { Good(Z) by g(Z)
+ close }

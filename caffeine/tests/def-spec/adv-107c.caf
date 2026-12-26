@@ -1,0 +1,4 @@
+data N { Z, S(prev: N) }
+predicate Safe(N)
+def spec all(n: N) { Safe(n) }
+def spec none(n: N) { n is S and n = Z implies not Safe(n) }
