@@ -34,7 +34,7 @@ impl Trial<'_, '_> {
             };
             match why {
                 Why::Truth | Why::Cited => {}
-                Why::Denied => _ = out.denials.insert(lit),
+                Why::Denied => out.denials.add(lit),
                 Why::Row(row) => {
                     out.rows.insert(row);
                     if slot.is_some() {

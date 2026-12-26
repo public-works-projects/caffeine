@@ -3,7 +3,8 @@
 //! line. The claim's own remaining alternatives are cut only if plain
 //! forcing has not settled the question. Nothing else is ever guessed. The
 //! paper is about clauses alone: what the citation's mark shows is ours.
-use super::letters::{Letters, Lit, Shape, TRUE};
+use super::choice::{Choice, Denials};
+use super::letters::{Letters, Lit};
 use super::state::{Level, NEVER, Slot, State, Stop, Why};
 use super::{Exhausted, RowId, Usable};
 use std::collections::BTreeSet;
@@ -13,19 +14,15 @@ use std::collections::BTreeSet;
 pub(super) struct Evidence {
     pub rows: BTreeSet<RowId>,
     pub cited: BTreeSet<RowId>,
-    // The denials it rests on: the claim's, or one branch of a cut.
-    pub(super) denials: BTreeSet<Lit>,
+    /// The denials it rests on: the claim's, or one branch of a cut.
+    pub denials: Denials,
 }
 
 impl Evidence {
-    fn rests_on(&self, branch: &[Lit]) -> bool {
-        branch.iter().any(|lit| self.denials.contains(lit))
-    }
-
     pub fn include(&mut self, other: &Self) {
         self.rows.extend(&other.rows);
         self.cited.extend(&other.cited);
-        self.denials.extend(&other.denials);
+        self.denials.include(&other.denials);
     }
 }
 
@@ -128,7 +125,7 @@ impl<'t, 'q> Trial<'t, 'q> {
             }
             self.allowance = CUTS;
             let mut splits = vec![];
-            alternatives(db, !cut, &mut splits);
+            Choice::within(db, !cut, &mut splits);
             let denial = self.ask.mark_denial;
             let limits = Limits {
                 cap: NEVER,
@@ -173,7 +170,7 @@ impl<'t, 'q> Trial<'t, 'q> {
         &mut self,
         db: &mut Letters,
         denied: &[Lit],
-        splits: &[Lit],
+        splits: &[Choice],
         limits: Limits,
     ) -> Result<Found, Exhausted> {
         let start = self.state.logged();
@@ -244,25 +241,25 @@ impl<'t, 'q> Trial<'t, 'q> {
     fn split(
         &mut self,
         db: &mut Letters,
-        splits: &[Lit],
+        splits: &[Choice],
         bound: Level,
         limits: Limits,
         found: &mut Found,
     ) -> Result<(), Exhausted> {
         let settled = |b: &Vec<Lit>| b.iter().all(|&l| self.state.level(l) < bound);
         let mut open = splits.to_vec();
-        open.retain(|&side| !branches(db, side).iter().any(settled));
-        open.sort_by_key(|&side| db.rank(side));
-        let Some((&side, rest)) = open.split_first() else {
+        open.retain(|choice| !choice.branches(db).iter().any(settled));
+        open.sort_by_key(|choice| choice.rank(db));
+        let Some((choice, rest)) = open.split_first() else {
             return Ok(());
         };
         let mut results = vec![];
-        let mut choices = branches(db, side);
-        choices.sort_by_key(|branch| branch.iter().map(|&l| db.rank(l)).collect::<Vec<_>>());
-        for branch in choices {
+        let mut branches = choice.branches(db);
+        branches.sort_by_key(|branch| branch.iter().map(|&l| db.rank(l)).collect::<Vec<_>>());
+        for branch in branches {
             let mut next = rest.to_vec();
             for &lit in &branch {
-                alternatives(db, lit, &mut next);
+                Choice::within(db, lit, &mut next);
             }
             let limits = Limits {
                 cap: bound,
@@ -272,14 +269,17 @@ impl<'t, 'q> Trial<'t, 'q> {
             if one.plain >= bound {
                 return Ok(());
             }
-            if !one.plain_evidence.rests_on(&branch) {
+            let idle = !one.plain_evidence.denials.any_of(&branch);
+            #[cfg(test)]
+            let idle = idle && !super::choice::patient::on();
+            if idle {
                 found.adopt(one, &branch);
                 return Ok(());
             }
             self.allowance = self.allowance.checked_sub(1).ok_or(Exhausted)?;
             results.push((branch, one));
         }
-        found.join(results);
+        found.join(*choice, &self.denied, results);
         Ok(())
     }
 }
@@ -289,7 +289,7 @@ impl Found {
         let evidence = Evidence {
             rows: row.into_iter().collect(),
             cited: row.into_iter().collect(),
-            denials: BTreeSet::new(),
+            denials: Denials::default(),
         };
         Self {
             plain: level,
@@ -300,20 +300,25 @@ impl Found {
     }
 
     // The branch was not needed. Its result holds without the cut.
-    // Compare [BaumgartnerFurbachNiemela1996] §5, level cut: if the label of a
-    // branch was not used to close it, the split was not needed and the other
-    // branches are dropped. Here the evidence of the branch tells.
+    // [BaumgartnerFurbachNiemela1996] §5, level cut: a branch is used if any
+    // step below it used it, a further division too. Only if it is unused are
+    // the other branches dropped. Adapted: `denials` records the use.
     fn adopt(&mut self, one: Self, branch: &[Lit]) {
         self.plain = one.plain;
         self.plain_evidence = one.plain_evidence;
-        if one.marked < self.marked && !one.marked_evidence.rests_on(branch) {
+        if one.marked < self.marked && !one.marked_evidence.denials.any_of(branch) {
             self.marked = one.marked;
             self.marked_evidence = one.marked_evidence;
         }
     }
 
-    fn join(&mut self, results: Vec<(Vec<Lit>, Self)>) {
-        self.plain = results.iter().map(|(_, r)| r.plain).max().unwrap_or(0);
+    // All branches fail, so the choice does, and what gave it.
+    fn join(&mut self, choice: Choice, denied: &[Lit], results: Vec<(Vec<Lit>, Self)>) {
+        // Without a branch nothing has failed.
+        let Some(plain) = results.iter().map(|(_, r)| r.plain).max() else {
+            return;
+        };
+        self.plain = plain;
         self.plain_evidence = Evidence::default();
         let marked = results.iter().map(|(_, r)| r.marked).min();
         let level = self.plain.max(marked.unwrap_or(NEVER));
@@ -323,37 +328,13 @@ impl Found {
             self.marked_evidence = Evidence::default();
         }
         for (branch, mut one) in results {
-            for lit in &branch {
-                one.plain_evidence.denials.remove(lit);
-                one.marked_evidence.denials.remove(lit);
+            for evidence in [&mut one.plain_evidence, &mut one.marked_evidence] {
+                choice.end(&branch, denied, &mut evidence.denials);
             }
             self.plain_evidence.include(&one.plain_evidence);
             if better {
                 self.marked_evidence.include(one.evidence(level));
             }
         }
-    }
-}
-
-// A denied group is a choice among its denied members.
-fn branches(db: &Letters, side: Lit) -> Vec<Vec<Lit>> {
-    match db.shape(side) {
-        Shape::And(parts) => parts.iter().map(|&p| vec![!p]).collect(),
-        Shape::Iff(left, right) => {
-            let right = if side.negative() { !*right } else { *right };
-            vec![vec![*left, right], vec![!*left, !right]]
-        }
-        Shape::Atom => vec![],
-    }
-}
-
-fn alternatives(db: &Letters, lit: Lit, out: &mut Vec<Lit>) {
-    match db.shape(lit) {
-        Shape::Atom => {}
-        Shape::And(parts) if !lit.negative() => {
-            parts.iter().for_each(|&p| alternatives(db, p, out));
-        }
-        _ if lit != !TRUE => out.push(lit),
-        _ => {}
     }
 }

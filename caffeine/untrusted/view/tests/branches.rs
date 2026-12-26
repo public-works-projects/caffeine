@@ -510,3 +510,21 @@ fn many_lines_after_many_equations() {
     let doc: Value = serde_json::from_str(&check_source(&source, 0)).unwrap();
     assert_eq!(doc["checked"], true, "{}", doc["error"]);
 }
+
+// The first branch fails in both of its own cases, whatever `Q` says. The
+// second one is still open, under any name, though the judge may begin with
+// the first.
+#[test]
+fn a_branch_that_fails_leaves_the_others_open() {
+    for name in ["p0", "p", "A", "Yo", "a", "zz", "M", "Nz"] {
+        let source = format!(
+            "data B {{ Yes, Nay }} sort C function c0 -> C predicate Q(x: B) predicate R(x: C)
+            spec s({name}: B) {{ ((Nay = {name} iff {name} = Yes) or Q({name})) implies not R(c0) }}
+            proof s {{ done }}"
+        );
+        let doc: Value = serde_json::from_str(&check_source(&source, 0)).unwrap();
+        assert_eq!(doc["checked"], false, "{name}");
+        let message = doc["error"]["message"].as_str().unwrap();
+        assert!(message.starts_with("Still need"), "{name}: {message}");
+    }
+}

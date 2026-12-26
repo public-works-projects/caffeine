@@ -6,6 +6,7 @@
 mod approval;
 mod ask;
 mod carry;
+mod choice;
 mod cover;
 mod either;
 mod equality;
@@ -556,5 +557,7 @@ impl<'a> Core<'a> {
     }
 }
 
+#[cfg(test)]
+mod cases_tests;
 #[cfg(test)]
 mod tests;
