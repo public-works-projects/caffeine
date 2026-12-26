@@ -150,12 +150,17 @@ impl<'a> Proof<'a> {
         Ok((leaves, answers))
     }
 
-    /// `assume` opens a line of the branch on the repeated paths as well.
+    /// `assume` opens a line of the branch at the end of each repeated path as
+    /// well. Opened further out too, the paths would double with each block.
     pub(super) fn licences_again(&self, head: &Formula, groups: &mut BTreeMap<usize, Vec<usize>>) {
         let label = self.label_for(head);
+        let again = self.scopes.iter().skip(self.active);
+        let again = again.filter(|scope| scope.again.is_some());
+        let goes_on: BTreeSet<_> = again.filter_map(|scope| scope.parent).collect();
         for (id, scope) in self.scopes.iter().enumerate().skip(self.active) {
             if scope.frame == self.active
                 && scope.again.is_some()
+                && !goes_on.contains(&id)
                 && !scope.context.contains_key(&label)
                 && groups.keys().any(|&outer| self.ancestor(outer, id))
             {

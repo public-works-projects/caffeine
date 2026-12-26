@@ -109,6 +109,12 @@ impl<'a> Proof<'a> {
         ids
     }
 
+    /// Every row that is this whole formula, visible or not.
+    pub(super) fn stating(&self, key: &Key<'a>) -> impl Iterator<Item = usize> {
+        let hits = self.index.find(key).iter();
+        hits.filter(|hit| hit.1 == Form::Whole).map(|hit| hit.0)
+    }
+
     /// The first visible row that is this whole formula.
     pub(super) fn row_for(
         &mut self,

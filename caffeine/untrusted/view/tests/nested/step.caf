@@ -1,0 +1,59 @@
+sort S
+predicate P(S)
+function f(S) -> S
+postulate spec r0(x: S, y: S) { x = y implies (not P(f(x)) iff not P(x)) }
+spec t(a: S, b: S, c: S) { (not a = b implies ((not P(f(a)) and a = b) implies P(f(a)))) and (P(f(a)) implies P(f(a))) }
+proof t {
+  assume P(f(a))
+  assume not a = b
+  assume not P(f(a)) and a = b
+  not a = b iff not P(f(a)) by a = b
+  cases {
+   not a = b {
+    assume not P(f(a)) and a = b
+    cases {
+     a = b {
+     }
+     a = b {
+     }
+     else P(f(a)) {
+     }
+     else a = b {
+     }
+     else {
+      cases {
+       not P(f(a)) {
+        false by a = b
+        cases {
+         P(f(a)) {
+          false by not a = b
+         }
+        }
+       }
+      }
+      if not a = b {
+      }
+      false by not P(f(a))
+      cases {
+       not a = b {
+        false by r0(b, a)
+       }
+       else {
+        unrestrict a = b
+        cases {
+         not P(f(a)) {
+         }
+         not P(f(a)) {
+         }
+         else P(f(a)) {
+          not P(f(a)) by a = b
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+close
+}

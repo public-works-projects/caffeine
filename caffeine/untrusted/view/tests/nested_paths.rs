@@ -48,3 +48,14 @@ fn unrestrict_reaches_the_path_around_the_block() {
         assert_eq!(reply["status"], "open", "{body}");
     }
 }
+
+#[test]
+fn nested_branches_do_not_multiply_the_paths() {
+    for source in [
+        include_str!("nested/depth.caf"),
+        include_str!("nested/step.caf"),
+    ] {
+        let reply = run(source);
+        assert_eq!(reply["checked"], true, "{}", reply["error"]);
+    }
+}

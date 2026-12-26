@@ -184,11 +184,39 @@ impl<'a> Proof<'a> {
                     _ => self.facts[source].conditional(),
                 };
                 if !(shown && self.stands(scope, result, span)?) {
+                    let new = self.facts.len();
                     self.record_opened(scope, result.clone(), (source, assumption), span)?;
+                    if self.facts[source].conditional() {
+                        self.drop_repeated(new, span)?;
+                    }
                 }
             }
         }
         Ok(())
+    }
+
+    // Take back an opened row if the same place has it already and needs no
+    // more suppositions for it. Nested branches would multiply such copies.
+    fn drop_repeated(&mut self, new: usize, span: &Span) -> Result<()> {
+        let Some(fact) = self.facts.get(new) else {
+            return Ok(());
+        };
+        let guards = self.scopes[fact.scope].guards();
+        let needs = |a: &usize| guards.contains(a) || fact.support.contains(a);
+        let mut cost = 0;
+        let repeated = self.stating(&fact.key).any(|id| {
+            let old = &self.facts[id];
+            cost += 1 + old.support.len();
+            id < new
+                && old.scope == fact.scope
+                && old.formula == fact.formula
+                && matches!(old.origin, Origin::Opened { .. })
+                && old.support.iter().all(needs)
+        });
+        if repeated {
+            self.truncate_facts(new);
+        }
+        self.charge(cost, span)
     }
 }
 
