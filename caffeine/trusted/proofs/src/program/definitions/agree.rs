@@ -61,9 +61,10 @@ impl<'a> Program<'a> {
     // lines may match one input if their answers are equal, one question for
     // each pair. Adapted: the equality is forced from the forms and the
     // conditions, and the lines themselves may not be used. That one function
-    // then fits all lines is a local derivation, see `shrink`: neither the
-    // tutorial nor [CockxEtAl2014] §5, Prop. 2, has such conditions. The latter
-    // is about rewriting, and may use the lines themselves.
+    // then fits all lines is a local derivation, see `shrink`. The tutorial
+    // has the same two duties under "Conditional equations", but neither it nor
+    // [CockxEtAl2014] §5, Prop. 2, proves this for conditions that use the
+    // function. The latter is about rewriting, and may use the lines themselves.
     // What the checker does not see is left for `proof valid`.
     pub(super) fn agree(
         &self,

@@ -1,37 +1,57 @@
 //! Whether every input has an answer. Local derivation: suppose that no line
-//! applies. Where that is not impossible, split on the forms of a value that
-//! some line asks for, then on a condition that some line has, and ask again.
-//! What is left when nothing remains to split is an input without an answer,
-//! and the splits on the way there say which.
-//! Compare [Maranget2007] §3.1: it proves the split on forms, for patterns
-//! alone. Conditions, empty branches and the limit are ours.
+//! applies. Where that is not impossible, split on the forms of an input, or
+//! of a part of one, that some line asks for, and ask again. What is left
+//! when no form remains to split has one gap at most: the inputs of these
+//! forms for which the conditions of none of its lines hold.
+//! Compare [Maranget2007] §3.1, which proves the split on forms, for patterns
+//! alone, and §5, algorithm I, which names what is left out. Compare
+//! [BouhoulaJacquemard2012] §6.2 for conditions: they too split on forms at the
+//! places that the left sides mention, and what is left is that some condition
+//! holds. There an induction may show that. Here a condition may use the
+//! function itself, and its value is taken to be unknown. So a gap that is
+//! named may still be empty. Empty branches and the limits are ours.
 use super::agree::apart;
 use super::glue::Part;
-use super::lines::denied;
+use super::lines::{conditions, denied};
 use super::*;
 
-// How many forms and conditions are told apart at once.
-const DEEP: usize = 12;
+// How many gaps are told apart by their forms. Those after them share a name.
+const GAPS: usize = 200;
+// How many splits on forms there are in all, and how deep they go.
+const SPLITS: usize = 2000;
+const DEEP: usize = 200;
+// How many splits on conditions may show that one gap is there.
+const TRIES: usize = 256;
 
-// An input without an answer, and whether everything was told apart.
-pub(super) struct Gap<'a> {
-    pub text: String,
-    pub sure: bool,
-    // What was supposed there, and the lines that may still apply.
-    pub known: Vec<Formula<'a>>,
-    pub near: Vec<Vec<Formula<'a>>>,
+/// The inputs of some forms, where none of these lines applies.
+pub(super) struct Gap<'s, 'a> {
+    pub forms: Vec<Formula<'a>>,
+    pub near: Vec<&'s Entry<'a>>,
+    // One case in it. None if the search for one had to stop.
+    pub case: Option<Vec<Formula<'a>>>,
 }
 
 pub(super) struct Search<'s, 'a> {
     pub book: &'s Book<'a>,
     pub body: &'s Body<'a>,
-    // The conditions of each line.
-    pub lines: Vec<&'s [Formula<'a>]>,
+    pub lines: Vec<&'s Entry<'a>>,
     // What is supposed to be shown.
     pub facts: Vec<Formula<'a>>,
     // The splits on the way here.
-    known: Vec<Formula<'a>>,
-    pub found: Vec<Gap<'a>>,
+    pub known: Vec<Formula<'a>>,
+    pub found: Vec<Gap<'s, 'a>>,
+    splits: usize,
+}
+
+// Whether some input has no answer: this case, none, or it is not known.
+enum Settled<'a> {
+    Open(Vec<Formula<'a>>),
+    Answered,
+    Unsure,
+}
+
+fn denial<'a>(test: &Formula<'a>) -> Formula<'a> {
+    Formula::Not(Box::new(test.clone()))
 }
 
 impl<'a> Program<'a> {
@@ -42,19 +62,18 @@ impl<'a> Program<'a> {
         body: &Body<'a>,
         work: &mut usize,
     ) -> Result<(Meaning<'a>, Option<Vec<Part<'a>>>)> {
-        let lines = body.entries.iter().map(|line| &line.guard[..]);
         let mut search = Search {
             book: &self.book,
             body,
-            lines: lines.collect(),
+            lines: body.entries.iter().collect(),
             facts: vec![],
             known: vec![],
             found: vec![],
+            splits: 0,
         };
         search.look(work)?;
-        let gaps = std::mem::take(&mut search.found);
-        let left = !gaps.is_empty();
-        let (gaps, unsure) = search.named(gaps, work);
+        let left = !search.found.is_empty();
+        let (gaps, unsure) = search.named(work);
         let stated = self.glue.contains_key(&(body.name, true));
         let mut total = None;
         if stated {
@@ -89,97 +108,108 @@ impl<'a> Program<'a> {
     }
 }
 
-impl<'a> Search<'_, 'a> {
-    // All gaps by name, and then what is perhaps one. A condition goes if the
-    // rest is a gap without it, so that few names say them all.
-    fn named(&mut self, gaps: Vec<Gap<'a>>, work: &mut usize) -> (Vec<String>, Vec<String>) {
-        let (mut sure, mut unsure) = (vec![], vec![]);
-        for gap in gaps {
-            if !gap.sure {
-                unsure.push(gap.text);
-                continue;
-            }
-            self.known = gap.known;
-            for at in (0..self.known.len()).rev() {
-                if matches!(self.known[at], Formula::Atomic(Atom::Equal(..))) {
-                    continue;
-                }
-                let test = self.known.remove(at);
-                let open =
-                    |line: &&[Formula<'a>]| self.exclude(self.known.iter().chain(*line), work);
-                if !self.lines.iter().all(open) {
-                    self.known.insert(at, test);
-                }
-            }
-            let text = self.said();
-            if !sure.contains(&text) {
-                sure.push(text);
-            }
-            self.known.clear();
-        }
-        (sure, unsure)
-    }
-
+impl<'s, 'a> Search<'s, 'a> {
+    /// Find all gaps.
     pub fn look(&mut self, work: &mut usize) -> Result<()> {
-        let forms = &self.book.signature.forms;
-        let mut near = self.lines.clone();
-        *work = work.saturating_sub(near.len());
-        near.retain(|line| !apart(forms, &self.known, line));
-        if near.iter().any(|line| line.is_empty()) {
+        let near = self.near(&self.lines, work);
+        if near.iter().any(|line| line.guard.is_empty()) || self.never(&near, work)? {
             return Ok(());
         }
-        let none = near.iter().filter_map(|line| denied(line));
-        let known = self.known.iter().chain(&self.facts).cloned();
-        let none: Vec<_> = known.chain(none).collect();
-        let answered = ask(&self.body.entries[0].span, work, |work| {
-            let none: Vec<_> = none.iter().collect();
-            Core::follows(forms, &none, &Formula::False, work)
-        })?;
-        if answered {
-            return Ok(());
-        }
-        let splits = self.split(&near);
-        if splits.is_empty() || self.known.len() >= DEEP {
-            let (text, sure) = (self.said(), splits.is_empty());
-            // Of the cases that were not told apart to the end, one is enough.
-            let known = |old: &Gap<'a>| {
-                if sure {
-                    old.sure && old.text == text
-                } else {
-                    !old.sure
-                }
-            };
-            if !self.found.iter().any(known) {
-                let near = near.iter().map(|line| line.to_vec()).collect();
-                let known = self.known.clone();
-                self.found.push(Gap {
-                    text,
-                    sure,
-                    known,
-                    near,
-                });
+        let cases = self.split(&near, false);
+        let more = self.found.len() < GAPS && self.splits < SPLITS && self.known.len() < DEEP;
+        if more && !cases.is_empty() {
+            self.splits += 1;
+            for case in cases {
+                self.known.push(case);
+                self.look(work)?;
+                self.known.pop();
             }
             return Ok(());
         }
-        for case in splits {
-            self.known.push(case);
-            self.look(work)?;
-            self.known.pop();
-        }
+        let case = match self.settle(&near, &mut TRIES.clone(), work)? {
+            Settled::Answered => return Ok(()),
+            Settled::Open(case) => Some(case),
+            Settled::Unsure => None,
+        };
+        self.found.push(Gap {
+            forms: self.known.clone(),
+            near,
+            case,
+        });
         Ok(())
     }
 
+    // Look for one case in which no line applies.
+    fn settle(
+        &mut self,
+        near: &[&'s Entry<'a>],
+        tries: &mut usize,
+        work: &mut usize,
+    ) -> Result<Settled<'a>> {
+        let near = self.near(near, work);
+        if self.never(&near, work)? {
+            return Ok(Settled::Answered);
+        }
+        let cases = self.split(&near, true);
+        if cases.is_empty() {
+            return Ok(Settled::Open(self.known.clone()));
+        }
+        let mut settled = Settled::Answered;
+        for case in cases {
+            let Some(left) = tries.checked_sub(1) else {
+                return Ok(Settled::Unsure);
+            };
+            *tries = left;
+            self.known.push(case);
+            let found = self.settle(&near, tries, work);
+            self.known.pop();
+            match found? {
+                Settled::Answered => (),
+                Settled::Unsure => settled = Settled::Unsure,
+                open => return Ok(open),
+            }
+        }
+        Ok(settled)
+    }
+
+    // The lines that may still apply here. One is out for sure if a form or a
+    // condition of its own is denied.
+    fn near(&self, lines: &[&'s Entry<'a>], work: &mut usize) -> Vec<&'s Entry<'a>> {
+        *work = work.saturating_sub(lines.len());
+        let forms = &self.book.signature.forms;
+        let mut near = lines.to_vec();
+        near.retain(|line| {
+            let mut tests = conditions(&line.guard).into_iter();
+            !apart(forms, &self.known, &line.guard)
+                && !tests.any(|test| self.known.contains(&denial(test)))
+        });
+        near
+    }
+
+    // Whether it cannot be that no line applies here.
+    fn never(&self, near: &[&Entry<'a>], work: &mut usize) -> Result<bool> {
+        let none = near.iter().filter_map(|line| denied(&line.guard));
+        let known = self.known.iter().chain(&self.facts).cloned();
+        let none: Vec<_> = known.chain(none).collect();
+        ask(&self.body.entries[0].span, work, |work| {
+            let none: Vec<_> = none.iter().collect();
+            Core::follows(&self.book.signature.forms, &none, &Formula::False, work)
+        })
+    }
+
     // The next cases to tell apart: the forms of the outermost value that some
-    // line asks for, or else a condition and its denial.
-    fn split(&self, near: &[&[Formula<'a>]]) -> Vec<Formula<'a>> {
+    // line asks for. To `settle` a gap also those of values that are no part
+    // of an input, and then a condition and its denial.
+    fn split(&self, near: &[&Entry<'a>], settle: bool) -> Vec<Formula<'a>> {
         let signature = &self.book.signature;
         let forms = &signature.forms;
         let (mut values, mut tests) = (vec![], vec![]);
-        for part in near.iter().copied().flatten() {
+        for part in near.iter().flat_map(|line| &line.guard) {
             self.asked(part, &mut values, &mut tests);
         }
         for value in values {
-            if self.form(&value).is_none()
+            if (settle || self.of_input(&value))
+                && self.form(&value).is_none()
                 && self.there(&value)
                 && let Some(kind) = signature.kind(&value, &self.body.params)
                 && forms.is_kind(kind)
@@ -191,11 +221,19 @@ impl<'a> Search<'_, 'a> {
                 return cases.collect();
             }
         }
-        let denial = |test: &Formula<'a>| Formula::Not(Box::new(test.clone()));
         let open =
             |test: &&Formula<'a>| !self.known.contains(test) && !self.known.contains(&denial(test));
-        let next = tests.into_iter().find(open);
-        next.map_or_else(Vec::new, |test| vec![test.clone(), denial(test)])
+        let next = tests.into_iter().filter(|_| settle).find(open);
+        next.map_or_else(Vec::new, |test| vec![denial(test), test.clone()])
+    }
+
+    // An input, or a part of one.
+    fn of_input(&self, value: &Term<'a>) -> bool {
+        match value.args.as_deref() {
+            None => true,
+            Some([whole]) => self.book.signature.forms.is_part(value.name) && self.of_input(whole),
+            Some(_) => false,
+        }
     }
 
     // A part is there once its whole has the form that it is a part of.
@@ -254,48 +292,8 @@ impl<'a> Search<'_, 'a> {
         plain
     }
 
-    // The case that was reached, as `insert(_, Cons(_, _))` if `not Le(a, b)`.
-    fn said(&self) -> String {
-        let params = self.body.params.iter().map(Parameter::local);
-        let mut shown = vec![];
-        let args: Vec<_> = params.map(|input| self.shape(&input, &mut shown)).collect();
-        let mut text = match args.is_empty() {
-            true => format!("`{}`", self.body.name),
-            false => format!("`{}({})`", self.body.name, args.join(", ")),
-        };
-        // A form of another value is a condition too.
-        let rest = self.known.iter().filter_map(|known| match known {
-            Formula::Atomic(Atom::Equal(value, _)) if shown.contains(value) => None,
-            Formula::Atomic(Atom::Equal(value, form)) if self.form(value) == Some(form) => {
-                Some(Formula::Atomic(Atom::Is(value.clone(), form.clone())).to_string())
-            }
-            known => Some(known.to_string()),
-        });
-        let rest: Vec<_> = rest.collect();
-        if !rest.is_empty() {
-            text += &format!(" if `{}`", rest.join(" and "));
-        }
-        text
-    }
-
-    fn shape(&self, value: &Term<'a>, shown: &mut Vec<Term<'a>>) -> String {
-        let Some(form) = self.form(value) else {
-            return "_".into();
-        };
-        shown.push(value.clone());
-        let own = self.book.signature.forms.of(form).expect("a form");
-        let parts = own.parts.iter();
-        let parts: Vec<_> = parts
-            .map(|part| self.shape(&value.part(part.0), shown))
-            .collect();
-        match form.args.as_deref() {
-            Some([]) | None => own.name.into(),
-            _ => format!("{}({})", own.name, parts.join(", ")),
-        }
-    }
-
     // The form that is supposed for this value here.
-    fn form(&self, value: &Term<'a>) -> Option<&Term<'a>> {
+    pub fn form(&self, value: &Term<'a>) -> Option<&Term<'a>> {
         self.known.iter().find_map(|known| match known {
             Formula::Atomic(Atom::Equal(own, form)) if own == value => {
                 self.book.signature.forms.of(form).map(|_| form)

@@ -1,0 +1,27 @@
+sort N
+data R { A, B }
+predicate P1(a: N)
+predicate Q1(a: N)
+predicate P2(a: N)
+predicate Q2(a: N)
+predicate P3(a: N)
+predicate Q3(a: N)
+predicate P4(a: N)
+predicate Q4(a: N)
+predicate P5(a: N)
+predicate Q5(a: N)
+predicate P6(a: N)
+predicate Q6(a: N)
+predicate P7(a: N)
+predicate Q7(a: N)
+predicate P8(a: N)
+predicate Q8(a: N)
+function f(a: N) -> R
+def spec s1(a: N) { P1(a) and Q1(a) implies f(a) = A }
+def spec s2(a: N) { P2(a) and Q2(a) implies f(a) = A }
+def spec s3(a: N) { P3(a) and Q3(a) implies f(a) = A }
+def spec s4(a: N) { P4(a) and Q4(a) implies f(a) = A }
+def spec s5(a: N) { P5(a) and Q5(a) implies f(a) = A }
+def spec s6(a: N) { P6(a) and Q6(a) implies f(a) = A }
+def spec s7(a: N) { P7(a) and Q7(a) implies f(a) = A }
+def spec s8(a: N) { P8(a) and Q8(a) implies f(a) = A }

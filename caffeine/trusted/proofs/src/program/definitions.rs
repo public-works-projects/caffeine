@@ -9,6 +9,7 @@ mod frame;
 mod gaps;
 mod glue;
 mod lines;
+mod naming;
 mod smaller;
 mod total;
 

@@ -1,0 +1,17 @@
+data Nat { Z, S(prev: Nat) }
+data R { A, B }
+function g(a: Nat) -> R
+def spec s0 { g(Z) = A }
+def spec s1 { g(S(Z)) = A }
+def spec s2 { g(S(S(Z))) = A }
+def spec s3 { g(S(S(S(Z)))) = A }
+def spec s4 { g(S(S(S(S(Z))))) = A }
+def spec s5 { g(S(S(S(S(S(Z)))))) = A }
+def spec s6 { g(S(S(S(S(S(S(Z))))))) = A }
+def spec s7 { g(S(S(S(S(S(S(S(Z)))))))) = A }
+def spec s8 { g(S(S(S(S(S(S(S(S(Z))))))))) = A }
+def spec s9 { g(S(S(S(S(S(S(S(S(S(Z)))))))))) = A }
+def spec s10 { g(S(S(S(S(S(S(S(S(S(S(Z))))))))))) = A }
+def spec s11 { g(S(S(S(S(S(S(S(S(S(S(S(Z)))))))))))) = A }
+def spec s12 { g(S(S(S(S(S(S(S(S(S(S(S(S(Z))))))))))))) = A }
+def spec s13 { g(S(S(S(S(S(S(S(S(S(S(S(S(S(Z)))))))))))))) = A }

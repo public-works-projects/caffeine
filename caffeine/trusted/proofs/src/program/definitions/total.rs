@@ -1,6 +1,6 @@
 //! What an author has to show so that the steps of a function leave nothing
 //! out. Nobody has to: without that the checker names what is left out.
-use super::frame::{doubtful, order, plain};
+use super::frame::{order, plain};
 use super::gaps::Search;
 use super::glue::{Part, whole};
 use super::*;
@@ -13,7 +13,7 @@ impl<'a> Search<'_, 'a> {
     pub fn owes(&mut self, work: &mut usize) -> Result<Vec<Part<'a>>> {
         // It must not matter which line comes first in the file.
         self.lines
-            .sort_by_cached_key(|line| all(line.to_vec()).map(|line| order(&line)));
+            .sort_by_cached_key(|line| all(line.guard.clone()).map(|line| order(&line)));
         self.look(work)?;
         let gaps = std::mem::take(&mut self.found);
         let forms = &self.book.signature.forms;
@@ -24,15 +24,14 @@ impl<'a> Search<'_, 'a> {
         };
         let mut parts: Vec<Part<'a>> = vec![];
         for gap in gaps {
-            let mut guard = plain(forms, &gap.known);
-            guard.retain(|test| !doubtful(std::slice::from_ref(test)));
+            let guard = plain(forms, &gap.forms);
             let mut some = vec![];
             for line in &gap.near {
                 // It cannot apply here, which the split did not ask.
-                if self.exclude(guard.iter().chain(line), work) {
+                if self.exclude(guard.iter().chain(&line.guard), work) {
                     continue;
                 }
-                let mut line = plain(forms, line);
+                let mut line = plain(forms, &line.guard);
                 line.retain(|test| !guard.contains(test));
                 some.extend(all(line).filter(|line| !some.contains(line)));
             }
@@ -46,10 +45,12 @@ impl<'a> Search<'_, 'a> {
         if self.enough(&parts, work).unwrap_or(false) {
             return Ok(parts);
         }
-        // Not every gap was kept, or a part would be named where it may be
+        // Two gaps share a name, or a part would be named where it may be
         // missing. This is longer, and right in any case.
         let lines = self.lines.iter();
-        let mut lines: Vec<_> = lines.filter_map(|line| all(plain(forms, *line))).collect();
+        let mut lines: Vec<_> = lines
+            .filter_map(|line| all(plain(forms, &line.guard)))
+            .collect();
         lines.sort_by_cached_key(order);
         let (guard, claim) = (vec![], any(lines));
         let parts = vec![Part { guard, claim }];

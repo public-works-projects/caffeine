@@ -50,3 +50,5 @@ not-needed.caf: checked
 step-named-as-its-predicate.caf: checked
 total-of-a-deep-form.caf: checked
 vouch-by-a-named-equation.caf: checked
+gap-below-fourteen-forms.caf: checked
+gap-of-eight-steps.caf: checked

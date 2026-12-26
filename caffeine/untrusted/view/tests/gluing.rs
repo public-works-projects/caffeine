@@ -269,3 +269,41 @@ fn no_order_lets_two_functions_vouch_for_each_other() {
         }
     }
 }
+
+// Split on forms only: the number of conditions makes no more lines.
+#[test]
+fn a_gap_has_one_line_for_each_form() {
+    let gaps = |src: &str| run(src)["defined"][0]["gaps"].clone();
+    let steps = "`s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s8`";
+    assert_eq!(
+        gaps(&example("gap-of-eight-steps.caf")),
+        json!([format!("`f(_)` where none of {steps} applies")])
+    );
+    // No condition at all, however deep the forms are.
+    let last = format!("`g({}_{})`", "S(".repeat(14), ")".repeat(14));
+    let doc = run(&example("gap-below-fourteen-forms.caf"));
+    assert_eq!(doc["defined"][0]["gaps"], json!([last]));
+    assert_eq!(doc["defined"][0]["unsure"], json!([]));
+    // Only the steps that could apply at a form are named there. Those that
+    // leave nothing out together make no gap.
+    let head = "sort N data C { X, Y, Z } predicate P(N) predicate Q(N) predicate R(N)
+        function f(C, N) -> C
+        def spec a(n: N) { P(n) implies f(X, n) = X }
+        def spec b(n: N) { P(n) and Q(n) and R(n) implies f(Y, n) = X }
+        def spec c(n: N) { not P(n) implies f(X, n) = X }
+        def spec d(n: N) { P(n) and not Q(n) implies f(Z, n) = X }
+        def spec e(k: C, n: N) { P(n) and not R(n) and Q(n) implies f(k, n) = X }";
+    assert_eq!(
+        gaps(head),
+        json!([
+            "`f(Y, _)` where none of `b`, `e` applies",
+            "`f(Z, _)` if `not (P(n) and not Q(n)) and not (P(n) and not R(n) and Q(n))`"
+        ])
+    );
+    // What is to be shown has the same shape.
+    let total = format!("{head} proof total f(k, n) {{ done }}");
+    let doc = run(&total);
+    let message = doc["error"]["message"].as_str().unwrap();
+    let wanted = "k is Y implies (P(n) and Q(n) and R(n) or P(n) and Q(n) and not R(n))";
+    assert!(message.contains(wanted), "{message}");
+}

@@ -188,12 +188,15 @@ fn defined(meaning: &Value) -> String {
     }
     let (by, idle) = (list("by"), list("idle"));
     // Each gap on a line of its own, so that a forgotten one is seen.
-    let gaps = meaning["gaps"].as_array().into_iter().flatten();
-    let gaps = gaps
-        .filter_map(Value::as_str)
-        .collect::<Vec<_>>()
-        .join("\n  Nothing is said about ");
-    let unsure = list("unsure");
+    let lines = |key: &str, before: &str| {
+        let gaps = meaning[key].as_array().into_iter().flatten();
+        let gaps = gaps.filter_map(Value::as_str).collect::<Vec<_>>();
+        gaps.join(&format!("\n  {before}"))
+    };
+    const PERHAPS: &str =
+        "Too many conditions to tell in every case. Perhaps nothing is said about ";
+    let gaps = lines("gaps", "Nothing is said about ");
+    let unsure = lines("unsure", PERHAPS);
     let total = meaning["total"].as_str().unwrap_or_default().to_owned();
     if by.is_empty() {
         return format!("Nothing is said about {name}: the conditions of {idle} never hold");
@@ -205,11 +208,7 @@ fn defined(meaning: &Value) -> String {
         (list("postulates"), "Assumes ", ""),
         (total, "They leave nothing out by ", ""),
         (gaps, "Nothing is said about ", ""),
-        (
-            unsure,
-            "Too many conditions to tell in every case. Perhaps nothing is said about ",
-            "",
-        ),
+        (unsure, PERHAPS, ""),
         (
             list("spare"),
             "Not needed: ",

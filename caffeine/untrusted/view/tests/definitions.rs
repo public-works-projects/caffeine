@@ -39,7 +39,7 @@ fn proof(params: &str, says: &str, body: &str) -> String {
 #[test]
 fn whole_examples_are_answered() {
     answered("def-spec", 226);
-    answered("gluing", 52);
+    answered("gluing", 54);
 }
 
 fn answered(folder: &str, count: usize) {
@@ -235,12 +235,12 @@ fn every_input_without_an_answer_is_named() {
         gaps(&format!("{f} def spec a(n: N) {{ R(n) implies f(n) = n }}")),
         json!(["`f(_)` if `not R(n)`"])
     );
-    // One name for all of a gap, and one for each gap.
+    // One line for each form, however many conditions leave it out.
     assert_eq!(
         gaps(&format!(
             "{f} def spec a(n: N) {{ R(n) and Q implies f(n) = n }}"
         )),
-        json!(["`f(_)` if `not Q`", "`f(_)` if `not R(n)`"])
+        json!(["`f(_)` if `not (R(n) and Q)`"])
     );
     // Citing it there says so.
     let half = format!("{f} def spec a(n: N) {{ match n {{ Z {{ }} S(k) {{ f(n) = k }} }} }}");
@@ -270,18 +270,16 @@ fn every_input_without_an_answer_is_named() {
     let doc = checks(&format!("{open} def spec b {{ f(Z) = Z }}"));
     assert_eq!(doc["defined"][0]["by"], json!(["a", "b"]));
     assert_eq!(doc["defined"][0]["gaps"], json!([]));
-    // Too many conditions to go through: that is no gap yet.
+    // Long conditions go by the names of their steps.
     let names: Vec<_> = (0..13).map(|at| format!("A{at}")).collect();
     let conditions = names.join(" and ");
     let doc = checks(&format!(
         "predicate {} {f} def spec a(n: N) {{ if {conditions} {{ f(n) = n }} else {{ }} }}",
         names.join(" predicate ")
     ));
-    assert_eq!(doc["defined"][0]["unsure"].as_array().unwrap().len(), 1);
-    let gaps = doc["defined"][0]["gaps"].as_array().unwrap();
-    assert!(
-        gaps.iter()
-            .all(|gap| gap.as_str().unwrap().contains("not A"))
+    assert_eq!(
+        doc["defined"][0]["gaps"],
+        json!(["`f(_)` where `a` does not apply"])
     );
     // What is left out may stand where nothing was read.
     refused(
