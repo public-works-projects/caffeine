@@ -29,6 +29,8 @@ pub struct Reader<'a> {
     /// Whether they are all the names there are.
     pub strict: bool,
     written_out: usize,
+    // How many `else if` stand around this place.
+    chained: usize,
     // Only while a statement is read, and not a proof.
     statement: Option<Text<'a>>,
 }
@@ -71,6 +73,7 @@ impl<'a> Reader<'a> {
             short: vec![],
             strict: false,
             written_out: 0,
+            chained: 0,
             statement: None,
         })
     }
@@ -99,6 +102,7 @@ impl<'a> Reader<'a> {
         self.short.clear();
         self.deepest = 0;
         self.written_out = 0;
+        self.chained = 0;
     }
 
     pub fn eat(&mut self, text: &str) -> bool {

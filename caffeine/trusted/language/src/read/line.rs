@@ -134,6 +134,33 @@ impl<'a> Reader<'a> {
         &self.source[word.clone()] == "refl" && next.is_some_and(values)
     }
 
+    /// Open a branch. `else if A { .. }` is `else { if A { .. } }`: that branch
+    /// has no braces, holds one block, and ends with it. The answer is whether
+    /// it is one. A list of cases is long and not deep, so it has its own limit.
+    pub fn open_branch(&mut self) -> Result<bool> {
+        let chain = self.current() == "if" && self.index > 0 && self.text(self.index - 1) == "else";
+        if !chain {
+            self.expect("{")?;
+        } else if self.chained == 200 {
+            return fail(
+                "unsupported",
+                self.here(),
+                "Too many `else if` in one block",
+            );
+        }
+        self.chained += usize::from(chain);
+        Ok(chain)
+    }
+
+    /// Close it, and say where its last brace stands.
+    pub fn close_branch(&mut self, chain: bool) -> Result<Span> {
+        if !chain {
+            self.expect("}")?;
+        }
+        self.chained -= usize::from(chain);
+        Ok(self.tokens[self.index - 1].clone())
+    }
+
     /// Whether an `if`, `cases` or `match` block starts here. `cases` is
     /// otherwise an ordinary name, and `match` where no data type is declared.
     pub fn at_block(&self) -> bool {

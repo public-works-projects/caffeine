@@ -85,14 +85,16 @@ fn block<'a>(
     };
     let outer = p.short.len();
     loop {
-        let (branch, rest, names) = headings.next(p, book, proof)?;
+        let (branch, rest, names, chain) = headings.next(p, book, proof)?;
         proof.enter(id, branch)?;
         p.short.extend(names);
-        while !matches!(p.current(), "}" | "") {
+        if chain {
+            block(p, book, proof, fuel, depth)?;
+        }
+        while !chain && !matches!(p.current(), "}" | "") {
             statement(p, book, proof, fuel, depth + 1)?;
         }
-        let end = p.here();
-        p.expect("}")?;
+        let end = p.close_branch(chain)?;
         proof.seal(end)?;
         p.short.truncate(outer);
         let more = match form {
@@ -132,13 +134,14 @@ struct Headings<'a> {
 }
 
 impl<'a> Headings<'a> {
-    // Also say whether nothing can follow this branch.
+    // Also say whether nothing can follow this branch, and whether it is the
+    // rest of an `else if`.
     fn next(
         &mut self,
         p: &mut Reader<'a>,
         book: &Book<'a>,
         proof: &Proof<'a>,
-    ) -> Result<(Branch<'a>, bool, Short<'a>)> {
+    ) -> Result<(Branch<'a>, bool, Short<'a>, bool)> {
         let start = p.here().start;
         let otherwise = p.eat("else");
         if otherwise && self.failed.is_empty() {
@@ -197,10 +200,7 @@ impl<'a> Headings<'a> {
         }
         let heading_span = p.through(start);
         let body_span = p.here().start..proof.span.end;
-        if rest && p.current() == "if" {
-            return fail("invalid", p.here(), "Write `else { if .. { .. } }`");
-        }
-        p.expect("{")?;
+        let chain = p.open_branch()?;
         let branch = Branch {
             heading,
             heading_span,
@@ -209,6 +209,6 @@ impl<'a> Headings<'a> {
             supposes,
             names: names.iter().map(|name| name.0).collect(),
         };
-        Ok((branch, rest, names))
+        Ok((branch, rest, names, chain))
     }
 }

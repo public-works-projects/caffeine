@@ -6,6 +6,7 @@ use super::judge::LINE;
 use super::*;
 use caffeine_language::key::Key;
 use caffeine_propagator::{Answer, Core, Cover, Reason, Verdict};
+use std::rc::Rc;
 
 const LIMIT: &str =
     "Too much work for one step. State an intermediate result or divide the formula.";
@@ -342,6 +343,20 @@ impl<'a> LineCheck<'_, 'a> {
             .flat_map(|&id| proof.facts[id].views())
             .collect();
         let label = self.label();
+        let instance = match (&self.citation, self.says) {
+            (Citation::Own(_, says), _) => says,
+            (Citation::Definition(_), Some(says)) => says,
+            _ => self.reason,
+        };
+        let known: Vec<_> = formulas.iter().flat_map(|f| f.parts()).collect();
+        if !matches!(self.citation, Citation::Local)
+            && let Some(part) = silent(&proof.forms, &known, instance)
+        {
+            return format!("{label} says nothing here: it is only for {part}");
+        }
+        if let Some(part) = lacking(&proof.forms, &formulas, instance, self.target) {
+            return format!("{label} needs {part}");
+        }
         if let Citation::Definition(_) = self.citation {
             let known = formulas.iter().any(|f| f.same_key(self.reason));
             let (target, hint) = (self.target, proof.forms.hint(self.target));
@@ -361,23 +376,8 @@ impl<'a> LineCheck<'_, 'a> {
             Citation::Own(_, says) => says,
             _ => self.reason,
         };
-        let known: Vec<_> = formulas.iter().flat_map(|f| f.parts()).collect();
-        if let Some(part) = silent(&proof.forms, &known, tail) {
-            return format!("{label} says nothing here: it is only for {part}");
-        }
-        let mut missing = None;
-        while let Formula::Implies(head, body) = tail {
-            for part in head.parts() {
-                if missing.is_none() && !formulas.iter().any(|f| f.same_key(part)) {
-                    missing = Some(part);
-                }
-            }
+        while let Formula::Implies(_, body) = tail {
             tail = body;
-            if self.target.same_key(tail)
-                && let Some(f) = missing
-            {
-                return format!("{label} needs {f}");
-            }
         }
         let rule = matches!(self.citation, Citation::Rule(_) | Citation::Own(..));
         if rule && !tail.same_key(self.target) {
@@ -393,6 +393,56 @@ impl<'a> LineCheck<'_, 'a> {
             proof.forms.hint(self.target).trim_start_matches('.')
         )
     }
+}
+
+// The first condition that is not known, on the way to what is wanted. Of
+// several ways it is the one that lacks the least.
+fn lacking<'a>(
+    forms: &Rc<Forms<'a>>,
+    known: &[&Formula<'a>],
+    says: &Formula<'a>,
+    target: &Formula<'a>,
+) -> Option<Formula<'a>> {
+    fn ways<'f, 'a>(
+        says: &'f Formula<'a>,
+        target: &Formula<'a>,
+        way: &mut Vec<&'f Formula<'a>>,
+        found: &mut Vec<Vec<&'f Formula<'a>>>,
+    ) {
+        if says.same_key(target) {
+            return found.push(way.clone());
+        }
+        match says {
+            Formula::And(parts) => parts.iter().for_each(|part| ways(part, target, way, found)),
+            Formula::Implies(head, body) => {
+                let before = way.len();
+                way.extend(head.parts());
+                ways(body, target, way, found);
+                way.truncate(before);
+            }
+            _ => (),
+        }
+    }
+    let mut found = vec![];
+    ways(says, target, &mut vec![], &mut found);
+    let stands = |part: &Formula<'a>| known.iter().any(|fact| fact.same_key(part));
+    let lacks = |way: &Vec<&Formula<'a>>| way.iter().filter(|part| !stands(part)).count();
+    let way = found.into_iter().min_by_key(lacks)?;
+    // It may follow from what is known. This only words a refusal.
+    let mut work = LINE / 8;
+    let mut follows = |part: &Formula<'a>| Core::follows(forms, known, part, &mut work);
+    let part = way
+        .into_iter()
+        .find(|part| !stands(part) && !follows(part).unwrap_or(false));
+    // A heading is shown by its form alone.
+    let part = part?.clone();
+    if let Formula::Atomic(Atom::Equal(value, whole)) = &part
+        && let Some(form) = forms.of(whole)
+        && Forms::whole(form, value) == *whole
+    {
+        return Some(Formula::Atomic(Atom::Is(value.clone(), whole.clone())));
+    }
+    Some(part)
 }
 
 // The condition that surely fails, if what is cited says nothing in this case.

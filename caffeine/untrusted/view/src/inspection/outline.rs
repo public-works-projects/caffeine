@@ -223,7 +223,7 @@ impl<'a> View<'_, 'a> {
         let start = p.here().start;
         let otherwise = p.eat("else");
         let mut names = vec![];
-        let guard = match (otherwise && p.current() == "{", values) {
+        let guard = match (otherwise && matches!(p.current(), "{" | "if"), values) {
             (true, _) => None,
             (false, None) => Some(p.formula(0)?),
             (false, Some((proof, values))) => {
@@ -232,12 +232,18 @@ impl<'a> View<'_, 'a> {
                 heading.test
             }
         };
-        p.expect("{")?;
+        let chain = p.open_branch()?;
         let outer = p.short.len();
         p.short.extend(names.iter().cloned());
-        let body = self.body(p, depth + 1)?;
+        let body = match chain {
+            true => Body {
+                items: vec![self.block(p, depth)?],
+                end: p.here().start,
+            },
+            false => self.body(p, depth + 1)?,
+        };
         p.short.truncate(outer);
-        p.expect("}")?;
+        p.close_branch(chain)?;
         Ok(Arm {
             start,
             otherwise,

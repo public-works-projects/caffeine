@@ -217,7 +217,15 @@ impl<'a> Reader<'a> {
                 self.text_mut().tests.push((test, span));
             }
             self.suppose(&supposes);
-            let lines = self.lines(depth + 1)?;
+            let lines = match form == "if" && rest && self.current() == "if" {
+                true => {
+                    let chain = self.open_branch()?;
+                    let block = self.branches(depth)?;
+                    self.close_branch(chain)?;
+                    block
+                }
+                false => self.lines(depth + 1)?,
+            };
             self.forget(supposes.len());
             self.short.truncate(outer);
             branches.extend(lines.map(|lines| match all(supposes) {
@@ -257,10 +265,7 @@ impl<'a> Reader<'a> {
             let message = "Write a branch before `else`";
             return fail("invalid", self.through(start), message);
         }
-        if otherwise && form == "if" && self.current() == "if" {
-            return fail("invalid", self.here(), "Write `else { if .. { .. } }`");
-        }
-        if otherwise && self.current() == "{" {
+        if otherwise && (self.current() == "{" || form == "if" && self.current() == "if") {
             let test = None;
             return Ok(Heading { otherwise, test });
         }

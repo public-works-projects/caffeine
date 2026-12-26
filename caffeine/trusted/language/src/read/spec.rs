@@ -56,6 +56,7 @@ impl<'a> Reader<'a> {
             );
         }
         self.short.clear();
+        self.chained = 0;
         self.statement = Some(Text {
             inputs: params.clone(),
             ..Text::default()

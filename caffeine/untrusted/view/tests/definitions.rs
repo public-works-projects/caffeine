@@ -38,7 +38,7 @@ fn proof(params: &str, says: &str, body: &str) -> String {
 /// Each line of `answers.txt` names a file with the first line of its answer.
 #[test]
 fn whole_examples_are_answered() {
-    answered("def-spec", 224);
+    answered("def-spec", 226);
     answered("gluing", 52);
 }
 
@@ -125,7 +125,7 @@ fn a_definition_says_what_its_lines_say() {
     }
     let spec = "function f(N) -> N def spec f(n: N) { match n { Z { } S(k) { f(n) = k } } }";
     let wrong = proof("n: N", "f(Z) = Z", "f(Z) = Z by f(Z)");
-    refused(&format!("{spec} {wrong}"), "does not give");
+    refused(&format!("{spec} {wrong}"), "f(Z) says nothing here");
 }
 
 #[test]

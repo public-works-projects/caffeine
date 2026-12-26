@@ -48,9 +48,6 @@ fn other_spellings_are_told_the_right_one() {
     assert_eq!(proof("P by x != y\ndone"), unequal);
     let spec = format!("{HEAD}spec s(x: T, y: T) {{ x != y }}");
     assert_eq!(told(&spec), unequal);
-    let (at, message) = proof("if P { P by p } else if Q { Q by Q }\ndone");
-    assert_eq!(at, "if");
-    assert_eq!(message, "Write `else { if .. { .. } }`");
 }
 
 #[test]

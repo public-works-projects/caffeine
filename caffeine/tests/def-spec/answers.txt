@@ -118,7 +118,7 @@ attacker-42.caf: checked
 attacker-43.caf: 6:18: Invalid: In a proof `if` is a block that stands alone, with a reason on each line inside. Here write its branches out with `implies`
 attacker-44.caf: 5:22: Invalid: In a proof `match` is a block that stands alone, with a reason on each line inside. Here write its branches out with `implies`
 attacker-45.caf: 4:67: Unsupported: Expected the end of a line. A block that is part of a longer formula stands in parentheses
-attacker-46.caf: 4:50: Invalid: Write `else { if .. { .. } }`
+attacker-46.caf: 4:50: Invalid: These branches leave something out. If you mean that, write an empty branch, as in `else { }`
 attacker-47.caf: 5:1: Open: No proof submitted
 attacker-48.caf: 5:1: Open: No proof submitted
 attacker-49.caf: checked
@@ -143,7 +143,7 @@ attacker-68.caf: checked
 attacker-69.caf: 5:14: Invalid: On the left stand inputs and forms, and `c` is neither
 attacker-70.caf: 5:1: Open: No proof submitted
 attacker-71.caf: 7:41: Invalid: Expected `{`
-attacker-72.caf: 7:48: Invalid: Write `else { if .. { .. } }`
+attacker-72.caf: 7:79: Unsupported: Expected the end of a line. A block that is part of a longer formula stands in parentheses
 attacker-73.caf: 5:19: Invalid: In a proof `match` is a block that stands alone, with a reason on each line inside. Here write its branches out with `implies`
 attacker-74.caf: 6:19: Invalid: In a proof `match` is a block that stands alone, with a reason on each line inside. Here write its branches out with `implies`
 attacker-75.caf: 5:31: Invalid: Write the block alone, `match ..` without `not P(n) or P(n) by`. What every branch shows is lifted out of it
@@ -222,3 +222,5 @@ total-6-condition-forgotten.caf: checked
 total-7-empty-branch-under-a-condition.caf: checked
 total-8-twice.caf: checked
 total-9-empty-branch-on-another-left-side.caf: checked
+else-if-17-cases-one-forgotten.caf: 51:5: Open: choose(x) needs not Test3(x)
+else-if-17-cases.caf: checked
