@@ -52,7 +52,7 @@ impl<'a> Reader<'a> {
         })
     }
 
-    fn write_out(&mut self, meaning: &Term<'a>) -> Result<()> {
+    pub(super) fn write_out(&mut self, meaning: &Term<'a>) -> Result<()> {
         let size = meaning.size();
         self.written_out += size;
         if size > MEANING || self.written_out > WRITTEN_OUT {

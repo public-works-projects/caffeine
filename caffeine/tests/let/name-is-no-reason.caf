@@ -1,0 +1,11 @@
+data N { Z, S(prev: N) }
+function mid(a: N, b: N) -> N
+predicate Le(a: N, b: N)
+postulate spec low(a: N, b: N) { Le(a, mid(a, b)) }
+postulate spec trans(a: N, b: N, c: N) { Le(a, b) and Le(b, c) implies Le(a, c) }
+spec s(x: N, y: N) { Le(x, mid(mid(x, y), y)) }
+proof s {
+    let m = mid(x, y)
+    Le(x, m) by m
+    done
+}

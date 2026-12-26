@@ -95,6 +95,7 @@ impl<'a> Names<'a> {
                 "keyword"
             }
             "valid" | "total" if prev == "by" && inside && name && !named => "keyword",
+            "let" if inside && name => "keyword",
             "." => "keyword",
             "true" | "false" => "boolean",
             _ if lex::reserved(text) => "keyword",

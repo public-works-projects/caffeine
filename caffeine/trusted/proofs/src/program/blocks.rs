@@ -18,6 +18,10 @@ pub(super) fn statement<'a>(
 ) -> Result<()> {
     match p.current() {
         _ if p.at_block() => block(p, book, proof, fuel, depth),
+        _ if p.at_let() => {
+            let (value, span) = p.let_line(&book.specs[proof.name].params)?;
+            proof.short(book, value, &span)
+        }
         "allow" | "." if depth == 0 => proof.offers.read(p),
         "allow" | "." => fail(
             "unsupported",

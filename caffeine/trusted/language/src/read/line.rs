@@ -143,6 +143,42 @@ impl<'a> Reader<'a> {
         &self.source[word.clone()] == "refl" && next.is_some_and(values)
     }
 
+    /// Whether `let m = ..` stands here. No other line begins like that.
+    pub fn at_let(&self) -> bool {
+        self.current() == "let"
+            && self.next().starts_with(crate::lex::word)
+            && self.text(self.index + 2) == "="
+    }
+
+    /// `let m = v`. From here to the end of the branch or proof m is short for
+    /// v, like a name that a heading gives. The rules never hear of it. What
+    /// it stands for is written out in full, and that is counted.
+    pub fn let_line(&mut self, inputs: &[Parameter<'a>]) -> Result<(Term<'a>, Span)> {
+        let start = self.here().start;
+        self.expect("let")?;
+        let (own, name) = (self.here(), self.name()?);
+        let taken = self.heads.contains_key(name)
+            || self.forms.is_kind(name)
+            || inputs.iter().any(|input| input.name == name)
+            || self.short.iter().any(|known| known.0 == name);
+        if taken || name == "_" {
+            let message = format!("`{name}` already means something here. Choose a new name");
+            return fail("invalid", own, message);
+        }
+        self.expect("=")?;
+        let mut meaning = self.value()?;
+        let span = self.through(start);
+        if self.current() == "by" {
+            let message = "A `let` only gives a name to a value. It has no reason";
+            return fail("invalid", self.here(), message);
+        }
+        self.end_line()?;
+        self.write_out(&meaning)?;
+        meaning.short = Some(name);
+        self.short.push((name, meaning.clone()));
+        Ok((meaning, span))
+    }
+
     /// Open a branch. `else if A { .. }` is `else { if A { .. } }`: that branch
     /// has no braces, holds one block, and ends with it. The answer is whether
     /// it is one. A list of cases is long and not deep, so it has its own limit.

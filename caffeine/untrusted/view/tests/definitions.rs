@@ -6,7 +6,6 @@ mod answers;
 
 use caffeine_view::{check_source, record_source, tokens_json};
 use serde_json::{Value, json};
-use std::path::Path;
 
 const HEAD: &str = "data N { Z, S(prev: N) }
 predicate R(N) predicate Q()

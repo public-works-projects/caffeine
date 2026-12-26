@@ -162,6 +162,10 @@ impl<'a> View<'_, 'a> {
             match p.current() {
                 "}" | "" | "done" => return Ok(Body { items, end: start }),
                 "allow" | "." => Offers::default().read(p)?,
+                _ if p.at_let() => {
+                    let name = self.proofs.last().expect("the open proof").name;
+                    p.let_line(&self.book.specs[name].params)?;
+                }
                 _ if p.at_block() => items.push(self.block(p, depth)?),
                 _ => {
                     let line = p.line()?;
