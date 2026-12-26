@@ -5,6 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+caffeine-numbers = { path = "../numbers" }
 caffeine-language = { path = "../language" }
 caffeine-propagator = { path = "../propagator" }
 

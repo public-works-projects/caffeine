@@ -12,12 +12,15 @@ use std::rc::Rc;
 const LIMIT: &str =
     "Too much work for one step. State an intermediate result or divide the formula.";
 
+#[derive(Clone)]
 pub(super) enum Citation<'a> {
     Rule(Term<'a>),
     /// What is defined, at these values.
     Definition(Term<'a>),
     /// The statement itself at smaller values, and what it says there.
     Own(Term<'a>, Formula<'a>),
+    /// A rule of arithmetic, as the author wrote its reason.
+    Numbers(String),
     Local,
 }
 
@@ -384,7 +387,7 @@ impl<'a> LineCheck<'_, 'a> {
                     approval,
                 }
             }
-            Citation::Local => Origin::Selected {
+            Citation::Local | Citation::Numbers(_) => Origin::Selected {
                 reading,
                 citation: self.label(),
                 cited,
@@ -399,6 +402,7 @@ impl<'a> LineCheck<'_, 'a> {
             Citation::Rule(rule) | Citation::Definition(rule) | Citation::Own(rule, _) => {
                 rule.to_string()
             }
+            Citation::Numbers(label) => label.clone(),
             Citation::Local => self.reason.to_string(),
         }
     }
@@ -423,7 +427,10 @@ impl<'a> LineCheck<'_, 'a> {
             return format!("{label} says nothing here: it is only for {part}");
         }
         if let Some(part) = lacking(&proof.forms, &formulas, instance, self.target) {
-            return format!("{label} needs {part}");
+            return match self.citation {
+                Citation::Numbers(_) => format!("`{part}` is not known here"),
+                _ => format!("{label} needs {part}"),
+            };
         }
         if let Citation::Definition(_) = self.citation {
             let known = formulas.iter().any(|f| f.same_key(self.reason));

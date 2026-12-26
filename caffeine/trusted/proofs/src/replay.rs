@@ -16,6 +16,7 @@ mod iff;
 mod index;
 mod judge;
 mod names;
+mod numbers;
 mod own;
 pub use own::Awaited;
 mod rows;
@@ -227,6 +228,15 @@ impl<'a> Proof<'a> {
                     }
                     error
                 })
+            }
+            Line::Count(formula, counting, reason_span) => {
+                book.signature.formula(&formula, &spec.params, span)?;
+                let before = self.facts.len();
+                let result = self.count(book, formula, &counting, span);
+                for fact in &mut self.facts[before..] {
+                    fact.reason_span = Some(reason_span.clone());
+                }
+                result
             }
             Line::Close => self.finish(&spec.statement, span),
         }

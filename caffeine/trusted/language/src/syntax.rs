@@ -348,8 +348,34 @@ impl<'a> Spec<'a> {
     }
 }
 
+/// A reason about whole numbers: what is done, with which facts, and the
+/// term after the second `by`.
+#[derive(Clone)]
+pub struct Counting<'a> {
+    pub word: &'static str,
+    pub facts: Vec<Formula<'a>>,
+    pub by: Option<Term<'a>>,
+}
+
+impl Display for Counting<'_> {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        out.write_str(self.word)?;
+        match self.facts.as_slice() {
+            [] => (),
+            [one] => write!(out, " {one}")?,
+            _ => write!(out, " {}", Formula::And(self.facts.clone()))?,
+        }
+        match &self.by {
+            Some(by) if self.facts.is_empty() => write!(out, " {by}"),
+            Some(by) => write!(out, " by {by}"),
+            None => Ok(()),
+        }
+    }
+}
+
 #[derive(Clone)]
 pub enum Line<'a> {
+    Count(Formula<'a>, Counting<'a>, Span),
     Assume(Formula<'a>),
     Unrestrict(Formula<'a>),
     Unpack(Formula<'a>),

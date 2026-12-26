@@ -82,7 +82,11 @@ impl<'a> Reader<'a> {
                     );
                 }
                 let start = self.here().start;
-                Line::By(written, self.reason()?, self.through(start))
+                if let Some(counting) = self.counting()? {
+                    Line::Count(written, counting, self.through(start))
+                } else {
+                    Line::By(written, self.reason()?, self.through(start))
+                }
             }
         };
         self.end_line()?;

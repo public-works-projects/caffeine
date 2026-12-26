@@ -1,3 +1,4 @@
+mod counting;
 mod formula;
 mod line;
 pub(crate) mod number;

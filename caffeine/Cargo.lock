@@ -57,6 +57,7 @@ name = "caffeine-proofs"
 version = "0.1.0"
 dependencies = [
  "caffeine-language",
+ "caffeine-numbers",
  "caffeine-propagator",
 ]
 

@@ -11,6 +11,7 @@ impl<'a> Proof<'a> {
         span: &Span,
         fuel: &mut usize,
     ) -> Result<()> {
+        let compares = matches!(&reason, Formula::Atomic(Atom::Predicate(term)) if term.compares());
         match reason {
             Formula::Atomic(Atom::Predicate(Term {
                 name: "refl",
@@ -39,54 +40,82 @@ impl<'a> Proof<'a> {
                     }) =>
             {
                 let (says, instance) = self.itself(book, (&rule, &formula), span, fuel)?;
-                self.select(formula, instance, None, Citation::Own(rule, says), span)
+                self.compared(
+                    book,
+                    (formula, instance),
+                    None,
+                    Citation::Own(rule, says),
+                    span,
+                )
             }
             Formula::Atomic(Atom::Predicate(rule))
-                if !book.signature.symbols.contains_key(rule.name) =>
+                if !compares && !book.signature.symbols.contains_key(rule.name) =>
             {
                 let instance = self.specialize(book, &rule, span, fuel)?;
-                self.select(formula, instance, None, Citation::Rule(rule), span)
+                self.compared(book, (formula, instance), None, Citation::Rule(rule), span)
             }
             Formula::Atomic(Atom::Predicate(call))
-                if book.signature.symbols[call.name].output.is_some() && book.defines() =>
+                if !compares
+                    && book.signature.symbols[call.name].output.is_some()
+                    && book.defines() =>
             {
                 let says = self.defined(book, &call, span, fuel)?;
-                self.select(formula, says, None, Citation::Definition(call), span)
+                self.compared(
+                    book,
+                    (formula, says),
+                    None,
+                    Citation::Definition(call),
+                    span,
+                )
             }
-            reason => {
-                book.signature
-                    .formula(&reason, &book.specs[self.name].params, span)?;
-                let mut calls = vec![];
-                reason.predicates(&mut calls);
-                calls.retain(|call| book.definitions.contains_key(call.name));
-                calls.sort_unstable();
-                calls.dedup();
-                let says = calls
-                    .iter()
-                    .map(|call| self.defined(book, call, span, fuel));
-                let mut says = says.collect::<Result<Vec<_>>>()?;
-                let citation = match &reason {
-                    Formula::Atomic(Atom::Predicate(call)) if !says.is_empty() => {
-                        Citation::Definition(call.clone())
-                    }
-                    _ => Citation::Local,
-                };
-                let says = match says.len() {
-                    0 | 1 => says.pop(),
-                    _ => Some(Formula::And(says)),
-                };
-                // The predicate alone may be known, or only its specs say it.
-                let told = match reason.atom() {
-                    Some(Atom::Predicate(call)) => book.said_in(call.name),
-                    _ => None,
-                };
-                let result = self.select(formula, reason, says, citation, span);
-                result.map_err(|mut error| {
-                    error.message += &told.map_or_else(String::new, |told| format!(". {told}"));
-                    error
-                })
-            }
+            reason => self.by_facts(book, formula, reason, span, fuel),
         }
+    }
+
+    // `F by G`, where G is known here, or what a definition says.
+    fn by_facts(
+        &mut self,
+        book: &Book<'a>,
+        formula: Formula<'a>,
+        reason: Formula<'a>,
+        span: &Span,
+        fuel: &mut usize,
+    ) -> Result<()> {
+        book.signature
+            .formula(&reason, &book.specs[self.name].params, span)?;
+        let mut calls = vec![];
+        reason.predicates(&mut calls);
+        calls.retain(|call| book.definitions.contains_key(call.name));
+        calls.sort_unstable();
+        calls.dedup();
+        let says = calls
+            .iter()
+            .map(|call| self.defined(book, call, span, fuel));
+        let mut says = says.collect::<Result<Vec<_>>>()?;
+        let citation = match &reason {
+            Formula::Atomic(Atom::Predicate(call)) if !says.is_empty() => {
+                Citation::Definition(call.clone())
+            }
+            _ => Citation::Local,
+        };
+        let says = match says.len() {
+            0 | 1 => says.pop(),
+            _ => Some(Formula::And(says)),
+        };
+        // The predicate alone may be known, or only its specs say it.
+        let told = match reason.atom() {
+            Some(Atom::Predicate(call)) => book.said_in(call.name),
+            _ => None,
+        };
+        let line = says.is_none().then(|| (formula.clone(), reason.clone()));
+        let mut result = self.compared(book, (formula, reason), says, citation, span);
+        if let (Err(refused), Some((claim, facts))) = (&result, line) {
+            result = self.add_up(book, claim, &facts, refused.clone(), span);
+        }
+        result.map_err(|mut error| {
+            error.message += &told.map_or_else(String::new, |told| format!(". {told}"));
+            error
+        })
     }
 
     // The lines of a definition at these values.
@@ -128,7 +157,8 @@ impl<'a> Proof<'a> {
             book.signature.check(arg, locals, Some(param.sort), span)?;
             values.insert(param.name, arg);
         }
-        definition.says.instantiate(&values, fuel, span)
+        let says = definition.says.instantiate(&values, fuel, span)?;
+        self.sure(book, says, span)
     }
 
     // `valid f(..)` or `total f(..)` where no proof says it. What the checker
@@ -229,7 +259,7 @@ impl<'a> Proof<'a> {
     }
 
     fn at_values(
-        &self,
+        &mut self,
         book: &Book<'a>,
         reason: &Term<'a>,
         params: &[Parameter<'a>],
@@ -250,6 +280,7 @@ impl<'a> Proof<'a> {
             book.signature.check(arg, locals, Some(param.sort), span)?;
             substitution.insert(param.name, arg);
         }
-        says.instantiate(&substitution, fuel, span)
+        let says = says.instantiate(&substitution, fuel, span)?;
+        self.sure(book, says, span)
     }
 }

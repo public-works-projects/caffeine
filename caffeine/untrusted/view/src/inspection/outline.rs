@@ -273,7 +273,7 @@ impl<'a> View<'_, 'a> {
             }
             Line::Assume(formula) => Some(Item::Assume { formula, span }),
             Line::Unrestrict(formula) => Some(Item::Lifted { formula, span }),
-            Line::Unpack(_) | Line::Close => None,
+            Line::Unpack(_) | Line::Close | Line::Count(..) => None,
         }
     }
 
