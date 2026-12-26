@@ -50,7 +50,7 @@ impl Int {
     }
 
     /// The number of words.
-    pub fn len(&self) -> usize {
+    pub fn length(&self) -> usize {
         self.words.len()
     }
 
@@ -86,21 +86,21 @@ impl Int {
     }
 
     pub fn plus(&self, other: &Self) -> Self {
-        let mut out = vec![0; self.len().max(other.len()) + 1];
+        let mut out = vec![0; self.length().max(other.length()) + 1];
         let (x, y) = (self, other);
         let end = signed::add(&mut out, &x.words, x.negative, &y.words, y.negative);
         Self::cut(out, end.expect(ROOM))
     }
 
     pub fn minus(&self, other: &Self) -> Self {
-        let mut out = vec![0; self.len().max(other.len()) + 1];
+        let mut out = vec![0; self.length().max(other.length()) + 1];
         let (x, y) = (self, other);
         let end = signed::sub(&mut out, &x.words, x.negative, &y.words, y.negative);
         Self::cut(out, end.expect(ROOM))
     }
 
     pub fn times(&self, other: &Self) -> Self {
-        let mut out = vec![0; self.len() + other.len()];
+        let mut out = vec![0; self.length() + other.length()];
         let (x, y) = (self, other);
         let end = signed::mul(&mut out, &x.words, x.negative, &y.words, y.negative);
         Self::cut(out, end.expect(ROOM))
@@ -112,7 +112,7 @@ impl Int {
 
     /// `self = q*by + r` with `0 <= r < |by|`. Nothing for `by = 0`.
     pub fn divided(&self, by: &Self) -> Option<(Self, Self)> {
-        let (mut q, mut r) = (self.words.clone(), vec![0; by.len() + 1]);
+        let (mut q, mut r) = (self.words.clone(), vec![0; by.length() + 1]);
         let (negative, used, rest) =
             euclidean::div_rem(&mut q, self.negative, &by.words, by.negative, &mut r)?;
         Some((Self::cut(q, (negative, used)), Self::cut(r, (false, rest))))

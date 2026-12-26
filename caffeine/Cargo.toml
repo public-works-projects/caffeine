@@ -1,6 +1,6 @@
 [workspace]
-members = ["trusted/language", "trusted/closure", "trusted/propagator", "trusted/proofs", "trusted/limbs", "trusted/numbers", "trusted/ordered", "untrusted/view", "untrusted/harness", "untrusted/z3", "untrusted/worker"]
-default-members = ["trusted/language", "trusted/closure", "trusted/propagator", "trusted/proofs", "trusted/limbs", "trusted/numbers", "trusted/ordered", "untrusted/view", "untrusted/harness"]
+members = ["trusted/language", "trusted/closure", "trusted/propagator", "trusted/proofs", "trusted/limbs", "trusted/numbers", "trusted/ordered", "untrusted/view", "untrusted/harness", "untrusted/numbers", "untrusted/z3", "untrusted/worker"]
+default-members = ["trusted/language", "trusted/closure", "trusted/propagator", "trusted/proofs", "trusted/limbs", "trusted/numbers", "trusted/ordered", "untrusted/view", "untrusted/harness", "untrusted/numbers"]
 resolver = "3"
 
 [workspace.package]

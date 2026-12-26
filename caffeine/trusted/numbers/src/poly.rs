@@ -20,7 +20,7 @@ const FACTORS: usize = 64;
 
 /// How long a number is, for what working with it costs.
 pub fn size(n: &Int) -> usize {
-    1 + n.len()
+    1 + n.length()
 }
 
 impl Poly {
@@ -57,7 +57,7 @@ impl Poly {
             work.spend(size(times).saturating_mul(size(n)))?;
             let entry = sum.entry(product.clone()).or_default();
             *entry = entry.plus(&times.times(n));
-            if entry.len() > WORDS {
+            if entry.length() > WORDS {
                 return Err(Exhausted);
             }
         }
@@ -87,7 +87,7 @@ impl Poly {
                 work.spend(units.saturating_add(left.len() + right.len()))?;
                 let sum: &mut Int = all.entry(join(left, right)?).or_default();
                 *sum = sum.plus(&m.times(n));
-                if sum.len() > WORDS {
+                if sum.length() > WORDS {
                     return Err(Exhausted);
                 }
             }

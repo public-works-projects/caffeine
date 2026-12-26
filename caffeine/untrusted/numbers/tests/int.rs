@@ -38,7 +38,7 @@ fn same(ours: &Int, theirs: &BigInt) {
     assert_eq!(ours.is_zero(), *theirs == BigInt::ZERO);
     assert_eq!(ours.is_negative(), *theirs < BigInt::ZERO);
     assert_eq!(ours.is_positive(), *theirs > BigInt::ZERO);
-    assert_eq!(ours.len() as u64, theirs.bits().div_ceil(32));
+    assert_eq!(ours.length() as u64, theirs.bits().div_ceil(32));
 }
 
 #[test]

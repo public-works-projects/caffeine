@@ -45,6 +45,13 @@ dependencies = [
  "caffeine-language",
  "caffeine-limbs",
  "caffeine-ordered",
+]
+
+[[package]]
+name = "caffeine-numbers-compared"
+version = "0.1.0"
+dependencies = [
+ "caffeine-numbers",
  "num-bigint",
 ]
 

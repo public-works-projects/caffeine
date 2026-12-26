@@ -8,6 +8,3 @@ publish.workspace = true
 caffeine-language = { path = "../language" }
 caffeine-limbs = { path = "../limbs" }
 caffeine-ordered = { path = "../ordered" }
-
-[dev-dependencies]
-num-bigint = "0.4.8"
