@@ -25,7 +25,7 @@ theorem wide_round_sound (x : Slice U32) (negative : Bool) (d r : Slice U32)
   obtain ⟨_, _, sign, n, m, answer, digits, _⟩ := post
   refine ⟨sign, n, m, answer, ?_⟩
   intro v p premise
-  rw [digits.2.2.2]
+  rw [digits.amount]
   exact round_residual v (by exact_mod_cast positive : (0 : Int) < value d.val) rfl premise
 
 #print axioms wide_round_sound

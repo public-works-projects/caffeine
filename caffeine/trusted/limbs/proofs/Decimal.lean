@@ -181,10 +181,8 @@ theorem parse_decimal_spec (out : Slice U32) (digits : Slice U8) (negative : Boo
       match result with
       | none => res.val = List.replicate out.length 0#u32
       | some (sign, used) =>
-        used.val ≤ res.length ∧ Canonical (res.val.take used.val) sign ∧
         value res.val = decimalValue 0 digits.val ∧
-        (∀ word ∈ res.val.drop used.val, word.val = 0) ∧
-        signed sign (value (res.val.take used.val)) = signed negative (decimalValue 0 digits.val) ⦄ := by
+        Digits res used sign (signed negative (decimalValue 0 digits.val)) ⦄ := by
   unfold decimal.parse
   step as ⟨zeroed, length, padding⟩
   have start : value zeroed.val = 0 := by simp [padding, zeros]
@@ -204,9 +202,9 @@ theorem parse_decimal_spec (out : Slice U32) (digits : Slice U8) (negative : Boo
     · rename_i good
       have accepted := res_success.mp good
       have magnitude := res_value good
-      step as ⟨pair, bound, form, zero, signed_value⟩
-      exact ⟨res_length.trans length, by simp [bytes, accepted], bound, form, magnitude, zero,
-        by simpa [magnitude] using signed_value⟩
+      step as ⟨pair, result⟩
+      exact ⟨res_length.trans length, by simp [bytes, accepted], magnitude,
+        by simpa [magnitude] using result⟩
     · rename_i bad
       step as ⟨cleared, final_length, all_zero⟩
       exact ⟨final_length.trans (res_length.trans length), by simpa [bytes, ← res_success] using bad,

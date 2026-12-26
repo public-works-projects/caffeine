@@ -1,9 +1,6 @@
 // Little-endian carry/borrow passes. For the schoolbook subtraction
 // algorithm see [MelquiondRieuHelft2023], WhyMP, §3.1.
-
-fn padded(d: &[u32], i: usize) -> u32 {
-    if i < d.len() { d[i] } else { 0 }
-}
+use crate::magnitude::word;
 
 fn difference_word(a: u32, b: u32, borrow: u64) -> (u32, u64) {
     // Bias by one radix so the widened subtraction is nonnegative even
@@ -16,7 +13,7 @@ fn carry_difference(r: &mut [u32], d: &[u32]) -> u64 {
     let mut borrow = 0;
     let mut i = 0;
     while i < r.len() {
-        let (digit, next) = difference_word(r[i], padded(d, i), borrow);
+        let (digit, next) = difference_word(r[i], word(d, i), borrow);
         r[i] = digit;
         borrow = next;
         i += 1;

@@ -7,7 +7,7 @@ local macro_rules | `(tactic| get_elem_tactic) => `(tactic| grind)
 namespace Trial
 set_option maxHeartbeats 1000000
 
-private def digit (xs : List U32) (i : Nat) : U32 :=
+def digit (xs : List U32) (i : Nat) : U32 :=
   xs[i]?.getD 0#u32
 
 private theorem digit_bound (xs : List U32) (i : Nat) :
@@ -33,7 +33,7 @@ private theorem low_bound (xs : List U32) (i : Nat) :
     (Nat.pow_le_pow_right (by decide) (by simp))
 
 @[step]
-private theorem word_spec (xs : Slice U32) (i : Usize) :
+theorem word_spec (xs : Slice U32) (i : Usize) :
     magnitude.word xs i ⦃ word => word = digit xs.val i.val ⦄ := by
   unfold magnitude.word
   simp
@@ -108,7 +108,7 @@ private theorem complemented_spec (b : U32) (complement : Bool) :
 private def operand (xs : List U32) (i n : Nat) (complement : Bool) : Nat :=
   if complement then radix ^ (n-i) - 1 - value (xs.drop i) else value (xs.drop i)
 
-private theorem tail_peel (xs : List U32) (i : Nat) :
+theorem tail_peel (xs : List U32) (i : Nat) :
     value (xs.drop i) = (digit xs i).val + radix * value (xs.drop (i+1)) := by
   induction xs generalizing i with
   | nil => simp [digit, value]
