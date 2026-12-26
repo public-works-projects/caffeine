@@ -131,6 +131,43 @@ impl<'a> Proof<'a> {
         definition.says.instantiate(&values, fuel, span)
     }
 
+    // `valid f(..)` or `total f(..)` where no proof says it. What the checker
+    // sees by itself holds without one, and rests on nothing.
+    fn unproved(
+        &mut self,
+        book: &Book<'a>,
+        (word, function): (&str, &str),
+        reason: &Term<'a>,
+        span: &Span,
+        fuel: &mut usize,
+    ) -> Result<Formula<'a>> {
+        let name = reason.name;
+        let refuse = |message: String| fail("invalid", span.clone(), message);
+        let Some(meaning) = book.meanings.get(function) else {
+            return refuse(format!(
+                "No `def spec` says what `{function}` is, so `{name}` says nothing"
+            ));
+        };
+        if word == "valid" {
+            return refuse(format!(
+                "The checker sees by itself that the steps of `{function}` agree. Cite the two \
+                 steps instead of `{name}`"
+            ));
+        }
+        let Some(covers) = &meaning.covers else {
+            return refuse(format!(
+                "The checker does not see that the steps of `{function}` leave nothing out. Only \
+                 `proof {name}` could show it, and there is none"
+            ));
+        };
+        if matches!(&covers.says, Formula::Not(inner) if **inner == Formula::False) {
+            return refuse(format!(
+                "One step of `{function}` has no condition, so `{name}` says nothing. Cite that step"
+            ));
+        }
+        self.at_values(book, reason, &covers.params, &covers.says, (span, fuel))
+    }
+
     pub(super) fn specialize(
         &mut self,
         book: &Book<'a>,
@@ -138,6 +175,11 @@ impl<'a> Proof<'a> {
         span: &Span,
         fuel: &mut usize,
     ) -> Result<Formula<'a>> {
+        if !book.specs.contains_key(reason.name)
+            && let Some((word, function)) = reason.name.split_once(' ')
+        {
+            return self.unproved(book, (word, function), reason, span, fuel);
+        }
         if let Some(uses) = &self.uses
             && book.specs.contains_key(reason.name)
         {
@@ -179,11 +221,22 @@ impl<'a> Proof<'a> {
         span: &Span,
         fuel: &mut usize,
     ) -> Result<Formula<'a>> {
-        let locals = &book.specs[self.name].params;
         let rule = &book.specs[reason.name];
         if rule.name != self.name {
             self.dependencies.insert(rule.name);
         }
+        self.at_values(book, reason, &rule.params, &rule.statement, (span, fuel))
+    }
+
+    fn at_values(
+        &self,
+        book: &Book<'a>,
+        reason: &Term<'a>,
+        params: &[Parameter<'a>],
+        says: &Formula<'a>,
+        (span, fuel): (&Span, &mut usize),
+    ) -> Result<Formula<'a>> {
+        let locals = &book.specs[self.name].params;
         let Some(args) = &reason.args else {
             return fail(
                 "invalid",
@@ -191,12 +244,12 @@ impl<'a> Proof<'a> {
                 "Write the rule arguments in parentheses",
             );
         };
-        arity(reason, args.len(), rule.params.len(), span)?;
+        arity(reason, args.len(), params.len(), span)?;
         let mut substitution = BTreeMap::new();
-        for (param, arg) in rule.params.iter().zip(args) {
+        for (param, arg) in params.iter().zip(args) {
             book.signature.check(arg, locals, Some(param.sort), span)?;
             substitution.insert(param.name, arg);
         }
-        rule.statement.instantiate(&substitution, fuel, span)
+        says.instantiate(&substitution, fuel, span)
     }
 }

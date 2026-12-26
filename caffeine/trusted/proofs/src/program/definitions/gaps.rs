@@ -11,6 +11,7 @@
 //! function itself, and its value is taken to be unknown. So a gap that is
 //! named may still be empty. Empty branches and the limits are ours.
 use super::agree::apart;
+use super::frame::put;
 use super::glue::Part;
 use super::lines::{conditions, denied};
 use super::*;
@@ -68,6 +69,7 @@ impl<'a> Program<'a> {
         work: &mut usize,
     ) -> Result<(Meaning<'a>, Option<Vec<Part<'a>>>)> {
         let inputs = self.inputs_named(body);
+        let params = inputs.clone().unwrap_or_else(|| body.params.clone());
         let mut search = Search {
             book: &self.book,
             body,
@@ -81,6 +83,11 @@ impl<'a> Program<'a> {
         };
         search.look(work)?;
         let left = !search.found.is_empty();
+        let covers = (!left).then(|| Definition {
+            says: search.whole().map(&mut |term| put(term, body, &params)),
+            params,
+            span: body.entries[0].span.clone(),
+        });
         let (gaps, unsure) = search.named(work);
         let stated = self.glue.contains_key(&(body.name, true));
         let mut total = None;
@@ -110,6 +117,7 @@ impl<'a> Program<'a> {
             unsure,
             valid: BTreeSet::new(),
             total: None,
+            covers,
             spare: vec![],
         };
         Ok((meaning, total))

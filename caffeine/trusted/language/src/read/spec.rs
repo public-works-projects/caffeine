@@ -103,6 +103,15 @@ impl<'a> Reader<'a> {
             && !reserved(next)
     }
 
+    // `total f` behind `by`, with one space as in the name of its proof. On two
+    // lines the first word is a name of its own.
+    pub(super) fn cites_function(&self, at: usize) -> bool {
+        self.of_function(at) && self.tokens[at].end + 1 == self.tokens[at + 1].start && {
+            let between = &self.source[self.tokens[at].end..][..1];
+            between == " "
+        }
+    }
+
     /// The name of the proof that begins at this place.
     pub fn proof_at(&self, place: usize) -> &'a str {
         self.proved(place + 1)

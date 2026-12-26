@@ -33,6 +33,9 @@ pub struct Meaning<'a> {
     pub valid: BTreeSet<&'a str>,
     /// What shows that they leave nothing out.
     pub total: Option<&'a str>,
+    /// That some step applies to every input, if the checker sees that by
+    /// itself. It is cited as `total f(..)`, like what such a proof shows.
+    pub covers: Option<Definition<'a>>,
     /// Such proofs of what the checker sees by itself.
     pub spare: Vec<&'a str>,
 }

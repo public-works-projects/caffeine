@@ -7,6 +7,14 @@ use super::*;
 use crate::guard::Guard;
 use caffeine_language::read::all;
 
+fn any<'a>(mut lines: Vec<Formula<'a>>) -> Formula<'a> {
+    match lines.len() {
+        0 => Formula::False,
+        1 => lines.remove(0),
+        _ => Formula::Or(lines),
+    }
+}
+
 impl<'a> Search<'_, 'a> {
     // What is to be shown so that these gaps are none: in each, one of the
     // lines that may still apply does.
@@ -17,11 +25,6 @@ impl<'a> Search<'_, 'a> {
         self.look(work)?;
         let gaps = std::mem::take(&mut self.found);
         let forms = &self.book.signature.forms;
-        let any = |lines: Vec<Formula<'a>>| match lines.len() {
-            0 => Formula::False,
-            1 => lines.into_iter().next().expect("one"),
-            _ => Formula::Or(lines),
-        };
         let mut parts: Vec<Part<'a>> = vec![];
         for gap in gaps {
             let guard = plain(forms, &gap.forms);
@@ -47,12 +50,7 @@ impl<'a> Search<'_, 'a> {
         }
         // Two gaps share a name, or a part would be named where it may be
         // missing. This is longer, and right in any case.
-        let lines = self.lines.iter();
-        let mut lines: Vec<_> = lines
-            .filter_map(|line| all(plain(forms, &line.guard)))
-            .collect();
-        lines.sort_by_cached_key(order);
-        let (guard, claim) = (vec![], any(lines));
+        let (guard, claim) = (vec![], self.whole());
         let parts = vec![Part { guard, claim }];
         match self.enough(&parts, work)? {
             true => Ok(parts),
@@ -65,6 +63,18 @@ impl<'a> Search<'_, 'a> {
                 ),
             ),
         }
+    }
+
+    /// That some step applies: true at once if one has no condition.
+    pub fn whole(&self) -> Formula<'a> {
+        let forms = &self.book.signature.forms;
+        let lines = self.lines.iter().map(|line| all(plain(forms, &line.guard)));
+        let Some(mut lines) = lines.collect::<Option<Vec<_>>>() else {
+            return Formula::Not(Box::new(Formula::False));
+        };
+        lines.sort_by_cached_key(order);
+        lines.dedup();
+        any(lines)
     }
 
     fn enough(&mut self, parts: &[Part<'a>], work: &mut usize) -> Result<bool> {

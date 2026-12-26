@@ -1,0 +1,24 @@
+data Nat { Z, S(prev: Nat) }
+predicate Odd(a: Nat)
+predicate Even(a: Nat)
+def spec evenZero(a: Nat) { Even(Z) }
+def spec evenMore(k: Nat) { Even(S(k)) iff Odd(k) }
+function f(a: Nat) -> Nat
+postulate spec oddMore(k: Nat) { Odd(S(k)) iff Even(k) }
+def spec atEven(a: Nat) { Even(a) implies f(a) = Z }
+def spec atOdd(a: Nat) { Odd(a) and not Even(a) implies f(a) = a }
+proof total f(a) {
+    decreases a
+    match a {
+        Z {
+            Even(a) by evenZero(a)
+        }
+        S(k) {
+            Even(k) or Odd(k) by total f(k)
+            Even(a) iff Odd(k) by evenMore(k)
+            Odd(a) iff Even(k) by oddMore(k)
+            Even(a) or Odd(a) by Even(k) or Odd(k)
+        }
+    }
+    done
+}

@@ -335,3 +335,16 @@ fn a_gap_is_named_in_the_words_of_its_pattern() {
     let gaps = &doc["defined"][0]["gaps"];
     assert_eq!(*gaps, json!(["`f(_, high)` if `not Q(high)`"]));
 }
+
+// What `total f(..)` says without a proof is in the reply, for the finder.
+#[test]
+fn what_the_checker_sees_can_be_cited() {
+    let doc = run(&example("cite-total-seen-by-the-checker.caf"));
+    let half = row(&doc["defined"], "name", "half");
+    assert_eq!(half["covers"]["inputs"], json!(["a"]));
+    let says = "a is Z or a is S and prev(a) is S or a is S and prev(a) is Z";
+    assert_eq!(half["covers"]["statement"], says);
+    let doc = run(&example("cite-total-of-an-open-function.caf"));
+    let max = row(&doc["defined"], "name", "max");
+    assert!(max["covers"].is_null());
+}

@@ -101,6 +101,15 @@ impl<'a> Reader<'a> {
                 Formula::Not(Box::new(pivot)),
             ]));
         }
+        if self.cites_function(self.index) {
+            let (name, start) = (self.proved(self.index), self.here().start);
+            self.index += 1;
+            let Formula::Atomic(Atom::Predicate(call)) = self.formula(0)? else {
+                let message = format!("Write `by {name}(..)`, with a value for each input");
+                return fail("invalid", self.through(start), message);
+            };
+            return Ok(Formula::Atomic(Atom::Predicate(Term { name, ..call })));
+        }
         let first = self.index;
         let mut reason = self.formula(0)?;
         // Only a complete, bare reason denotes the reflexivity rule.

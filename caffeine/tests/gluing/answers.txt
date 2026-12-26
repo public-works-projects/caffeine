@@ -57,3 +57,16 @@ gap-names-of-two-inputs.caf: checked
 gap-only-where-equal.caf: checked
 forgotten-condition-of-many.caf: 9:2: Unsupported: Too much work for one step. State an intermediate result or divide the formula. Perhaps not Q(c(a)) is missing: state it first.
 gap-that-may-never-happen.caf: checked
+cite-total-behind-its-agreement-through-another-function.caf: 36:1: Invalid: That the steps of `max` agree must be proved without `max`, but `valid max` leads to `total twin`, which leads to `max`
+cite-total-behind-its-agreement.caf: 42:1: Invalid: That the steps of `max` agree must be proved without `max`, but `valid max` leads to `leAgree`, which leads to `max`
+cite-total-by-induction.caf: checked
+cite-total-in-its-own-proof.caf: 33:5: Invalid: `total max` uses itself, and has no `decreases`
+cite-total-of-a-step-without-conditions.caf: 6:5: Invalid: One step of `same` has no condition, so `total same` says nothing. Cite that step
+cite-total-of-an-open-function.caf: 34:5: Invalid: The checker does not see that the steps of `max` leave nothing out. Only `proof total max` could show it, and there is none
+cite-total-of-an-unfinished-proof.caf: 33:5: Open: Still need Le(a, b) or not Le(a, b) and Le(b, a) before `done`
+cite-total-seen-by-the-checker.caf: checked
+cite-total-through-another-statement.caf: 33:1: Invalid: `some` and `total max` use each other: some uses total max (line 34), total max uses some (line 38). Each needs `decreases`. The proof of `some` has none
+cite-total-with-a-proof.caf: checked
+cite-valid-in-its-own-proof.caf: 32:1: Invalid: That the steps of `max` agree must be proved without `max`, but `valid max` leads to `max`
+cite-valid-seen-by-the-checker.caf: 8:5: Invalid: The checker sees by itself that the steps of `half` agree. Cite the two steps instead of `valid half`
+cite-valid-with-a-proof.caf: checked

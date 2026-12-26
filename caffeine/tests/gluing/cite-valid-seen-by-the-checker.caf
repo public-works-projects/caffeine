@@ -1,0 +1,10 @@
+data Nat { Z, S(prev: Nat) }
+function half(a: Nat) -> Nat decreases a
+def spec halfLow(a: Nat) { half(Z) = Z and half(S(Z)) = Z }
+def spec halfMore(k: Nat) { half(S(S(k))) = S(half(k)) }
+
+spec same(x: Nat) { half(Z) = Z }
+proof same {
+    half(Z) = Z by valid half(Z)
+    done
+}

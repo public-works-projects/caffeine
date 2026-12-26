@@ -94,6 +94,7 @@ impl<'a> Names<'a> {
                 (self.scope, self.header, self.names) = (Some(text), true, true);
                 "keyword"
             }
+            "valid" | "total" if prev == "by" && inside && name && !named => "keyword",
             "." => "keyword",
             "true" | "false" => "boolean",
             _ if lex::reserved(text) => "keyword",

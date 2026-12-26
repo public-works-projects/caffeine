@@ -132,6 +132,10 @@ impl View<'_, '_> {
             if let Some(total) = total {
                 row["total"] = json!(total);
             }
+            if let Some(covers) = &meaning.covers {
+                let inputs: Vec<_> = covers.params.iter().map(|input| input.name).collect();
+                row["covers"] = json!({"inputs":inputs, "statement":covers.says.to_string()});
+            }
             if !meaning.valid.is_empty() {
                 row["valid"] = json!(meaning.valid);
                 let open = meaning.valid.iter().copied().filter(|name| !stands(name));

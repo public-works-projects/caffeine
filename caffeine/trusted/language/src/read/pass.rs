@@ -307,6 +307,11 @@ impl<'a> Reader<'a> {
         {
             let place = (at + 1..own.len()).find(|&place| text(own[place]) != "(");
             if let Some(place) = place
+                && self.cites_function(self.index + place)
+            {
+                let span = own[place].start..own[place + 1].end;
+                cited.push((&self.source[span.clone()], span));
+            } else if let Some(place) = place
                 && (text(own[place]) != "refl" || self.statement_refl(self.index + place))
                 && !self.is_fact(self.index + place)
             {

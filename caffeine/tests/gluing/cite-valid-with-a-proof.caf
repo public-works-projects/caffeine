@@ -1,0 +1,44 @@
+data Nat { Z, S(prev: Nat) }
+predicate Le(a: Nat, b: Nat) decreases a
+def spec leZero(b: Nat) { Le(Z, b) }
+def spec leAboveZero(a: Nat) { not Le(S(a), Z) }
+def spec leBoth(a: Nat, b: Nat) { Le(S(a), S(b)) iff Le(a, b) }
+
+spec leTotal(a: Nat, b: Nat) { Le(a, b) or Le(b, a) }
+proof leTotal {
+    decreases a
+    match a, b {
+        Z, _ {
+            Le(a, b) by leZero(b)
+            Le(a, b) or Le(b, a) by Le(a, b)
+        }
+        S(k), Z {
+            Le(b, a) by leZero(a)
+            Le(a, b) or Le(b, a) by Le(b, a)
+        }
+        S(k), S(l) {
+            Le(k, l) or Le(l, k) by leTotal(k, l)
+            Le(a, b) iff Le(k, l) by leBoth(k, l)
+            Le(b, a) iff Le(l, k) by leBoth(l, k)
+            Le(a, b) or Le(b, a) by Le(k, l) or Le(l, k)
+        }
+    }
+    done
+}
+spec leAgree(a: Nat, b: Nat) { Le(a, b) and Le(b, a) implies a = b }
+postulate leAgree
+function max(a: Nat, b: Nat) -> Nat
+def spec right(a: Nat, b: Nat) { Le(a, b) implies max(a, b) = b }
+def spec left(a: Nat, b: Nat) { Le(b, a) implies max(a, b) = a }
+
+proof valid max(a, b) {
+    assume Le(a, b) and Le(b, a)
+    b = a by leAgree(a, b)
+    done
+}
+spec same(x: Nat) { Le(x, Z) and Le(Z, x) implies x = Z }
+proof same {
+    assume Le(x, Z) and Le(Z, x)
+    Z = x by valid max(x, Z)
+    done
+}
