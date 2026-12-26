@@ -16,6 +16,8 @@ use caffeine_numbers::{Work, follows, tell};
 const LIMIT: &str = "Too much to calculate for one line. State an intermediate result.";
 // What a message may cost.
 const TELLING: usize = 200_000;
+// How many written numbers of a line are told apart, each from each.
+const APART: usize = 16;
 
 impl<'a> Proof<'a> {
     pub(super) fn count(
@@ -126,7 +128,7 @@ impl<'a> Proof<'a> {
 
     /// `select`, where a refused line is asked once more with what the written
     /// numbers in it and in its reason come to: `fib(2 - 1)` is `fib(1)`.
-    /// That is said by equations like `2 - 1 = 1`, which are true everywhere.
+    /// That is said by `2 - 1 = 1` and `not 1 = 2`, which are true everywhere.
     pub(super) fn compared(
         &mut self,
         book: &Book<'a>,
@@ -171,7 +173,8 @@ impl<'a> Proof<'a> {
         found.map_err(|_| refused)
     }
 
-    // Which of the written numbers in these are the same: `2 - 1 = 1`.
+    // Which of the written numbers in these are the same, `2 - 1 = 1`, and
+    // which are not, `not 1 = 2`.
     fn values<'f>(
         &mut self,
         book: &Book<'a>,
@@ -190,7 +193,7 @@ impl<'a> Proof<'a> {
         let mut work = Work(LINE.min(self.work));
         let before = work.0;
         let mut known: Vec<(Int, Term)> = vec![];
-        let mut equal = vec![];
+        let mut said = vec![];
         // The numerals come first, so that each is compared with one of them.
         let (plain, longer): (Vec<_>, Vec<_>) = terms.into_iter().partition(is_numeral);
         for term in plain.into_iter().chain(longer) {
@@ -201,13 +204,19 @@ impl<'a> Proof<'a> {
                 break;
             }
             match known.iter().find(|other| other.0 == own) {
-                Some((_, same)) => equal.push(Formula::Atomic(Atom::Equal(term, same.clone()))),
+                Some((_, same)) => said.push(Formula::Atomic(Atom::Equal(term, same.clone()))),
                 None => known.push((own, term)),
+            }
+        }
+        for (at, (_, one)) in known.iter().enumerate().take(APART) {
+            for (_, other) in &known[..at] {
+                let equal = Atom::Equal(other.clone(), one.clone());
+                said.push(Formula::Not(Box::new(Formula::Atomic(equal))));
             }
         }
         self.charge(before - work.0, span)?;
         let mut sure = vec![];
-        for one in equal {
+        for one in said {
             if self.is_true(book, &one, span)? {
                 sure.push(one);
             }

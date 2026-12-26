@@ -29,8 +29,6 @@ pub enum Way {
     Scale(usize, Poly, Box<Self>),
     /// A row less a row `= 0`. Then go on.
     Less(usize, usize, Box<Self>),
-    /// `p*p >= 0`. Then go on.
-    Square(Poly, Box<Self>),
     /// These rows, each taken so often, add up to something impossible.
     Sum(Vec<(usize, Int)>),
 }
@@ -285,10 +283,6 @@ fn follow(rows: &mut Vec<Row>, way: &Way, work: &mut Work) -> Result<bool, Exhau
                 Row::NotZero(_) => return Ok(false),
             };
             with(rows, row, then, work)
-        }
-        Way::Square(p, then) => {
-            let square = p.times(p, work)?;
-            with(rows, Row::AtLeastZero(square), then, work)
         }
         Way::Sum(taken) => adds_up(rows, taken, work),
     }

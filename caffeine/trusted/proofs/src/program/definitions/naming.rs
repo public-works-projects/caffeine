@@ -176,9 +176,17 @@ impl<'a> Search<'_, 'a> {
             });
             let tests = all(tests.into_iter().cloned().collect())?;
             let test = not(&tests);
-            if !none.contains(&test) {
-                none.push(test);
+            // `not n >= 1` says `not n >= 2` as well. Only one of them is named.
+            let known = gap.forms.iter().chain(&none);
+            if self.exclude(known.chain([&tests]), work) {
+                continue;
             }
+            none.retain(|old| {
+                let other = not(old);
+                let known = gap.forms.iter().chain([&test, &other]);
+                !self.exclude(known, work)
+            });
+            none.push(test);
         }
         Some(none)
     }

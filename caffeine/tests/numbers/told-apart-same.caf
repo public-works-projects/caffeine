@@ -1,0 +1,5 @@
+data D { Mk(v: Int) }
+spec s { Mk(1 + 1) = Mk(2) implies false }
+proof s { assume Mk(1 + 1) = Mk(2)
+false by Mk(1 + 1) = Mk(2)
+done }
