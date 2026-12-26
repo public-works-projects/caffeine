@@ -13,6 +13,8 @@ pub(super) enum Form {
 #[derive(Default)]
 pub(super) struct Index<'a> {
     rows: BTreeMap<Key<'a>, Vec<(usize, Form)>>,
+    // Rows by each supposition that opens them.
+    ways: BTreeMap<Key<'a>, Vec<usize>>,
 }
 
 impl<'a> Index<'a> {
@@ -44,6 +46,9 @@ impl<'a> Proof<'a> {
                 self.index.rows.insert(key.clone(), vec![(id, form)]);
             }
         }
+        for (head, _) in fact.ways() {
+            self.index.ways.entry(head).or_default().push(id);
+        }
         self.facts.push(fact);
     }
 
@@ -52,6 +57,11 @@ impl<'a> Proof<'a> {
             for (key, _) in Index::forms(&fact) {
                 if let Some(ids) = self.index.rows.get_mut(key) {
                     ids.retain(|&(id, _)| id < end);
+                }
+            }
+            for (head, _) in fact.ways() {
+                if let Some(ids) = self.index.ways.get_mut(&head) {
+                    ids.retain(|&id| id < end);
                 }
             }
         }
@@ -99,6 +109,12 @@ impl<'a> Proof<'a> {
         };
         self.work = work;
         Ok(found)
+    }
+
+    /// Every row that one of these suppositions opens, visible or not.
+    pub(super) fn opened_by(&self, heading: &[usize]) -> BTreeSet<usize> {
+        let ways = |&id: &usize| self.index.ways.get(&self.facts[id].same);
+        heading.iter().filter_map(ways).flatten().copied().collect()
     }
 
     fn hits(&self, key: &Key<'a>, form: Option<Form>) -> Vec<usize> {

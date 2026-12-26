@@ -212,3 +212,24 @@ fn refuting_a_case_can_use_disjunction_introduction_in_the_same_scope() {
         }
     }
 }
+
+// A heading asks only the rows that it opens, not all that stand above it. So
+// the finished branches before it cost the next one little.
+#[test]
+fn many_branches_side_by_side_are_little_work() {
+    let count = 170;
+    let each = |write: &dyn Fn(usize) -> String| (0..count).map(write).collect::<String>();
+    let any = (0..count).map(|at| format!("A{at}")).collect::<Vec<_>>();
+    let any = any.join(" or ");
+    let src = format!(
+        "predicate G {} spec goal {{ ({any}) implies G }}\nproof goal {{\nassume {any}\n{}G by {any}\ndone\n}}",
+        each(&|at| format!(
+            "predicate A{at} predicate B{at}
+             postulate spec a{at} {{ A{at} implies B{at} }}
+             postulate spec b{at} {{ B{at} implies G }}\n"
+        )),
+        each(&|at| format!("if A{at} {{\nB{at} by a{at}\nG by b{at}\n}}\n")),
+    );
+    let doc: Value = serde_json::from_str(&check_source(&src, src.len())).unwrap();
+    assert_eq!(doc["checked"], true, "{}", doc["error"]);
+}

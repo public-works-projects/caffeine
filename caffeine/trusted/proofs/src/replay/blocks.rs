@@ -160,15 +160,10 @@ impl<'a> Proof<'a> {
         heading: &[usize],
         span: &Span,
     ) -> Result<()> {
-        for &source in visible {
-            let formula = &self.facts[source].formula;
-            if matches!(
-                formula,
-                Formula::Atomic(_) | Formula::And(_) | Formula::Or(_)
-            ) {
-                continue;
-            }
-            let width = formula.to_string().len();
+        let opened = self.opened_by(heading);
+        self.charge(opened.len(), span)?;
+        for &source in visible.iter().filter(|id| opened.contains(id)) {
+            let width = self.facts[source].formula.to_string().len();
             self.charge(1 + width, span)?;
             let ways = self.facts[source].ways();
             for &assumption in heading {
