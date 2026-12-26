@@ -78,23 +78,23 @@ theorem insert_raw (c : core.marker.Copy V) (m : Map V N) (k : U32) (v : V) (h :
          entries out = (entries m).take i ++ [(k, v)] ++ (entries m).drop (if b then i + 1 else i)) ⦄ := by
   unfold Map.insert
   step as ⟨i, found, found_post⟩
-  have capacity := h.1
+  have capacity := h.fits
   have at_most : i.val ≤ m.len.val := by
-    rw [← entries_length m h.1]
-    exact found_post.1
+    rw [← entries_length m h.fits]
+    exact found_post.within
   cases found with
   | true =>
     simp only [ite_true]
     have live : i.val < m.len.val := by
-      rw [← entries_length m h.1]
-      exact found_post.2.1 rfl
+      rw [← entries_length m h.fits]
+      exact found_post.live rfl
     step as ⟨a, a_post⟩
     refine ⟨i.val, true, found_post, ?_⟩
     simp only [Bool.true_eq, entries]
-    refine ⟨h.1, ?_⟩
+    refine ⟨h.fits, ?_⟩
     have index : i.val < (m.data.val.take m.len.val).length := by
       change i.val < (entries m).length
-      rwa [entries_length m h.1]
+      rwa [entries_length m h.fits]
     rw [a_post, Array.set_val_eq, List.take_set, List.set_eq_take_append_cons_drop,
       ite_eq_left index, List.append_assoc, List.singleton_append, ite_true]
   | false =>
@@ -105,7 +105,7 @@ theorem insert_raw (c : core.marker.Copy V) (m : Map V N) (k : U32) (v : V) (h :
       exact ⟨i.val, false, found_post, by simp [full]⟩
     · rename_i space
       have strict : m.len.val < N.val :=
-        Nat.lt_of_le_of_ne h.1 (fun eq => space (UScalar.eq_of_val_eq eq))
+        Nat.lt_of_le_of_ne h.fits (fun eq => space (UScalar.eq_of_val_eq eq))
       step as ⟨a, shift⟩
       step as ⟨len, len_post⟩
       step as ⟨out, out_post⟩

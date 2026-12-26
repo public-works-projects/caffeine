@@ -167,7 +167,7 @@ theorem merge_raw (c : core.marker.Copy V) (x y : Map V N) (filler : V)
   let empty : Map V N := { data := Array.repeat N (0#u32, filler), len := 0#usize }
   have length : empty.len.val ≤ N.val := by simp [empty]
   have nil : entries empty = [] := by simp [empty, entries]
-  have initial := merge_loop_raw x y empty 0#usize 0#usize hx.1 hy.1 length (by simp) (by simp)
+  have initial := merge_loop_raw x y empty 0#usize 0#usize hx.fits hy.fits length (by simp) (by simp)
   unfold Map.merge Map.new
   simpa [MergeResult, rest, nil, empty] using initial
 

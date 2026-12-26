@@ -11,14 +11,15 @@ def entries (m : Map V N) : Rows V := m.data.val.take m.len.val
 def Sorted (xs : Rows V) : Prop :=
   xs.Pairwise (fun a b => a.1.val < b.1.val)
 
-def Valid (m : Map V N) : Prop :=
-  m.len.val ≤ N.val ∧ Sorted (entries m)
+structure Valid (m : Map V N) : Prop where
+  fits : m.len.val ≤ N.val
+  sorted : Sorted (entries m)
 
-def Located (xs : Rows V) (k : U32) (i : Nat) (found : Bool) : Prop :=
-  i ≤ xs.length ∧
-  (found = true → i < xs.length) ∧
-  (∀ j (h : j < xs.length), xs[j].1.val < k.val ↔ j < i) ∧
-  (∀ j (h : j < xs.length), xs[j].1 = k ↔ j = i ∧ found = true)
+structure Located (xs : Rows V) (k : U32) (i : Nat) (found : Bool) : Prop where
+  within : i ≤ xs.length
+  live : found = true → i < xs.length
+  before : ∀ j (h : j < xs.length), xs[j].1.val < k.val ↔ j < i
+  here : ∀ j (h : j < xs.length), xs[j].1 = k ↔ j = i ∧ found = true
 
 def unite : Rows V → Rows V → Rows V
   | [], ys => ys
