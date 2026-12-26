@@ -56,3 +56,13 @@ def spec f(n: N) { match n { Z { } S(k) { f(n) = k } } }
     assert_eq!(part.0, Some(1));
     assert!(part.2.contains(said), "{part:?}");
 }
+
+#[test]
+fn an_unreadable_file_is_no_failed_proof() {
+    for before in [&[][..], &["--record"], &["--cursor", "0"]] {
+        let args = [before, &["/no/such/file.caf"]].concat();
+        assert_eq!(ask(&args).0, Some(2), "{args:?}");
+    }
+    let open = file("record.caf", "predicate P spec s { P } proof s { done }");
+    assert_eq!(ask(&["--record", &open]).0, Some(1));
+}
