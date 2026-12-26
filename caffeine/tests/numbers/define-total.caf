@@ -1,0 +1,10 @@
+function f(n: Int) -> Int
+def spec a(n: Int) { n*n >= 1 implies f(n) = 1 }
+def spec b(n: Int) { n = 0 implies f(n) = 0 }
+proof total f(n) { if n = 0 { n = 0 or n*n >= 1 by n = 0 } else {
+if n >= 1 { n*n >= 1*1 by multiplying n >= 1 and n >= 1
+ n*n >= 1 by n*n >= 1*1
+ n = 0 or n*n >= 1 by n*n >= 1 } else { n <= -1 by not n >= 1 and not n = 0 
+ n*n >= 1 by multiplying n <= -1 and n <= -1
+ n = 0 or n*n >= 1 by n*n >= 1 } }
+done }

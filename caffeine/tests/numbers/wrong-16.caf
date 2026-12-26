@@ -1,0 +1,12 @@
+// 16 a chain that turns (Macbeth's wrong solution, sec. 1.4)
+
+spec it(n: Int) {
+    n >= 5 implies n^2 > 2*n + 11
+}
+proof it {
+    assume n >= 5
+    n^2 >= 5^2 by squaring n >= 5
+    5^2 > 2*5 + 11 by numbers
+    2*5 + 11 <= 2*n + 11 by n >= 5
+    done
+}

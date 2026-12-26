@@ -1,0 +1,10 @@
+// 8 rounding too far
+
+spec it(x: Int) {
+    2*x <= 7 implies x <= 2
+}
+proof it {
+    assume 2*x <= 7
+    x <= 2 by dividing 2*x <= 7 by 2
+    done
+}

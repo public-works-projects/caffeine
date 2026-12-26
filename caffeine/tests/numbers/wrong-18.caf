@@ -1,0 +1,18 @@
+// 18 not of the form 2k+1
+predicate Even(Int)
+predicate Odd(Int)
+function half(Int) -> Int
+postulate spec evenGives(of: Int) { Even(of) implies of = 2*half(of) }
+postulate spec evenIs(of: Int, to: Int) { of = 2*to implies Even(of) }
+postulate spec oddGives(of: Int) { Odd(of) implies of = 2*half(of) + 1 }
+postulate spec oddIs(of: Int, to: Int) { of = 2*to + 1 implies Odd(of) }
+postulate spec parity(of: Int) { Even(of) or Odd(of) }
+
+spec it(k: Int, n: Int) {
+    n = 2*k + 3 implies Odd(n)
+}
+proof it {
+    assume n = 2*k + 3
+    Odd(n) by n = 2*k + 3
+    done
+}

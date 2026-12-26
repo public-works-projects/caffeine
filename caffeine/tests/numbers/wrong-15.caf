@@ -1,0 +1,10 @@
+// 15 subtracting inequalities
+
+spec it(a: Int, b: Int, c: Int, d: Int) {
+    a <= b and c <= d implies a - c <= b - d
+}
+proof it {
+    assume a <= b and c <= d
+    a - c <= b - d by a <= b and c <= d
+    done
+}

@@ -1,0 +1,5 @@
+spec s(x: Int, y: Int, z: Int, a: Int) { x <= y and z >= 0 and a >= 0 implies x*z*a <= y*z*a }
+proof s {
+assume x <= y and z >= 0 and a >= 0
+x*z*a <= y*z*a by x <= y and z >= 0 and a >= 0
+done }

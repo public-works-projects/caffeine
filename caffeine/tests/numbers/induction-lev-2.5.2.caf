@@ -1,0 +1,221 @@
+// lev-2.5.2 | 5 divides 6^n-1 | Levin, sec. 2.5, Example 2.5.2
+function pow6(n: Int) -> Int decreases n
+def spec pow6(n: Int) {
+    pow6(0) = 1
+    n >= 1 implies pow6(n) = 6*pow6(n - 1)
+}
+function low(a: Int, b: Int) -> Int decreases a
+def spec low(a: Int, b: Int) {
+    a >= 0 and a < b implies low(a, b) = 0
+    a >= 0 and b >= 1 and a >= b implies low(a, b) = low(a - b, b) + 1
+}
+// For every a: below 0, add b until it is not.
+function high(a: Int, b: Int) -> Int decreases -a
+def spec high(a: Int, b: Int) {
+    a >= 0 implies high(a, b) = low(a, b)
+    a < 0 and b >= 1 implies high(a, b) = high(a + b, b) - 1
+}
+function div(a: Int, b: Int) -> Int
+def spec div(a: Int, b: Int) {
+    b >= 1 implies div(a, b) = high(a, b)
+    b <= -1 implies div(a, b) = -high(a, -b)
+    div(a, 0) = 0
+}
+function rem(a: Int, b: Int) -> Int
+def spec rem(a: Int, b: Int) { rem(a, b) = a - b*div(a, b) }
+
+predicate Even(n: Int)
+def spec Even(n: Int) { Even(n) iff rem(n, 2) = 0 }
+predicate Odd(n: Int)
+def spec Odd(n: Int) { Odd(n) iff rem(n, 2) = 1 }
+predicate Divides(d: Int, n: Int)
+def spec Divides(d: Int, n: Int) { Divides(d, n) iff rem(n, d) = 0 }
+
+spec lowFits(a: Int, b: Int) { a >= 0 and b >= 1 implies b*low(a, b) <= a and a < b*low(a, b) + b }
+proof lowFits {
+    decreases a
+    assume a >= 0 and b >= 1
+    if a < b {
+        low(a, b) = 0 by low(a, b)
+        b*low(a, b) = 0 by low(a, b) = 0
+        b*low(a, b) <= a by b*low(a, b) = 0 and a >= 0
+        a < b*low(a, b) + b by b*low(a, b) = 0 and a < b
+    } else {
+        a >= b by not a < b
+        a - b >= 0 by a >= b
+        b*low(a - b, b) <= a - b and a - b < b*low(a - b, b) + b by lowFits(a - b, b)
+        low(a, b) = low(a - b, b) + 1 by low(a, b)
+        b*low(a, b) = b*low(a - b, b) + b by low(a, b) = low(a - b, b) + 1
+        b*low(a, b) <= a by b*low(a, b) = b*low(a - b, b) + b and b*low(a - b, b) <= a - b
+        a < b*low(a, b) + b by b*low(a, b) = b*low(a - b, b) + b and a - b < b*low(a - b, b) + b
+    }
+    done
+}
+
+spec highFits(a: Int, b: Int) { b >= 1 implies b*high(a, b) <= a and a < b*high(a, b) + b }
+proof highFits {
+    decreases -a
+    assume b >= 1
+    if a >= 0 {
+        high(a, b) = low(a, b) by high(a, b)
+        b*low(a, b) <= a and a < b*low(a, b) + b by lowFits(a, b)
+        b*high(a, b) <= a by b*low(a, b) <= a and high(a, b) = low(a, b)
+        a < b*high(a, b) + b by a < b*low(a, b) + b and high(a, b) = low(a, b)
+    } else {
+        a < 0 by not a >= 0
+        b*high(a + b, b) <= a + b and a + b < b*high(a + b, b) + b by highFits(a + b, b)
+        high(a, b) = high(a + b, b) - 1 by high(a, b)
+        b*high(a, b) = b*high(a + b, b) - b by high(a, b) = high(a + b, b) - 1
+        b*high(a, b) <= a by b*high(a, b) = b*high(a + b, b) - b and b*high(a + b, b) <= a + b
+        a < b*high(a, b) + b by b*high(a, b) = b*high(a + b, b) - b and a + b < b*high(a + b, b) + b
+    }
+    done
+}
+
+// The remainder lies in 0 .. b - 1.
+spec remFits(a: Int, b: Int) { b >= 1 implies 0 <= rem(a, b) and rem(a, b) < b }
+proof remFits {
+    assume b >= 1
+    div(a, b) = high(a, b) by div(a, b)
+    rem(a, b) = a - b*div(a, b) by rem(a, b)
+    b*high(a, b) <= a and a < b*high(a, b) + b by highFits(a, b)
+    b*div(a, b) = b*high(a, b) by div(a, b) = high(a, b)
+    0 <= rem(a, b) by rem(a, b) = a - b*div(a, b) and b*div(a, b) = b*high(a, b) and b*high(a, b) <= a
+    rem(a, b) < b by rem(a, b) = a - b*div(a, b) and b*div(a, b) = b*high(a, b) and a < b*high(a, b) + b
+    done
+}
+
+// Only one quotient fits.
+spec oneQuotient(a: Int, b: Int, q: Int, r: Int) { b >= 1 and a = b*q + r and 0 <= r and r < b implies div(a, b) = q and rem(a, b) = r }
+proof oneQuotient {
+    assume b >= 1 and a = b*q + r and 0 <= r and r < b
+    rem(a, b) = a - b*div(a, b) by rem(a, b)
+    0 <= rem(a, b) and rem(a, b) < b by remFits(a, b)
+    b*(q - div(a, b)) = rem(a, b) - r by rem(a, b) = a - b*div(a, b) and a = b*q + r
+    rem(a, b) - r < b by rem(a, b) < b and 0 <= r
+    rem(a, b) - r > -b by 0 <= rem(a, b) and r < b
+    q - div(a, b) < 1 by dividing b*(q - div(a, b)) = rem(a, b) - r and rem(a, b) - r < b and b >= 1 by b
+    q - div(a, b) > -1 by dividing b*(q - div(a, b)) = rem(a, b) - r and rem(a, b) - r > -b and b >= 1 by b
+    div(a, b) = q by q - div(a, b) < 1 and q - div(a, b) > -1
+    rem(a, b) = r by rem(a, b) = a - b*div(a, b) and a = b*q + r and div(a, b) = q
+    done
+}
+
+spec evenGives(n: Int) { Even(n) implies n = 2*div(n, 2) }
+proof evenGives {
+    assume Even(n)
+    rem(n, 2) = 0 by Even(n)
+    rem(n, 2) = n - 2*div(n, 2) by rem(n, 2)
+    n = 2*div(n, 2) by rem(n, 2) = 0 and rem(n, 2) = n - 2*div(n, 2)
+    done
+}
+spec evenIs(n: Int, k: Int) { n = 2*k implies Even(n) }
+proof evenIs {
+    assume n = 2*k
+    2 >= 1 and 0 <= 0 and 0 < 2 by numbers
+    n = 2*k + 0 by n = 2*k
+    rem(n, 2) = 0 by oneQuotient(n, 2, k, 0)
+    Even(n) by Even(n)
+    done
+}
+spec oddGives(n: Int) { Odd(n) implies n = 2*div(n, 2) + 1 }
+proof oddGives {
+    assume Odd(n)
+    rem(n, 2) = 1 by Odd(n)
+    rem(n, 2) = n - 2*div(n, 2) by rem(n, 2)
+    n = 2*div(n, 2) + 1 by rem(n, 2) = 1 and rem(n, 2) = n - 2*div(n, 2)
+    done
+}
+spec oddIs(n: Int, k: Int) { n = 2*k + 1 implies Odd(n) }
+proof oddIs {
+    assume n = 2*k + 1
+    2 >= 1 and 0 <= 1 and 1 < 2 by numbers
+    rem(n, 2) = 1 by oneQuotient(n, 2, k, 1)
+    Odd(n) by Odd(n)
+    done
+}
+spec parity(n: Int) { Even(n) or Odd(n) }
+proof parity {
+    2 >= 1 by numbers
+    0 <= rem(n, 2) and rem(n, 2) < 2 by remFits(n, 2)
+    if rem(n, 2) = 0 {
+        Even(n) by Even(n)
+    } else {
+        rem(n, 2) = 1 by 0 <= rem(n, 2) and rem(n, 2) < 2 and not rem(n, 2) = 0
+        Odd(n) by Odd(n)
+    }
+    done
+}
+spec dividesGives(d: Int, n: Int) { Divides(d, n) implies n = d*div(n, d) }
+proof dividesGives {
+    assume Divides(d, n)
+    rem(n, d) = 0 by Divides(d, n)
+    rem(n, d) = n - d*div(n, d) by rem(n, d)
+    n = d*div(n, d) by rem(n, d) = 0 and rem(n, d) = n - d*div(n, d)
+    done
+}
+// For every d, also 0 and below.
+spec dividesIs(d: Int, n: Int, k: Int) { n = d*k implies Divides(d, n) }
+proof dividesIs {
+    assume n = d*k
+    rem(n, d) = n - d*div(n, d) by rem(n, d)
+    if d >= 1 {
+        0 <= 0 by numbers
+        0 < d by d >= 1
+        n = d*k + 0 by n = d*k
+        rem(n, d) = 0 by oneQuotient(n, d, k, 0)
+    } else {
+        if d = 0 {
+            rem(n, d) = 0 by rem(n, d) = n - d*div(n, d) and n = d*k and d = 0
+        } else {
+            d <= -1 by not d >= 1 and not d = 0
+            -d >= 1 by d <= -1
+            0 <= 0 by numbers
+            0 < -d by d <= -1
+            n = (-d)*(-k) + 0 by n = d*k
+            div(n, -d) = -k by oneQuotient(n, -d, -k, 0)
+            div(n, -d) = high(n, -d) by div(n, -d)
+            div(n, d) = -high(n, -d) by div(n, d)
+            div(n, d) = k by div(n, d) = -high(n, -d) and div(n, -d) = high(n, -d) and div(n, -d) = -k
+            rem(n, d) = 0 by rem(n, d) = n - d*div(n, d) and n = d*k and div(n, d) = k
+        }
+    }
+    Divides(d, n) by Divides(d, n)
+    done
+}
+
+spec step(j: Int, k: Int) {
+    pow6(k) - 1 = 5*j and pow6(k + 1) = 6*pow6(k) implies Divides(5, pow6(k + 1) - 1)
+}
+proof step {
+    assume pow6(k) - 1 = 5*j and pow6(k + 1) = 6*pow6(k)
+    pow6(k) = 5*j + 1 by pow6(k) - 1 = 5*j
+    pow6(k + 1) = 6*(5*j + 1) by pow6(k) = 5*j + 1 and pow6(k + 1) = 6*pow6(k)
+    6*(5*j + 1) = 30*j + 6 by numbers
+    pow6(k + 1) - 1 = 30*j + 5 by pow6(k + 1) = 30*j + 6
+    30*j + 5 = 5*(6*j + 1) by numbers
+    Divides(5, pow6(k + 1) - 1) by dividesIs(5, pow6(k + 1) - 1, (6*j + 1))
+    done
+}
+
+spec all(n: Int) { n >= 0 implies Divides(5, pow6(n) - 1) }
+proof all {
+    decreases n
+    assume n >= 0
+    if n = 0 {
+        pow6(n) = 1 by pow6(n)
+        pow6(n) - 1 = 5*0 by pow6(n) = 1
+        Divides(5, pow6(n) - 1) by dividesIs(5, pow6(n) - 1, 0)
+    } else {
+        n - 1 >= 0 by n >= 0 and not n = 0
+        n - 1 + 1 = n by numbers
+        n >= 1 by n - 1 >= 0
+        Divides(5, pow6(n - 1) - 1) by all(n - 1)
+        pow6(n - 1) - 1 = 5*div(pow6(n - 1) - 1, 5) by dividesGives(5, pow6(n - 1) - 1)
+        pow6(n) = 6*pow6(n - 1) by pow6(n)
+        pow6(n - 1 + 1) = 6*pow6(n - 1) by pow6(n) = 6*pow6(n - 1) and n - 1 + 1 = n
+        Divides(5, pow6(n - 1 + 1) - 1) by step(div(pow6(n - 1) - 1, 5), n - 1)
+        Divides(5, pow6(n) - 1) by Divides(5, pow6(n - 1 + 1) - 1) and n - 1 + 1 = n
+    }
+    done
+}

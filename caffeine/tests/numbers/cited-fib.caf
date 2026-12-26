@@ -1,0 +1,17 @@
+function fib(n: Int) -> Int decreases n
+def spec fib(n: Int) { if n <= 0 { fib(n) = 0 } else if n = 1 { fib(n) = 1 } else { fib(n) = fib(n - 1) + fib(n - 2) } }
+spec a() { fib(2) = fib(1) + fib(0) } proof a { fib(2) = fib(1) + fib(0) by fib(2)
+done }
+spec b() { fib(2) = fib(1) + fib(0) } proof b { fib(2) = fib(2 - 1) + fib(2 - 2) by fib(2)
+2 - 1 = 1 by numbers
+2 - 2 = 0 by numbers
+fib(2) = fib(1) + fib(0) by fib(2) = fib(2 - 1) + fib(2 - 2)
+done }
+spec c(n: Int) { n >= 1 implies fib(n + 1) = fib(n) + fib(n - 1) } proof c { assume n >= 1
+not n + 1 <= 0 by n >= 1
+not n + 1 = 1 by n >= 1
+fib(n + 1) = fib(n + 1 - 1) + fib(n + 1 - 2) by fib(n + 1)
+n + 1 - 1 = n by numbers
+n + 1 - 2 = n - 1 by numbers
+fib(n + 1) = fib(n) + fib(n - 1) by fib(n + 1) = fib(n + 1 - 1) + fib(n + 1 - 2)
+done }

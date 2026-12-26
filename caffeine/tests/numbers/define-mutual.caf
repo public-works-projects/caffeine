@@ -1,0 +1,4 @@
+predicate Ev(n: Int) decreases n
+predicate Od(n: Int) decreases n
+def spec Ev(n: Int) { if n >= 1 { Ev(n) iff Od(n - 1) } else { Ev(n) } }
+def spec Od(n: Int) { if n >= 1 { Od(n) iff Ev(n - 1) } else { not Od(n) } }

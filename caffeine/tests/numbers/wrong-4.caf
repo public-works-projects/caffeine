@@ -1,0 +1,10 @@
+// 4 dividing by a negative number, sign not turned
+
+spec it(a: Int) {
+    -10*a >= 50 implies a >= -5
+}
+proof it {
+    assume -10*a >= 50
+    a >= -5 by dividing -10*a >= 50 by -10
+    done
+}

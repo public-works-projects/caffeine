@@ -1,0 +1,10 @@
+// 3 dividing by a number that may be 0, with >= 0 named (not enough for <=)
+
+spec it(t: Int, x: Int, y: Int) {
+    t*x <= t*y and t >= 0 implies x <= y
+}
+proof it {
+    assume t*x <= t*y and t >= 0
+    x <= y by dividing t*x <= t*y and t >= 0 by t
+    done
+}

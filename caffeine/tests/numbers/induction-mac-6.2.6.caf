@@ -1,0 +1,70 @@
+// mac-6.2.6 | factorial beats powers | Macbeth, Example 6.2.6
+function pow2(n: Int) -> Int decreases n
+def spec pow2(n: Int) {
+    pow2(0) = 1
+    n >= 1 implies pow2(n) = 2*pow2(n - 1)
+}
+function fact(n: Int) -> Int decreases n
+def spec fact(n: Int) {
+    fact(0) = 1
+    n >= 1 implies fact(n) = n*fact(n - 1)
+}
+spec positive2(n: Int) { n >= 0 implies pow2(n) >= 1 }
+proof positive2 {
+    decreases n
+    assume n >= 0
+    if n = 0 {
+        pow2(n) = 1 by pow2(n)
+        pow2(n) >= 1 by pow2(n) = 1
+    } else {
+        n >= 1 by n >= 0 and not n = 0
+        n - 1 >= 0 by n >= 1
+        pow2(n - 1) >= 1 by positive2(n - 1)
+        pow2(n) = 2*pow2(n - 1) by pow2(n)
+        pow2(n) >= 1 by pow2(n) = 2*pow2(n - 1) and pow2(n - 1) >= 1
+    }
+    done
+}
+spec step(k: Int) {
+    k >= 0 and fact(k + 1) >= pow2(k) and fact(k + 2) = (k + 2)*fact(k + 1) and pow2(k + 1) = 2*pow2(k) and pow2(k) >= 0 implies fact(k + 2) >= pow2(k + 1)
+}
+proof step {
+    assume k >= 0 and fact(k + 1) >= pow2(k) and fact(k + 2) = (k + 2)*fact(k + 1) and pow2(k + 1) = 2*pow2(k) and pow2(k) >= 0
+    fact(k + 2) = (k + 1 + 1)*fact(k + 1) by fact(k + 2) = (k + 2)*fact(k + 1)
+    (k + 1 + 1)*fact(k + 1) >= (k + 1 + 1)*pow2(k) by fact(k + 1) >= pow2(k) and k >= 0
+    (k + 1 + 1)*pow2(k) = k*pow2(k) + 2*pow2(k) by numbers
+    k*pow2(k) + 2*pow2(k) >= 2*pow2(k) by multiplying k >= 0 and pow2(k) >= 0
+    2*pow2(k) = pow2(k + 1) by pow2(k + 1) = 2*pow2(k)
+    fact(k + 2) >= pow2(k + 1) by fact(k + 2) = (k + 1 + 1)*fact(k + 1) and (k + 1 + 1)*fact(k + 1) >= (k + 1 + 1)*pow2(k) and (k + 1 + 1)*pow2(k) = k*pow2(k) + 2*pow2(k) and k*pow2(k) + 2*pow2(k) >= 2*pow2(k) and 2*pow2(k) = pow2(k + 1)
+    done
+}
+
+spec all(n: Int) { n >= 0 implies fact(n + 1) >= pow2(n) }
+proof all {
+    decreases n
+    assume n >= 0
+    if n = 0 {
+        fact(0) = 1 by fact(0)
+        1 >= 1 and 1 - 1 = 0 and 0 + 1 = 1 by numbers
+        fact(1) = 1*fact(1 - 1) by fact(1)
+        fact(1) = 1 by fact(1) = 1*fact(0) and fact(0) = 1
+        pow2(0) = 1 by pow2(0)
+        fact(0 + 1) >= pow2(0) by fact(0 + 1) = 1 and pow2(0) = 1
+        fact(n + 1) >= pow2(n) by fact(0 + 1) >= pow2(0) and n = 0
+    } else {
+        n - 1 >= 0 by n >= 0 and not n = 0
+        n - 1 + 1 = n by numbers
+        n >= 1 and n + 1 >= 1 by n - 1 >= 0
+        fact(n - 1 + 1) >= pow2(n - 1) by all(n - 1)
+        pow2(n - 1) >= 1 by positive2(n - 1)
+        pow2(n - 1) >= 0 by pow2(n - 1) >= 1
+        pow2(n) = 2*pow2(n - 1) by pow2(n)
+        pow2(n - 1 + 1) = 2*pow2(n - 1) by pow2(n) = 2*pow2(n - 1) and n - 1 + 1 = n
+        fact(n + 1) = (n + 1)*fact(n + 1 - 1) by fact(n + 1)
+        n + 1 - 1 = n - 1 + 1 and n - 1 + 2 = n + 1 by numbers
+        fact(n - 1 + 2) = (n - 1 + 2)*fact(n - 1 + 1) by fact(n + 1) = (n + 1)*fact(n + 1 - 1) and n + 1 - 1 = n - 1 + 1 and n - 1 + 2 = n + 1
+        fact(n - 1 + 2) >= pow2(n - 1 + 1) by step(n - 1)
+        fact(n + 1) >= pow2(n) by fact(n - 1 + 2) >= pow2(n - 1 + 1) and n - 1 + 2 = n + 1 and n - 1 + 1 = n
+    }
+    done
+}

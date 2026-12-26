@@ -1,0 +1,17 @@
+function low(a: Int, b: Int) -> Int decreases a
+def spec low(a: Int, b: Int) {
+    a >= 0 and a < b implies low(a, b) = 0
+    a >= 0 and b >= 1 and a >= b implies low(a, b) = low(a - b, b) + 1
+}
+spec s(a: Int) { a >= 2 implies low(a, 2) = low(a - 2, 2) + 1 }
+proof s { assume a >= 2
+low(a, 2) = low(a - 2, 2) + 1 by low(a, 2)
+done }
+spec t(a: Int) { a >= 2 implies low(a, 2) = low(a - 2, 2) + 1 }
+proof t { assume a >= 2
+a >= 0 by a >= 2
+low(a, 2) = low(a - 2, 2) + 1 by low(a, 2)
+done }
+spec u() { low(7, 2) = low(7 - 2, 2) + 1 }
+proof u { low(7, 2) = low(7 - 2, 2) + 1 by t(7)
+done }

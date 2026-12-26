@@ -1,0 +1,36 @@
+// mcs-2.2 | smallest counterexample | Lehman, Leighton, Meyer, Mathematics for CS, sec. 2.2, Thm 2.2.1 (doubled)
+function sum(n: Int) -> Int decreases n
+def spec sum(n: Int) {
+    sum(0) = 0
+    n >= 1 implies sum(n) = sum(n - 1) + n
+}
+spec step(c: Int) {
+    2*sum(c - 1) = (c - 1)*c and sum(c) = sum(c - 1) + c implies 2*sum(c) = c*(c + 1)
+}
+proof step {
+    assume 2*sum(c - 1) = (c - 1)*c and sum(c) = sum(c - 1) + c
+    2*(sum(c - 1) + c) = (c - 1)*c + 2*c by 2*sum(c - 1) = (c - 1)*c
+    (c - 1)*c + 2*c = c^2 - c + 2*c by numbers
+    c^2 - c + 2*c = c*(c + 1) by numbers
+    2*sum(c) = c*(c + 1) by 2*(sum(c - 1) + c) = c*(c + 1) and sum(c) = sum(c - 1) + c
+    done
+}
+
+spec all(n: Int) { n >= 0 implies 2*sum(n) = n*(n + 1) }
+proof all {
+    decreases n
+    assume n >= 0
+    if n = 0 {
+        sum(n) = 0 by sum(n)
+        2*sum(n) = n*(n + 1) by sum(n) = 0 and n = 0
+    } else {
+        n - 1 >= 0 by n >= 0 and not n = 0
+        n - 1 + 1 = n by numbers
+        n >= 1 by n - 1 >= 0
+        2*sum(n - 1) = (n - 1)*(n - 1 + 1) by all(n - 1)
+        2*sum(n - 1) = (n - 1)*n by 2*sum(n - 1) = (n - 1)*(n - 1 + 1)
+        sum(n) = sum(n - 1) + n by sum(n)
+        2*sum(n) = n*(n + 1) by step(n)
+    }
+    done
+}

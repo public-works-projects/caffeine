@@ -1,0 +1,6 @@
+spec s(a: Int) { 2*a <= 9 implies a <= 4 }
+proof s {
+    assume 2*a <= 9
+    a <= 4 by dividing 2*a <= 9
+    done
+}

@@ -1,0 +1,2 @@
+function pow2(n: Int) -> Int decreases n
+def spec pow2(n: Int) { if n >= 1 { pow2(n) = 2*pow2(n - 1) } else { pow2(n) = 1 } }

@@ -1,0 +1,10 @@
+// 17 replacing under a minus the wrong way
+
+spec it(x: Int, y: Int) {
+    x <= 2 and y >= 3 implies y - x <= y - 2
+}
+proof it {
+    assume x <= 2 and y >= 3
+    y - x <= y - 2 by x <= 2
+    done
+}

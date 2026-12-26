@@ -1,0 +1,51 @@
+// Whole numbers. `Int` need not be declared.
+spec macbeth146(n: Int) { n >= 5 implies n^2 > 2*n + 11 }
+proof macbeth146 {
+    assume n >= 5
+    n^2 = n*n by numbers
+    n*n >= 5*n by multiplying n >= 5 by n
+    5*n = 2*n + 3*n by numbers
+    2*n + 3*n >= 2*n + 3*5 by n >= 5
+    2*n + 3*5 = 2*n + 11 + 4 by numbers
+    2*n + 11 + 4 > 2*n + 11 by numbers
+    n^2 > 2*n + 11 by n*n >= 5*n and n >= 5
+    done
+}
+
+spec linear(x: Int) { 7*x + 8 = -13 implies x = -3 }
+proof linear {
+    assume 7*x + 8 = -13
+    7*x = -21 by 7*x + 8 = -13
+    x = -3 by dividing 7*x = -21 by 7
+    done
+}
+
+function f(Int) -> Int
+spec same(x: Int, y: Int) { x <= y and y <= x implies f(x) = f(y) }
+proof same {
+    assume x <= y and y <= x
+    x = y by x <= y and y <= x
+    f(x) = f(y) by x = y
+    done
+}
+
+spec grow(n: Int) { n*n >= n }
+proof grow {
+    if n <= 0 {
+        n*n >= 0 by squaring n
+        n*n >= n by n*n >= 0 and n <= 0
+    } else {
+        n >= 1 by not n <= 0
+        n*n >= 1*n by multiplying n >= 1 by n
+        n*n >= n by n*n >= 1*n
+    }
+    done
+}
+spec odd(k: Int, m: Int) { not 2*k = 2*m + 1 }
+proof odd {
+    if 2*k = 2*m + 1 {
+        2*(k - m) = 1 by 2*k = 2*m + 1
+        false by dividing 2*(k - m) = 1 by 2
+    }
+    done
+}

@@ -1,0 +1,10 @@
+// 2 dividing an inequality by something of unknown sign
+
+spec it(a: Int, b: Int, c: Int) {
+    a*c <= b*c implies a <= b
+}
+proof it {
+    assume a*c <= b*c
+    a <= b by dividing a*c <= b*c by c
+    done
+}

@@ -1,0 +1,2 @@
+function g(a: Int, b: Int) -> Int decreases a + b
+def spec g(a: Int, b: Int) { if a > 0 and b > 0 and a > b { g(a, b) = g(a - b, b) } else if a > 0 and b > 0 and b > a { g(a, b) = g(a, b - a) } else { g(a, b) = a } }

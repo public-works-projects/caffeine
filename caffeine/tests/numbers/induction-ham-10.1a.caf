@@ -1,0 +1,37 @@
+// ham-10.1a | sum of odd numbers | Hammack, sec. 10.1, first proposition
+function sum(n: Int) -> Int decreases n
+def spec sum(n: Int) {
+    sum(0) = 0
+    n >= 1 implies sum(n) = sum(n - 1) + (2*n - 1)
+}
+spec step(k: Int) {
+    sum(k) = k^2 and sum(k + 1) = sum(k) + (2*(k + 1) - 1) implies sum(k + 1) = (k + 1)^2
+}
+proof step {
+    assume sum(k) = k^2 and sum(k + 1) = sum(k) + (2*(k + 1) - 1)
+    sum(k + 1) = sum(k) + (2*(k + 1) - 1) by sum(k + 1) = sum(k) + (2*(k + 1) - 1)
+    sum(k) + (2*(k + 1) - 1) = k^2 + (2*(k + 1) - 1) by sum(k) = k^2
+    k^2 + (2*(k + 1) - 1) = k^2 + 2*k + 1 by numbers
+    k^2 + 2*k + 1 = (k + 1)^2 by numbers
+    done
+}
+
+spec all(n: Int) { n >= 0 implies sum(n) = n^2 }
+proof all {
+    decreases n
+    assume n >= 0
+    if n = 0 {
+        sum(n) = 0 by sum(n)
+        sum(n) = n^2 by sum(n) = 0 and n = 0
+    } else {
+        n - 1 >= 0 by n >= 0 and not n = 0
+        n - 1 + 1 = n by numbers
+        n >= 1 by n - 1 >= 0
+        sum(n - 1) = (n - 1)^2 by all(n - 1)
+        sum(n) = sum(n - 1) + (2*n - 1) by sum(n)
+        sum(n - 1 + 1) = sum(n - 1) + (2*(n - 1 + 1) - 1) by sum(n) = sum(n - 1) + (2*n - 1) and n - 1 + 1 = n
+        sum(n - 1 + 1) = (n - 1 + 1)^2 by step(n - 1)
+        sum(n) = n^2 by sum(n - 1 + 1) = (n - 1 + 1)^2 and n - 1 + 1 = n
+    }
+    done
+}

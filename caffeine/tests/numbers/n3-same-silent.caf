@@ -1,0 +1,8 @@
+// N3, other: `Seat(2*n)` and `Seat(n + n)` count as the same. NOT BUILT, so this is refused.
+predicate Seat(Int)
+spec seat(n: Int) { Seat(n + n) implies Seat(2*n) }
+proof seat {
+    assume Seat(n + n)
+    Seat(2*n) by Seat(n + n)
+    done
+}

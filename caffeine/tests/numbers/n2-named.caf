@@ -1,0 +1,7 @@
+// N2, plain: the sign of c is named.
+spec scale(x: Int, y: Int, c: Int) { x <= y and c >= 0 implies x*c <= y*c }
+proof scale {
+    assume x <= y and c >= 0
+    x*c <= y*c by multiplying x <= y and c >= 0 by c
+    done
+}

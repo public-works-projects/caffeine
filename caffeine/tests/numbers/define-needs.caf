@@ -1,0 +1,7 @@
+function f(n: Int) -> Int
+def spec a(n: Int) { n <= 1 implies f(n) = n*n }
+def spec b(n: Int) { n >= 0 implies f(n) = n }
+proof valid f(n) { assume n <= 1 and n >= 0
+if n = 0 { n = n*n by n = 0 } else { n = 1 by n >= 0 and n <= 1 and not n = 0
+n = n*n by n = 1 }
+done }

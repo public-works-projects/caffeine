@@ -1,0 +1,12 @@
+// 9 rounding a quotient up
+function div(Int, Int) -> Int
+function rem(Int, Int) -> Int
+
+spec it(n: Int) {
+    n = 2*div(n, 2) + rem(n, 2) and 0 <= rem(n, 2) and rem(n, 2) < 2 implies 2*div(n, 2) >= n
+}
+proof it {
+    assume n = 2*div(n, 2) + rem(n, 2) and 0 <= rem(n, 2) and rem(n, 2) < 2
+    2*div(n, 2) >= n by n = 2*div(n, 2) + rem(n, 2) and 0 <= rem(n, 2) and rem(n, 2) < 2
+    done
+}

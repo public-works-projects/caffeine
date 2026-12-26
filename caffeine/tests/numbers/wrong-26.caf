@@ -1,0 +1,9 @@
+// 26 slip in expanding
+
+spec it(a: Int, b: Int) {
+    (a + b)^2 = a^2 + b^2
+}
+proof it {
+    (a + b)^2 = a^2 + b^2 by numbers
+    done
+}

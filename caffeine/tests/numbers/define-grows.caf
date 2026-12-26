@@ -1,0 +1,2 @@
+function f(a: Int) -> Int decreases a
+def spec f(x: Int) { if x >= 0 { f(x) = f(x + 1) } else { f(x) = 0 } }

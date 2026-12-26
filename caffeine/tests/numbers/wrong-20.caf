@@ -1,0 +1,10 @@
+// 20 a fact is missing (row and column)
+
+spec it(h: Int, i: Int, j: Int, w: Int) {
+    0 <= i and i <= h - 1 and 0 <= j and j <= w - 1 implies i*w + j <= (h - 1)*w + (w - 1)
+}
+proof it {
+    assume 0 <= i and i <= h - 1 and 0 <= j and j <= w - 1
+    i*w + j <= (h - 1)*w + (w - 1) by i <= h - 1 and j <= w - 1
+    done
+}

@@ -1,0 +1,25 @@
+function low(a: Int, b: Int) -> Int decreases a
+def spec low(a: Int, b: Int) {
+    a >= 0 and a < b implies low(a, b) = 0
+    a >= 0 and b >= 1 and a >= b implies low(a, b) = low(a - b, b) + 1
+}
+postulate spec half(a: Int) { a >= 0 implies 2*low(a, 2) <= a and a < 2*low(a, 2) + 2 }
+data Num { Fail, Ok(value: Int) }
+
+// lo + (hi - lo) / 2
+function middle(lo: Int, hi: Int) -> Num
+def spec middle(lo: Int, hi: Int) {
+    lo <= hi and lo + low(hi - lo, 2) <= 4294967295 implies middle(lo, hi) = Ok(lo + low(hi - lo, 2))
+    lo > hi implies middle(lo, hi) = Fail
+    lo + low(hi - lo, 2) > 4294967295 implies middle(lo, hi) = Fail
+}
+spec neverFails(lo: Int, hi: Int) { 0 <= lo and lo <= hi and hi <= 4294967295 implies middle(lo, hi) is Ok }
+proof neverFails {
+    assume 0 <= lo and lo <= hi and hi <= 4294967295
+    hi - lo >= 0 by lo <= hi
+    2*low(hi - lo, 2) <= hi - lo by half(hi - lo)
+    lo + low(hi - lo, 2) <= hi by 2*low(hi - lo, 2) <= hi - lo and lo <= hi
+    lo + low(hi - lo, 2) <= 4294967295 by lo + low(hi - lo, 2) <= hi and hi <= 4294967295
+    middle(lo, hi) = Ok(lo + low(hi - lo, 2)) by middle(lo, hi)
+    done
+}

@@ -1,0 +1,10 @@
+// 19 halving an odd number
+
+spec it(b: Int, c: Int) {
+    4*c - 4*b = 6 implies c - b = 1
+}
+proof it {
+    assume 4*c - 4*b = 6
+    c - b = 1 by dividing 4*c - 4*b = 6 by 4
+    done
+}

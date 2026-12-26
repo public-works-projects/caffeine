@@ -1,0 +1,25 @@
+// Putting an equal, a larger or a smaller thing in, also inside a product, and calculating.
+spec square(x: Int) { x = 12 implies x*x = 144 }
+proof square {
+    assume x = 12
+    x*x = 144 by x = 12
+    done
+}
+spec atLeast(n: Int) { n >= 5 implies n*n >= 25 and n*n >= 5*n and n^2 + 1 >= 26 }
+proof atLeast {
+    assume n >= 5
+    n*n >= 25 by n >= 5
+    n*n >= 5*n by n >= 5
+    n^2 + 1 >= 26 by n >= 5
+    done
+}
+spec atMost(x: Int, y: Int) { x >= 0 and x <= 12 and y = x + 1 and y >= 1 implies x*x <= 144 and x*y^2 = x*(x + 1)^2 and x*y <= 12*y }
+proof atMost {
+    assume x >= 0 and x <= 12 and y = x + 1 and y >= 1
+    x*x <= 144 by x >= 0 and x <= 12
+    x*y^2 = x*(x + 1)^2 by y = x + 1
+    x*y^2 = x^3 + 2*x*x + x by y = x + 1
+    x*y <= 12*y by x <= 12 and y >= 1
+    x*y - y*y = -y by y = x + 1
+    done
+}

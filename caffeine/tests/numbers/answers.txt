@@ -1,0 +1,92 @@
+2-strict.caf: checked
+3-three-factors.caf: checked
+first.caf: checked
+forgotten-case.caf: 8:2: Open: Still need not n = 2 before `done` under n >= 0
+inside.caf: checked
+n1-multiplying.caf: checked
+n2-named.caf: checked
+n3-round-named.caf: checked
+n3-same-line.caf: checked
+n3-same-silent.caf: 6:5: Open: Seat(n + n) does not give Seat(2*n). Only comparisons of whole numbers can be calculated with
+n3-times-silent.caf: checked
+n3-times-written.caf: checked
+slow.caf: 4:1: Unsupported: Too much to calculate for one line. State an intermediate result.
+slow-five.caf: 4:1: Unsupported: Too much to calculate for one line. State an intermediate result.
+wrong-10.caf: 8:5: Open: The available facts do not establish x + 1 < y by x < y here.
+wrong-11.caf: 8:5: Open: squaring x <= y does not give x^2 <= y^2.
+wrong-12.caf: 8:5: Open: The available facts do not establish a >= b by a^2 >= b^2 here.
+wrong-14.caf: 17:5: Open: Still need n <= 2 before `done` under n >= 0
+wrong-15.caf: 8:5: Open: The available facts do not establish a - c <= b - d by a <= b and c <= d here.
+wrong-16.caf: 11:5: Open: Still need n^2 > 2*n + 11 before `done`
+wrong-17.caf: 8:5: Open: The available facts do not establish y - x <= y - 2 by x <= 2 here.
+wrong-18.caf: 16:5: Open: n = 2*k + 3 does not give Odd(n). Only comparisons of whole numbers can be calculated with
+wrong-19.caf: 8:5: Open: dividing 4*c - 4*b = 6 by 4 does not give c - b = 1. The equation cannot be divided by 4 without a rest, so it cannot hold. That is `false by dividing 4*c - 4*b = 6 by 4`
+wrong-1.caf: 8:5: Open: dividing (x - y)*(x + y) = 5*(x - y) by x - y does not give x + y = 5. `x - y` may be 0, and then nothing follows. Name a fact that says `not x - y = 0`
+wrong-20.caf: 8:5: Open: i <= h - 1 and j <= w - 1 does not give i*w + j <= (h - 1)*w + (w - 1). `0 <= j` is known here but not named. Name it as well
+wrong-21.caf: 8:5: Open: The available facts do not establish i*w + j <= (h - 1)*w + (w - 1) by i <= h - 1 and j <= w and 0 <= j here.
+wrong-22.caf: 8:5: Open: a - 5*b = 4 and c = 7 does not give a = 9. `b = 1` is known here but not named. Name it as well
+wrong-23.caf: 8:5: Open: `x <= 4` is not known here
+wrong-24.caf: 8:5: Open: The available facts do not establish y = 6 by y = 2*x and x <= 3 here.
+wrong-25.caf: 8:5: Open: The available facts do not establish 10*n - 4 = 4 by 8*n - 4 = -2*n + 6 here.
+wrong-26.caf: 7:5: Open: Calculating alone does not give (a + b)^2 = a^2 + b^2.
+wrong-2.caf: 8:5: Open: dividing a*c <= b*c by c does not give a <= b. `c` may be negative. Name a fact that says `c >= 0`, or `c <= 0`, then the sign turns round
+wrong-3.caf: 8:5: Open: dividing t*x <= t*y and t >= 0 by t does not give x <= y.
+wrong-4.caf: 8:5: Open: dividing -10*a >= 50 by -10 does not give a >= -5. Times or divided by a negative number the sign turns round: `a <= -5`
+wrong-5.caf: 8:5: Open: multiplying x <= y by -2 does not give -2*x <= -2*y. Times or divided by a negative number the sign turns round: `-2*x >= -2*y`
+wrong-6.caf: 8:5: Open: multiplying x <= y by z does not give x*z <= y*z. `z` may be negative. Name a fact that says `z >= 0`, or `z <= 0`, then the sign turns round
+wrong-7.caf: 8:5: Open: The available facts do not establish x*z <= y*z by x <= y here.
+wrong-8.caf: 8:5: Open: dividing 2*x <= 7 by 2 does not give x <= 2.
+wrong-9.caf: 10:5: Open: The available facts do not establish 2*div(n, 2) >= n by n = 2*div(n, 2) + rem(n, 2) and 0 <= rem(n, 2) and rem(n, 2) < 2 here.
+book-ham-4.15.caf: checked
+book-lev-2.5.2.caf: checked
+book-mac-3.5.1.caf: checked
+define-ackermann.caf: checked
+define-gcd.caf: checked
+define-gcd2.caf: 2:153: Invalid: `g(a, b - a)` needs `a + (b - a) < a + b`, and that is not known here. Say it in a condition around it
+define-grows.caf: 2:34: Invalid: `f(x + 1)` needs `x + 1 < x`, and that is not known here. Say it in a condition around it
+define-left.caf: 2:22: Invalid: On the left stand inputs and forms, and `n + 1` is neither. Write an input `n` there, and say in a condition which `n` it is about
+define-listlen.caf: checked
+define-matchin.caf: 2:31: Invalid: A number cannot stand in a heading of `match`. Write an `if` inside
+define-matchint.caf: 2:42: Invalid: `n` has no forms, so it cannot be matched. For a number write `if`
+define-missing.caf: checked
+define-mutual.caf: checked
+define-needs.caf: checked
+define-nofloor.caf: 2:22: Invalid: `f(x - 1)` needs a lower bound of `x` that is known here, like `x >= 0`. Say it in a condition around it
+define-overlap.caf: 3:24: Invalid: `one` (line 2) and `two` (line 3) can both apply to one input, and it does not follow that they agree: 1 and 2. They would differ at `f(n)` where `n <= 0 and n >= 0`. If that can happen, say in one of them when it applies. If it never does, prove it:
+define-pow-if.caf: checked
+define-same0.caf: checked
+define-swap.caf: 2:42: Invalid: `f(y, x)` needs `y < x`, and that is not known here. Say it in a condition around it
+define-three.caf: checked
+define-total.caf: checked
+induction-ham-10.1a.caf: checked
+induction-ham-10.1b.caf: checked
+induction-ham-10.1d.caf: checked
+induction-ham-10.3.caf: checked
+induction-lev-2.5.1.caf: checked
+induction-lev-2.5.2.caf: checked
+induction-lev-2.5.3.caf: checked
+induction-mac-6.1.1.caf: checked
+induction-mac-6.1.5.caf: checked
+induction-mac-6.1.6.caf: checked
+induction-mac-6.2.6.caf: checked
+induction-mac-6.3.3.caf: checked
+induction-mcs-2.2.caf: checked
+induction-wik-bern.caf: checked
+try-division.caf: checked
+define-seventy.caf: checked
+cited-written-condition.caf: 8:1: Open: low(a, 2) needs a >= 0
+define-lists.caf: checked
+dividing-by-what.caf: 4:24: Invalid: Say by what, for example `dividing 2*a <= 9 by 2`
+middle-fails.caf: checked
+middle-repaired.caf: checked
+middle-trap.caf: 18:5: Open: The available facts do not establish lo + hi <= 4294967295 by lo <= hi and hi <= 4294967295 here.
+search-overflow.caf: 62:5: Open: The available facts do not establish lo + hi <= 4294967295 by lo < hi and hi <= size and size <= 4294967295 here.
+search-small-slice.caf: checked
+search.caf: checked
+calculated-inside.caf: checked
+cited-fib.caf: checked
+let.caf: 47:5: Open: The available facts do not establish m >= n by m < n here.
+not-calculated-1.caf: 7:1: Open: down(7) concludes P(7 - 1). The available facts do not establish P(5) here.
+not-calculated-2.caf: 7:1: Open: P(n + n) does not give P(2*n). Only comparisons of whole numbers can be calculated with
+not-calculated-3.caf: 7:1: Open: P(n) does not give P(n + 1 - 1). Only comparisons of whole numbers can be calculated with
+not-calculated-4.caf: 6:51: Open: fibMore(2) concludes fib(2) = fib(2 - 1) + fib(2 - 2). The available facts do not establish fib(2) = fib(0) + fib(0) here.

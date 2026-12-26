@@ -1,0 +1,206 @@
+// Binary search, translated by hand the way Aeneas would: every step that can go wrong in Rust gives `Fail`.
+function low(a: Int, b: Int) -> Int decreases a
+def spec lowEnds(a: Int, b: Int) { a >= 0 and a < b implies low(a, b) = 0 }
+def spec lowGoesOn(a: Int, b: Int) { a >= 0 and b >= 1 and a >= b implies low(a, b) = low(a - b, b) + 1 }
+spec half(a: Int) { a >= 0 implies 2*low(a, 2) <= a and a < 2*low(a, 2) + 2 }
+proof half {
+    decreases a
+    assume a >= 0
+    if a < 2 {
+        low(a, 2) = 0 by lowEnds(a, 2)
+        2*low(a, 2) = 0 by low(a, 2) = 0
+        2*low(a, 2) <= a by 2*low(a, 2) = 0 and a >= 0
+        a < 2*low(a, 2) + 2 by 2*low(a, 2) = 0 and a < 2
+    } else {
+        a >= 2 by not a < 2
+        a - 2 >= 0 by a >= 2
+        2*low(a - 2, 2) <= a - 2 and a - 2 < 2*low(a - 2, 2) + 2 by half(a - 2)
+        low(a, 2) = low(a - 2, 2) + 1 by lowGoesOn(a, 2)
+        2*low(a, 2) = 2*low(a - 2, 2) + 2 by low(a, 2) = low(a - 2, 2) + 1
+        2*low(a, 2) <= a by 2*low(a, 2) = 2*low(a - 2, 2) + 2 and 2*low(a - 2, 2) <= a - 2
+        a < 2*low(a, 2) + 2 by 2*low(a, 2) = 2*low(a - 2, 2) + 2 and a - 2 < 2*low(a - 2, 2) + 2
+    }
+    done
+}
+
+// The slice: a fixed one, sorted.
+function at(Int) -> Int
+function size() -> Int
+postulate spec sizeFits() { size() <= 4294967295 }
+postulate spec sorted(i: Int, j: Int) { 0 <= i and i <= j and j < size() implies at(i) <= at(j) }
+
+data Answer { Fail, None, Some(place: Int) }
+
+// lo + (hi - lo) / 2
+function mid(lo: Int, hi: Int) -> Int
+def spec mid(lo: Int, hi: Int) { mid(lo, hi) = lo + low(hi - lo, 2) }
+
+predicate Safe(lo: Int, hi: Int)
+def spec Safe(lo: Int, hi: Int) { Safe(lo, hi) iff lo <= mid(lo, hi) and mid(lo, hi) < hi and mid(lo, hi) + 1 <= 4294967295 and mid(lo, hi) < size() }
+
+function search(key: Int, lo: Int, hi: Int) -> Answer decreases hi - lo
+def spec searchEnds(key: Int, lo: Int, hi: Int) { lo >= hi implies search(key, lo, hi) = None }
+def spec searchFails(key: Int, lo: Int, hi: Int) { lo < hi and not Safe(lo, hi) implies search(key, lo, hi) = Fail }
+def spec searchFinds(key: Int, lo: Int, hi: Int) { lo < hi and Safe(lo, hi) and at(mid(lo, hi)) = key implies search(key, lo, hi) = Some(mid(lo, hi)) }
+def spec searchRight(key: Int, lo: Int, hi: Int) { lo < hi and Safe(lo, hi) and lo <= mid(lo, hi) and mid(lo, hi) < hi and at(mid(lo, hi)) < key implies search(key, lo, hi) = search(key, mid(lo, hi) + 1, hi) }
+def spec searchLeft(key: Int, lo: Int, hi: Int) { lo < hi and Safe(lo, hi) and lo <= mid(lo, hi) and mid(lo, hi) < hi and at(mid(lo, hi)) > key implies search(key, lo, hi) = search(key, lo, mid(lo, hi)) }
+
+// The middle lies inside, and no step overflows.
+spec middle(lo: Int, hi: Int) { 0 <= lo and lo < hi and hi <= size() implies Safe(lo, hi) }
+proof middle {
+    assume 0 <= lo and lo < hi and hi <= size()
+    hi - lo >= 0 by lo < hi
+    2*low(hi - lo, 2) <= hi - lo by half(hi - lo)
+    mid(lo, hi) = lo + low(hi - lo, 2) by mid(lo, hi)
+    low(hi - lo, 2) >= 0 by lowPositive(hi - lo)
+    lo <= mid(lo, hi) by mid(lo, hi) = lo + low(hi - lo, 2) and low(hi - lo, 2) >= 0
+    mid(lo, hi) < hi by mid(lo, hi) = lo + low(hi - lo, 2) and 2*low(hi - lo, 2) <= hi - lo and lo < hi
+    size() <= 4294967295 by sizeFits()
+    mid(lo, hi) + 1 <= 4294967295 by mid(lo, hi) < hi and hi <= size() and size() <= 4294967295
+    mid(lo, hi) < size() by mid(lo, hi) < hi and hi <= size()
+    Safe(lo, hi) by Safe(lo, hi)
+    done
+}
+spec lowPositive(a: Int) { a >= 0 implies low(a, 2) >= 0 }
+proof lowPositive {
+    assume a >= 0
+    a < 2*low(a, 2) + 2 by half(a)
+    low(a, 2) >= 0 by a < 2*low(a, 2) + 2 and a >= 0
+    done
+}
+
+// It never fails.
+spec neverFails(key: Int, lo: Int, hi: Int) { 0 <= lo and hi <= size() implies not search(key, lo, hi) = Fail }
+proof neverFails {
+    decreases hi - lo
+    assume 0 <= lo and hi <= size()
+    if lo >= hi {
+        search(key, lo, hi) = None by searchEnds(key, lo, hi)
+        not search(key, lo, hi) = Fail by search(key, lo, hi) = None
+    } else {
+        lo < hi by not lo >= hi
+        Safe(lo, hi) by middle(lo, hi)
+        lo <= mid(lo, hi) and mid(lo, hi) < hi by Safe(lo, hi)
+        if at(mid(lo, hi)) = key {
+            search(key, lo, hi) = Some(mid(lo, hi)) by searchFinds(key, lo, hi)
+                        not search(key, lo, hi) = Fail by search(key, lo, hi) = Some(mid(lo, hi))
+        } else {
+            if at(mid(lo, hi)) < key {
+                search(key, lo, hi) = search(key, mid(lo, hi) + 1, hi) by searchRight(key, lo, hi)
+                0 <= mid(lo, hi) + 1 by 0 <= lo and lo <= mid(lo, hi)
+                hi - (mid(lo, hi) + 1) < hi - lo by lo <= mid(lo, hi)
+                not search(key, mid(lo, hi) + 1, hi) = Fail by neverFails(key, mid(lo, hi) + 1, hi)
+                not search(key, lo, hi) = Fail by search(key, lo, hi) = search(key, mid(lo, hi) + 1, hi)
+            } else {
+                at(mid(lo, hi)) > key by not at(mid(lo, hi)) = key and not at(mid(lo, hi)) < key
+                search(key, lo, hi) = search(key, lo, mid(lo, hi)) by searchLeft(key, lo, hi)
+                mid(lo, hi) <= size() by mid(lo, hi) < hi and hi <= size()
+                mid(lo, hi) - lo < hi - lo by mid(lo, hi) < hi
+                not search(key, lo, mid(lo, hi)) = Fail by neverFails(key, lo, mid(lo, hi))
+                not search(key, lo, hi) = Fail by search(key, lo, hi) = search(key, lo, mid(lo, hi))
+            }
+        }
+    }
+    done
+}
+
+// If it says "not found", it is not there.
+spec notThere(key: Int, lo: Int, hi: Int, i: Int) {
+    0 <= lo and hi <= size() and lo <= i and i < hi and search(key, lo, hi) = None implies not at(i) = key
+}
+proof notThere {
+    decreases hi - lo
+    assume 0 <= lo and hi <= size() and lo <= i and i < hi and search(key, lo, hi) = None
+    lo < hi by lo <= i and i < hi
+    if Safe(lo, hi) {
+        lo <= mid(lo, hi) and mid(lo, hi) < hi and mid(lo, hi) < size() by Safe(lo, hi)
+        0 <= mid(lo, hi) by 0 <= lo and lo <= mid(lo, hi)
+        if at(mid(lo, hi)) = key {
+            search(key, lo, hi) = Some(mid(lo, hi)) by searchFinds(key, lo, hi)
+            false by search(key, lo, hi) = None
+        } else {
+            if at(mid(lo, hi)) < key {
+                search(key, lo, hi) = search(key, mid(lo, hi) + 1, hi) by searchRight(key, lo, hi)
+                if i <= mid(lo, hi) {
+                    0 <= i by 0 <= lo and lo <= i
+                    at(i) <= at(mid(lo, hi)) by sorted(i, mid(lo, hi))
+                    at(i) < key by at(i) <= at(mid(lo, hi)) and at(mid(lo, hi)) < key
+                    not at(i) = key by at(i) < key
+                } else {
+                    mid(lo, hi) + 1 <= i by not i <= mid(lo, hi)
+                    0 <= mid(lo, hi) + 1 by 0 <= mid(lo, hi)
+                    hi - (mid(lo, hi) + 1) < hi - lo by lo <= mid(lo, hi)
+                    search(key, mid(lo, hi) + 1, hi) = None by search(key, lo, hi) = None
+                    not at(i) = key by notThere(key, mid(lo, hi) + 1, hi, i)
+                }
+            } else {
+                at(mid(lo, hi)) > key by not at(mid(lo, hi)) = key and not at(mid(lo, hi)) < key
+                search(key, lo, hi) = search(key, lo, mid(lo, hi)) by searchLeft(key, lo, hi)
+                if i < mid(lo, hi) {
+                    mid(lo, hi) <= size() by mid(lo, hi) < size()
+                    mid(lo, hi) - lo < hi - lo by mid(lo, hi) < hi
+                    search(key, lo, mid(lo, hi)) = None by search(key, lo, hi) = None
+                    not at(i) = key by notThere(key, lo, mid(lo, hi), i)
+                } else {
+                    mid(lo, hi) <= i by not i < mid(lo, hi)
+                    i < size() by i < hi and hi <= size()
+                    at(mid(lo, hi)) <= at(i) by sorted(mid(lo, hi), i)
+                    at(i) > key by at(mid(lo, hi)) <= at(i) and at(mid(lo, hi)) > key
+                    not at(i) = key by at(i) > key
+                }
+            }
+        }
+    } else {
+        search(key, lo, hi) = Fail by searchFails(key, lo, hi)
+        false by search(key, lo, hi) = None
+    }
+    done
+}
+
+// What it finds is right.
+spec found(key: Int, lo: Int, hi: Int, m: Int) { search(key, lo, hi) = Some(m) implies at(m) = key }
+proof found {
+    decreases hi - lo
+    assume search(key, lo, hi) = Some(m)
+    if lo >= hi {
+        search(key, lo, hi) = None by searchEnds(key, lo, hi)
+        false by search(key, lo, hi) = Some(m)
+    } else {
+        lo < hi by not lo >= hi
+        if Safe(lo, hi) {
+            lo <= mid(lo, hi) and mid(lo, hi) < hi by Safe(lo, hi)
+            if at(mid(lo, hi)) = key {
+                search(key, lo, hi) = Some(mid(lo, hi)) by searchFinds(key, lo, hi)
+                Some(m) = Some(mid(lo, hi)) by search(key, lo, hi) = Some(m)
+                m = mid(lo, hi) by Some(m) = Some(mid(lo, hi))
+                at(m) = key by m = mid(lo, hi)
+            } else {
+                if at(mid(lo, hi)) < key {
+                    search(key, lo, hi) = search(key, mid(lo, hi) + 1, hi) by searchRight(key, lo, hi)
+                    hi - (mid(lo, hi) + 1) < hi - lo by lo <= mid(lo, hi)
+                    search(key, mid(lo, hi) + 1, hi) = Some(m) by search(key, lo, hi) = Some(m)
+                    at(m) = key by found(key, mid(lo, hi) + 1, hi, m)
+                } else {
+                    at(mid(lo, hi)) > key by not at(mid(lo, hi)) = key and not at(mid(lo, hi)) < key
+                    search(key, lo, hi) = search(key, lo, mid(lo, hi)) by searchLeft(key, lo, hi)
+                    mid(lo, hi) - lo < hi - lo by mid(lo, hi) < hi
+                    search(key, lo, mid(lo, hi)) = Some(m) by search(key, lo, hi) = Some(m)
+                    at(m) = key by found(key, lo, mid(lo, hi), m)
+                }
+            }
+        } else {
+            search(key, lo, hi) = Fail by searchFails(key, lo, hi)
+            false by search(key, lo, hi) = Some(m)
+        }
+    }
+    done
+}
+
+// What people want: if it is there, the search finds it.
+spec finds(key: Int, i: Int) { 0 <= i and i < size() and at(i) = key implies search(key, 0, size()) is Some }
+proof finds {
+    assume 0 <= i and i < size() and at(i) = key
+    not search(key, 0, size()) = Fail by neverFails(key, 0, size())
+    not search(key, 0, size()) = None by notThere(key, 0, size(), i)
+    done
+}

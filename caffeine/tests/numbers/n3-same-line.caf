@@ -1,0 +1,9 @@
+// N3, plain: outside sums a number is only another way to write it after a line that says so.
+predicate Seat(Int)
+spec seat(n: Int) { Seat(n + n) implies Seat(2*n) }
+proof seat {
+    assume Seat(n + n)
+    n + n = 2*n by numbers
+    Seat(2*n) by Seat(n + n) and n + n = 2*n
+    done
+}

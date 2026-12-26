@@ -1,0 +1,26 @@
+data List { Nil, Cons(head: Int, tail: List) }
+function length(l: List) -> Int decreases l
+def spec length(l: List) {
+    match l {
+        Nil { length(l) = 0 }
+        Cons(x, r) { length(l) = length(r) + 1 }
+    }
+}
+spec notNegative(l: List) { length(l) >= 0 }
+proof notNegative {
+    decreases l
+    match l {
+        Nil {
+            length(Nil) = 0 by length(Nil)
+            length(Nil) >= 0 by length(Nil) = 0
+            length(l) >= 0 by length(Nil) >= 0
+        }
+        Cons(x, r) {
+            length(Cons(x, r)) = length(r) + 1 by length(Cons(x, r))
+            length(r) >= 0 by notNegative(r)
+            length(Cons(x, r)) >= 0 by length(Cons(x, r)) = length(r) + 1 and length(r) >= 0
+            length(l) >= 0 by length(Cons(x, r)) >= 0
+        }
+    }
+    done
+}

@@ -1,0 +1,10 @@
+// 21 one too many: the column may be w
+
+spec it(h: Int, i: Int, j: Int, w: Int) {
+    i <= h - 1 and 0 <= j and j <= w implies i*w + j <= (h - 1)*w + (w - 1)
+}
+proof it {
+    assume i <= h - 1 and 0 <= j and j <= w
+    i*w + j <= (h - 1)*w + (w - 1) by i <= h - 1 and j <= w and 0 <= j
+    done
+}
