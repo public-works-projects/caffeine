@@ -18,7 +18,8 @@ use std::rc::Rc;
 /// The atoms as rows of terms. An equation is an atom named `=`.
 #[derive(Default)]
 pub(super) struct Equality<'a> {
-    // Atoms written before the first equation wait here.
+    // Atoms written before the first equation wait here. They stay, since a
+    // question that writes the first one is forgotten again.
     waiting: Vec<(Lit, Atom<'a>)>,
     terms: Terms<'a>,
     atoms: Vec<(Lit, &'a str, Vec<Node>)>,
@@ -29,9 +30,9 @@ pub(super) struct Equality<'a> {
 }
 
 /// Where the atoms stood before a question.
-pub(super) struct Mark<'a> {
+pub(super) struct Mark {
     // None once an equation was written.
-    waiting: Option<Vec<(Lit, Atom<'a>)>>,
+    waiting: Option<usize>,
     atoms: usize,
     terms: usize,
 }
@@ -49,37 +50,45 @@ impl<'a> Equality<'a> {
     }
 
     pub fn add(&mut self, lit: Lit, atom: &Atom<'a>) {
-        self.active |= matches!(atom, Atom::Equal(..));
-        self.waiting.push((lit, atom.clone()));
         if self.active {
-            for (lit, atom) in std::mem::take(&mut self.waiting) {
-                let (name, args) = match &atom {
-                    Atom::Equal(left, right) | Atom::Is(left, right) => (EQUALS, vec![left, right]),
-                    Atom::Predicate(term) => (term.name, term.args.iter().flatten().collect()),
-                };
-                let args = args.into_iter().map(|t| self.terms.add(t)).collect();
-                self.atoms.push((lit, name, args));
-            }
+            return self.file(lit, atom);
         }
+        if !matches!(atom, Atom::Equal(..)) {
+            return self.waiting.push((lit, atom.clone()));
+        }
+        self.active = true;
+        let waiting = std::mem::take(&mut self.waiting);
+        waiting.iter().for_each(|(lit, atom)| self.file(*lit, atom));
+        self.waiting = waiting;
+        self.file(lit, atom);
     }
 
-    pub fn mark(&self) -> Mark<'a> {
+    fn file(&mut self, lit: Lit, atom: &Atom<'a>) {
+        let (name, args) = match atom {
+            Atom::Equal(left, right) | Atom::Is(left, right) => (EQUALS, vec![left, right]),
+            Atom::Predicate(term) => (term.name, term.args.iter().flatten().collect()),
+        };
+        let args = args.into_iter().map(|t| self.terms.add(t)).collect();
+        self.atoms.push((lit, name, args));
+    }
+
+    pub fn mark(&self) -> Mark {
         Mark {
-            waiting: (!self.active).then(|| self.waiting.clone()),
+            waiting: (!self.active).then_some(self.waiting.len()),
             atoms: self.atoms.len(),
             terms: self.terms.nodes.len(),
         }
     }
 
     /// Also drop every clause that equality wrote.
-    pub fn rewind(&mut self, mark: Mark<'a>) {
+    pub fn rewind(&mut self, mark: Mark) {
         self.known.clear();
         self.classes = Classes::default();
         self.atoms.truncate(mark.atoms);
         self.terms.truncate(mark.terms);
         if let Some(waiting) = mark.waiting {
             self.active = false;
-            self.waiting = waiting;
+            self.waiting.truncate(waiting);
         }
     }
 

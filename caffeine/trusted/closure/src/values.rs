@@ -52,16 +52,57 @@ impl<'a, L: Copy + Ord> Classes<'a, L> {
         }
     }
 
+    pub(super) fn hold(&mut self) {
+        self.held.clear();
+        for &node in &self.written {
+            self.held.entry(self.class[node]).or_default().push(node);
+        }
+    }
+
+    // Whether there may be a circle since the last look. Local derivation: a new
+    // one goes through a class that grew. The parts of equal values are equal, so
+    // one form of each class shows all there is below it, unless two of them
+    // clash.
+    pub(super) fn may_turn(&mut self) -> bool {
+        let grown = std::mem::take(&mut self.grown);
+        if !self.circles.is_empty() || !self.clashes.is_empty() {
+            return true;
+        }
+        // True once all below it is known to be free of circles.
+        let mut met = BTreeMap::new();
+        for start in grown {
+            let mut todo = vec![(self.class[start], false)];
+            while let Some((class, done)) = todo.pop() {
+                if done {
+                    met.insert(class, true);
+                    continue;
+                }
+                match met.get(&class) {
+                    Some(true) => continue,
+                    Some(false) => return true,
+                    None => (),
+                }
+                self.work += 1;
+                let Some(form) = self.forms[class] else {
+                    met.insert(class, true);
+                    continue;
+                };
+                met.insert(class, false);
+                todo.push((class, true));
+                let args = self.nodes[form].1.iter();
+                todo.extend(args.map(|&arg| (self.class[arg], false)));
+            }
+        }
+        false
+    }
+
     // [BarrettEtAl2007] §3.3, rule Cycle: no value is a part of itself.
     // Adapted: the walk goes over the terms already here and makes no parts,
     // and the circle becomes a clause of its equations. First drop what no
     // circle can reach. Then look for the shortest circle through each
     // term, so that a cited equation finds its own.
     pub(super) fn find_circles(&mut self) {
-        self.held.clear();
-        for &node in &self.written {
-            self.held.entry(self.class[node]).or_default().push(node);
-        }
+        self.hold();
         let parts = |held: &BTreeMap<usize, Vec<Node>>, class: usize| -> Vec<usize> {
             let forms = held.get(&class).into_iter().flatten();
             let args = forms.flat_map(|&form| &self.nodes[form].1);
