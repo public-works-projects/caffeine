@@ -178,3 +178,27 @@ proof s { assume a = b and not b = c\nnot a = c or b = c by numbers\ndone }",
         "numbers",
     );
 }
+
+#[test]
+fn a_calculated_line_says_so() {
+    let src = "spec s(n: Int) { n >= 5 implies 5*n >= 15 and n = n }
+proof s { assume n >= 5
+5*n >= 15 by n >= 5
+2*n = n + n by numbers
+2*n >= 10 by multiplying n >= 5 by 2
+n >= 4 by dividing 2*n >= 10 by 2
+n^2 >= 0 by squaring n
+n = n by refl
+done }";
+    let at = src.find("done").unwrap();
+    let doc: Value = serde_json::from_str(&check_source(src, at)).unwrap();
+    assert_eq!(doc["checked"], true, "{}", doc["error"]);
+    let facts = doc["scope"]["facts"].as_array().unwrap();
+    let kind = |fact: &Value| fact["reason_kind"].as_str().unwrap().to_owned();
+    let kinds: Vec<_> = facts.iter().map(kind).collect();
+    let calculated = kinds.iter().filter(|kind| *kind == "calculation");
+    assert_eq!(calculated.count(), 5, "{kinds:?}");
+    // The facts that it rests on are its premises.
+    let first = facts.iter().find(|fact| kind(fact) == "calculation");
+    assert_eq!(first.unwrap()["inputs"][0]["kind"], "premise");
+}

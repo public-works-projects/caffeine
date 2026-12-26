@@ -101,7 +101,7 @@ impl<'a> Planner<'_, 'a> {
     // From `p >= 0` and `not p = 0`: `p >= 1`, which takes the place of both.
     fn tighten(
         &mut self,
-        rows: &mut Vec<Row>,
+        rows: &mut [Row],
         facts: usize,
         (at, bound): (usize, usize),
         work: &mut Work,
@@ -110,7 +110,7 @@ impl<'a> Planner<'_, 'a> {
             return Ok(None);
         };
         let (above, next) = (p == q, Row::AtLeastZero(q.minus(&Poly::number(1), work)?));
-        let mut rows = rows.clone();
+        let mut rows = rows.to_vec();
         rows[at] = Row::Zero(Poly::default());
         rows[bound] = Row::Zero(Poly::default());
         rows.push(next);

@@ -2,7 +2,7 @@
 //! it. No values are tried, and no line is accepted here.
 use crate::Work;
 use crate::plan::{How, Planner, Trouble};
-use crate::poly::{Atoms, Poly};
+use crate::poly::{Atoms, Poly, is_written};
 use crate::truth::{Question, Row, Whole, questions};
 use caffeine_language::syntax::{Atom, Formula, Term};
 use caffeine_language::types::Symbol;
@@ -49,6 +49,14 @@ pub fn why<'a>(
         said = vec![format!(
             "`{term}` may be 0, and then nothing follows. Name a fact that says `not {term} = 0`"
         )];
+    }
+    // For any other term the second fact may say its sign.
+    if matches!(how, How::Divide(term) if is_written(term)) && facts.len() > 1 && said.is_empty() {
+        said.push(format!(
+            "Only the first fact, `{}`, is divided. To divide what several facts add up to, \
+             write a line for that first",
+            facts[0]
+        ));
     }
     if names.is_empty() && question.rows.iter().all(holds) {
         said.push("It is false".into());

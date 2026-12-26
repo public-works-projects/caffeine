@@ -1,0 +1,9 @@
+[package]
+name = "caffeine-numbers-compared"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dev-dependencies]
+caffeine-numbers = { path = "../../trusted/numbers" }
+num-bigint = "0.4.8"

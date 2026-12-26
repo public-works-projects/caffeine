@@ -13,9 +13,11 @@ struct Table {
 }
 
 /// How often each row is taken so that the sum cannot be, if there is a way.
-/// By the lemma of Farkas there is one exactly if the rows have no common
-/// solution among the fractions. The simplex method with Bland's rule
-/// finds it and always ends. All fractions have the same denominator, which
+/// By the lemma of Farkas, [DvorakKolmogorov2026] Thms 1.1 and 1.2, there is
+/// one exactly if the rows have no common solution among the fractions. Here
+/// each product counts as an unknown of its own, and `not p = 0` is left out.
+/// The simplex method with Bland's rule finds it and always ends, [Goemans2015]
+/// §2.4.2, Thm 2.2. All fractions have the same denominator, which
 /// is left out in the end: any multiple of the answer is an answer.
 pub fn sum(rows: &[Row], work: &mut Work) -> Result<Option<Way>, Exhausted> {
     let mut names: BTreeMap<&Product, usize> = BTreeMap::new();
@@ -116,9 +118,11 @@ impl Table {
         Ok(best)
     }
 
-    // [MiddekeJeffreyKoutschan2020] §2, Bareiss's method: multiply crosswise,
-    // then divide by the number that the step before turned on. That leaves no
-    // rest. If it did, the answer would be wrong and `truth` would refuse it.
+    // Multiply crosswise, then divide by the number that the step before turned
+    // on. That leaves no rest: [MiddekeJeffreyKoutschan2020] §2 proves it for
+    // the lines below the one that is turned on, Bareiss's method. [Avis2000]
+    // §7 states it for all other lines, as here, for the simplex method. If it
+    // left one, the answer would be wrong and `truth` would refuse it.
     fn pivot(&mut self, leave: usize, enter: usize, work: &mut Work) -> Result<(), Exhausted> {
         let row = self.lines[leave].clone();
         let by = &row[enter];
