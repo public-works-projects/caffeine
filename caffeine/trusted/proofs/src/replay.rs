@@ -29,7 +29,7 @@ use caffeine_language::{Result, Span, fail};
 use caffeine_propagator::Approval;
 pub use context::{Witness, ids};
 use context::{discharge_at, rows};
-use judge::TOO_MUCH;
+pub(crate) use judge::TOO_MUCH;
 use select::Citation;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
@@ -238,6 +238,8 @@ pub struct Proof<'a> {
     pub goals: Vec<Goal<'a>>,
     // What is left for the whole file.
     pub work: usize,
+    // The same for messages that say what a block lacks.
+    telling: usize,
     pub core: caffeine_propagator::Core<'a>,
     judged: usize,
 }
@@ -283,6 +285,7 @@ impl<'a> Proof<'a> {
             }],
             goals: vec![],
             work: caffeine_propagator::FILE,
+            telling: caffeine_propagator::FILE / 2,
             core: caffeine_propagator::Core::new(forms),
             judged: 0,
         };

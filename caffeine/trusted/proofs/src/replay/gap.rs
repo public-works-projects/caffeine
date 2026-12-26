@@ -23,33 +23,45 @@ enum Node {
     Same(bool, Box<[Self; 2]>),
 }
 
-pub(super) struct Search<'a> {
+pub(super) struct Search<'w, 'a> {
     forms: Rc<Forms<'a>>,
     letters: Vec<Atom<'a>>,
     // Each with the letters in it.
     wanted: Vec<(Node, Vec<usize>)>,
     // Where the denied cases begin among them.
     denied: usize,
-    work: usize,
+    work: &'w mut usize,
+    // What has to be left of it.
+    floor: usize,
 }
 
+// The most work for one search.
 const WORK: usize = 1_048_576;
 
 struct Tired;
 
-impl<'a> Search<'a> {
-    pub fn new(forms: &Rc<Forms<'a>>, rows: &[&Formula<'a>], cases: &Formula<'a>) -> Self {
+impl<'w, 'a> Search<'w, 'a> {
+    pub fn new(
+        forms: &Rc<Forms<'a>>,
+        rows: &[&Formula<'a>],
+        cases: &Formula<'a>,
+        work: &'w mut usize,
+    ) -> Self {
         let mut search = Self {
             forms: Rc::clone(forms),
             letters: vec![],
             wanted: vec![],
             denied: 0,
-            work: WORK,
+            floor: work.saturating_sub(WORK),
+            work,
         };
-        let mut keys: Vec<_> = rows.iter().map(|row| Key::of(row).same()).collect();
-        keys.push(Key::of(cases).same().negated());
-        for key in &keys {
+        let keys = rows.iter().map(|row| Key::of(row).same());
+        let denied = std::iter::once_with(|| Key::of(cases).same().negated());
+        for key in keys.chain(denied) {
             search.denied = search.wanted.len();
+            if *search.work <= search.floor {
+                break;
+            }
             for part in key.conjuncts() {
                 let mut used = vec![];
                 let node = search.node(part, &mut used);
@@ -70,6 +82,7 @@ impl<'a> Search<'a> {
             Key::Atom(sign, atom) => {
                 let known = self.letters.iter().position(|old| old == atom);
                 let id = known.unwrap_or(self.letters.len());
+                *self.work = self.work.saturating_sub(4 + id);
                 if known.is_none() {
                     self.letters.push(atom.clone());
                 }
@@ -82,6 +95,9 @@ impl<'a> Search<'a> {
     }
 
     pub fn run(mut self) -> Gap<'a> {
+        if *self.work <= self.floor {
+            return Gap::Unknown;
+        }
         let start = vec![None; self.letters.len()];
         let found = match self.fill(start) {
             Err(Tired) => return Gap::Unknown,
@@ -114,7 +130,10 @@ impl<'a> Search<'a> {
         while std::mem::take(&mut moved) {
             for (node, used) in &self.wanted {
                 let cost = 1 + used.len() * used.len();
-                self.work = self.work.checked_sub(cost).ok_or(Tired)?;
+                *self.work = self.work.saturating_sub(cost);
+                if *self.work <= self.floor {
+                    return Err(Tired);
+                }
                 match node.value(&now) {
                     Some(true) => continue,
                     Some(false) => return Ok(None),
@@ -133,8 +152,8 @@ impl<'a> Search<'a> {
             }
         }
         if self.wanted.iter().all(|(w, _)| w.value(&now) == Some(true)) {
-            self.work = self.work.checked_sub(4096).ok_or(Tired)?;
-            if self.possible(&now) {
+            *self.work = self.work.saturating_sub(4096);
+            if self.possible(&now)? {
                 return Ok(Some(now));
             }
         }
@@ -152,19 +171,20 @@ impl<'a> Search<'a> {
     }
 
     // The letters know nothing of equality.
-    fn possible(&self, now: &Situation) -> bool {
+    fn possible(&mut self, now: &Situation) -> std::result::Result<bool, Tired> {
         if !self
             .letters
             .iter()
             .any(|l| matches!(l, Atom::Equal(..) | Atom::Is(..)))
         {
-            return true;
+            return Ok(true);
         }
         let known = now.iter().enumerate();
         let known = known.filter_map(|(id, value)| Some(self.literal(id, (*value)?)));
         let known: Vec<_> = known.collect();
         let known: Vec<_> = known.iter().collect();
-        !Core::follows(&self.forms, &known, &Formula::False, &mut WORK.clone()).unwrap_or(false)
+        let clash = Core::follows(&self.forms, &known, &Formula::False, self.work);
+        clash.map(|clash| !clash).map_err(|_| Tired)
     }
 
     // Name only what rules the cases out. Leave out each letter that is not

@@ -219,30 +219,39 @@ impl<'a> Proof<'a> {
         }
     }
 
-    fn clash(&self, rows: &[&Formula<'a>]) -> bool {
+    fn clash(&self, rows: &[&Formula<'a>], work: &mut usize) -> bool {
         matches!(
-            Search::new(&self.forms, rows, &Formula::False).run(),
+            Search::new(&self.forms, rows, &Formula::False, work).run(),
             Gap::Nothing(_)
         )
     }
 
     // Name a situation that no branch covers. The search is for the message
-    // only. Nothing is accepted because of it.
-    fn missing(&self, parent: usize, question: &Formula<'a>) -> String {
+    // only. Nothing is accepted because of it, so its work is counted apart
+    // from the work that decides.
+    fn missing(&mut self, parent: usize, question: &Formula<'a>) -> String {
+        let mut work = self.telling;
+        let message = self.situation(parent, question, &mut work);
+        self.telling = work;
+        message
+    }
+
+    fn situation(&self, parent: usize, question: &Formula<'a>, work: &mut usize) -> String {
         let rows = self.facts.iter().enumerate();
         let rows = rows.filter(|(id, _)| self.usable(*id, parent));
         let rows: Vec<_> = rows.map(|(_, fact)| &fact.formula).collect();
-        match Search::new(&self.forms, &rows, question).run() {
+        *work = work.saturating_sub(self.facts.len());
+        match Search::new(&self.forms, &rows, question, work).run() {
             Gap::Found(gap) => {
                 let gap: Vec<_> = gap.iter().map(Formula::to_string).collect();
                 format!("Nothing is lifted. Missing: {}", gap.join(", "))
             }
-            Gap::Nothing(_) if self.clash(&rows) => {
+            Gap::Nothing(_) if self.clash(&rows, work) => {
                 "Nothing is lifted. What is known here is contradictory.".to_owned()
             }
             // Say what is missing, but advise no line: it could be refused.
             Gap::Nothing(letters) => {
-                let cases = asked(&self.forms, &rows, question, letters);
+                let cases = asked(&self.forms, &rows, question, letters, work);
                 let cases = cases.map_or_else(String::new, |on| format!(" without cases on {on}"));
                 format!(
                     "Nothing is lifted. The branches cover everything, but forcing \
@@ -266,10 +275,15 @@ fn asked<'a>(
     rows: &[&Formula<'a>],
     question: &Formula<'a>,
     letters: Vec<Formula<'a>>,
+    work: &mut usize,
 ) -> Option<Formula<'a>> {
-    let settles = |answer: &Formula<'a>| {
+    let mut settles = |answer: &Formula<'a>| {
         let premises: Vec<_> = rows.iter().copied().chain([answer]).collect();
-        Core::follows(forms, &premises, question, &mut LINE.clone()).unwrap_or(false)
+        let mut own = LINE.min(*work);
+        let before = own;
+        let found = Core::follows(forms, &premises, question, &mut own);
+        *work -= before - own;
+        found.unwrap_or(false)
     };
     let mut letters = letters.into_iter().take(32);
     letters.find(|letter| settles(letter) && settles(&Formula::Not(Box::new(letter.clone()))))

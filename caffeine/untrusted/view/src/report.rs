@@ -51,7 +51,7 @@ impl View<'_, '_> {
         }
         // One spec can have several proofs. Only the place tells them apart.
         let proofs = self.proofs.iter().map(|proof| {
-            let waits = self.waits(proof);
+            let waits = self.waits(proof, &standing);
             let checked = proof.checked && waits.is_empty();
             let mut row = json!({"spec":proof.name,"span":range(&proof.span),"checked":checked});
             if !waits.is_empty() {

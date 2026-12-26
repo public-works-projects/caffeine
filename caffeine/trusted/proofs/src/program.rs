@@ -20,7 +20,7 @@ pub struct Program<'a> {
     pub declarations: Vec<(&'static str, &'a str)>,
     /// Only in a file that is read twice.
     links: Option<Links<'a>>,
-    // The work that the definitions leave to the proofs.
+    // The work that is left for the rest of the file.
     left: Option<usize>,
     // A citation that was good until a proof further down.
     later: Option<(Span, String)>,
@@ -31,6 +31,16 @@ impl<'a> Program<'a> {
         let result = self.read(source);
         self.audit()?;
         result
+    }
+
+    // Work outside the lines of proofs. It counts like theirs.
+    fn charge(&mut self, units: usize, span: Span) -> Result<()> {
+        let left = self.left.unwrap_or(caffeine_propagator::FILE);
+        let Some(left) = left.checked_sub(units) else {
+            return fail("unsupported", span, crate::replay::TOO_MUCH);
+        };
+        self.left = Some(left);
+        Ok(())
     }
 
     fn read(&mut self, source: &'a str) -> Result<()> {
@@ -57,6 +67,7 @@ impl<'a> Program<'a> {
                 }
             }
         }
+        self.charge(self.book.standing.work_of_all(), p.here())?;
         if let Some((span, message)) = self.later.take() {
             return fail("invalid", span, message);
         }
@@ -186,6 +197,10 @@ impl<'a> Program<'a> {
         let name = p.name()?;
         self.declared(name, &p.through(start), p)?;
         p.expect("{")?;
+        let work = self.book.standing.work();
+        let links = self.links.as_ref();
+        let work = links.map_or(work, |links| work + links.work());
+        self.charge(work, p.through(start))?;
         let standing = self.book.standing.without(Some(name));
         self.book.offered = standing;
         let mut proof = Proof::new(
@@ -194,8 +209,7 @@ impl<'a> Program<'a> {
             &self.book.specs[name].statement,
             &self.book.signature.forms,
         );
-        let left = self.proofs.last().map(|previous| previous.work);
-        proof.work = left.or(self.left).unwrap_or(caffeine_propagator::FILE);
+        proof.work = self.left.expect("it was charged");
         let cited = p.cited().into_iter();
         let cited: Vec<_> = cited
             .filter(|one| self.book.specs.contains_key(one.0))
@@ -222,6 +236,7 @@ impl<'a> Program<'a> {
                 return fail("open", p.here(), "Missing final `close`");
             }
             blocks::statement(p, &self.book, proof, &mut fuel, 0)?;
+            self.left = Some(proof.work);
         }
         p.expect("}")?;
         // A later rule may use only a fully checked, closed statement.

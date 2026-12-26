@@ -8,7 +8,7 @@ use caffeine_propagator::{Answer, Core, Exhausted, Line, Reason, RowId};
 /// that is too large by itself, long before the file has used up its work.
 pub(super) const LINE: usize = 262_144;
 
-pub(super) const TOO_MUCH: &str =
+pub(crate) const TOO_MUCH: &str =
     "This file is too much work to check. Divide it into smaller files.";
 
 /// Its scope, its formula, and the rows that meet it.

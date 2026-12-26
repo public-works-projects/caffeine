@@ -32,8 +32,9 @@ pub struct Uses<'a> {
     pub ways: BTreeMap<&'a str, String>,
 }
 
-// The statements that can be reached from each.
-fn reached<'a>(links: &[Link<'a>]) -> BTreeMap<&'a str, Names<'a>> {
+// The statements that can be reached from each, and how many were copied
+// to find them.
+fn reached<'a>(links: &[Link<'a>], work: &mut usize) -> BTreeMap<&'a str, Names<'a>> {
     let mut leads = BTreeMap::<_, Names>::new();
     for (user, used, _) in links {
         leads.entry(*user).or_default().insert(*used);
@@ -43,9 +44,17 @@ fn reached<'a>(links: &[Link<'a>]) -> BTreeMap<&'a str, Names<'a>> {
         let further = leads[middle].clone();
         for own in leads.values_mut().filter(|own| own.contains(middle)) {
             own.extend(&further);
+            *work += further.len();
         }
     }
     leads
+}
+
+impl Links<'_> {
+    /// The work of asking once what will stand without some statement.
+    pub fn work(&self) -> usize {
+        self.coming.work()
+    }
 }
 
 // A slip in the word `decreases`.
@@ -86,7 +95,10 @@ impl<'a> Program<'a> {
             found.coming.prove(name, cited);
         }
         p.go(end);
-        found.leads = reached(&found.links);
+        let mut work = 0;
+        found.leads = reached(&found.links, &mut work);
+        let users = found.leads.len().saturating_mul(found.coming.work());
+        self.charge(work.saturating_add(users), p.through(0))?;
         // One that stands without the user does not lead back to it.
         let mut without = BTreeMap::new();
         for (user, ..) in &found.links {
@@ -97,7 +109,9 @@ impl<'a> Program<'a> {
         found
             .links
             .retain(|(user, used, _)| !without[user].contains(used));
-        let leads = reached(&found.links);
+        let mut work = 0;
+        let leads = reached(&found.links, &mut work);
+        self.charge(work, p.through(0))?;
         let mut placed = BTreeSet::new();
         for (&name, own) in &leads {
             let mut group: Names = own.iter().copied().collect();
@@ -220,11 +234,14 @@ impl<'a> Program<'a> {
     }
 
     /// What a proof whose lines all hold still waits for.
-    pub fn waits(&self, proof: &Proof<'a>) -> Vec<&'a str> {
+    pub fn waits(
+        &self,
+        proof: &Proof<'a>,
+        standing: &BTreeMap<&'a str, Names<'a>>,
+    ) -> Vec<&'a str> {
         if !proof.checked {
             return vec![];
         }
-        let standing = self.book.standing.stands();
         if standing.contains_key(proof.name) {
             return vec![];
         }

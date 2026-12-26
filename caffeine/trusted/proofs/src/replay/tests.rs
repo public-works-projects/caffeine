@@ -192,3 +192,22 @@ fn many_equal_terms_stay_cheap_and_one_limit_holds_for_the_file() {
         assert!(crate::replay::Proof::limit(&core, "").starts_with("This file"));
     }
 }
+
+// Working out what each proof may cite counts like the lines of proofs.
+#[test]
+fn a_long_chain_of_proofs_counts() {
+    let left = |proofs: usize| {
+        let mut source = String::from("predicate P postulate spec t0 { P }\n");
+        for at in 1..=proofs {
+            source += &format!(
+                "spec t{at} {{ P }}\nproof t{at} {{ P by t{}\nclose }}\n",
+                at - 1
+            );
+        }
+        let mut program = Program::default();
+        assert!(program.run(&source).is_ok());
+        caffeine_propagator::FILE - program.proofs[proofs - 1].work
+    };
+    assert!(left(400) > 400 * 400);
+    assert!(left(400) < caffeine_propagator::FILE / 4);
+}

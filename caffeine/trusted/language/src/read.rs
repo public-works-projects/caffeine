@@ -6,6 +6,8 @@ use std::rc::Rc;
 
 pub struct Reader<'a> {
     source: &'a str,
+    // Where each line but the first starts.
+    lines: Vec<usize>,
     tokens: Vec<Span>,
     index: usize,
     deepest: usize,
@@ -49,8 +51,11 @@ const WRITTEN_OUT: usize = 262_144;
 
 impl<'a> Reader<'a> {
     pub fn new(source: &'a str) -> Result<Self> {
+        let ends = source.match_indices(['\n', '\r']);
+        let ends = ends.filter(|(at, _)| !source[*at..].starts_with("\r\n"));
         Ok(Self {
             source,
+            lines: ends.map(|(at, _)| at + 1).collect(),
             tokens: tokens(source, |_| {})?,
             index: 0,
             deepest: 0,
@@ -208,8 +213,7 @@ impl<'a> Reader<'a> {
 
     /// The number of a line, as people count them.
     pub fn line_of(&self, offset: usize) -> usize {
-        let before = self.source[..offset].replace("\r\n", "\n");
-        1 + before.matches(['\n', '\r']).count()
+        1 + self.lines.partition_point(|&start| start <= offset)
     }
 
     /// `decreases` is an ordinary name if something is called so.

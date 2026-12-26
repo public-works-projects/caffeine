@@ -454,14 +454,11 @@ impl<'a> Book<'a> {
             let calls = body.entries.iter().flat_map(|line| line.calls(&|_| true));
             leads[from].extend(calls.filter_map(|(call, _)| number(call.name)));
         }
-        loop {
-            let before: usize = leads.iter().map(BTreeSet::len).sum();
-            for at in 0..leads.len() {
-                let next: Vec<_> = leads[at].iter().flat_map(|&to| leads[to].clone()).collect();
-                leads[at].extend(next);
-            }
-            if leads.iter().map(BTreeSet::len).sum::<usize>() == before {
-                break;
+        for middle in 0..leads.len() {
+            let further = leads[middle].clone();
+            for own in leads.iter_mut().filter(|own| own.contains(&middle)) {
+                own.extend(&further);
+                *work = work.saturating_sub(further.len());
             }
         }
         let mut calls = vec![];
