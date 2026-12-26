@@ -58,6 +58,8 @@ fn a_misspelt_form_is_shown() {
         // Here `match` is a name.
         "predicate Q spec match { Q } proof match { if not Q { } if Q { } }",
         "predicate Q predicate match proof s { if match { if Q { } } }",
+        // A brace is missing above the type.
+        "proof u { data Late { Dusk } spec v(x: Late) { L(Red) } proof v { match x { Dusk { } } }",
         // Its type is still being written.
         "spec u(x: Later) { L(Red) } proof u { match x { Rde { } } } data Later",
         "match",

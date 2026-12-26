@@ -37,6 +37,9 @@ impl<'a> Reader<'a> {
         let formula = self.here().start;
         let first = self.index;
         let statement = self.formula(0)?;
+        if self.current().is_empty() || self.begins(self.index) {
+            self.expect("}")?;
+        }
         if self.current() != "}" {
             return fail("unsupported", self.here(), "Caffeine expects one formula");
         }

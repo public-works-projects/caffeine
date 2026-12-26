@@ -81,12 +81,30 @@ impl<'a> Words<'a> {
         self.text.get(at).copied().unwrap_or_default()
     }
 
+    // Whether a declaration or a proof begins here, even if a brace before it
+    // is missing.
+    fn begins(&self, at: usize) -> bool {
+        let before = at.checked_sub(1).map_or("", |before| self.text[before]);
+        match self.text[at] {
+            "sort" | "predicate" | "function" | "spec" | "postulate" | "proof" => true,
+            "data" => self.at(at + 2) == "{",
+            "def" => {
+                let next = self.at(at + 2);
+                matches!(next, "(" | "->" | "{" | "decreases") && !matches!(before, "by" | "(")
+            }
+            _ => false,
+        }
+    }
+
     // What the file declares, wherever it stands.
     fn declared(&mut self) {
         let mut open = vec![];
         for at in 0..self.text.len() {
             let (word, name) = (self.text[at], self.at(at + 1));
             self.places.entry(word).or_default().push(at);
+            if self.begins(at) {
+                open.clear();
+            }
             match word {
                 "{" => open.push(at),
                 "}" => {

@@ -21,7 +21,7 @@ impl<'a> Reader<'a> {
     // Whether a declaration or a proof begins here, and nothing else can.
     // `data` and `def` are ordinary names, but no line of a proof has two
     // names side by side, unless it says `by def`, which has its own message.
-    fn begins(&self, at: usize) -> bool {
+    pub(super) fn begins(&self, at: usize) -> bool {
         let [word, name, brace] = [0, 1, 2].map(|more| self.text(at + more));
         let named = || name.starts_with(crate::lex::word) && !reserved(name);
         let cited = at
@@ -36,33 +36,32 @@ impl<'a> Reader<'a> {
 
     // The brace that closes the outermost one, from here on with so many open.
     // If something else begins before it, or the file ends, the braces do not
-    // match. Then the error is where that shows, and how many are open there.
-    fn closing(&self, from: usize, mut open: usize) -> std::result::Result<usize, (usize, usize)> {
+    // match. Then the error is where that shows.
+    fn closing(&self, from: usize, mut open: usize) -> std::result::Result<usize, usize> {
         for at in from..self.tokens.len() {
             match self.text(at) {
                 "{" => open += 1,
                 "}" if open <= 1 => return Ok(at),
                 "}" => open -= 1,
-                "" => return Err((at, open)),
-                _ if self.begins(at) => return Err((at, open)),
+                "" => return Err(at),
+                _ if self.begins(at) => return Err(at),
                 _ => (),
             }
         }
-        Err((self.tokens.len(), open))
+        Err(self.tokens.len())
     }
 
-    // Where each declaration and proof begins, and whether one before it is
-    // still open there. Braces that do not match go no further than that.
-    fn items(&self) -> impl Iterator<Item = (usize, bool)> {
-        let (mut from, mut inside) = (0, false);
+    // Where each declaration and proof begins. Braces that do not match go no
+    // further than that.
+    fn items(&self) -> impl Iterator<Item = usize> {
+        let mut from = 0;
         std::iter::from_fn(move || {
             let at = (from..self.tokens.len()).find(|&at| self.begins(at))?;
-            let item = (at, inside);
-            (from, inside) = match self.closing(at + 1, 0) {
-                Ok(end) => (end + 1, false),
-                Err((next, open)) => (next, open > 0),
+            from = match self.closing(at + 1, 0) {
+                Ok(end) => end + 1,
+                Err(next) => next,
             };
-            Some(item)
+            Some(at)
         })
     }
 
@@ -74,7 +73,7 @@ impl<'a> Reader<'a> {
                 self.index = end + 1;
                 None
             }
-            Err((next, _)) => {
+            Err(next) => {
                 self.index = next;
                 (!self.current().is_empty()).then(|| self.here())
             }
@@ -85,8 +84,8 @@ impl<'a> Reader<'a> {
     pub fn proof_end(&self) -> usize {
         match self.closing(self.index, 1) {
             Ok(end) => self.tokens[end].end,
-            Err((next, _)) if self.text(next).is_empty() => self.source.len(),
-            Err((next, _)) => self.tokens[next - 1].end,
+            Err(next) if self.text(next).is_empty() => self.source.len(),
+            Err(next) => self.tokens[next - 1].end,
         }
     }
 
@@ -135,17 +134,18 @@ impl<'a> Reader<'a> {
                 }
                 self.index = match self.closing(self.index, 0) {
                     Ok(end) => end + 1,
-                    Err((next, _)) => next,
+                    Err(next) => next,
                 };
             }
         }
         Ok(kind)
     }
 
-    /// Whether some `data T {` or `def f` stands outside all braces.
+    /// Whether some `data T {` or `def f` stands here, even if a brace before
+    /// it is missing.
     pub fn declares_data(&self) -> bool {
         let typed = |at| matches!(self.text(at), "data" | "def");
-        self.items().any(|(at, inside)| !inside && typed(at))
+        self.items().any(typed)
     }
 
     /// The names that may be declared from here on: each word of the line that
@@ -205,7 +205,7 @@ impl<'a> Reader<'a> {
         let mut declared = std::collections::BTreeSet::new();
         // Where each proof begins, and each statement that is assumed.
         let mut stands = vec![];
-        for (at, _) in self.items() {
+        for at in self.items() {
             let name = self.text(at + 1);
             match self.text(at) {
                 "spec" => _ = declared.insert(name),
