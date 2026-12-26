@@ -76,3 +76,16 @@ fn help_is_no_file() {
     }
     assert_eq!(ask(&[]).0, Some(2));
 }
+
+#[test]
+fn a_byte_order_mark_says_nothing() {
+    let marked = ask(&[&file("mark.caf", &format!("\u{feff}{GOOD}"))]);
+    assert_eq!(marked.0, Some(0), "{marked:?}");
+    // It counts as a byte, and not as a column.
+    let wrong = file("mark-wrong.caf", "\u{feff}wrong");
+    assert!(ask(&[&wrong]).2.contains("mark-wrong.caf:1:1:"));
+    let reply = ask(&["--cursor", "0", &wrong]).1;
+    assert!(reply.contains("\"start\":3"), "{reply}");
+    let inside = GOOD.replacen("spec", "\u{feff}spec", 1);
+    assert_eq!(ask(&[&file("mark-inside.caf", &inside)]).0, Some(1));
+}

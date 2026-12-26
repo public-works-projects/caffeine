@@ -52,7 +52,8 @@ pub fn tokens(source: &str, mut comment: impl FnMut(Span)) -> Result<Vec<Span>> 
     let mut count = 0_usize;
     let mut chars = source.char_indices().peekable();
     while let Some((start, c)) = chars.next() {
-        if c.is_whitespace() {
+        // Some editors put a byte-order mark first. It says nothing.
+        if c.is_whitespace() || start == 0 && c == '\u{feff}' {
             continue;
         }
         if source[start..].starts_with("//") {

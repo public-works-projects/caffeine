@@ -102,7 +102,8 @@ fn display(path: &str, source: &str, reply: &Value) {
     let refusal = |status: &Value, error: &Value| {
         let message = error["message"].as_str().unwrap();
         let offset = error["span"]["start"].as_u64().unwrap() as usize;
-        let prefix = source[..offset].replace("\r\n", "\n").replace('\r', "\n");
+        let prefix = source[..offset].trim_start_matches('\u{feff}');
+        let prefix = prefix.replace("\r\n", "\n").replace('\r', "\n");
         let line = prefix.matches('\n').count() + 1;
         let col = prefix.rsplit('\n').next().unwrap().chars().count() + 1;
         let status = capital(status.as_str().unwrap());
