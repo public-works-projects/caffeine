@@ -89,6 +89,9 @@ fn display(path: &str, source: &str, reply: &Value) {
         let status = capital(status.as_str().unwrap());
         eprintln!("{path}:{line}:{col}: {status}: {message}");
     };
+    for hint in reply["hints"].as_array().into_iter().flatten() {
+        refusal(&"hint".into(), hint);
+    }
     if !reply["error"].is_null() {
         refusal(&reply["status"], &reply["error"]);
         for proof in reply["proofs"].as_array().unwrap() {

@@ -3,6 +3,7 @@
 //! here is trusted: it only shows what the walk through the file found.
 mod highlight;
 pub mod inspection;
+mod misspelt;
 mod record;
 mod report;
 
