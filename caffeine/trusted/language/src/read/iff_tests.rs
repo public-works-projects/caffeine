@@ -74,7 +74,7 @@ fn implication_chains_fold_right_and_preserve_the_tail_range() {
     assert!(formula == parse("A() or B() implies (C() and D() implies (not E() implies F()))"));
     assert!(parse(&formula.to_string()) == formula);
     let source = format!("spec chain {{ ({text}) }}");
-    let spec = Reader::new(&source).ok().unwrap().spec(0).ok().unwrap();
+    let (spec, _) = Reader::new(&source).ok().unwrap().spec(0).ok().unwrap();
     assert_eq!(&source[spec.head_span], "A() or B()");
     assert_eq!(
         &source[spec.conclusion_span],

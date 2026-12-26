@@ -38,7 +38,7 @@ use letters::{Letters, Lit, TRUE};
 pub use lift::{Finish, Lifted, Shared};
 use places::{Export, Place, Posted};
 use seeds::Need;
-pub use sizes::{Relation, Sizes};
+pub use sizes::{Relation, Size, Sizes};
 use state::{Level, NEVER, State};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;

@@ -5,7 +5,12 @@ use super::*;
 pub struct Book<'a> {
     pub signature: Signature<'a>,
     pub specs: BTreeMap<&'a str, Spec<'a>>,
+    /// The `def spec`s with the name of their function.
     pub definitions: BTreeMap<&'a str, Definition<'a>>,
+    /// What all of them say about each function together.
+    pub meanings: BTreeMap<&'a str, Meaning<'a>>,
+    /// Their names.
+    pub by_definition: BTreeSet<&'a str>,
     pub standing: Standing<'a>,
     // The specs that the present proof may cite.
     pub offered: BTreeSet<&'a str>,
@@ -15,7 +20,15 @@ pub struct Book<'a> {
     pub twice: bool,
 }
 
-/// A checked definition: what its lines say of the inputs, as one rule.
+/// The specs that say what a function is, those of them whose conditions never
+/// hold, and where nothing is said.
+pub struct Meaning<'a> {
+    pub by: Vec<&'a str>,
+    pub idle: Vec<&'a str>,
+    pub gaps: Vec<String>,
+}
+
+/// A checked definition, to be cited by the name of the function.
 pub struct Definition<'a> {
     pub params: Vec<Parameter<'a>>,
     pub says: Formula<'a>,
@@ -32,10 +45,18 @@ impl Book<'_> {
 
     /// Why the finder and the record leave such a file alone.
     pub fn beyond(&self) -> &'static str {
-        match self.signature.forms.is_empty() && self.definitions.is_empty() {
+        match self.signature.forms.is_empty() && self.meanings.is_empty() {
             false => "has data types or definitions",
             true => "has a proof that cites a statement further down, or one without a proof",
         }
+    }
+
+    // The specs to cite for a function if none has its name.
+    pub(super) fn said_in(&self, name: &str) -> Option<String> {
+        let by = &self.meanings.get(name)?.by;
+        let by: Vec<_> = by.iter().map(|by| format!("`{by}`")).collect();
+        (!by.is_empty() && !self.definitions.contains_key(name))
+            .then(|| format!("What it is stands in {}. Cite that", by.join(" and ")))
     }
 
     /// Where the rule or definition of this name is written.

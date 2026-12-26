@@ -1,45 +1,81 @@
 //! Whether the lines of a definition give one answer for each input.
+use super::lines::conditions;
 use super::*;
 
-// Two forms for one value. Then there is nothing to ask.
-fn apart(one: &[Shape], other: &[Shape]) -> bool {
-    one.iter().zip(other).any(|pair| match pair {
-        (Shape::Form(a, one), Shape::Form(b, other)) => a != b || apart(one, other),
-        _ => false,
+// What must follow for two answers to agree. None if they are the same.
+fn claim<'a>(one: &Answer<'a>, other: &Answer<'a>) -> Option<Formula<'a>> {
+    use Answer::{Holds, Same, Value};
+    Some(match (one, other) {
+        (Value(one), Value(other)) if one != other => {
+            Formula::Atomic(Atom::Equal(one.clone(), other.clone()))
+        }
+        (Holds(one), Holds(other)) if one != other => Formula::False,
+        (Same(formula), Holds(true)) | (Holds(true), Same(formula)) => formula.clone(),
+        (Same(formula), Holds(false)) | (Holds(false), Same(formula)) => {
+            Formula::Not(Box::new(formula.clone()))
+        }
+        (Same(one), Same(other)) if one != other => {
+            Formula::Iff(Box::new(one.clone()), Box::new(other.clone()))
+        }
+        _ => return None,
     })
+}
+
+// Two forms for one value. Then there is nothing to ask.
+pub(super) fn apart<'a>(forms: &Forms<'a>, one: &[Formula<'a>], other: &[Formula<'a>]) -> bool {
+    fn clash(forms: &Forms, one: &Term, other: &Term) -> bool {
+        let args = one.args.iter().flatten();
+        let mut pairs = args.zip(other.args.iter().flatten());
+        forms.of(one).is_some()
+            && forms.of(other).is_some()
+            && (one.name != other.name || pairs.any(|(a, b)| clash(forms, a, b)))
+    }
+    let mut seen = BTreeMap::<&Term, Vec<&Term>>::new();
+    let guards = conditions(one).into_iter().chain(conditions(other));
+    for test in guards {
+        if let Formula::Atomic(Atom::Equal(value, form) | Atom::Is(value, form)) = test {
+            let known = seen.entry(value).or_default();
+            if known.iter().any(|old| clash(forms, old, form)) {
+                return true;
+            }
+            known.push(form);
+        }
+    }
+    false
 }
 
 impl<'a> Book<'a> {
     // [KraussFunctionsTutorial] "Avoiding automatic pattern splitting": two
     // lines may match one input if their answers are equal, one question for
-    // each pair. Adapted: the equality is forced from the headings and the
+    // each pair. Adapted: the equality is forced from the forms and the
     // conditions, and the lines themselves may not be used.
     // Compare [CockxEtAl2014] §5, Prop. 2, which may use the lines themselves.
     pub(super) fn agree(&self, p: &Reader<'a>, body: &Body<'a>, work: &mut usize) -> Result<()> {
-        let plain = body.entries.iter().filter(|entry| !entry.otherwise);
-        let plain: Vec<_> = plain.collect();
-        for (at, later) in plain.iter().enumerate() {
-            for earlier in &plain[..at] {
-                let Some(claim) = earlier.answer.agrees(&later.answer) else {
+        let forms = &self.signature.forms;
+        for (at, later) in body.entries.iter().enumerate() {
+            for earlier in &body.entries[..at] {
+                let Some(claim) = claim(&earlier.answer, &later.answer) else {
                     continue;
                 };
-                if apart(&earlier.shapes, &later.shapes) {
+                *work = work.saturating_sub(1);
+                if apart(forms, &earlier.guard, &later.guard) {
                     continue;
                 }
                 let both: Vec<_> = earlier.guard.iter().chain(&later.guard).collect();
-                let forms = &self.signature.forms;
-                let found = ask(later.span.clone(), work, |work| {
+                let found = ask(&later.span, work, |work| {
                     Core::follows(forms, &both, &claim, work)
                 })?;
                 if !found {
-                    let [one, two] = [earlier, later].map(|entry| p.line_of(entry.span.start));
+                    let [one, two] = [earlier, later].map(|entry| {
+                        let line = p.line_of(entry.span.start);
+                        format!("`{}` (line {line})", entry.spec)
+                    });
                     return fail(
                         "invalid",
                         later.span.clone(),
                         format!(
-                            "Lines {one} and {two} can both apply, and it does not follow that \
-                             they agree: {} and {}. Write `else` in front of line {two}, and of \
-                             every line below it",
+                            "{one} and {two} can both apply to one input, and it does not follow \
+                             that they agree: {} and {}. Say in one of them when it applies",
                             earlier.answer, later.answer
                         ),
                     );

@@ -5,10 +5,12 @@ mod definitions;
 mod each;
 mod links;
 pub mod patterns;
+mod statements;
 mod waits;
 use crate::measure::Measure;
 use crate::replay::{Book, Proof};
 use caffeine_language::read::Reader;
+use caffeine_language::syntax::Parameter;
 use caffeine_language::{Diagnostic, Result, Span, fail};
 pub use each::{Broken, Seen};
 pub use links::{Links, Uses};
@@ -22,6 +24,8 @@ pub struct Program<'a> {
     pub postulates: BTreeMap<&'a str, &'static str>,
     // Kind and name of each declaration, in the order of the source.
     pub declarations: Vec<(&'static str, &'a str)>,
+    // The inputs of each function and predicate, and what gets smaller.
+    inputs: BTreeMap<&'a str, (Vec<Parameter<'a>>, Option<Measure>)>,
     /// Only in a file that is read twice.
     links: Option<Links<'a>>,
     // Where that reading stopped, if not at the end, and the names that may
@@ -80,13 +84,7 @@ impl<'a> Program<'a> {
                 "sort" | "predicate" | "function" => self.signature(&mut p, start)?,
                 "spec" | "postulate" => self.statement(&mut p, start)?,
                 "proof" => self.each(&mut p, seen)?,
-                _ => {
-                    return fail(
-                        "unsupported",
-                        p.here(),
-                        "Expected a declaration or proof. Nothing from here on was checked",
-                    );
-                }
+                _ => return p.no_item(),
             }
         }
         self.charge(self.book.standing.work_of_all(), p.here())?;
@@ -105,41 +103,16 @@ impl<'a> Program<'a> {
             return fail(
                 "open",
                 spec.span.clone(),
-                format!("Missing proof or postulate for `{}`", spec.name),
+                format!(
+                    "Nothing stands behind `{0}`. Give it a proof, or write `postulate spec {0}` \
+                     if you assume it, or `def spec {0}` if it only says what a function is",
+                    spec.name
+                ),
             );
         }
-        if self.proofs.is_empty() && self.book.definitions.is_empty() {
+        if self.proofs.is_empty() && self.book.meanings.is_empty() {
             return fail("open", end, "No proof submitted");
         }
-        Ok(())
-    }
-
-    fn signature(&mut self, p: &mut Reader<'a>, start: usize) -> Result<()> {
-        let kind = p.current();
-        p.expect(kind)?;
-        let name = p.name()?;
-        if kind == "sort" {
-            self.declarations.push(("sort", name));
-            return self.book.signature.sort(name, p.through(start));
-        }
-        let inputs = if p.current() == "(" {
-            p.list(Reader::name)?
-        } else {
-            vec![]
-        };
-        let output = if kind == "function" {
-            p.expect("->")?;
-            Some(p.name()?)
-        } else {
-            None
-        };
-        let rank = inputs.len();
-        let kind = output.map_or("pred", |_| "fun");
-        self.declarations.push((kind, name));
-        self.book
-            .signature
-            .symbol(name, inputs, output, p.through(start))?;
-        p.heads.insert(name, rank);
         Ok(())
     }
 
@@ -148,6 +121,13 @@ impl<'a> Program<'a> {
     }
 
     fn declared(&self, name: &str, span: &Span, p: &mut Reader) -> Result<()> {
+        if self.book.by_definition.contains(name) {
+            return fail(
+                "invalid",
+                span.clone(),
+                format!("`{name}` is true by definition. There is nothing to prove"),
+            );
+        }
         if !self.book.specs.contains_key(name) {
             return fail(
                 "invalid",
@@ -177,39 +157,6 @@ impl<'a> Program<'a> {
                 span,
                 format!("Spec `{name}` already has a justification"),
             );
-        }
-        Ok(())
-    }
-
-    fn statement(&mut self, p: &mut Reader<'a>, start: usize) -> Result<()> {
-        let postulate = p.eat("postulate");
-        if postulate && p.newline() {
-            return fail(
-                "invalid",
-                p.here(),
-                "Write `postulate spec` or `postulate name` on one line",
-            );
-        }
-        let inline = p.current() == "spec";
-        let name = if inline {
-            let spec = p.spec(start)?;
-            self.book.signature.statement(&spec)?;
-            let name = spec.name;
-            p.heads.insert(name, spec.params.len());
-            self.book.specs.insert(name, spec);
-            self.declarations.push(("spec", name));
-            self.guarded(name)?;
-            name
-        } else {
-            let name = p.name()?;
-            self.pending(name, p.through(start), p)?;
-            name
-        };
-        if postulate {
-            self.declarations.push(("post", name));
-            self.postulates
-                .insert(name, if inline { "inline" } else { "separate" });
-            self.book.standing.postulate(name);
         }
         Ok(())
     }

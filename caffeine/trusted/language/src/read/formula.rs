@@ -161,6 +161,9 @@ impl<'a> Reader<'a> {
             self.expect(")")?;
             return Ok(part);
         }
+        if self.at_branches() {
+            return self.grouped(depth);
+        }
         if self.eat("iff") {
             self.expect("(")?;
             let left = self.formula(depth + 1)?;
@@ -172,7 +175,7 @@ impl<'a> Reader<'a> {
         Ok(Formula::Atomic(self.atom()?))
     }
 
-    fn disjunction(&mut self, depth: usize) -> Result<Formula<'a>> {
+    pub(super) fn disjunction(&mut self, depth: usize) -> Result<Formula<'a>> {
         let first = self.conjunction(depth)?;
         if !self.eat("or") {
             return Ok(first);

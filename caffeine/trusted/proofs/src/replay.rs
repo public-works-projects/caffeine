@@ -8,7 +8,7 @@ pub use branches::Note;
 mod again;
 mod book;
 mod cite;
-pub use book::{Book, Definition};
+pub use book::{Book, Definition, Meaning};
 mod conditional;
 mod context;
 mod gap;

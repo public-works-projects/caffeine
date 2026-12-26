@@ -112,9 +112,8 @@ fn display(path: &str, source: &str, reply: &Value) {
         }
         return;
     }
-    if let Some(names) = reply["definitions"].as_array() {
-        let names: Vec<_> = names.iter().filter_map(Value::as_str).collect();
-        println!("Definitions checked: {}", names.join(", "));
+    for meaning in reply["defined"].as_array().into_iter().flatten() {
+        defined(meaning);
     }
     for spec in reply["specs"].as_array().unwrap() {
         println!(
@@ -137,4 +136,27 @@ fn display(path: &str, source: &str, reply: &Value) {
 fn capital(word: &str) -> String {
     let (first, rest) = word.split_at(1);
     first.to_uppercase() + rest
+}
+
+// By which specs a function is defined, and what they leave open.
+fn defined(meaning: &Value) {
+    let list = |key: &str| {
+        let words = meaning[key].as_array().into_iter().flatten();
+        words
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let name = meaning["name"].as_str().unwrap_or_default();
+    let (by, idle, gaps) = (list("by"), list("idle"), list("gaps"));
+    match by.is_empty() {
+        true => println!("Nothing is said about {name}: the conditions of {idle} never hold"),
+        false => println!("Defined {name} by {by}"),
+    }
+    if !by.is_empty() && !idle.is_empty() {
+        println!("  The conditions of {idle} never hold");
+    }
+    if !by.is_empty() && !gaps.is_empty() {
+        println!("  Nothing is said about {gaps}");
+    }
 }

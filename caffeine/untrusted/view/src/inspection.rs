@@ -54,7 +54,7 @@ impl View<'_, '_> {
     /// Why the finder leaves this file alone. It knows data types, so this
     /// is less than what the book calls beyond.
     fn beyond(&self) -> Option<&'static str> {
-        if !self.book.definitions.is_empty() {
+        if !self.book.meanings.is_empty() {
             return Some("has definitions");
         }
         let uses = self.proofs.last().and_then(|proof| proof.uses.as_ref());

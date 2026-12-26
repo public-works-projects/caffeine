@@ -91,9 +91,15 @@ impl<'a> Signature<'a> {
         Ok(())
     }
 
+    /// The name and the inputs of a statement. What it says is checked line
+    /// by line.
     pub fn statement(&mut self, spec: &Spec<'a>) -> Result<()> {
         self.head(spec.name, &spec.span, spec.params.is_empty())?;
         self.statements.insert(spec.name);
+        self.inputs(spec)
+    }
+
+    pub fn inputs(&mut self, spec: &Spec<'a>) -> Result<()> {
         let mut locals = BTreeSet::new();
         for param in &spec.params {
             let name = param.name;
@@ -107,7 +113,7 @@ impl<'a> Signature<'a> {
             }
         }
         self.parameters.extend(locals);
-        self.formula(&spec.statement, &spec.params, &spec.statement_span)
+        Ok(())
     }
 
     pub fn formula(&self, mut formula: &Formula, locals: &[Parameter], span: &Span) -> Result<()> {

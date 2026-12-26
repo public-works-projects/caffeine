@@ -25,21 +25,31 @@ impl<'a> Book<'a> {
         loop {
             let start = p.here().start;
             let value = p.value()?;
-            let span = p.through(start);
             let params = &self.specs[proof].params;
-            let kind = self.signature.sort_of(&value, params, &span)?;
-            let Some(kind) = kind.filter(|kind| self.signature.forms.is_kind(kind)) else {
-                return fail(
-                    "invalid",
-                    span,
-                    format!("`{value}` has no forms, so it cannot be matched"),
-                );
-            };
+            let kind = self.matched(&value, params, &p.through(start))?;
             values.push((value, kind));
             if !p.eat(",") {
                 return Ok(values);
             }
         }
+    }
+
+    // The type of a value after `match`.
+    pub(super) fn matched(
+        &self,
+        value: &Term<'a>,
+        inputs: &[Parameter<'a>],
+        span: &Span,
+    ) -> Result<&'a str> {
+        let kind = self.signature.sort_of(value, inputs, span)?;
+        let Some(kind) = kind.filter(|kind| self.signature.forms.is_kind(kind)) else {
+            return fail(
+                "invalid",
+                span.clone(),
+                format!("`{value}` has no forms, so it cannot be matched"),
+            );
+        };
+        Ok(kind)
     }
 
     pub fn heading(
@@ -65,17 +75,17 @@ impl<'a> Book<'a> {
                 ),
             );
         }
-        let mut names = vec![];
-        let mut shapes = vec![];
-        let mut tests = vec![];
+        let outer = p.short.len();
+        let (mut shapes, mut tests) = (vec![], vec![]);
         for (pattern, (value, kind)) in patterns.iter().zip(values) {
-            let sight = (&*p, self.specs[proof].params.as_slice());
-            let (term, shape) = self.pattern(pattern, value, kind, sight, &mut names)?;
+            let shape = self.shape(pattern, value, kind)?;
+            let term = p.meaning(pattern, value, &self.specs[proof].params)?;
             if matches!(shape, Shape::Form(..)) {
                 tests.push(Formula::Atomic(Atom::Equal(value.clone(), term)));
             }
             shapes.push(shape);
         }
+        let names = p.short.split_off(outer);
         let text: Vec<_> = patterns.iter().map(ToString::to_string).collect();
         Ok(Heading {
             test: match tests.len() {
@@ -88,15 +98,13 @@ impl<'a> Book<'a> {
         })
     }
 
-    // What the pattern says that this value is, and the names it gives.
-    pub(super) fn pattern(
+    // Whether these forms and names can stand for a value of this type.
+    pub(super) fn shape(
         &self,
         pattern: &Pattern<'a>,
         value: &Term<'a>,
         kind: &str,
-        (p, inputs): (&Reader<'a>, &[Parameter<'a>]),
-        names: &mut Short<'a>,
-    ) -> Result<(Term<'a>, Shape<'a>)> {
+    ) -> Result<Shape<'a>> {
         let name = pattern.name;
         let wrong = |message: String| fail("invalid", pattern.span.clone(), message);
         let args = pattern.args.as_deref();
@@ -114,33 +122,16 @@ impl<'a> Book<'a> {
                     args.len()
                 ));
             }
-            let (mut terms, mut shapes) = (vec![], vec![]);
-            for (arg, (part, sort)) in args.iter().zip(&form.parts) {
-                let part = value.part(part);
-                let (term, shape) = self.pattern(arg, &part, sort, (p, inputs), names)?;
-                terms.push(term);
-                shapes.push(shape);
-            }
-            return Ok((Term::call(form.name, terms), Shape::Form(form.name, shapes)));
+            let parts = args.iter().zip(&form.parts);
+            let shapes = parts.map(|(arg, (part, sort))| self.shape(arg, &value.part(part), sort));
+            return Ok(Shape::Form(form.name, shapes.collect::<Result<_>>()?));
         }
         if args.is_some() {
             return wrong(format!("`{name}` is not a form of {kind}"));
         }
-        if name == "_" {
-            return Ok((value.clone(), Shape::Any));
-        }
-        let mut sight = names.iter().chain(&p.short);
-        if inputs.iter().any(|input| input.name == name) || sight.any(|known| known.0 == name) {
-            return wrong(format!(
-                "`{name}` already stands for a value here. Choose a new name"
-            ));
-        }
-        if self.signature.taken(name) {
+        if name != "_" && self.signature.taken(name) {
             return wrong(format!("`{name}` is already declared. Choose a new name"));
         }
-        let mut meaning = value.clone();
-        meaning.short = Some(name);
-        names.push((name, meaning.clone()));
-        Ok((meaning, Shape::Any))
+        Ok(Shape::Any)
     }
 }

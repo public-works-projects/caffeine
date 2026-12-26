@@ -106,6 +106,16 @@ fn block<'a>(
     if form != "if" {
         p.expect("}")?;
     }
+    if p.current() == "by" {
+        let article = if form == "if" { "An" } else { "A" };
+        return fail(
+            "invalid",
+            p.here(),
+            format!(
+                "{article} `{form}` has its reasons inside, one on each line, and none behind it"
+            ),
+        );
+    }
     if form == "match" {
         proof.blocks[id].cases = Some(headings.cases);
     }

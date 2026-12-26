@@ -101,8 +101,18 @@ impl View<'_, '_> {
         if let Some(stopped) = &self.stopped {
             reply["stopped"] = diagnostic(stopped);
         }
-        if status == "checked" && !self.book.definitions.is_empty() {
-            reply["definitions"] = self.book.definitions.keys().copied().collect();
+        if status == "checked" && !self.book.meanings.is_empty() {
+            let meanings = self.book.meanings.iter();
+            let said = meanings
+                .clone()
+                .filter(|(_, meaning)| !meaning.by.is_empty());
+            reply["definitions"] = said.map(|(name, _)| *name).collect();
+            let rows = meanings.map(|(name, meaning)| {
+                json!({
+                    "name":name, "by":meaning.by, "idle":meaning.idle, "gaps":meaning.gaps,
+                })
+            });
+            reply["defined"] = rows.collect();
         }
         reply["scope"] = self.scope(source, offset).unwrap_or(Value::Null);
         reply

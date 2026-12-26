@@ -1,12 +1,14 @@
 mod formula;
 mod line;
 mod pass;
+mod said;
 mod spec;
 
 use crate::forms::Forms;
 use crate::lex::{reserved, tokens};
 use crate::syntax::{Atom, Formula, Line, Parameter, Spec, Term};
 use crate::{Result, Span, fail};
+pub use said::{Branch, Matched, Said, Text, all};
 use std::rc::Rc;
 
 pub struct Reader<'a> {
@@ -25,6 +27,8 @@ pub struct Reader<'a> {
     /// Whether they are all the names there are.
     pub strict: bool,
     written_out: usize,
+    // Only while a statement is read, and not a proof.
+    statement: Option<Text<'a>>,
 }
 
 /// One form in a heading, as written.
@@ -65,6 +69,7 @@ impl<'a> Reader<'a> {
             short: vec![],
             strict: false,
             written_out: 0,
+            statement: None,
         })
     }
 

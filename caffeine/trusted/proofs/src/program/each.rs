@@ -108,7 +108,7 @@ impl<'a> Program<'a> {
     /// A name that is used up to this mistake and may be declared where the
     /// file could not be read. Then nobody can say yet that it is a mistake.
     pub(super) fn lacks(&self, p: &Reader<'a>, error: &Diagnostic) -> Option<&'a str> {
-        let (_, below) = self.unread.as_ref()?;
+        let (place, below) = self.unread.as_ref()?;
         let known = |name| {
             let named = self
                 .proofs
@@ -118,7 +118,7 @@ impl<'a> Program<'a> {
             self.book.signature.taken(name)
                 || params.is_some_and(|all| all.iter().any(|one| one.name == name))
         };
-        p.words_up_to(error.span.end)
+        p.words_up_to(error.span.end, *place)
             .find(|name| below.contains(name) && !known(name))
     }
 

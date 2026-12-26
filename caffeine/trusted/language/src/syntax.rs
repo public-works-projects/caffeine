@@ -219,18 +219,22 @@ impl<'a> Formula<'a> {
 
     /// The same formula with only those short names that mean something.
     pub fn long(&self, keep: &impl Fn(&str) -> bool) -> Self {
-        let all = |parts: &[Self]| parts.iter().map(|part| part.long(keep)).collect();
-        let one = |part: &Self| Box::new(part.long(keep));
+        self.map(&mut |term| term.long(keep))
+    }
+
+    /// The same formula with other values.
+    pub fn map(&self, each: &mut impl FnMut(&Term<'a>) -> Term<'a>) -> Self {
+        let mut one = |part: &Self| Box::new(part.map(each));
         match self {
             Self::Atomic(atom) => Self::Atomic(match atom {
-                Atom::Predicate(term) => Atom::Predicate(term.long(keep)),
-                Atom::Equal(left, right) => Atom::Equal(left.long(keep), right.long(keep)),
-                Atom::Is(value, whole) => Atom::Is(value.long(keep), whole.long(keep)),
+                Atom::Predicate(term) => Atom::Predicate(each(term)),
+                Atom::Equal(left, right) => Atom::Equal(each(left), each(right)),
+                Atom::Is(value, whole) => Atom::Is(each(value), each(whole)),
             }),
             Self::False => Self::False,
             Self::Not(inner) => Self::Not(one(inner)),
-            Self::And(parts) => Self::And(all(parts)),
-            Self::Or(parts) => Self::Or(all(parts)),
+            Self::And(parts) => Self::And(parts.iter().map(|part| part.map(each)).collect()),
+            Self::Or(parts) => Self::Or(parts.iter().map(|part| part.map(each)).collect()),
             Self::Implies(head, tail) => Self::Implies(one(head), one(tail)),
             Self::Iff(left, right) => Self::Iff(one(left), one(right)),
         }

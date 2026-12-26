@@ -129,10 +129,8 @@ impl<'a> Reader<'a> {
     /// otherwise an ordinary name, and `match` where no data type is declared.
     pub fn at_block(&self) -> bool {
         match self.current() {
-            "if" => true,
             "cases" => self.next() == "{",
-            "match" => !self.forms.is_empty() && !self.heads.contains_key("match"),
-            _ => false,
+            _ => self.at_branches(),
         }
     }
 

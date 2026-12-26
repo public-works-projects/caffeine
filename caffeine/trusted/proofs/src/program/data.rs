@@ -3,7 +3,6 @@
 //! order, then each proof from top to bottom. What the declarations say is
 //! read here, not whether it holds.
 use super::*;
-use crate::guard::Guard;
 use caffeine_language::forms::{Form, Forms};
 use std::rc::Rc;
 
@@ -63,10 +62,10 @@ impl<'a> Program<'a> {
             let start = p.go(at);
             self.signature(p, start)?;
         }
-        let mut heads = vec![];
+        let mut lines = vec![];
         for at in defs {
-            p.go(at);
-            heads.push(self.definition_head(p)?);
+            let start = p.go(at);
+            self.definition(p, start, &mut lines)?;
         }
         for at in specs.into_iter().chain(postulates) {
             let start = p.go(at);
@@ -81,7 +80,7 @@ impl<'a> Program<'a> {
                 );
             }
         }
-        self.definitions(p, heads)?;
+        self.definitions(p, lines)?;
         p.go(end);
         Ok(proofs)
     }
@@ -142,31 +141,5 @@ impl<'a> Program<'a> {
             }
         }
         Ok(kind)
-    }
-
-    /// People read and trust a statement, so each part in it must be there.
-    pub(super) fn guarded(&self, name: &str) -> Result<()> {
-        let signature = &self.book.signature;
-        if signature.forms.is_empty() {
-            return Ok(());
-        }
-        let spec = &self.book.specs[name];
-        let guard = Guard {
-            signature,
-            locals: &spec.params,
-        };
-        let Some(need) = guard.needs(&spec.statement).into_iter().next() else {
-            return Ok(());
-        };
-        let (value, part) = (&need.value, need.part);
-        let tests = need.tests();
-        fail(
-            "invalid",
-            spec.statement_span.clone(),
-            format!(
-                "`{part}({value})` is there only if `{tests}`. Say so beside it, as in \
-                 `{tests} implies ..`"
-            ),
-        )
     }
 }

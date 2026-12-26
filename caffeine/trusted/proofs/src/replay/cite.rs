@@ -75,7 +75,16 @@ impl<'a> Proof<'a> {
                     0 | 1 => says.pop(),
                     _ => Some(Formula::And(says)),
                 };
-                self.select(formula, reason, says, citation, span)
+                // The predicate alone may be known, or only its specs say it.
+                let told = match reason.atom() {
+                    Some(Atom::Predicate(call)) => book.said_in(call.name),
+                    _ => None,
+                };
+                let result = self.select(formula, reason, says, citation, span);
+                result.map_err(|mut error| {
+                    error.message += &told.map_or_else(String::new, |told| format!(". {told}"));
+                    error
+                })
             }
         }
     }
@@ -92,7 +101,10 @@ impl<'a> Proof<'a> {
         let Some(definition) = book.definitions.get(name) else {
             let message = match self.forms.named(name) {
                 Some(_) => format!("`{name}` is a form. It is no reason"),
-                None => format!("`{name}` has no definition"),
+                None => match book.said_in(name) {
+                    Some(told) => format!("No statement has the name `{name}`. {told}"),
+                    None => format!("No `def spec` says what `{name}` is"),
+                },
             };
             return fail("invalid", span.clone(), message);
         };

@@ -29,9 +29,31 @@ impl<'a> Reader<'a> {
             .is_some_and(|before| matches!(self.text(before), "by" | "("));
         match word {
             "data" => brace == "{" && named(),
+            "def" if name == "spec" => true,
+            // The old way to write it, as in `no_item`.
             "def" => matches!(brace, "(" | "->" | "{" | "decreases") && named() && !cited,
             word => RESERVED.contains(&word),
         }
+    }
+
+    /// Where neither a declaration nor a proof begins.
+    pub fn no_item<T>(&self) -> Result<T> {
+        // Only for the change to `def spec`. It can go once nobody writes
+        // `def f(..)` any more.
+        if self.current() == "def" && self.next().starts_with(crate::lex::word) {
+            let name = self.next();
+            let message = format!(
+                "Write `def spec`. Its function has a line of its own: `function {name}(..) -> ..`, \
+                 or `predicate {name}(..)`, and then `def spec {name}(..) {{ match .. }}`, or one \
+                 `def spec` for each case"
+            );
+            return fail("invalid", self.here(), message);
+        }
+        fail(
+            "unsupported",
+            self.here(),
+            "Expected a declaration or proof. Nothing from here on was checked",
+        )
     }
 
     /// Pass over the proof that begins at this place, however wrong it is. If
@@ -75,18 +97,12 @@ impl<'a> Reader<'a> {
         let kind = match self.current() {
             "sort" => "sort",
             "data" => "data",
-            "def" => "def",
+            "def" if self.next() == "spec" => "def",
             "function" | "predicate" => "symbol",
             "postulate" if self.next() != "spec" => "postulate",
             "spec" | "postulate" => "spec",
             "proof" => "proof",
-            _ => {
-                return fail(
-                    "unsupported",
-                    self.here(),
-                    "Expected a declaration or proof",
-                );
-            }
+            _ => return self.no_item(),
         };
         let place = self.index;
         self.index += 1;
@@ -103,18 +119,26 @@ impl<'a> Reader<'a> {
             "symbol" => {
                 self.name()?;
                 if self.current() == "(" {
-                    self.list(Self::name)?;
+                    self.list(Self::input)?;
                 }
                 if self.eat("->") {
                     self.name()?;
                 }
+                if self.decreases() {
+                    self.skip_measure()?;
+                }
             }
             _ => {
-                while !matches!(self.current(), "{" | "") {
+                // A lack of braces is said when it is read.
+                let ends = |p: &Self| p.current().is_empty() || p.begins(p.index);
+                if self.current() == "spec" {
+                    self.index += 1;
+                }
+                while self.current() != "{" && !ends(self) {
                     self.index += 1;
                 }
                 let mut depth = 0;
-                while !self.current().is_empty() {
+                while !ends(self) {
                     match self.current() {
                         "{" => depth += 1,
                         "}" => depth -= 1,
@@ -130,7 +154,24 @@ impl<'a> Reader<'a> {
         Ok(kind)
     }
 
-    /// Whether some `data T {` or `def f` stands outside all braces.
+    // The words after `decreases`, as `Measure` reads them.
+    fn skip_measure(&mut self) -> Result<()> {
+        loop {
+            self.name()?;
+            if self.current() == "(" {
+                self.list(Self::name)?;
+            }
+            if !self.eat(",") {
+                break;
+            }
+        }
+        if self.eat("rank") {
+            self.number();
+        }
+        Ok(())
+    }
+
+    /// Whether some `data T {` or `def spec` stands outside all braces.
     pub fn declares_data(&self) -> bool {
         let mut depth = 0_usize;
         (0..self.tokens.len()).any(|at| {
@@ -163,9 +204,12 @@ impl<'a> Reader<'a> {
     }
 
     /// The words of the declaration or proof around this offset, as far as
-    /// there.
-    pub fn words_up_to(&self, offset: usize) -> impl Iterator<Item = &'a str> + '_ {
-        let end = self.tokens.partition_point(|span| span.start < offset);
+    /// there, or up to this place.
+    pub fn words_up_to(&self, offset: usize, place: usize) -> impl Iterator<Item = &'a str> + '_ {
+        let end = self
+            .tokens
+            .partition_point(|span| span.start < offset)
+            .min(place);
         let start = (0..end).rev().find(|&at| self.begins(at)).unwrap_or(0);
         (start..end).map(|at| self.text(at))
     }
