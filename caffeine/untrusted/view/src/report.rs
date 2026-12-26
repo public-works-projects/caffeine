@@ -101,34 +101,8 @@ impl View<'_, '_> {
         if let Some(stopped) = &self.stopped {
             reply["stopped"] = diagnostic(stopped);
         }
-        // Until its steps are shown to agree, a function is not defined.
         if !self.book.meanings.is_empty() {
-            let meanings = self.book.meanings.iter();
-            let said = meanings
-                .clone()
-                .filter(|(_, meaning)| !meaning.by.is_empty())
-                .filter(|(_, meaning)| rests_on(&waits.standing, &meaning.valid).is_some());
-            reply["definitions"] = said.map(|(name, _)| *name).collect();
-            let rows = meanings.map(|(name, meaning)| {
-                let stands = |name: &&str| waits.standing.contains_key(*name);
-                let total = meaning.total.filter(stands);
-                let gaps = |gaps| total.map_or(json!(gaps), |_| json!([]));
-                let mut row = json!({
-                    "name":name, "by":meaning.by, "idle":meaning.idle, "gaps":gaps(&meaning.gaps),
-                    "unsure":gaps(&meaning.unsure), "spare":meaning.spare,
-                });
-                if let Some(total) = total {
-                    row["total"] = json!(total);
-                }
-                if !meaning.valid.is_empty() {
-                    row["valid"] = json!(meaning.valid);
-                    let open = meaning.valid.iter().copied().filter(|name| !stands(name));
-                    row["waits"] = open.collect();
-                    row["postulates"] = json!(rests_on(&waits.standing, &meaning.valid));
-                }
-                row
-            });
-            reply["defined"] = rows.collect();
+            self.defined(&waits, &mut reply);
         }
         let hints = crate::misspelt::hints(source);
         if !hints.is_empty() {
@@ -137,5 +111,35 @@ impl View<'_, '_> {
         }
         reply["scope"] = self.scope(source, offset).unwrap_or(Value::Null);
         reply
+    }
+
+    // Until its steps are shown to agree, a function is not defined.
+    fn defined(&self, waits: &Waits, reply: &mut Value) {
+        let meanings = self.book.meanings.iter();
+        let said = meanings
+            .clone()
+            .filter(|(_, meaning)| !meaning.by.is_empty())
+            .filter(|(_, meaning)| rests_on(&waits.standing, &meaning.valid).is_some());
+        reply["definitions"] = said.map(|(name, _)| *name).collect();
+        let rows = meanings.map(|(name, meaning)| {
+            let stands = |name: &&str| waits.standing.contains_key(*name);
+            let total = meaning.total.filter(stands);
+            let gaps = |gaps| total.map_or(json!(gaps), |_| json!([]));
+            let mut row = json!({
+                "name":name, "by":meaning.by, "idle":meaning.idle, "gaps":gaps(&meaning.gaps),
+                "unsure":gaps(&meaning.unsure), "spare":meaning.spare,
+            });
+            if let Some(total) = total {
+                row["total"] = json!(total);
+            }
+            if !meaning.valid.is_empty() {
+                row["valid"] = json!(meaning.valid);
+                let open = meaning.valid.iter().copied().filter(|name| !stands(name));
+                row["waits"] = open.collect();
+                row["postulates"] = json!(rests_on(&waits.standing, &meaning.valid));
+            }
+            row
+        });
+        reply["defined"] = rows.collect();
     }
 }

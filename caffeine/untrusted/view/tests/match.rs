@@ -1,6 +1,8 @@
 //! Data types and `match`. The files under `match/` are whole examples: the
 //! ones that check, and the ones that must not.
 #![forbid(unsafe_code)]
+mod answers;
+
 use caffeine_view::{check_source, record_source};
 use serde_json::Value;
 use std::path::Path;
@@ -63,12 +65,7 @@ fn whole_examples_check() {
 
 #[test]
 fn whole_examples_are_refused() {
-    let files = files("refused");
-    assert_eq!(files.len(), 43);
-    for (name, doc) in files {
-        assert_ne!(doc["checked"], true, "{name}");
-        assert!(doc["error"]["message"].is_string(), "{name}");
-    }
+    answers::answered("match/refused", 43);
 }
 
 #[test]
