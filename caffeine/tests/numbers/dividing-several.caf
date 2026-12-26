@@ -1,0 +1,9 @@
+spec s(x: Int, y: Int, z: Int) { x + y = 2*z and x - y = 1 implies false }
+proof s { assume x + y = 2*z and x - y = 1
+false by dividing x + y = 2*z and x - y = 1 by 2
+done }
+spec t(x: Int, y: Int, z: Int) { x + y = 2*z and x - y = 1 implies false }
+proof t { assume x + y = 2*z and x - y = 1
+2*x - 2*z = 1 by x + y = 2*z and x - y = 1
+false by dividing 2*x - 2*z = 1 by 2
+done }
