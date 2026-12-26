@@ -10,11 +10,10 @@
 //! that these name. So all of that can be had first, in every model of the
 //! rest, and there the steps give the new function its values. Where it stands
 //! in the file makes no difference.
-use super::lines::{Meant, conditions, moved};
+use super::lines::{Meant, moved};
 use super::*;
 use crate::program::statements::NO_STEPS;
 use caffeine_language::check::arity;
-use caffeine_language::read::all;
 use std::collections::VecDeque;
 
 /// What the line of one function names.
@@ -23,8 +22,8 @@ pub(super) struct Named<'a> {
     /// What the proofs say, in terms of its inputs.
     pub facts: Vec<Formula<'a>>,
     pub specs: BTreeSet<&'a str>,
-    // As written.
-    text: String,
+    /// As written.
+    pub text: String,
 }
 
 impl<'a> Program<'a> {
@@ -154,186 +153,5 @@ impl<'a> Behind<'_, 'a> {
             }
         }
         Ok(())
-    }
-}
-
-// The same conditions, without names that only a left side gives.
-fn plain<'a>(forms: &Forms<'a>, guard: &[Formula<'a>]) -> Vec<Formula<'a>> {
-    fn heading<'a>(
-        forms: &Forms<'a>,
-        value: &Term<'a>,
-        form: &Term<'a>,
-        out: &mut Vec<Formula<'a>>,
-    ) {
-        let own = forms.of(form).expect("a form");
-        let whole = Forms::whole(own, value);
-        out.push(Formula::Atomic(Atom::Is(value.clone(), whole)));
-        for (arg, part) in form.args.iter().flatten().zip(&own.parts) {
-            let part = value.part(part.0);
-            if forms.of(arg).is_some() {
-                heading(forms, &part, arg, out);
-            } else if *arg != part {
-                out.push(Formula::Atomic(Atom::Equal(part, arg.clone())));
-            }
-        }
-    }
-    let mut all = vec![];
-    for test in conditions(guard) {
-        match test {
-            Formula::Atomic(Atom::Equal(value, form))
-                if forms.of(form).is_some() && forms.of(value).is_none() =>
-            {
-                heading(forms, value, form, &mut all);
-            }
-            _ => all.push(test.clone()),
-        }
-    }
-    let mut once: Vec<Formula> = vec![];
-    for test in all {
-        if !once.contains(&test) {
-            once.push(test);
-        }
-    }
-    once
-}
-
-// What only asks for a form is never in doubt.
-fn doubtful(guard: &[Formula]) -> bool {
-    let sure = |test: &Formula| matches!(test, Formula::Atomic(Atom::Is(..)));
-    !guard.iter().all(sure)
-}
-
-impl<'a> Program<'a> {
-    /// What to prove so that these two lines fit together, as advice.
-    pub(super) fn overlap(
-        &self,
-        body: &Body<'a>,
-        named: &Named<'a>,
-        lines: [&Entry<'a>; 2],
-        claim: Formula<'a>,
-        work: &mut usize,
-    ) -> String {
-        let forms = &self.book.signature.forms;
-        let both: Vec<_> = lines.iter().flat_map(|line| line.guard.clone()).collect();
-        let guard = plain(forms, &both);
-        // Then no input can have both.
-        let denied = Formula::Not(Box::new(claim.clone()));
-        let known: Vec<_> = both.iter().collect();
-        let never = ask(&lines[1].span, work, |work| {
-            Core::follows(forms, &known, &denied, work)
-        });
-        let claim = match never.unwrap_or(false) {
-            true if !doubtful(&guard) => return String::new(),
-            true => Formula::False,
-            false => claim,
-        };
-        let name = match lines.map(|line| line.spec) {
-            [one, two] if one != two => {
-                let (first, rest) = two.split_at(two.chars().next().map_or(0, char::len_utf8));
-                format!("{one}And{}{rest}", first.to_uppercase())
-            }
-            _ => format!("{}Agrees", body.name),
-        };
-        self.to_show(body, named, name, guard, claim)
-    }
-
-    /// What to prove so that the lines leave nothing out here.
-    pub(super) fn uncovered(
-        &self,
-        body: &Body<'a>,
-        named: &Named<'a>,
-        (known, near): (&[Formula<'a>], &[Vec<Formula<'a>>]),
-        work: &mut usize,
-    ) -> String {
-        let forms = &self.book.signature.forms;
-        let mut guard = plain(forms, known);
-        guard.retain(|test| !doubtful(std::slice::from_ref(test)));
-        let mut some = vec![];
-        for line in near {
-            let mut line = plain(forms, line);
-            line.retain(|test| !guard.contains(test));
-            some.extend(all(line).filter(|line| !some.contains(line)));
-        }
-        let claim = match some.len() {
-            0 => return String::new(),
-            1 => some.remove(0),
-            _ => Formula::Or(some),
-        };
-        // Then the case is surely left out.
-        let all: Vec<_> = guard.iter().chain([&claim]).collect();
-        let never = ask(&body.entries[0].span, work, |work| {
-            Core::follows(forms, &all, &Formula::False, work)
-        });
-        if never.unwrap_or(false) {
-            return String::new();
-        }
-        self.to_show(body, named, format!("{}Whole", body.name), guard, claim)
-    }
-
-    // A spec to copy, and the line of the function that names it. Nothing for
-    // a function whose steps lead back to it.
-    fn to_show(
-        &self,
-        body: &Body<'a>,
-        named: &Named<'a>,
-        mut name: String,
-        guard: Vec<Formula<'a>>,
-        claim: Formula<'a>,
-    ) -> String {
-        const LETTERS: [&str; 12] = ["a", "b", "c", "d", "e", "g", "h", "i", "j", "k", "m", "n"];
-        let signature = &self.book.signature;
-        let (function, mut inputs) = (body.name, self.inputs[body.name].0.clone());
-        if body.leads_back {
-            return String::new();
-        }
-        for at in 0..inputs.len() {
-            if inputs[at].name == "_" {
-                let mut free = LETTERS.iter().filter(|letter| {
-                    !signature.taken(letter) && inputs.iter().all(|input| input.name != **letter)
-                });
-                let Some(letter) = free.next() else {
-                    return String::new();
-                };
-                inputs[at].name = letter;
-            }
-        }
-        while signature.taken(&name) {
-            name.push('2');
-        }
-        fn put<'a>(term: &Term<'a>, body: &Body<'a>, inputs: &[Parameter<'a>]) -> Term<'a> {
-            let args = term.args.as_ref();
-            let input = body.params.iter().position(|one| one.name == term.name);
-            Term {
-                name: match (args, input) {
-                    (None, Some(at)) => inputs[at].name,
-                    _ => term.name,
-                },
-                args: args.map(|args| args.iter().map(|arg| put(arg, body, inputs)).collect()),
-                short: None,
-            }
-        }
-        let says = match all(guard) {
-            Some(guard) => Formula::Implies(Box::new(guard), Box::new(claim)),
-            None => claim,
-        };
-        let says = says.map(&mut |term| put(term, body, &inputs));
-        let list = |each: &dyn Fn(&Parameter<'a>) -> String| match inputs.is_empty() {
-            true => String::new(),
-            false => format!(
-                "({})",
-                inputs.iter().map(each).collect::<Vec<_>>().join(", ")
-            ),
-        };
-        let typed = list(&|input| format!("{}: {}", input.name, input.sort));
-        let given = list(&|input| input.name.to_owned());
-        let head = match signature.symbols[function].output {
-            Some(output) => format!("function {function}{typed} -> {output}"),
-            None => format!("predicate {function}{typed}"),
-        };
-        format!(
-            ". Or prove `spec {name}{typed} {{ {says} }}` and name it on the line of `{function}`: \
-             `{head} by {}{name}{given}`",
-            named.text
-        )
     }
 }

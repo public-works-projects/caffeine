@@ -1,0 +1,12 @@
+// Reads well and is wrong: at a tie the two steps differ if the list is not in
+// order. The message has to name the tie.
+data N { Z, S(prev: N) }
+predicate Le(a: N, b: N) decreases a
+def spec leZero(b: N) { Le(Z, b) }
+def spec leNone(a: N) { not Le(S(a), Z) }
+def spec leBoth(a: N, b: N) { Le(S(a), S(b)) iff Le(a, b) }
+data Row { Empty, Put(first: N, rest: Row) }
+function insert(n: N, l: Row) -> Row decreases l
+def spec insertEmpty(n: N) { insert(n, Empty) = Put(n, Empty) }
+def spec insertHere(n: N, m: N, r: Row) { Le(n, m) implies insert(n, Put(m, r)) = Put(n, Put(m, r)) }
+def spec insertLater(n: N, m: N, r: Row) { Le(m, n) implies insert(n, Put(m, r)) = Put(m, insert(n, r)) }

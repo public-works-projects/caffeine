@@ -39,7 +39,7 @@ fn proof(params: &str, says: &str, body: &str) -> String {
 #[test]
 fn whole_examples_are_answered() {
     answered("def-spec", 224);
-    answered("gluing", 41);
+    answered("gluing", 44);
 }
 
 fn answered(folder: &str, count: usize) {

@@ -3,6 +3,7 @@
 //! one function are judged together, whichever specs they stand in: they give
 //! one answer for each input, every input has an answer or is left open on
 //! purpose, and the function comes to an end.
+mod advice;
 mod agree;
 mod gaps;
 mod glue;

@@ -10,7 +10,7 @@ adv-121c-is-gap.caf: 3:20: Invalid: `f` says nothing about `f(R)` and 1 more. Ev
 adv-20.caf: checked
 adv-58.caf: checked
 adv-58proof.caf: checked
-adv-58two.caf: 5:69: Invalid: `f` (line 5) and `f` (line 5) can both apply to one input, and it does not follow that they agree: Yes and No. Say in one of them when it applies
+adv-58two.caf: 5:69: Invalid: `f` (line 5) and `f` (line 5) can both apply to one input, and it does not follow that they agree: Yes and No. They differ at `f(a)` where `a is Wrap and c(a) is Green`. Say in one of them when it applies
 adv-58twoproof.caf: checked
 adv-88-written-out.caf: checked
 adv-88.caf: 10:5: Invalid: In a proof `match` is a block that stands alone, with a reason on each line inside. Here write its branches out with `implies`
@@ -21,12 +21,12 @@ adv-by-predicate-only.caf: 6:11: Open: Still need Even(Z) before using it. What 
 adv-same-name-twice.caf: 4:1: Invalid: Two specs have the name `f`
 attack-01-nothing-behind.caf: 3:1: Open: Nothing stands behind `safe`. Give it a proof, or write `postulate spec safe` if you assume it, or `def spec safe` if it only says what a function is
 attack-02-defined-safe.caf: checked
-attack-03-two-that-disagree.caf: 4:16: Invalid: `one` (line 3) and `two` (line 4) can both apply to one input, and it does not follow that they agree: Z and S(Z). Say in one of them when it applies
+attack-03-two-that-disagree.caf: 4:16: Invalid: `one` (line 3) and `two` (line 4) can both apply to one input, and it does not follow that they agree: Z and S(Z). They differ at `f(Z)`. Say in one of them when it applies
 attack-04-overlap-that-agrees.caf: checked
-attack-05-overlap-true-but-needs-induction.caf: 5:26: Invalid: `b` (line 4) and `c` (line 5) can both apply to one input, and it does not follow that they agree: m and S(add(m, n)). Say in one of them when it applies
+attack-05-overlap-true-but-needs-induction.caf: 5:26: Invalid: `b` (line 4) and `c` (line 5) can both apply to one input, and it does not follow that they agree: m and S(add(m, n)). Look at `add(d, e)` where `e is Z and d is S`. If the answers differ there, say in one of them when it applies. If they are the same, that needs a proof, and for a function that uses itself none can be given yet
 attack-06-value-from-nowhere.caf: 3:26: Invalid: `k` does not stand in `f(n)`, so `f` cannot depend on it
 attack-07-same-input-twice.caf: checked
-attack-08-same-input-twice-clash.caf: 5:26: Invalid: `a` (line 4) and `b` (line 5) can both apply to one input, and it does not follow that they agree: Yes and No. Say in one of them when it applies. Or prove `spec aAndB(c: X, d: X) { d = c implies false }` and name it on the line of `same`: `function same(c: X, d: X) -> B by aAndB(c, d)`
+attack-08-same-input-twice-clash.caf: 5:26: Invalid: `a` (line 4) and `b` (line 5) can both apply to one input, and it does not follow that they agree: Yes and No. They would differ at `same(c, d)` where `d = c`. If that can happen, say in one of them when it applies. If it never does, prove `spec aAndB(c: X, d: X) { d = c implies false }` and name it on the line of `same`: `function same(c: X, d: X) -> B by aAndB(c, d)`
 attack-09-a-law-on-the-left.caf: 4:45: Invalid: On the left stand inputs and forms, and `append(p, q)` is neither
 attack-10-a-form-on-the-left.caf: 3:22: Invalid: `S(n)` stands on the left, so this line is about `S`. That is no `function` or `predicate` that could be defined
 attack-11-turned-around.caf: 4:20: Invalid: `f` and `g` use each other. Name the inputs of `f` on its own line, with what gets smaller: `f(a: ..) .. decreases a`
@@ -43,12 +43,12 @@ attack-21-not-match-with-a-gap.caf: 4:22: Invalid: In a proof `match` is a block
 attack-22-define-a-part.caf: 2:14: Invalid: `prev(Z)` is there only if `Z is S`. Name it in a heading of `match`, or say so in a condition, as in `Z is S implies ..`
 attack-23-two-names.caf: 4:1: Invalid: Duplicate declaration `a`. Rename one declaration.
 attack-24-add-to-an-assumed-one.caf: checked
-attack-25-misspelt-input-in-a-form.caf: 4:20: Invalid: `a` (line 3) and `b` (line 4) can both apply to one input, and it does not follow that they agree: Z and k. Say in one of them when it applies. Or prove `spec aAndB(c: N) { c is S implies Z = prev(c) }` and name it on the line of `f`: `function f(c: N) -> N by aAndB(c)`
+attack-25-misspelt-input-in-a-form.caf: 4:20: Invalid: `a` (line 3) and `b` (line 4) can both apply to one input, and it does not follow that they agree: Z and k. Look at `f(S(k))`. If the answers differ there, say in one of them when it applies. If they are the same, prove `spec aAndB(c: N) { c is S implies Z = prev(c) }` and name it on the line of `f`: `function f(c: N) -> N by aAndB(c)`
 attack-26-false-by-far-apart-lines.caf: 3:20: Invalid: `f` says nothing about `f(S(_), S(_))`. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`
 attack-27-descends-only-through-the-other.caf: 4:20: Invalid: `g(S(k))` needs something smaller than what it was given, and the forms do not show that. They use each other: f uses g (line 4), g uses f (line 5)
 attack-27b-with-rank.caf: checked
 attack-28-define-without-spec.caf: 3:1: Unsupported: Expected a declaration or proof. Nothing from here on was checked
-attack-29-reads-as-double.caf: 4:24: Invalid: `add` says nothing about `add(_, _)` if `not input 2 = n`. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`. Or prove `spec addWhole(a: N, b: N) { b = a }` and name it on the line of `add`: `function add(a: N, b: N) -> N by addWhole(a, b)`
+attack-29-reads-as-double.caf: 4:24: Invalid: `add` says nothing about `add(_, _)` if `not input 2 = n`. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`. Or, if one of them always applies, prove `spec addWhole(a: N, b: N) { b = a }` and name it on the line of `add`: `function add(a: N, b: N) -> N by addWhole(a, b)`
 attack-30-both-lines-at-once.caf: checked
 attack-31-both-lines-refused.caf: 6:13: Open: gS(n) concludes g(S(n)) = Z. The available facts do not establish g(n) = Z here.
 attack-32-define-changes-a-gap.caf: checked
@@ -57,7 +57,7 @@ attack-34-branch-not-written.caf: 3:25: Invalid: These branches leave something 
 attack-35-branch-written-empty.caf: checked
 attack-36-first-branch-elsewhere.caf: checked
 attack-37-nested-left-side.caf: 4:40: Invalid: `f` says nothing about `f(E)`. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`
-attacker-01.caf: 5:14: Invalid: `a` (line 4) and `b` (line 5) can both apply to one input, and it does not follow that they agree: Z and S(c). Say in one of them when it applies
+attacker-01.caf: 5:14: Invalid: `a` (line 4) and `b` (line 5) can both apply to one input, and it does not follow that they agree: Z and S(c). They differ at `c`. Say in one of them when it applies
 attacker-02.caf: 4:14: Invalid: `c` leads back to itself, but it has no inputs. So nothing can get smaller, and it can never use itself
 attacker-03.caf: 4:1: Invalid: Duplicate declaration `f`. Rename one declaration.
 attacker-04.caf: 5:1: Invalid: Duplicate declaration `f`. Rename one declaration.
@@ -69,7 +69,7 @@ attacker-09.caf: 5:20: Invalid: `P` and `Q` use each other. Name the inputs of `
 attacker-10.caf: 4:20: Invalid: By definition a line can only say what a function is, `f(..) = ..`, or a predicate, `P(..)`, `not P(..)` or `P(..) iff ..`. Anything else needs a proof
 attacker-100.caf: 7:27: Invalid: Unknown parameter `_`
 attacker-101.caf: 6:27: Invalid: `k` does not stand in `f(n)`, so `f` cannot depend on it. An input of a spec stands for any value. Only a heading takes a part out of one: `match g(n) { S(k) { .. } .. }`
-attacker-102.caf: 5:31: Invalid: `Le` says nothing about `Le(_, _)` if `not Lt(a, b)`. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`. Or prove `spec LeWhole(a: N, b: N) { Lt(a, b) }` and name it on the line of `Le`: `predicate Le(a: N, b: N) by LeWhole(a, b)`
+attacker-102.caf: 5:31: Invalid: `Le` says nothing about `Le(_, _)` if `not Lt(a, b)`. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`. Or, if one of them always applies, prove `spec LeWhole(a: N, b: N) { Lt(a, b) }` and name it on the line of `Le`: `predicate Le(a: N, b: N) by LeWhole(a, b)`
 attacker-103.caf: checked
 attacker-104.caf: checked
 attacker-105.caf: checked
@@ -126,13 +126,13 @@ attacker-51.caf: 6:13: Open: The definition alone does not give sub(S(Z), Z) = S
 attacker-52.caf: checked
 attacker-53.caf: checked
 attacker-54.caf: 4:20: Invalid: `P` says nothing about `P(Z)` and 1 more. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`
-attacker-55.caf: 5:24: Invalid: `Odd` says nothing about `Odd(_)` if `not Even(n)`. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`. Or prove `spec OddWhole(a: N) { Even(a) }` and name it on the line of `Odd`: `predicate Odd(a: N) by OddWhole(a)`
+attacker-55.caf: 5:24: Invalid: `Odd` says nothing about `Odd(_)` if `not Even(n)`. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`. Or, if one of them always applies, prove `spec OddWhole(a: N) { Even(a) }` and name it on the line of `Odd`: `predicate Odd(a: N) by OddWhole(a)`
 attacker-56.caf: 4:20: Invalid: `f` says nothing about `f(Z, _)` and 1 more. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`
 attacker-57.caf: checked
 attacker-58.caf: checked
 attacker-59.caf: checked
 attacker-60.caf: checked
-attacker-61.caf: 4:55: Invalid: `f` (line 4) and `f` (line 4) can both apply to one input, and it does not follow that they agree: Z and S(Z). Say in one of them when it applies
+attacker-61.caf: 4:55: Invalid: `f` (line 4) and `f` (line 4) can both apply to one input, and it does not follow that they agree: Z and S(Z). They differ at `f(a)` where `a is S and prev(a) is Z`. Say in one of them when it applies
 attacker-62.caf: 5:20: Invalid: `P` and `Q` use each other. Name the inputs of `P` on its own line, with what gets smaller: `P(a: ..) .. decreases a`
 attacker-63.caf: checked
 attacker-64.caf: 8:16: Invalid: This line has no reason. Write `by` and what gives it
@@ -211,14 +211,14 @@ hand-tidy.caf: checked
 hand-tidyRest.caf: checked
 total-1-last.caf: 4:26: Invalid: `last` says nothing about `last(Nil)`. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`
 total-10-three-way.caf: checked
-total-11-equal-unknown.caf: 4:26: Invalid: `f` says nothing about `f(_, _)` if `not x = y and not A(x) and not A(y)`. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`. Or prove `spec fWhole(c: N, d: N) { c = d or not c = d and (A(c) or A(d)) }` and name it on the line of `f`: `function f(c: N, d: N) -> N by fWhole(c, d)`
-total-12-covers-but-by-a-fact.caf: 6:20: Invalid: `f` says nothing about `f(_)` if `not A(n) and not B(n)`. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`. Or prove `spec fWhole(c: N) { A(c) or not A(c) and B(c) }` and name it on the line of `f`: `function f(c: N) -> N by fWhole(c)`
+total-11-equal-unknown.caf: 4:26: Invalid: `f` says nothing about `f(_, _)` if `not x = y and not A(x) and not A(y)`. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`. Or, if one of them always applies, prove `spec fWhole(c: N, d: N) { c = d or not c = d and (A(c) or A(d)) }` and name it on the line of `f`: `function f(c: N, d: N) -> N by fWhole(c, d)`
+total-12-covers-but-by-a-fact.caf: 6:20: Invalid: `f` says nothing about `f(_)` if `not A(n) and not B(n)`. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`. Or, if one of them always applies, prove `spec fWhole(c: N) { A(c) or not A(c) and B(c) }` and name it on the line of `f`: `function f(c: N) -> N by fWhole(c)`
 total-13-overflow.caf: checked
 total-2-last-with-an-empty-branch.caf: checked
 total-3-empty-branch-and-a-line-for-it.caf: checked
 total-4-four-way-condition.caf: checked
 total-5-four-way-by-if.caf: checked
-total-6-condition-forgotten.caf: 5:28: Invalid: `insert` says nothing about `insert(_, Cons(_, _))` if `not Le(a, b)`. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`. Or prove `spec insertWhole(a: X, b: List) { b is Cons implies Le(a, head(b)) }` and name it on the line of `insert`: `function insert(a: X, b: List) -> List by insertWhole(a, b)`
-total-7-empty-branch-under-a-condition.caf: 4:56: Invalid: `f` says nothing about `f(Z)` if `not A(n)` and 1 more. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`. Or prove `spec fWhole(a: N) { a is Z implies A(a) }` and name it on the line of `f`: `function f(a: N) -> N by fWhole(a)`
-total-8-twice.caf: 4:24: Invalid: `add` says nothing about `add(_, _)` if `not input 2 = n`. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`. Or prove `spec addWhole(a: N, b: N) { b = a }` and name it on the line of `add`: `function add(a: N, b: N) -> N by addWhole(a, b)`
+total-6-condition-forgotten.caf: 5:28: Invalid: `insert` says nothing about `insert(_, Cons(_, _))` if `not Le(a, b)`. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`. Or, if one of them always applies, prove `spec insertWhole(a: X, b: List) { b is Cons implies Le(a, head(b)) }` and name it on the line of `insert`: `function insert(a: X, b: List) -> List by insertWhole(a, b)`
+total-7-empty-branch-under-a-condition.caf: 4:56: Invalid: `f` says nothing about `f(Z)` if `not A(n)` and 1 more. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`. Or, if one of them always applies, prove `spec fWhole(a: N) { a is Z implies A(a) }` and name it on the line of `f`: `function f(a: N) -> N by fWhole(a)`
+total-8-twice.caf: 4:24: Invalid: `add` says nothing about `add(_, _)` if `not input 2 = n`. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`. Or, if one of them always applies, prove `spec addWhole(a: N, b: N) { b = a }` and name it on the line of `add`: `function add(a: N, b: N) -> N by addWhole(a, b)`
 total-9-empty-branch-on-another-left-side.caf: 4:49: Invalid: `f` says nothing about `f(E)`. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`

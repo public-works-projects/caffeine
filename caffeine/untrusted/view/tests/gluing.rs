@@ -69,10 +69,10 @@ fn the_name_of_a_step_is_right_after_by() {
     assert_eq!(message, "Write `P` directly after `by`");
 }
 
-// `.. prove SPEC and name it on the line of f: LINE`, done as it says.
+// `.., prove SPEC and name it on the line of f: LINE`, done as it says.
 // The spec is assumed, to see that it is all that lacks.
 fn followed(source: &str, message: &str) -> Option<String> {
-    let advice = message.split_once("Or prove `")?.1;
+    let advice = message.split_once(", prove `")?.1;
     let mut parts = advice.split('`');
     let (spec, function, line) = (parts.next()?, parts.nth(1)?, parts.nth(1)?);
     let starts = [

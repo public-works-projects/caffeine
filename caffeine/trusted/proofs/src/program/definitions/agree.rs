@@ -93,7 +93,7 @@ impl<'a> Program<'a> {
                         later.span.clone(),
                         format!(
                             "{one} and {two} can both apply to one input, and it does not follow \
-                             that they agree: {} and {}. Say in one of them when it applies{show}",
+                             that they agree: {} and {}. {show}",
                             earlier.answer, later.answer
                         ),
                     );
