@@ -59,3 +59,62 @@ fn nested_branches_do_not_multiply_the_paths() {
         assert_eq!(reply["checked"], true, "{}", reply["error"]);
     }
 }
+
+// Until a line needs one of the paths around it, a branch is on one path, and
+// so is a block in it.
+#[test]
+fn an_assume_in_a_branch_keeps_its_blocks_on_one_path() {
+    for (heads, body) in [
+        (
+            "AC",
+            "if B { D implies E by de\nassume D\nX or Y by xory\ncases { X { E by D } Y { X implies Y by xy\nE by D } }\nE by D }",
+        ),
+        (
+            "AC",
+            "if B { D implies A by da\nassume D\nY or X by xory\ncases { X { Y by xy } Y { } }\nif E { Y by Y } }",
+        ),
+        (
+            "DE",
+            "if not Y { Y implies D by yd\nassume Y\nif not E { if X { }\nunrestrict X } }",
+        ),
+        (
+            "DA",
+            "if not C { if B { X implies Y by xy }\nassume B\ncases { not C { } C { if A { }\nA by A implies B } } }",
+        ),
+        (
+            "YE",
+            "if not D { D implies E by de\nassume D\nif Y { if not Y { }\nX by Y } }",
+        ),
+        (
+            "YB",
+            "cases { not X { } X { D implies E by de\nassume D\nif not X { if Y { if not Y { }\nX by not X implies D } } } }",
+        ),
+    ] {
+        let mut source = String::new();
+        for name in ["A", "B", "C", "D", "E", "X", "Y"] {
+            source += &format!("predicate {name}\n");
+        }
+        for (name, says) in RULES {
+            source += &format!("postulate spec {name} {{ {says} }}\n");
+        }
+        let goals: Vec<_> = heads
+            .chars()
+            .map(|h| format!("({h} implies {h})"))
+            .collect();
+        source += &format!("spec t {{ {} }}\nproof t {{\n", goals.join(" and "));
+        for head in heads.chars() {
+            source += &format!("assume {head}\n");
+        }
+        let reply = run(&(source + body + "\nclose }"));
+        assert_eq!(reply["checked"], true, "{body}: {}", reply["error"]);
+    }
+}
+
+const RULES: [(&str, &str); 6] = [
+    ("da", "D implies A"),
+    ("de", "D implies E"),
+    ("dx", "not X implies D"),
+    ("xory", "Y or X"),
+    ("xy", "X implies Y"),
+    ("yd", "Y implies D"),
+];

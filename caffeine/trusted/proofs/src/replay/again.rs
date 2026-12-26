@@ -16,10 +16,6 @@ impl<'a> Proof<'a> {
         span: &Span,
         fuel: &mut usize,
     ) -> Result<()> {
-        // An `assume` in a branch goes on from every path.
-        if let Line::Assume(_) = line {
-            self.suppose_again(span)?;
-        }
         let spare = (!self.around().is_empty()).then(|| line.clone());
         let before = *fuel;
         let first = self.atomic(span, |proof| proof.transition(book, line, span, fuel));
@@ -69,42 +65,67 @@ impl<'a> Proof<'a> {
         if around.is_empty() {
             return Ok(());
         }
+        // What the branch has opened so far goes on from each path as well.
+        let own = self.scopes.iter().enumerate().skip(branch + 1);
+        let own = own.filter(|(_, scope)| scope.frame == branch);
+        let own: Vec<_> = own.map(|(id, scope)| (id, scope.parent)).collect();
         self.atomic(span, |proof| {
             let first = proof.scopes[branch].assumption.expect("a branch supposes");
             let headings = proof.suppositions(branch);
             let mut places = BTreeMap::new();
-            for (old, outer) in around {
+            for &(old, outer) in &around {
                 let outer = outer.map_or(branch, |outer| places[&outer]);
-                let scope = &proof.scopes[old];
-                let label = scope.label;
-                let a = scope.assumption.expect("an `assume`");
-                let formula = proof.facts[a].formula.clone();
-                proof.charge(1 + proof.scopes[outer].context.len(), span)?;
-                let mut context = proof.scopes[outer].context.clone();
-                context.insert(label, proof.facts.len());
-                let new = proof.scopes.len();
-                proof.scopes.push(Scope {
-                    frame: branch,
-                    arm: None,
-                    label,
-                    context,
-                    parent: Some(outer),
-                    assumption: Some(proof.facts.len()),
-                    again: Some(old),
-                    span: span.clone(),
-                });
+                let new = proof.copy_scope(old, outer, Some(old), span)?;
                 places.insert(old, new);
-                proof.record(new, formula, Origin::Assume, span)?;
                 // What the headings open among the rows of that path alone.
                 let mut rows = proof.visible_ids(old, span)?;
                 rows.retain(|&id| id < first && !proof.usable(id, outer));
                 proof.open_heading(new, &rows, &headings, span)?;
+            }
+            let goes_on: BTreeSet<_> = around.iter().filter_map(|path| path.1).collect();
+            for (_, &end) in places.iter().filter(|(old, _)| !goes_on.contains(old)) {
+                let mut places = BTreeMap::from([(branch, end)]);
+                for &(old, outer) in &own {
+                    let outer = places[&outer.expect("below the brace")];
+                    let new = proof.copy_scope(old, outer, None, span)?;
+                    places.insert(old, new);
+                }
             }
             Ok(())
         })?;
         let arm = self.scopes[branch].arm.as_mut();
         arm.expect("a branch").again = true;
         Ok(())
+    }
+
+    // Suppose in this branch, under `outer`, what another scope supposes.
+    fn copy_scope(
+        &mut self,
+        old: usize,
+        outer: usize,
+        again: Option<usize>,
+        span: &Span,
+    ) -> Result<usize> {
+        let scope = &self.scopes[old];
+        let label = scope.label;
+        let a = scope.assumption.expect("an `assume`");
+        let formula = self.facts[a].formula.clone();
+        self.charge(1 + self.scopes[outer].context.len(), span)?;
+        let mut context = self.scopes[outer].context.clone();
+        context.insert(label, self.facts.len());
+        let new = self.scopes.len();
+        self.scopes.push(Scope {
+            frame: self.active,
+            arm: None,
+            label,
+            context,
+            parent: Some(outer),
+            assumption: Some(self.facts.len()),
+            again,
+            span: span.clone(),
+        });
+        self.record(new, formula, Origin::Assume, span)?;
+        Ok(new)
     }
 
     fn is_again(&self, mut scope: usize) -> bool {
