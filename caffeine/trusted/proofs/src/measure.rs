@@ -167,12 +167,12 @@ impl<'a> Measure<'a> {
             };
             let span = p.through(span.start);
             // An input with forms stands without parentheses.
-            let form = signature.kind(&term, params);
-            if form.is_some_and(|sort| signature.forms.is_kind(&sort)) {
+            let form = signature.sort_of(&term, params, &span);
+            let sort = form.ok().and_then(|found| found.1);
+            if sort.is_some_and(|sort| signature.forms.is_kind(&sort)) {
                 return fail("invalid", span, HOW);
             }
-            signature.check(&term, params, Some(&Type::whole()), &span)?;
-            terms.push(term);
+            terms.push(signature.check(&term, params, Some(&Type::whole()), &span)?);
             return Ok(params.len() + terms.len() - 1);
         }
         let Ok(name) = p.name() else {

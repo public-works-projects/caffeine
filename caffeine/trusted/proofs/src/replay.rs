@@ -31,6 +31,7 @@ use crate::standing::Standing;
 use caffeine_language::check::{Signature, arity};
 use caffeine_language::forms::Forms;
 use caffeine_language::syntax::{Atom, Formula, Line, Parameter, Spec, Term};
+use caffeine_language::types::Word;
 use caffeine_language::{Diagnostic, Result, Span, fail};
 use caffeine_propagator::Approval;
 pub use context::{Witness, ids};
@@ -198,17 +199,17 @@ impl<'a> Proof<'a> {
         #[cfg(test)]
         caffeine_propagator::deaf::step(line.kind());
         match line {
-            Line::Unpack(formula) => self.unpack(book, formula, span),
+            Line::Unpack(formula) => self.unpack(book, &formula, span),
             Line::Unrestrict(formula) => {
-                book.signature.formula(&formula, &spec.params, span)?;
+                let formula = book.signature.formula(&formula, &spec.params, span)?;
                 self.lift(formula, span)
             }
             Line::Assume(head) => {
-                book.signature.formula(&head, &spec.params, span)?;
+                let head = book.signature.formula(&head, &spec.params, span)?;
                 self.open(head, span)
             }
             Line::By(formula, reason, reason_span) => {
-                book.signature.formula(&formula, &spec.params, span)?;
+                let formula = book.signature.formula(&formula, &spec.params, span)?;
                 let before = self.facts.len();
                 let needs = self.unsure(book, &formula, &reason);
                 let result = self.derive(book, formula, reason, span, fuel);
@@ -230,7 +231,7 @@ impl<'a> Proof<'a> {
                 })
             }
             Line::Count(formula, counting, reason_span) => {
-                book.signature.formula(&formula, &spec.params, span)?;
+                let formula = book.signature.formula(&formula, &spec.params, span)?;
                 let before = self.facts.len();
                 let result = self.count(book, formula, &counting, span);
                 for fact in &mut self.facts[before..] {

@@ -20,13 +20,13 @@ pub(crate) fn is_sign(name: &str) -> bool {
 }
 
 /// Write a term with signs so that it reads back as the same term.
-pub(crate) fn show(
+pub(crate) fn show<'a, N: Name<'a>>(
     name: &str,
-    args: &[Term],
+    args: &[Term<'a, N>],
     out: &mut std::fmt::Formatter<'_>,
 ) -> std::fmt::Result {
     let own = strength(name, args.len());
-    let side = |term: &Term, least: usize, out: &mut std::fmt::Formatter<'_>| {
+    let side = |term: &Term<'a, N>, least: usize, out: &mut std::fmt::Formatter<'_>| {
         let inner = term.args.as_deref().unwrap_or_default();
         let bare = term.short.is_some() || strength(term.name.text(), inner.len()) >= least;
         match bare {
@@ -81,7 +81,7 @@ pub fn is_free(source: &str, tokens: &[Span]) -> bool {
     true
 }
 
-fn depth(term: &Term) -> usize {
+fn depth(term: &Term<Word>) -> usize {
     1 + term.args.iter().flatten().map(depth).max().unwrap_or(0)
 }
 
@@ -125,8 +125,13 @@ impl<'a> Reader<'a> {
         found
     }
 
-    fn built(&self, sign: &'static str, args: Vec<Term<'a>>, start: usize) -> Result<Term<'a>> {
-        let term = Term::call(Symbol::sign(sign), args);
+    fn built(
+        &self,
+        sign: &'static str,
+        args: Vec<Term<'a, Word<'a>>>,
+        start: usize,
+    ) -> Result<Term<'a, Word<'a>>> {
+        let term = Term::call(sign.into(), args);
         if depth(&term) > 40 {
             let span = self.through(start);
             return fail("unsupported", span, "Term nesting limit exceeded");
@@ -135,7 +140,7 @@ impl<'a> Reader<'a> {
     }
 
     /// A term, with signs if the file may have whole numbers.
-    pub(super) fn sum(&mut self, depth: usize) -> Result<Term<'a>> {
+    pub(super) fn sum(&mut self, depth: usize) -> Result<Term<'a, Word<'a>>> {
         let start = self.here().start;
         let mut left = self.product(depth)?;
         while let Some(sign @ ("+" | "-")) = self.sign() {
@@ -146,7 +151,7 @@ impl<'a> Reader<'a> {
         Ok(left)
     }
 
-    fn product(&mut self, depth: usize) -> Result<Term<'a>> {
+    fn product(&mut self, depth: usize) -> Result<Term<'a, Word<'a>>> {
         let start = self.here().start;
         let mut left = self.factor(depth)?;
         while self.sign() == Some("*") {
@@ -157,7 +162,7 @@ impl<'a> Reader<'a> {
         Ok(left)
     }
 
-    fn factor(&mut self, depth: usize) -> Result<Term<'a>> {
+    fn factor(&mut self, depth: usize) -> Result<Term<'a, Word<'a>>> {
         if depth >= 40 {
             return fail("unsupported", self.here(), "Term nesting limit exceeded");
         }
@@ -189,14 +194,14 @@ impl<'a> Reader<'a> {
         Ok(raised)
     }
 
-    pub(super) fn numeral(&mut self) -> Result<Term<'a>> {
+    pub(super) fn numeral(&mut self) -> Result<Term<'a, Word<'a>>> {
         let text = self.current();
         let plain = text.bytes().all(|b| b.is_ascii_digit()) && !text.is_empty();
         if !plain || text.len() > 1 && text.starts_with('0') {
             return fail("invalid", self.here(), "Expected a whole number, like `12`");
         }
         self.index += 1;
-        Ok(Term::call(Symbol::numeral(text), vec![]))
+        Ok(Term::call(text.into(), vec![]))
     }
 
     // Whether the `(` here begins a term, as in `(a + b)*c = d`, and not a

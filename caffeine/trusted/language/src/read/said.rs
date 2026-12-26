@@ -4,15 +4,15 @@
 use super::*;
 
 /// A line, and what is supposed around it.
-pub struct Under<'a> {
-    pub known: Vec<Formula<'a>>,
-    pub says: Formula<'a>,
+pub struct Under<'a, N = Word<'a>> {
+    pub known: Vec<Formula<'a, N>>,
+    pub says: Formula<'a, N>,
     pub span: Span,
 }
 
 /// A value after `match`, and one form that a heading compares it with.
 pub struct Matched<'a> {
-    pub value: Term<'a>,
+    pub value: Term<'a, Word<'a>>,
     pub span: Span,
     pub pattern: Pattern<'a>,
 }
@@ -21,9 +21,9 @@ pub struct Matched<'a> {
 /// impossible.
 pub struct Missing<'a> {
     /// What is supposed around the block.
-    pub known: Vec<Formula<'a>>,
+    pub known: Vec<Formula<'a, Word<'a>>>,
     /// The denial of each branch.
-    pub denied: Vec<Formula<'a>>,
+    pub denied: Vec<Formula<'a, Word<'a>>>,
     /// Where each heading of a `match` begins in `matched`, with one entry for
     /// each value.
     pub headings: Vec<usize>,
@@ -39,12 +39,12 @@ pub struct Text<'a> {
     /// How many empty branches it has: the cases left open.
     pub open: usize,
     /// The conditions after `if`.
-    pub tests: Vec<(Formula<'a>, Span)>,
+    pub tests: Vec<(Formula<'a, Word<'a>>, Span)>,
     pub matched: Vec<Matched<'a>>,
     pub missing: Vec<Missing<'a>>,
     pub(super) inputs: Vec<Parameter<'a>>,
     // What is supposed where the reader stands.
-    pub(super) known: Vec<Formula<'a>>,
+    pub(super) known: Vec<Formula<'a, Word<'a>>>,
 }
 
 const ALONE: &str = "Expected the end of a line. A block that is part of a longer formula \
@@ -54,11 +54,11 @@ const ALONE: &str = "Expected the end of a line. A block that is part of a longe
 // test it is all the rest.
 struct Heading<'a> {
     otherwise: bool,
-    test: Option<Formula<'a>>,
+    test: Option<Formula<'a, Word<'a>>>,
 }
 
 /// All of these, if there are any.
-pub fn all(mut parts: Vec<Formula>) -> Option<Formula> {
+pub fn all<'a, N>(mut parts: Vec<Formula<'a, N>>) -> Option<Formula<'a, N>> {
     match parts.len() {
         0 | 1 => parts.pop(),
         _ => Some(Formula::And(parts)),
@@ -66,7 +66,7 @@ pub fn all(mut parts: Vec<Formula>) -> Option<Formula> {
 }
 
 // What a block says in which every branch is empty.
-fn nothing(says: &Formula) -> bool {
+fn nothing(says: &Formula<Word>) -> bool {
     match says {
         Formula::Not(inner) => matches!(**inner, Formula::False),
         Formula::And(parts) => parts.iter().all(nothing),
@@ -93,7 +93,7 @@ impl<'a> Reader<'a> {
     }
 
     /// A block as a part of a formula.
-    pub(super) fn grouped(&mut self, depth: usize) -> Result<Formula<'a>> {
+    pub(super) fn grouped(&mut self, depth: usize) -> Result<Formula<'a, Word<'a>>> {
         if self.statement.is_none() {
             let word = self.current();
             let message = format!(
@@ -111,7 +111,7 @@ impl<'a> Reader<'a> {
 
     /// The lines up to the closing brace, as one formula. None if there is
     /// no line, or none in any branch.
-    pub(super) fn lines(&mut self, depth: usize) -> Result<Option<Formula<'a>>> {
+    pub(super) fn lines(&mut self, depth: usize) -> Result<Option<Formula<'a, Word<'a>>>> {
         self.expect("{")?;
         let (mut lines, mut first) = (vec![], true);
         while !self.eat("}") {
@@ -131,7 +131,7 @@ impl<'a> Reader<'a> {
         Ok(all(lines))
     }
 
-    fn said(&mut self, depth: usize) -> Result<Option<Formula<'a>>> {
+    fn said(&mut self, depth: usize) -> Result<Option<Formula<'a, Word<'a>>>> {
         if self.at_branches() {
             return self.branches(depth);
         }
@@ -162,7 +162,7 @@ impl<'a> Reader<'a> {
     }
 
     /// Suppose this for what is read next. Only a statement asks for it.
-    pub(super) fn suppose(&mut self, formulas: &[Formula<'a>]) {
+    pub(super) fn suppose(&mut self, formulas: &[Formula<'a, Word<'a>>]) {
         if let Some(text) = &mut self.statement {
             text.known.extend_from_slice(formulas);
         }
@@ -191,7 +191,7 @@ impl<'a> Reader<'a> {
     /// `if A { F } else { G }` says `A implies F` and `not A implies G`.
     /// `match v { C(x) { F } else { G } }` says the same with `v = C(x)` for
     /// A, where x is short for the part of v.
-    fn branches(&mut self, depth: usize) -> Result<Option<Formula<'a>>> {
+    fn branches(&mut self, depth: usize) -> Result<Option<Formula<'a, Word<'a>>>> {
         if depth >= 40 {
             return fail("unsupported", self.here(), "Formula nesting limit exceeded");
         }
@@ -273,7 +273,7 @@ impl<'a> Reader<'a> {
     fn heading(
         &mut self,
         form: &str,
-        values: &[(Term<'a>, Span)],
+        values: &[(Term<'a, Word<'a>>, Span)],
         first: bool,
         depth: usize,
     ) -> Result<Heading<'a>> {
@@ -325,19 +325,19 @@ impl<'a> Reader<'a> {
 
     /// What a heading says that this value is. Its names are short for parts
     /// of the value. Whether the forms fit the types is asked elsewhere.
-    pub fn meaning(
+    pub fn meaning<N: Name<'a>>(
         &mut self,
         pattern: &Pattern<'a>,
-        value: &Term<'a>,
+        value: &Term<'a, N>,
         inputs: &[Parameter<'a>],
-    ) -> Result<Term<'a>> {
+    ) -> Result<Term<'a, N>> {
         let name = pattern.name;
         if let Some(form) = self.forms.named(name) {
             let (kind, parts) = (form.name.clone(), form.parts.iter());
             let parts: Vec<_> = parts.map(|part| value.part(&part.0)).collect();
             let args = pattern.args.iter().flatten().zip(&parts);
             let args = args.map(|(arg, part)| self.meaning(arg, part, inputs));
-            return Ok(Term::call(kind, args.collect::<Result<_>>()?));
+            return Ok(Term::call(kind.into(), args.collect::<Result<_>>()?));
         }
         let mut meaning = value.clone();
         if name == "_" {
@@ -352,7 +352,7 @@ impl<'a> Reader<'a> {
             return fail("invalid", pattern.span.clone(), message);
         }
         meaning.short = Some(name);
-        self.short.push((name, meaning.clone()));
+        self.short.push((name, meaning.bare()));
         Ok(meaning)
     }
 }

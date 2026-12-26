@@ -2,7 +2,7 @@ use super::*;
 use crate::check::Signature;
 use std::collections::BTreeMap;
 
-fn formula(text: &str) -> Formula<'_> {
+fn formula(text: &str) -> Formula<'_, Word<'_>> {
     let mut reader = Reader::new(text).ok().unwrap();
     reader.heads.extend([("P", 0), ("Q", 0), ("R", 0)]);
     let formula = reader.formula(0).ok().expect(text);
@@ -93,12 +93,19 @@ fn only_well_sorted_formulas_can_be_negated_and_false_has_no_term_rank() {
 
 #[test]
 fn negative_instances_charge_the_new_nodes() {
-    let ast = formula("not P(x) implies false");
-    let actual = Term {
-        name: Symbol::input("y"),
-        args: None,
-        short: None,
-    };
+    let mut signature = Signature::default();
+    assert!(signature.sort("A", 0..0).is_ok());
+    let sort = Type::plain("A");
+    let known = signature.symbol("P", vec![sort.clone()], None, 0..0);
+    assert!(known.is_ok());
+    let [x, y] = ["x", "y"].map(|name| Parameter {
+        name,
+        sort: sort.clone(),
+        span: 0..0,
+    });
+    let read = formula("not P(x) implies false");
+    let ast = signature.formula(&read, &[x], &(0..0)).ok().unwrap();
+    let actual = y.local();
     let args = BTreeMap::from([("x", &actual)]);
     let mut fuel = 4;
     let instance = ast.instantiate(&args, &mut fuel, &(0..0)).ok().unwrap();

@@ -119,9 +119,12 @@ impl<'a> Program<'a> {
         text: &Text<'a>,
         out: &mut Vec<About<'a>>,
     ) -> Result<()> {
+        let signature = &self.book.signature;
         let mut lines = vec![];
         for line in &text.lines {
-            peel(&line.says, line.known.clone(), &line.span, &mut lines);
+            let formula = |one| signature.formula(one, &spec.params, &line.span);
+            let known = line.known.iter().map(formula).collect::<Result<_>>()?;
+            peel(&formula(&line.says)?, known, &line.span, &mut lines);
         }
         for line in lines {
             out.push(self.line(spec.name, line)?);

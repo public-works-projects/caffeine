@@ -208,9 +208,12 @@ impl<'a> Search<'_, 'a> {
             let parts = parts.map(|part| self.say(&term.part(&part.0), names));
             return Term::call(own.name.clone(), parts.collect());
         }
-        if self.of_input(term) && self.there(term) {
+        if self.of_input(term)
+            && self.there(term)
+            && let Some(kind) = self.book.signature.kind(term)
+        {
             return Term {
-                name: Symbol::input(self.called(term, names)),
+                name: Symbol::input(self.called(term, names), &kind),
                 args: None,
                 short: None,
             };

@@ -1,6 +1,6 @@
 //! Formulas as small numbers. Equal text has an equal number, "and" and
 //! "or" are flat, and `false` is the denial of `True`.
-use caffeine_view::inspection::{Atom, Formula, Symbol, Term};
+use caffeine_view::inspection::{Atom, Formula, Name, Term, Word};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -103,7 +103,7 @@ impl<'a> Forms<'a> {
         self.call(t).1.unwrap_or_else(|| Rc::from([]))
     }
 
-    pub fn term(&self, t: &Term<'a>) -> T {
+    pub fn term<N: Name<'a>>(&self, t: &Term<'a, N>) -> T {
         let args = t.args.as_ref();
         let args = args.map(|args| args.iter().map(|t| self.term(t)).collect());
         self.make(t.name.text(), args)
@@ -111,17 +111,17 @@ impl<'a> Forms<'a> {
     pub fn make(&self, name: &'a str, args: Option<Rc<[T]>>) -> T {
         T(self.terms.borrow_mut().number((name, args)))
     }
-    pub fn written(&self, t: T) -> Term<'a> {
+    pub fn written(&self, t: T) -> Term<'a, Word<'a>> {
         let (name, args) = self.call(t);
         let args = args.map(|args| args.iter().map(|&t| self.written(t)).collect());
         Term {
-            name: Symbol::input(name),
+            name: name.into(),
             args,
             short: None,
         }
     }
 
-    pub fn read(&self, f: &Formula<'a>) -> F {
+    pub fn read<N: Name<'a>>(&self, f: &Formula<'a, N>) -> F {
         match f {
             Formula::Atomic(atom @ (Atom::Equal(s, t) | Atom::Is(s, t))) => {
                 let equal = self.equal(self.term(s), self.term(t));
@@ -170,7 +170,7 @@ impl<'a> Forms<'a> {
     }
 
     /// Back to the checker's own formulas, for a query.
-    pub fn formula(&self, f: F) -> Formula<'a> {
+    pub fn formula(&self, f: F) -> Formula<'a, Word<'a>> {
         let boxed = |f| Box::new(self.formula(f));
         let list = |fs: Rc<[F]>| fs.iter().map(|&f| self.formula(f)).collect();
         match self.node(f) {
@@ -178,7 +178,7 @@ impl<'a> Forms<'a> {
             Node::Not(TRUE) => Formula::False,
             Node::Atom(name, args) => {
                 let args = args.iter().map(|&t| self.written(t)).collect();
-                Formula::Atomic(Atom::Predicate(Term::call(Symbol::input(name), args)))
+                Formula::Atomic(Atom::Predicate(Term::call(name.into(), args)))
             }
             Node::Equal(s, t) => Formula::Atomic(Atom::Equal(self.written(s), self.written(t))),
             Node::Not(f) => Formula::Not(boxed(f)),

@@ -1,5 +1,5 @@
 use crate::Span;
-use crate::types::{Symbol, Type};
+use crate::types::{Name, Symbol, Type, Word};
 use std::fmt::{self, Display};
 
 #[derive(Clone)]
@@ -12,16 +12,19 @@ pub struct Parameter<'a> {
 impl<'a> Parameter<'a> {
     pub fn local(&self) -> Term<'a> {
         Term {
-            name: Symbol::input(self.name),
+            name: Symbol::input(self.name, &self.sort),
             args: None,
             short: None,
         }
     }
 }
 
+/// A term. As the reader gives it, its names are bare words. The checker
+/// answers with the same term whose names carry their types, and only such
+/// a term can be compared with others or reach a rule.
 #[derive(Clone)]
-pub struct Term<'a> {
-    pub name: Symbol<'a>,
+pub struct Term<'a, N = Symbol<'a>> {
+    pub name: N,
     // None is a local. Even a nullary symbol has an argument list.
     pub args: Option<Vec<Self>>,
     /// The name that a heading gave this part. For display alone: the term
@@ -29,29 +32,29 @@ pub struct Term<'a> {
     pub short: Option<&'a str>,
 }
 
-impl PartialEq for Term<'_> {
+impl<N: PartialEq> PartialEq for Term<'_, N> {
     fn eq(&self, other: &Self) -> bool {
         self.name == other.name && self.args == other.args
     }
 }
 
-impl Eq for Term<'_> {}
+impl<N: Eq> Eq for Term<'_, N> {}
 
-impl PartialOrd for Term<'_> {
+impl<N: PartialOrd> PartialOrd for Term<'_, N> {
     fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(other))
+        (&self.name, &self.args).partial_cmp(&(&other.name, &other.args))
     }
 }
 
-impl Ord for Term<'_> {
+impl<N: Ord> Ord for Term<'_, N> {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
         let names = self.name.cmp(&other.name);
         names.then_with(|| self.args.cmp(&other.args))
     }
 }
 
-impl<'a> Term<'a> {
-    pub fn call(name: Symbol<'a>, args: Vec<Self>) -> Self {
+impl<'a, N: Name<'a>> Term<'a, N> {
+    pub fn call(name: N, args: Vec<Self>) -> Self {
         Self {
             name,
             args: Some(args),
@@ -65,7 +68,17 @@ impl<'a> Term<'a> {
     }
 
     pub fn part(&self, name: &Symbol<'a>) -> Self {
-        Self::call(name.clone(), vec![self.clone()])
+        Self::call(name.clone().into(), vec![self.clone()])
+    }
+
+    /// As it stands in the text, for the reader to put into other terms.
+    pub fn bare(&self) -> Term<'a, Word<'a>> {
+        let args = self.args.as_ref();
+        Term {
+            name: Word::from(self.name.text()),
+            args: args.map(|args| args.iter().map(Self::bare).collect()),
+            short: self.short,
+        }
     }
 
     /// This term and all in it. What a short name stands for is left out.
@@ -94,7 +107,7 @@ impl<'a> Term<'a> {
     }
 }
 
-impl Display for Term<'_> {
+impl<'a, N: Name<'a>> Display for Term<'a, N> {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         if let Some(short) = self.short {
             return out.write_str(short);
@@ -122,14 +135,14 @@ impl Display for Term<'_> {
 }
 
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd)]
-pub enum Atom<'a> {
-    Predicate(Term<'a>),
-    Equal(Term<'a>, Term<'a>),
+pub enum Atom<'a, N = Symbol<'a>> {
+    Predicate(Term<'a, N>),
+    Equal(Term<'a, N>, Term<'a, N>),
     /// `v is A`, with the term `A(p(v), ..)` that v then equals.
-    Is(Term<'a>, Term<'a>),
+    Is(Term<'a, N>, Term<'a, N>),
 }
 
-impl Display for Atom<'_> {
+impl<'a, N: Name<'a>> Display for Atom<'a, N> {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Predicate(term) => write!(out, "{term}"),
@@ -140,8 +153,8 @@ impl Display for Atom<'_> {
 }
 
 #[derive(Clone, Eq)]
-pub enum Formula<'a> {
-    Atomic(Atom<'a>),
+pub enum Formula<'a, N = Symbol<'a>> {
+    Atomic(Atom<'a, N>),
     False,
     Not(Box<Self>),
     And(Vec<Self>),
@@ -152,7 +165,7 @@ pub enum Formula<'a> {
 
 // Conjunction support ignores parenthesization while replacement walks
 // actual grouped subtrees. No other connective is flattened.
-impl PartialEq for Formula<'_> {
+impl<'a, N: PartialEq> PartialEq for Formula<'a, N> {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Atomic(a), Self::Atomic(b)) => a == b,
@@ -168,21 +181,7 @@ impl PartialEq for Formula<'_> {
     }
 }
 
-impl<'a> Formula<'a> {
-    /// How many formulas and terms it is written with.
-    pub fn size(&self) -> usize {
-        1 + match self {
-            Self::False => 0,
-            Self::Atomic(Atom::Predicate(term)) => term.size(),
-            Self::Atomic(Atom::Equal(one, other) | Atom::Is(one, other)) => {
-                one.size() + other.size()
-            }
-            Self::Not(inner) => inner.size(),
-            Self::And(parts) | Self::Or(parts) => parts.iter().map(Self::size).sum(),
-            Self::Implies(one, other) | Self::Iff(one, other) => one.size() + other.size(),
-        }
-    }
-
+impl<N> Formula<'_, N> {
     // R-STEPS-06. [Gentzen1935I] Untersuchungen über das logische
     // Schließen I, §II.2.21. Flatten conjunction only at the current
     // boundary. In particular, never expose an implication's conclusion.
@@ -201,8 +200,24 @@ impl<'a> Formula<'a> {
             out.push(self);
         }
     }
+}
 
-    pub fn predicates<'b>(&'b self, out: &mut Vec<&'b Term<'a>>) {
+impl<'a, N: Name<'a>> Formula<'a, N> {
+    /// How many formulas and terms it is written with.
+    pub fn size(&self) -> usize {
+        1 + match self {
+            Self::False => 0,
+            Self::Atomic(Atom::Predicate(term)) => term.size(),
+            Self::Atomic(Atom::Equal(one, other) | Atom::Is(one, other)) => {
+                one.size() + other.size()
+            }
+            Self::Not(inner) => inner.size(),
+            Self::And(parts) | Self::Or(parts) => parts.iter().map(Self::size).sum(),
+            Self::Implies(one, other) | Self::Iff(one, other) => one.size() + other.size(),
+        }
+    }
+
+    pub fn predicates<'b>(&'b self, out: &mut Vec<&'b Term<'a, N>>) {
         match self {
             Self::Atomic(Atom::Predicate(term)) => out.push(term),
             Self::Atomic(_) | Self::False => (),
@@ -218,7 +233,7 @@ impl<'a> Formula<'a> {
     }
 
     /// All terms, and the predicates with their inputs.
-    pub fn terms<'b>(&'b self, out: &mut Vec<&'b Term<'a>>) {
+    pub fn terms<'b>(&'b self, out: &mut Vec<&'b Term<'a, N>>) {
         match self {
             Self::Atomic(Atom::Predicate(term)) => term.terms(out),
             Self::Atomic(Atom::Equal(left, right) | Atom::Is(left, right)) => {
@@ -235,7 +250,7 @@ impl<'a> Formula<'a> {
         }
     }
 
-    pub fn atom(&self) -> Option<&Atom<'a>> {
+    pub fn atom(&self) -> Option<&Atom<'a, N>> {
         match self {
             Self::Atomic(atom) => Some(atom),
             _ => None,
@@ -256,21 +271,26 @@ impl<'a> Formula<'a> {
         }
     }
 
+    /// As it stands in the text.
+    pub fn bare(&self) -> Formula<'a, Word<'a>> {
+        self.map(&mut Term::bare)
+    }
+
     /// The same formula with other values.
-    pub fn map(&self, each: &mut impl FnMut(&Term<'a>) -> Term<'a>) -> Self {
+    pub fn map<M>(&self, each: &mut impl FnMut(&Term<'a, N>) -> Term<'a, M>) -> Formula<'a, M> {
         let mut one = |part: &Self| Box::new(part.map(each));
         match self {
-            Self::Atomic(atom) => Self::Atomic(match atom {
+            Self::Atomic(atom) => Formula::Atomic(match atom {
                 Atom::Predicate(term) => Atom::Predicate(each(term)),
                 Atom::Equal(left, right) => Atom::Equal(each(left), each(right)),
                 Atom::Is(value, whole) => Atom::Is(each(value), each(whole)),
             }),
-            Self::False => Self::False,
-            Self::Not(inner) => Self::Not(one(inner)),
-            Self::And(parts) => Self::And(parts.iter().map(|part| part.map(each)).collect()),
-            Self::Or(parts) => Self::Or(parts.iter().map(|part| part.map(each)).collect()),
-            Self::Implies(head, tail) => Self::Implies(one(head), one(tail)),
-            Self::Iff(left, right) => Self::Iff(one(left), one(right)),
+            Self::False => Formula::False,
+            Self::Not(inner) => Formula::Not(one(inner)),
+            Self::And(parts) => Formula::And(parts.iter().map(|part| part.map(each)).collect()),
+            Self::Or(parts) => Formula::Or(parts.iter().map(|part| part.map(each)).collect()),
+            Self::Implies(head, tail) => Formula::Implies(one(head), one(tail)),
+            Self::Iff(left, right) => Formula::Iff(one(left), one(right)),
         }
     }
 
@@ -282,7 +302,7 @@ impl<'a> Formula<'a> {
     }
 }
 
-impl Display for Formula<'_> {
+impl<'a, N: Name<'a>> Display for Formula<'a, N> {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Atomic(atom) => write!(out, "{atom}"),
@@ -329,10 +349,10 @@ impl Display for Formula<'_> {
 }
 
 #[derive(Clone)]
-pub struct Spec<'a> {
+pub struct Spec<'a, N = Symbol<'a>> {
     pub name: &'a str,
     pub params: Vec<Parameter<'a>>,
-    pub statement: Formula<'a>,
+    pub statement: Formula<'a, N>,
     pub span: Span,
     pub head_span: Span,
     pub statement_span: Span,
@@ -350,12 +370,12 @@ impl<'a> Spec<'a> {
 }
 
 /// A reason about whole numbers: what is done, with which facts, and the
-/// term after the second `by`.
+/// term after the second `by`. As it was written.
 #[derive(Clone)]
 pub struct Counting<'a> {
     pub word: &'static str,
-    pub facts: Vec<Formula<'a>>,
-    pub by: Option<Term<'a>>,
+    pub facts: Vec<Formula<'a, Word<'a>>>,
+    pub by: Option<Term<'a, Word<'a>>>,
 }
 
 impl Display for Counting<'_> {
@@ -374,13 +394,14 @@ impl Display for Counting<'_> {
     }
 }
 
+/// A line as it was written.
 #[derive(Clone)]
 pub enum Line<'a> {
-    Count(Formula<'a>, Counting<'a>, Span),
-    Assume(Formula<'a>),
-    Unrestrict(Formula<'a>),
-    Unpack(Formula<'a>),
-    By(Formula<'a>, Formula<'a>, Span),
+    Count(Formula<'a, Word<'a>>, Counting<'a>, Span),
+    Assume(Formula<'a, Word<'a>>),
+    Unrestrict(Formula<'a, Word<'a>>),
+    Unpack(Formula<'a, Word<'a>>),
+    By(Formula<'a, Word<'a>>, Formula<'a, Word<'a>>, Span),
     Close,
 }
 

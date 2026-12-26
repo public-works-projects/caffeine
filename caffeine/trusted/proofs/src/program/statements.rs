@@ -3,7 +3,7 @@ use super::*;
 use crate::guard::Guard;
 use caffeine_language::read::{Missing, Text};
 use caffeine_language::syntax::{Formula, Spec, Term};
-use caffeine_language::types::Type;
+use caffeine_language::types::{Type, Word};
 use caffeine_propagator::{Cases, Core, Exhausted, PROOF, Shape};
 
 // Work for one question about a declaration.
@@ -79,9 +79,9 @@ impl<'a> Program<'a> {
         }
         let inline = p.current() == "spec";
         let name = if inline {
-            let (mut spec, text) = p.spec(start)?;
+            let (spec, text) = p.spec(start)?;
             self.book.signature.statement(&spec)?;
-            self.written(&spec, &text)?;
+            let mut spec = self.written(spec, &text)?;
             self.guarded(&spec, "Say so beside it, as in", " implies ..")?;
             let name = spec.name;
             p.heads.insert(name, spec.params.len());
@@ -103,15 +103,20 @@ impl<'a> Program<'a> {
         Ok(())
     }
 
-    /// What only the types can tell about a statement, and whether each block
+    /// The statement with the types of all its names: what only the types can
+    /// tell about it, and whether each block
     /// has all its cases. Then a block says the same as "one of these holds,
     /// and there ..".
-    pub(super) fn written(&mut self, spec: &Spec<'a>, text: &Text<'a>) -> Result<()> {
+    pub(super) fn written(
+        &mut self,
+        spec: Spec<'a, Word<'a>>,
+        text: &Text<'a>,
+    ) -> Result<Spec<'a>> {
         let mut shapes = vec![];
         for one in &text.matched {
-            let kind = self.book.matched(&one.value, &spec.params, &one.span)?;
-            let shape = self.book.shape(&one.pattern, &one.value, &kind)?;
-            shapes.push(((one.value.clone(), kind), shape));
+            let value = self.book.matched(&one.value, &spec.params, &one.span)?;
+            let shape = self.book.shape(&one.pattern, &value.0, &value.1)?;
+            shapes.push((value, shape));
         }
         // Each line first, to blame the right one. An empty branch is not in the
         // whole, so its condition is asked for alone.
@@ -122,7 +127,7 @@ impl<'a> Program<'a> {
         for line in &text.lines {
             signature.formula(&line.says, &spec.params, &line.span)?;
         }
-        signature.formula(&spec.statement, &spec.params, &spec.statement_span)?;
+        let statement = signature.formula(&spec.statement, &spec.params, &spec.statement_span)?;
         let mut work = self.left.unwrap_or(PROOF);
         for block in &text.missing {
             let left = self.left_out(block, &spec.params, &shapes, &mut work)?;
@@ -135,7 +140,15 @@ impl<'a> Program<'a> {
             }
         }
         self.left = Some(work);
-        Ok(())
+        Ok(Spec {
+            statement,
+            name: spec.name,
+            params: spec.params,
+            span: spec.span,
+            head_span: spec.head_span,
+            statement_span: spec.statement_span,
+            conclusion_span: spec.conclusion_span,
+        })
     }
 
     // What no branch of a block covers, in words, if there is anything.
@@ -147,9 +160,12 @@ impl<'a> Program<'a> {
         work: &mut usize,
     ) -> Result<Option<String>> {
         let forms = &self.book.signature.forms;
-        let open: Vec<_> = block.known.iter().chain(&block.denied).collect();
+        let typed = |one| self.book.signature.formula(one, params, &block.span);
+        let known = block.known.iter().map(typed).collect::<Result<Vec<_>>>()?;
+        let denied = block.denied.iter().map(typed).collect::<Result<Vec<_>>>()?;
+        let open: Vec<_> = known.iter().chain(&denied).collect();
         let asked = (&block.span, &mut *work);
-        if self.book.follows(params, &open, &Formula::False, asked)? {
+        if self.book.follows(&open, &Formula::False, asked)? {
             return Ok(None);
         }
         if block.values == 0 {
@@ -169,7 +185,7 @@ impl<'a> Program<'a> {
                 .map(|row| row.iter().map(|one| one.1.clone()).collect())
                 .collect(),
         };
-        let known: Vec<_> = block.known.iter().collect();
+        let known: Vec<_> = known.iter().collect();
         let left = ask(&block.span, work, |work| {
             Core::uncovered(forms, &known, &cases, work)
         })?;
@@ -183,10 +199,7 @@ impl<'a> Program<'a> {
         if signature.forms.is_empty() {
             return Ok(());
         }
-        let guard = Guard {
-            signature,
-            locals: &spec.params,
-        };
+        let guard = Guard { signature };
         let Some(need) = guard.needs(&spec.statement).into_iter().next() else {
             return Ok(());
         };

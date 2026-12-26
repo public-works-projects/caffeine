@@ -114,7 +114,7 @@ impl<'a> Program<'a> {
                         format!("Two parts of `{name}` have the name `{}`", part.name)
                     } else if forms
                         .part(&own_kind, part.name)
-                        .is_some_and(|sort| *sort != part.sort)
+                        .is_some_and(|old| old.1 != part.sort)
                     {
                         format!(
                             "In {kind} the part `{}` already has another type. Rename one of them.",

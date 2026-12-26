@@ -5,21 +5,22 @@
 
 mod same;
 use crate::syntax::{Atom, Formula};
+use crate::types::{Name, Symbol};
 
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd)]
-pub enum Key<'a> {
+pub enum Key<'a, N = Symbol<'a>> {
     And(Vec<Self>),
     Or(Vec<Self>),
-    Atom(bool, Atom<'a>),
+    Atom(bool, Atom<'a, N>),
     Iff(bool, Box<Self>, Box<Self>),
 }
 
-impl<'a> Key<'a> {
-    pub fn of(formula: &Formula<'a>) -> Self {
+impl<'a, N: Name<'a>> Key<'a, N> {
+    pub fn of(formula: &Formula<'a, N>) -> Self {
         Self::signed(formula, true).canonicalize()
     }
 
-    fn signed(formula: &Formula<'a>, positive: bool) -> Self {
+    fn signed(formula: &Formula<'a, N>, positive: bool) -> Self {
         match formula {
             Formula::Atomic(atom) => Self::Atom(positive, atom.clone()),
             Formula::Not(inner) => Self::signed(inner, !positive),
@@ -130,7 +131,7 @@ impl<'a> Key<'a> {
     }
 
     /// Construct a formula for describing a key in a requirement.
-    pub fn formula(&self) -> Formula<'a> {
+    pub fn formula(&self) -> Formula<'a, N> {
         match self {
             Self::And(parts) if parts.is_empty() => Formula::Not(Box::new(Formula::False)),
             Self::Or(parts) if parts.is_empty() => Formula::False,
@@ -144,7 +145,7 @@ impl<'a> Key<'a> {
         }
     }
 
-    fn signed_formula(positive: bool, formula: Formula<'a>) -> Formula<'a> {
+    fn signed_formula(positive: bool, formula: Formula<'a, N>) -> Formula<'a, N> {
         if positive {
             formula
         } else {

@@ -149,14 +149,16 @@ impl<'a> Proof<'a> {
     pub(super) fn unpack(
         &mut self,
         book: &Book<'a>,
-        formula: Formula<'a>,
+        formula: &Formula<'a, Word<'a>>,
         span: &Span,
     ) -> Result<()> {
-        let Formula::Iff(left, right) = &formula else {
+        let Formula::Iff(left, right) = formula else {
             return fail("invalid", span.clone(), "Expected an iff after unpack");
         };
-        book.signature
-            .formula(&formula, &book.specs[self.name].params, span)?;
+        let locals = &book.specs[self.name].params;
+        let side = |side| book.signature.formula(side, locals, span).map(Box::new);
+        let (left, right) = (&side(left)?, &side(right)?);
+        let formula = Formula::Iff(left.clone(), right.clone());
         let citation = formula.to_string();
         self.charge(self.facts.len().saturating_mul(1 + citation.len()), span)?;
         let hits = self.stated(span, |f| {

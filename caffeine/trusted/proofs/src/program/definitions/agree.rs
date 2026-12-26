@@ -85,7 +85,7 @@ impl<'a> Program<'a> {
                     continue;
                 }
                 let pair = [earlier, later];
-                match self.met(body, pair, claim, work) {
+                match self.met(pair, claim, work) {
                     Ok(None) => (),
                     Ok(Some(met)) => {
                         let sure = met.never && !doubtful(&met.part.guard);
@@ -106,7 +106,7 @@ impl<'a> Program<'a> {
         owed.sort_by_cached_key(|(_, part)| order(&part.says()));
         let mut parts = vec![];
         for (pair, part) in owed {
-            if !self.shown(body, pair, &parts, &part, work)? {
+            if !self.shown(pair, &parts, &part, work)? {
                 parts.push(part);
             }
         }
@@ -119,7 +119,6 @@ impl<'a> Program<'a> {
     // What is to be shown where these two meet, if the checker does not see it.
     fn met(
         &self,
-        body: &Body<'a>,
         lines: [&Entry<'a>; 2],
         claim: Formula<'a>,
         work: &mut usize,
@@ -127,8 +126,7 @@ impl<'a> Program<'a> {
         let forms = &self.book.signature.forms;
         let span = &lines[1].span;
         let mut follows = |known: &[&Formula<'a>], claim: &Formula<'a>| {
-            self.book
-                .follows(&body.params, known, claim, (span, &mut *work))
+            self.book.follows(known, claim, (span, &mut *work))
         };
         let both: Vec<_> = lines.iter().flat_map(|line| &line.guard).collect();
         if follows(&both, &claim)? {
@@ -155,7 +153,6 @@ impl<'a> Program<'a> {
     // Whether the parts so far are enough here too.
     fn shown(
         &self,
-        body: &Body<'a>,
         lines: [&Entry<'a>; 2],
         owed: &[Part<'a>],
         part: &Part<'a>,
@@ -165,7 +162,7 @@ impl<'a> Program<'a> {
         let known = lines.iter().flat_map(|line| &line.guard);
         let known: Vec<_> = known.chain([&says]).collect();
         self.book
-            .follows(&body.params, &known, &part.claim, (&lines[1].span, work))
+            .follows(&known, &part.claim, (&lines[1].span, work))
     }
 
     fn differ<T>(

@@ -8,7 +8,7 @@
 use super::super::query::{INVENTED, Names};
 use super::form::{F, Forms, Node, T};
 use crate::trace::Trace;
-use caffeine_view::inspection::{Prefix, Spec, Symbol, Term};
+use caffeine_view::inspection::{Prefix, Spec, Term, Word};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
@@ -33,7 +33,7 @@ pub(super) struct Links {
 
 type Map<'a> = BTreeMap<&'a str, T>;
 
-fn invented(t: &Term) -> bool {
+fn invented(t: &Term<Word>) -> bool {
     t.name.text() == INVENTED || t.args.iter().flatten().any(invented)
 }
 
@@ -57,7 +57,7 @@ impl<'a> Linker<'_, 'a> {
         let mut bytes = TEXT_BYTES;
         // Of a rule that says that a function is one-to-one Z3 makes one of
         // its own without a name. It is asked for the terms, not for pairs.
-        let mut unnamed: Vec<(usize, Term<'a>)> = vec![];
+        let mut unnamed: Vec<(usize, Term<'a, Word<'a>>)> = vec![];
         for (offer, rule) in self.scope.rules.iter().enumerate() {
             if rule.params.is_empty() {
                 links.rows.push(Rc::new(Instance {
@@ -141,7 +141,7 @@ impl<'a> Linker<'_, 'a> {
     /// The rules `f(x) = f(y) implies x = y` for each two of these terms.
     fn pairs(
         &self,
-        terms: &[(usize, Term<'a>)],
+        terms: &[(usize, Term<'a, Word<'a>>)],
         fuel: &mut usize,
         rows: &mut Vec<Rc<Instance>>,
     ) -> bool {
@@ -192,7 +192,7 @@ impl<'a> Linker<'_, 'a> {
     fn filled(
         &self,
         offer: usize,
-        args: Vec<Term<'a>>,
+        args: Vec<Term<'a, Word<'a>>>,
         index: usize,
         fuel: &mut usize,
     ) -> Option<Instance> {
@@ -206,7 +206,7 @@ impl<'a> Linker<'_, 'a> {
     fn written(
         &self,
         offer: usize,
-        args: Vec<Term<'a>>,
+        args: Vec<Term<'a, Word<'a>>>,
         observed: Value,
         fuel: &mut usize,
     ) -> Option<Instance> {
@@ -220,7 +220,7 @@ impl<'a> Linker<'_, 'a> {
             form: forms.reduce(forms.read(&form)),
             rule: rule.name.into(),
             args: terms,
-            reason: Term::call(Symbol::input(rule.name), args).to_string(),
+            reason: Term::call(rule.name.into(), args).to_string(),
             observed,
             offer,
         })
@@ -282,7 +282,12 @@ impl<'a> Linker<'_, 'a> {
 
     /// The arguments of a row with these values, or parts of them, in place
     /// of forms.
-    fn at_values(&self, row: &Instance, values: &[T], inside: bool) -> Vec<Vec<Term<'a>>> {
+    fn at_values(
+        &self,
+        row: &Instance,
+        values: &[T],
+        inside: bool,
+    ) -> Vec<Vec<Term<'a, Word<'a>>>> {
         let forms = self.forms;
         let rule = &self.scope.rules[row.offer];
         let params = rule.params.iter().map(|p| forms.make(p.name, None));
@@ -313,7 +318,11 @@ impl<'a> Linker<'_, 'a> {
         found
     }
 
-    fn arguments(&self, rule: &Spec<'a>, args: Vec<Term<'a>>) -> Option<Vec<Term<'a>>> {
+    fn arguments(
+        &self,
+        rule: &Spec<'a>,
+        args: Vec<Term<'a, Word<'a>>>,
+    ) -> Option<Vec<Term<'a, Word<'a>>>> {
         if args.len() == rule.params.len() {
             let sorts = rule.params.iter().map(|p| p.sort.name);
             let fixed = args
@@ -337,8 +346,8 @@ impl<'a> Linker<'_, 'a> {
         rule: &Spec<'a>,
         left: &[&'a str],
         gone: &Map<'a>,
-        args: &[Term<'a>],
-    ) -> Option<Vec<Term<'a>>> {
+        args: &[Term<'a, Word<'a>>],
+    ) -> Option<Vec<Term<'a, Word<'a>>>> {
         let mut map = Map::new();
         for param in &rule.params {
             let term = match left.iter().position(|&name| name == param.name) {
@@ -360,7 +369,7 @@ impl<'a> Linker<'_, 'a> {
     }
 
     /// Replace each made-up constant by some term of its sort.
-    fn writable(&self, t: &Term<'a>, sort: &str) -> Option<Term<'a>> {
+    fn writable(&self, t: &Term<'a, Word<'a>>, sort: &str) -> Option<Term<'a, Word<'a>>> {
         if t.name.text() == INVENTED {
             return self.ground(sort, 0);
         }
@@ -383,17 +392,17 @@ impl<'a> Linker<'_, 'a> {
             args => args.clone(),
         };
         Some(Term {
-            name: t.name.clone(),
+            name: t.name,
             args,
             short: None,
         })
     }
 
-    fn ground(&self, sort: &str, depth: usize) -> Option<Term<'a>> {
+    fn ground(&self, sort: &str, depth: usize) -> Option<Term<'a, Word<'a>>> {
         let params = &self.scope.target.params;
         if let Some(param) = params.iter().find(|p| p.sort.name == sort) {
             return Some(Term {
-                name: Symbol::input(param.name),
+                name: param.name.into(),
                 args: None,
                 short: None,
             });
@@ -404,7 +413,7 @@ impl<'a> Linker<'_, 'a> {
                 .filter(|(_, _, out)| *out == Some(sort))
         };
         if let Some((name, ..)) = makers().find(|(_, inputs, _)| inputs.is_empty()) {
-            return Some(Term::call(Symbol::input(name), vec![]));
+            return Some(Term::call(name.into(), vec![]));
         }
         if depth > 4 {
             return None;
@@ -414,10 +423,7 @@ impl<'a> Linker<'_, 'a> {
                 let other = *input != sort;
                 other.then(|| self.ground(input, depth + 1)).flatten()
             });
-            Some(Term::call(
-                Symbol::input(name),
-                args.collect::<Option<_>>()?,
-            ))
+            Some(Term::call(name.into(), args.collect::<Option<_>>()?))
         })
     }
 

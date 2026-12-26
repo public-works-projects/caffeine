@@ -102,9 +102,7 @@ impl<'a> Program<'a> {
         for line in &body.entries {
             let guard: Vec<_> = line.guard.iter().collect();
             let asked = (&line.span, &mut *work);
-            let never = self
-                .book
-                .follows(&body.params, &guard, &Formula::False, asked)?;
+            let never = self.book.follows(&guard, &Formula::False, asked)?;
             let list = if never { &mut idle } else { &mut by };
             if !list.contains(&line.spec) {
                 list.push(line.spec);
@@ -210,8 +208,7 @@ impl<'s, 'a> Search<'s, 'a> {
         let none: Vec<_> = known.chain(none).collect();
         let none: Vec<_> = none.iter().collect();
         let asked = (&self.body.entries[0].span, work);
-        self.book
-            .follows(&self.body.params, &none, &Formula::False, asked)
+        self.book.follows(&none, &Formula::False, asked)
     }
 
     // The next cases to tell apart: the forms of the outermost value that some
@@ -228,7 +225,7 @@ impl<'s, 'a> Search<'s, 'a> {
             if (settle || self.of_input(&value))
                 && self.form(&value).is_none()
                 && self.there(&value)
-                && let Some(kind) = signature.kind(&value, &self.body.params)
+                && let Some(kind) = signature.kind(&value)
                 && forms.is_kind(&kind)
             {
                 let cases = forms.of_kind(&kind).map(|form| {

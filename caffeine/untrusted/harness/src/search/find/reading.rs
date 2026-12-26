@@ -5,7 +5,7 @@ use super::gaps::{Gaps, Halt, Result, Said, Supposed, Target, forms_of};
 use super::missing::{Common, Lacking, Place, Whole};
 use super::page::{Kind, Row};
 use super::{Had, Site, key::Key};
-use caffeine_view::inspection::{Arm, Body, Formula, Item};
+use caffeine_view::inspection::{Arm, Body, Formula, Item, Word};
 use std::ops::Range;
 
 type Aim = (Target, bool);
@@ -105,7 +105,7 @@ impl<'q, 'a> Gaps<'_, 'q, 'a> {
         target: Option<&Target>,
     ) -> (Aim, Option<Aim>) {
         let forms = &self.asker.forms;
-        let read = |formula: &Formula<'a>, span: &Range<usize>| Target {
+        let read = |formula: &Formula<'a, Word<'a>>, span: &Range<usize>| Target {
             form: forms.read(formula),
             span: span.clone(),
         };

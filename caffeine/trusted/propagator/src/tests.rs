@@ -1,6 +1,6 @@
 use super::*;
 use caffeine_language::syntax::{Atom, Formula as F, Term};
-use caffeine_language::types::Symbol;
+use caffeine_language::types::{Symbol, Type};
 
 const NAMES: [&str; 4] = ["A", "B", "C", "D"];
 
@@ -257,4 +257,27 @@ fn a_lift_needs_the_rows_of_its_branches_in_order() {
     };
     assert!(lift(&[1, 3]));
     assert!(!lift(&[3, 1]) && !lift(&[1]) && !lift(&[1, 3, 3]));
+}
+
+// Two statements may both say `x = y`, the one about values of a type with one
+// value and the other about any. The words are the same and the claims not.
+#[test]
+fn one_word_at_two_types_is_two_terms() {
+    let [one, two] = ["One", "Two"].map(|sort| {
+        let input = |name| Term {
+            name: Symbol::input(name, &Type::plain(sort)),
+            args: None,
+            short: None,
+        };
+        F::Atomic(Atom::Equal(input("x"), input("y")))
+    });
+    assert_eq!(one.to_string(), two.to_string());
+    let follows = |known: &F<'static>, claim: &F<'static>| {
+        let forms = Rc::default();
+        Core::follows(&forms, &[known], claim, &mut 10_000).unwrap_or(false)
+    };
+    assert!(follows(&one, &one));
+    assert!(!follows(&one, &two));
+    let not = |formula: &F<'static>| F::Not(Box::new(formula.clone()));
+    assert!(!follows(&F::And(vec![one.clone(), not(&two)]), &F::False));
 }

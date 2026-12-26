@@ -4,7 +4,7 @@
 //! context, so substitution never descends into an inserted term.
 use crate::forms::Forms;
 use crate::syntax::{Atom, Formula, Parameter, Spec, Term};
-use crate::types::Type;
+use crate::types::{Name, Symbol, Type};
 use crate::{Result, Span, fail};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
@@ -26,6 +26,9 @@ pub struct Signature<'a> {
     /// Whether whole numbers stand in the file.
     pub numbers: bool,
 }
+
+// A checked term and its type, which is none for a predicate.
+type Known<'a> = (Term<'a>, Option<Type<'a>>);
 
 impl<'a> Signature<'a> {
     fn fresh(&mut self, name: &'a str, span: &Span) -> Result<()> {
@@ -77,18 +80,21 @@ impl<'a> Signature<'a> {
         self.numbers = used;
     }
 
-    // The type of a numeral or of a term with a sign, none for a comparison.
-    fn number(
+    // A numeral or a term with a sign, which has no type if it compares.
+    fn number<N: Name<'a>>(
         &self,
-        term: &Term<'a>,
-        args: &[Term<'a>],
+        term: &Term<'a, N>,
+        args: &[Term<'a, N>],
         locals: &[Parameter<'a>],
         span: &Span,
-    ) -> Result<Option<Type<'a>>> {
-        for arg in args {
-            self.check(arg, locals, Some(&Type::whole()), span)?;
-        }
-        Ok((!term.compares()).then(Type::whole))
+    ) -> Result<Known<'a>> {
+        let args = args.iter();
+        let args = args.map(|arg| self.check(arg, locals, Some(&Type::whole()), span));
+        let found = Term::call(
+            Symbol::plain(term.name.text()),
+            args.collect::<Result<_>>()?,
+        );
+        Ok((found, (!term.compares()).then(Type::whole)))
     }
 
     pub fn sort(&mut self, name: &'a str, span: Span) -> Result<()> {
@@ -121,13 +127,13 @@ impl<'a> Signature<'a> {
 
     /// The name and the inputs of a statement. What it says is checked line
     /// by line.
-    pub fn statement(&mut self, spec: &Spec<'a>) -> Result<()> {
+    pub fn statement<N>(&mut self, spec: &Spec<'a, N>) -> Result<()> {
         self.head(spec.name, &spec.span, spec.params.is_empty())?;
         self.statements.insert(spec.name);
         self.inputs(spec)
     }
 
-    pub fn inputs(&mut self, spec: &Spec<'a>) -> Result<()> {
+    pub fn inputs<N>(&mut self, spec: &Spec<'a, N>) -> Result<()> {
         let mut locals = BTreeSet::new();
         for param in &spec.params {
             let name = param.name;
@@ -144,36 +150,39 @@ impl<'a> Signature<'a> {
         Ok(())
     }
 
-    pub fn formula(
+    /// The formula with the types of all its names, if they fit.
+    pub fn formula<N: Name<'a>>(
         &self,
-        mut formula: &Formula<'a>,
+        formula: &Formula<'a, N>,
         locals: &[Parameter<'a>],
         span: &Span,
-    ) -> Result<()> {
-        loop {
-            match formula {
-                Formula::Atomic(atom) => return self.atom(atom, locals, span),
-                Formula::False => return Ok(()),
-                Formula::Not(inner) => formula = inner,
-                Formula::And(parts) | Formula::Or(parts) => {
-                    return parts.iter().try_for_each(|p| self.formula(p, locals, span));
-                }
-                Formula::Implies(h, tail) | Formula::Iff(h, tail) => {
-                    self.formula(h, locals, span)?;
-                    formula = tail;
-                }
-            }
-        }
+    ) -> Result<Formula<'a>> {
+        let one = |part| self.formula(part, locals, span).map(Box::new);
+        let all = |parts: &[_]| {
+            let parts = parts.iter().map(|part| self.formula(part, locals, span));
+            parts.collect::<Result<Vec<_>>>()
+        };
+        Ok(match formula {
+            Formula::Atomic(atom) => Formula::Atomic(self.atom(atom, locals, span)?),
+            Formula::False => Formula::False,
+            Formula::Not(inner) => Formula::Not(one(inner)?),
+            Formula::And(parts) => Formula::And(all(parts)?),
+            Formula::Or(parts) => Formula::Or(all(parts)?),
+            Formula::Implies(head, tail) => Formula::Implies(one(head)?, one(tail)?),
+            Formula::Iff(left, right) => Formula::Iff(one(left)?, one(right)?),
+        })
     }
 
-    pub fn check(
+    /// The term with the types of all its names, if it has this type. None is
+    /// that of a predicate.
+    pub fn check<N: Name<'a>>(
         &self,
-        term: &Term<'a>,
+        term: &Term<'a, N>,
         locals: &[Parameter<'a>],
         expected: Option<&Type<'a>>,
         span: &Span,
-    ) -> Result<()> {
-        let actual = self.infer(term, locals, span)?;
+    ) -> Result<Term<'a>> {
+        let (found, actual) = self.sort_of(term, locals, span)?;
         if actual.as_ref() != expected {
             let (wanted, found) = (said(expected), said(actual.as_ref()));
             return fail(
@@ -182,15 +191,27 @@ impl<'a> Signature<'a> {
                 format!("Expected {wanted}, found {found} in `{term}`"),
             );
         }
-        Ok(())
+        Ok(found)
     }
 
-    fn infer(
+    /// The term with the types of all its names, and its own type.
+    pub fn sort_of<N: Name<'a>>(
         &self,
-        term: &Term<'a>,
+        term: &Term<'a, N>,
         locals: &[Parameter<'a>],
         span: &Span,
-    ) -> Result<Option<Type<'a>>> {
+    ) -> Result<Known<'a>> {
+        let (found, sort) = self.infer(term, locals, span)?;
+        let short = term.short;
+        Ok((Term { short, ..found }, sort))
+    }
+
+    fn infer<N: Name<'a>>(
+        &self,
+        term: &Term<'a, N>,
+        locals: &[Parameter<'a>],
+        span: &Span,
+    ) -> Result<Known<'a>> {
         Ok(match &term.args {
             None => {
                 let Some(param) = locals.iter().find(|p| p.name == term.name.text()) else {
@@ -200,20 +221,15 @@ impl<'a> Signature<'a> {
                     };
                     return fail("invalid", span.clone(), message);
                 };
-                Some(param.sort.clone())
+                (param.local(), Some(param.sort.clone()))
             }
-            Some(args)
-                if !term
-                    .name
-                    .text()
-                    .starts_with(|c: char| c.is_alphabetic() || c == '_') =>
-            {
+            Some(args) if !named(term.name.text()) => {
                 return self.number(term, args, locals, span);
             }
             Some(args) => {
                 let Some(rank) = self.symbols.get(term.name.text()) else {
                     if self.forms.is_part(term.name.text()) {
-                        return self.part(term, args, locals, span).map(Some);
+                        return self.part(term, args, locals, span);
                     }
                     let message = match self.statements.contains(term.name.text()) {
                         true => format!(
@@ -226,82 +242,97 @@ impl<'a> Signature<'a> {
                     return fail("invalid", span.clone(), message);
                 };
                 arity(term, args.len(), rank.inputs.len(), span)?;
-                for (arg, sort) in args.iter().zip(&rank.inputs) {
-                    self.check(arg, locals, Some(sort), span)?;
-                }
-                rank.output.clone()
+                let args = args.iter().zip(&rank.inputs);
+                let args = args.map(|(arg, sort)| self.check(arg, locals, Some(sort), span));
+                let name = Symbol::plain(term.name.text());
+                let found = Term::call(name, args.collect::<Result<_>>()?);
+                (found, rank.output.clone())
             }
         })
     }
 
     // The type of the value says whose part is meant.
-    fn part(
+    fn part<N: Name<'a>>(
         &self,
-        term: &Term<'a>,
-        args: &[Term<'a>],
+        term: &Term<'a, N>,
+        args: &[Term<'a, N>],
         locals: &[Parameter<'a>],
         span: &Span,
-    ) -> Result<Type<'a>> {
+    ) -> Result<Known<'a>> {
         arity(term, args.len(), 1, span)?;
-        let kind = self.infer(&args[0], locals, span)?;
+        let (value, kind) = self.sort_of(&args[0], locals, span)?;
         let name = term.name.text();
         let found = kind.as_ref().and_then(|kind| self.forms.part(kind, name));
-        found.cloned().map_or_else(
-            || {
-                let kind = said(kind.as_ref());
-                let message = format!(
-                    "`{}` is of type {kind}, which has no part `{name}`",
-                    args[0]
-                );
-                fail("invalid", span.clone(), message)
-            },
-            Ok,
-        )
+        let Some((part, sort)) = found else {
+            let kind = said(kind.as_ref());
+            let message = format!("`{value}` is of type {kind}, which has no part `{name}`");
+            return fail("invalid", span.clone(), message);
+        };
+        Ok((value.part(part), Some(sort.clone())))
     }
 
-    /// The type of a term, or none for a predicate.
-    pub fn sort_of(
+    /// The type of a term that has been checked, or none for a predicate.
+    pub fn kind(&self, term: &Term<'a>) -> Option<Type<'a>> {
+        let name = term.name.text();
+        let Some(args) = &term.args else {
+            return term.name.types().first().cloned();
+        };
+        if !named(name) {
+            return (!term.compares()).then(Type::whole);
+        }
+        match self.symbols.get(name) {
+            Some(rank) => rank.output.clone(),
+            None => {
+                let value = self.kind(args.first()?)?;
+                self.forms.part(&value, name).map(|part| part.1.clone())
+            }
+        }
+    }
+
+    /// Whether this checked term is a whole number.
+    pub fn is_whole(&self, term: &Term<'a>) -> bool {
+        self.kind(term).is_some_and(|kind| kind.is_whole())
+    }
+
+    fn atom<N: Name<'a>>(
         &self,
-        term: &Term<'a>,
+        atom: &Atom<'a, N>,
         locals: &[Parameter<'a>],
         span: &Span,
-    ) -> Result<Option<Type<'a>>> {
-        self.infer(term, locals, span)
-    }
-
-    /// The same for a term that has been checked.
-    pub fn kind(&self, term: &Term<'a>, locals: &[Parameter<'a>]) -> Option<Type<'a>> {
-        self.sort_of(term, locals, &(0..0)).ok().flatten()
-    }
-
-    pub fn atom(&self, atom: &Atom<'a>, locals: &[Parameter<'a>], span: &Span) -> Result<()> {
-        match atom {
-            Atom::Predicate(term) => self.check(term, locals, None, span),
+    ) -> Result<Atom<'a>> {
+        Ok(match atom {
+            Atom::Predicate(term) => Atom::Predicate(self.check(term, locals, None, span)?),
             Atom::Equal(left, right) => {
-                let Some(sort) = self.infer(left, locals, span)? else {
+                let (left, Some(sort)) = self.sort_of(left, locals, span)? else {
                     return fail(
                         "invalid",
                         span.clone(),
                         "Expected a term on the left of `=`, found a predicate",
                     );
                 };
-                self.check(right, locals, Some(&sort), span)
+                Atom::Equal(left, self.check(right, locals, Some(&sort), span)?)
             }
             // The other side only repeats the value.
             Atom::Is(value, whole) => {
-                let sort = self.infer(value, locals, span)?;
+                let (value, sort) = self.sort_of(value, locals, span)?;
                 let form = whole.name.text();
                 let known = self.forms.named(form);
-                if known.is_none_or(|form| Some(&form.kind) != sort.as_ref()) {
+                let Some(form) = known.filter(|form| Some(&form.kind) == sort.as_ref()) else {
                     let sort = said(sort.as_ref());
                     let message =
                         format!("`{form}` is not a form of {sort}, the type of `{value}`");
                     return fail("invalid", span.clone(), message);
-                }
-                Ok(())
+                };
+                let whole = Forms::whole(form, &value);
+                Atom::Is(value, whole)
             }
-        }
+        })
     }
+}
+
+// Whether this is a name, and no sign or numeral.
+fn named(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_alphabetic() || c == '_')
 }
 
 // What stands where a type is expected.
@@ -309,7 +340,12 @@ fn said(sort: Option<&Type>) -> String {
     sort.map_or_else(|| "a predicate".to_owned(), ToString::to_string)
 }
 
-pub fn arity(term: &Term, got: usize, expected: usize, span: &Span) -> Result<()> {
+pub fn arity<'a>(
+    term: &Term<'a, impl Name<'a>>,
+    got: usize,
+    expected: usize,
+    span: &Span,
+) -> Result<()> {
     if got != expected {
         return fail(
             "invalid",

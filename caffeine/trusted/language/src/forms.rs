@@ -9,7 +9,7 @@
 //! position. Here it is the name the author wrote, with one type for each
 //! name.
 use crate::syntax::{Atom, Formula, Term};
-use crate::types::{Symbol, Type};
+use crate::types::{Name, Symbol, Type};
 use std::collections::BTreeMap;
 
 /// One form of a type, with the names of its parts as they are at that type.
@@ -39,11 +39,9 @@ impl<'a> Forms<'a> {
         self.kinds.entry(kind).or_default().push(name);
         let parts = parts.into_iter();
         let form = Form {
-            name: Symbol::written(name),
+            name: Symbol::plain(name),
             kind: Type::plain(kind),
-            parts: parts
-                .map(|part| (Symbol::written(part.0), part.1))
-                .collect(),
+            parts: parts.map(|part| (Symbol::plain(part.0), part.1)).collect(),
         };
         self.forms.insert(name, form);
     }
@@ -81,17 +79,17 @@ impl<'a> Forms<'a> {
         parts.any(|part| part.0.text() == name)
     }
 
-    /// The type of a part, if this type has it.
-    pub fn part(&self, kind: &Type, name: &str) -> Option<&Type<'a>> {
+    /// A part with its type, if this type has it.
+    pub fn part(&self, kind: &Type, name: &str) -> Option<&(Symbol<'a>, Type<'a>)> {
         let mut parts = self.of_kind(kind).flat_map(|form| &form.parts);
-        parts.find(|part| part.0.text() == name).map(|part| &part.1)
+        parts.find(|part| part.0.text() == name)
     }
 
     /// `A(p(v), ..)` for the form A.
-    pub fn whole(form: &Form<'a>, value: &Term<'a>) -> Term<'a> {
+    pub fn whole<N: Name<'a>>(form: &Form<'a>, value: &Term<'a, N>) -> Term<'a, N> {
         let parts = form.parts.iter();
         let parts = parts.map(|part| value.part(&part.0)).collect();
-        Term::call(form.name.clone(), parts)
+        Term::call(form.name.clone().into(), parts)
     }
 
     /// The formula `v is A`.

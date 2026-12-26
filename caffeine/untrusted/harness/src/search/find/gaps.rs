@@ -8,7 +8,7 @@ use super::link::Instance;
 use super::page::{Cite, Kind, Line, Row};
 use super::style::{Impossible, ORDER, Rules, Style};
 use super::{Had, Search, Site, Stop};
-use caffeine_view::inspection::{Body, Formula, Item};
+use caffeine_view::inspection::{Body, Formula, Item, Word};
 use std::cell::Cell;
 use std::ops::Range;
 use std::rc::Rc;
@@ -50,7 +50,7 @@ pub(super) struct Said<'a> {
     pub free: bool,
     pub under: Vec<F>,
     pub span: Range<usize>,
-    pub written: Option<Formula<'a>>,
+    pub written: Option<Formula<'a, Word<'a>>>,
 }
 
 #[derive(Clone)]
@@ -178,19 +178,17 @@ impl<'g, 'q, 'a> Gaps<'g, 'q, 'a> {
     fn ask_whole(&mut self) -> Result<Answer> {
         let scope = self.asker.scope;
         let target = &scope.target;
-        let opening = match &target.statement {
-            Formula::Implies(head, _) => Some(head.as_ref()),
-            _ => None,
+        let statement = target.statement.bare();
+        let (opening, goal) = match &statement {
+            Formula::Implies(head, tail) => (Some(head.as_ref()), tail.as_ref()),
+            whole => (None, whole),
         };
         let task = Task {
             source: self.asker.source,
             scope,
             facts: &[],
             opening,
-            goal: match &target.statement {
-                Formula::Implies(_, tail) => tail,
-                whole => whole,
-            },
+            goal,
             goal_span: target.conclusion_span.clone(),
         };
         self.asker.ask(&task, "Direct").map_err(Halt::Solver)

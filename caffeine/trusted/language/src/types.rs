@@ -38,8 +38,51 @@ impl Display for Type<'_> {
     }
 }
 
-/// The name of a term, with the types that it is used at. Two of them are the
-/// same only if the types are, so nobody outside can make one without them.
+/// What stands where a term has its name.
+pub trait Name<'a>: Clone + Ord + Display + From<Symbol<'a>> {
+    /// The word alone. Two terms with the same word can differ.
+    fn text(&self) -> &'a str;
+}
+
+/// A name as it stands in the text. It says nothing about types, so it may
+/// only be read, shown and checked.
+#[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
+pub struct Word<'a>(&'a str);
+
+impl<'a> Word<'a> {
+    pub fn text(&self) -> &'a str {
+        self.0
+    }
+}
+
+impl<'a> From<&'a str> for Word<'a> {
+    fn from(text: &'a str) -> Self {
+        Self(text)
+    }
+}
+
+impl<'a> From<Symbol<'a>> for Word<'a> {
+    fn from(symbol: Symbol<'a>) -> Self {
+        Self(symbol.text)
+    }
+}
+
+impl Display for Word<'_> {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        out.write_str(self.0)
+    }
+}
+
+impl<'a> Name<'a> for Word<'a> {
+    fn text(&self) -> &'a str {
+        self.0
+    }
+}
+
+/// The name of a term, with the types that it is used at, or with its own type
+/// if it is an input. Two of them are the same only if the types are, so
+/// nobody can make one without them. An equation needs no type then: each of
+/// its sides has one.
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub struct Symbol<'a> {
     text: &'a str,
@@ -47,8 +90,16 @@ pub struct Symbol<'a> {
 }
 
 impl<'a> Symbol<'a> {
-    /// The name of an input. It has its one type from where it is declared.
-    pub fn input(name: &'a str) -> Self {
+    /// The name of an input, with its type.
+    pub fn input(name: &'a str, sort: &Type<'a>) -> Self {
+        Self {
+            text: name,
+            types: Some([sort.clone()].into()),
+        }
+    }
+
+    /// A name that is used at no types, such as that of a statement.
+    pub fn plain(name: &'a str) -> Self {
         Self {
             text: name,
             types: None,
@@ -57,22 +108,28 @@ impl<'a> Symbol<'a> {
 
     /// A sign that is no name in any file.
     pub fn sign(sign: &'static str) -> Self {
-        Self::input(sign)
+        Self::plain(sign)
     }
 
     /// A number as it is written.
     pub fn numeral(digits: &'a str) -> Self {
         debug_assert!(digits.bytes().all(|digit| digit.is_ascii_digit()));
-        Self::input(digits)
+        Self::plain(digits)
     }
 
-    /// As it stands in the text. Whoever checks the term knows the types.
-    pub(crate) fn written(name: &'a str) -> Self {
-        Self::input(name)
+    /// The types that it is used at, or the type of an input.
+    pub fn types(&self) -> &[Type<'a>] {
+        self.types.as_deref().unwrap_or_default()
     }
 
-    /// The word alone. Two terms with the same word can differ.
+    /// The word alone, as for every name.
     pub fn text(&self) -> &'a str {
+        self.text
+    }
+}
+
+impl<'a> Name<'a> for Symbol<'a> {
+    fn text(&self) -> &'a str {
         self.text
     }
 }

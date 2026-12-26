@@ -5,7 +5,7 @@ mod query;
 
 use crate::Observation;
 use crate::trace::Trace;
-use caffeine_view::inspection::{self, Formula, Prefix};
+use caffeine_view::inspection::{self, Formula, Prefix, Word};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::ops::Range;
@@ -15,14 +15,14 @@ struct Task<'p, 'a> {
     scope: &'p Prefix<'a>,
     facts: &'p [Known<'a>],
     /// The outer condition, where the proof does not suppose it yet.
-    opening: Option<&'p Formula<'a>>,
-    goal: &'p Formula<'a>,
+    opening: Option<&'p Formula<'a, Word<'a>>>,
+    goal: &'p Formula<'a, Word<'a>>,
     goal_span: Range<usize>,
 }
 
 /// Something that holds at the goal, and where the page says it.
 struct Known<'a> {
-    formula: Formula<'a>,
+    formula: Formula<'a, Word<'a>>,
     span: Range<usize>,
     origin: &'static str,
     /// The text at `span` is a line that says just this.

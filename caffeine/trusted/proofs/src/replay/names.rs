@@ -24,19 +24,22 @@ impl<'a> Proof<'a> {
 
     /// `let m = v`: the name counts at this place and inwards. Later lines do
     /// not ask whether the parts in v are there, so this one does.
-    pub fn short(&mut self, book: &Book<'a>, value: Term<'a>, span: &Span) -> Result<()> {
+    pub fn short(
+        &mut self,
+        book: &Book<'a>,
+        value: &Term<'a, Word<'a>>,
+        span: &Span,
+    ) -> Result<()> {
         let name = value.short.expect("a name");
         let long = value.long(&|short| short != name);
         let locals = &book.specs[self.name].params;
-        let kind = book.signature.kind(&long, locals);
-        book.signature.check(&long, locals, kind.as_ref(), span)?;
+        let (long, kind) = book.signature.sort_of(&long, locals, span)?;
         if kind.is_none() {
             let message = format!("`let` gives a name to a value, and `{long}` is a claim");
             return fail("invalid", span.clone(), message);
         }
         let guard = Guard {
             signature: &book.signature,
-            locals,
         };
         let mut needs = vec![];
         guard.parts(&long, &mut needs);
@@ -55,19 +58,22 @@ impl<'a> Proof<'a> {
         &self,
         book: &Book<'a>,
         formula: &Formula<'a>,
-        reason: &Formula<'a>,
+        reason: &Formula<'a, Word<'a>>,
     ) -> Vec<Need<'a>> {
         if self.forms.is_empty() {
             return vec![];
         }
+        let locals = &book.specs[self.name].params;
         let guard = Guard {
             signature: &book.signature,
-            locals: &book.specs[self.name].params,
         };
         let mut needs = guard.needs(formula);
         if let Formula::Atomic(Atom::Predicate(rule)) = reason {
             for arg in rule.args.iter().flatten() {
-                guard.parts(arg, &mut needs);
+                // One whose types do not fit is refused below.
+                if let Ok((arg, _)) = book.signature.sort_of(arg, locals, &(0..0)) {
+                    guard.parts(&arg, &mut needs);
+                }
             }
         }
         needs

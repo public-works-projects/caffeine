@@ -7,12 +7,12 @@ use crate::syntax::Counting;
 const OPERATIONS: [&str; 3] = ["multiplying", "dividing", "squaring"];
 
 // The first written number that something is taken times.
-fn factor<'a>(fact: &Formula<'a>) -> Option<&'a str> {
+fn factor<'a>(fact: &Formula<'a, Word<'a>>) -> Option<&'a str> {
     let mut terms = vec![];
     fact.terms(&mut terms);
     let products = terms.iter().filter(|term| term.name.text() == "*");
     let mut factors = products.flat_map(|term| term.args.iter().flatten());
-    let number = |term: &&Term| term.name.text().starts_with(|c: char| c.is_ascii_digit());
+    let number = |term: &&Term<Word>| term.name.text().starts_with(|c: char| c.is_ascii_digit());
     factors.find(number).map(|term| term.name.text())
 }
 impl<'a> Reader<'a> {

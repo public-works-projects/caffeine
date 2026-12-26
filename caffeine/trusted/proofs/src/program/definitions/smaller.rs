@@ -77,7 +77,7 @@ impl<'a> Program<'a> {
         let sizes = Sizes {
             args: call.call.args.as_deref().unwrap_or_default(),
             given: &given,
-            kind: &|term| signature.kind(term, &body.params),
+            kind: &|term| signature.kind(term),
             claim: None,
         };
         let known: Vec<_> = line.guard.iter().chain(&call.known).collect();
@@ -103,11 +103,7 @@ impl<'a> Program<'a> {
         let parts = known.iter().flat_map(|fact| fact.parts());
         let mut facts: Vec<_> = parts.cloned().collect();
         let signature = &self.book.signature;
-        let whole = |term: &Term<'a>| {
-            signature
-                .kind(term, &body.params)
-                .is_some_and(|kind| kind.is_whole())
-        };
+        let whole = |term: &Term<'a>| signature.is_whole(term);
         let columns = body.params.len();
         let old: Vec<_> = old.iter().map(|term| spoken(term, &call.call)).collect();
         // A definition has no line for what its conditions add up to: `a + b >= 0`
@@ -121,7 +117,7 @@ impl<'a> Program<'a> {
             let floor = compare(old, ">=", Term::call(Symbol::numeral("0"), vec![]));
             for claim in falls.chain([floor]) {
                 let asked = (&line.span, &mut *work);
-                if self.book.follows(&body.params, &known, &claim, asked)? {
+                if self.book.follows(&known, &claim, asked)? {
                     facts.push(claim);
                 }
             }

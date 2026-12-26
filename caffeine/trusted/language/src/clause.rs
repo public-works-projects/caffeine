@@ -2,22 +2,25 @@
 //! An earlier disjunction remains true after removing occurrences whose
 //! complements have been proved in the same context. A validation key
 //! neither supplies a fact nor licenses an opening on its own.
+use crate::types::Name;
 use crate::{key::Key, syntax::Formula};
 
-impl<'a> Formula<'a> {
+impl<'a, N: Name<'a>> Formula<'a, N> {
     /// Return a pivot only for the exact comparison class F ∨ ¬F.
     /// Shape only. Truth and participation are checked independently.
-    pub fn lem_pivot(&self) -> Option<Formula<'a>> {
+    pub fn lem_pivot(&self) -> Option<Self> {
         Key::of(self).lem_pivot().map(Key::formula)
     }
+}
 
+impl Formula<'_> {
     /// Compare classical alternatives, independently of the authored tree.
     pub fn same_key(&self, other: &Self) -> bool {
         Key::of(self) == Key::of(other)
     }
 }
 
-impl Key<'_> {
+impl<'a, N: Name<'a>> Key<'a, N> {
     // R-STEPS-26. One side of a compound excluded middle is a
     // conjunction. Its complement is flattened among the alternatives.
     pub fn lem_pivot(&self) -> Option<&Self> {

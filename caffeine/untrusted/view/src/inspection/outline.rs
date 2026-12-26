@@ -4,7 +4,7 @@
 use crate::View;
 use caffeine_language::read::Reader;
 use caffeine_language::syntax::{Atom, Formula, Line, Term};
-use caffeine_language::types::Type;
+use caffeine_language::types::{Type, Word};
 use caffeine_language::{Result, Span};
 use caffeine_proofs::offers::Offers;
 use caffeine_proofs::replay::Proof;
@@ -18,21 +18,21 @@ pub struct Body<'a> {
 
 pub enum Item<'a> {
     Line {
-        formula: Formula<'a>,
+        formula: Formula<'a, Word<'a>>,
         /// The line states the cited rule's instance as a whole.
         whole: bool,
         /// The rule that the line names as its reason.
         rule: Option<&'a str>,
-        reason: Formula<'a>,
+        reason: Formula<'a, Word<'a>>,
         span: Span,
     },
     Assume {
-        formula: Formula<'a>,
+        formula: Formula<'a, Word<'a>>,
         span: Span,
     },
     /// `unrestrict F`: from here F holds without the braces around it.
     Lifted {
-        formula: Formula<'a>,
+        formula: Formula<'a, Word<'a>>,
         span: Span,
     },
     /// What every arm says holds after it, if the headings leave nothing out.
@@ -55,9 +55,9 @@ pub struct Arm<'a> {
     /// Where its heading starts.
     pub start: usize,
     pub otherwise: bool,
-    pub guard: Option<Formula<'a>>,
+    pub guard: Option<Formula<'a, Word<'a>>>,
     /// What the names in the heading of a `match` are short for.
-    pub names: Vec<(&'a str, Term<'a>)>,
+    pub names: Vec<(&'a str, Term<'a, Word<'a>>)>,
     pub body: Body<'a>,
 }
 
@@ -234,7 +234,7 @@ impl<'a> View<'_, 'a> {
             (false, Some((proof, values))) => {
                 let heading = self.book.heading(p, proof, values)?;
                 names = heading.names;
-                heading.test
+                heading.test.map(|test| test.bare())
             }
         };
         let chain = p.open_branch()?;
@@ -263,7 +263,8 @@ impl<'a> View<'_, 'a> {
             Line::By(formula, reason, _) => {
                 let whole = self
                     .cited(&reason)
-                    .is_some_and(|rule| rule.same_key(&formula));
+                    .zip(self.typed(&formula))
+                    .is_some_and(|(rule, formula)| rule.same_key(&formula));
                 Some(Item::Line {
                     formula,
                     whole,
@@ -278,7 +279,12 @@ impl<'a> View<'_, 'a> {
         }
     }
 
-    fn named(&self, reason: &Formula<'a>) -> Option<&'a str> {
+    fn typed(&self, formula: &Formula<'a, Word<'a>>) -> Option<Formula<'a>> {
+        let locals = &self.book.specs[self.proofs.last()?.name].params;
+        (self.book.signature).formula(formula, locals, &(0..0)).ok()
+    }
+
+    fn named(&self, reason: &Formula<'a, Word<'a>>) -> Option<&'a str> {
         let Formula::Atomic(Atom::Predicate(Term { name, .. })) = reason else {
             return None;
         };
@@ -288,7 +294,7 @@ impl<'a> View<'_, 'a> {
         rule.then_some(name)
     }
 
-    fn cited(&self, reason: &Formula<'a>) -> Option<Formula<'a>> {
+    fn cited(&self, reason: &Formula<'a, Word<'a>>) -> Option<Formula<'a>> {
         let Formula::Atomic(Atom::Predicate(Term { name, args, .. })) = reason else {
             return None;
         };
@@ -298,8 +304,11 @@ impl<'a> View<'_, 'a> {
         if args.len() != rule.params.len() || self.book.signature.symbols.contains_key(name) {
             return None;
         }
+        let locals = &self.book.specs[self.proofs.last()?.name].params;
+        let typed = |arg| self.book.signature.sort_of(arg, locals, &rule.span);
+        let args = args.iter().map(typed).collect::<Result<Vec<_>>>().ok()?;
         let names = rule.params.iter().map(|p| p.name);
-        let actuals: BTreeMap<_, _> = names.zip(args).collect();
+        let actuals: BTreeMap<_, _> = names.zip(args.iter().map(|arg| &arg.0)).collect();
         rule.statement
             .instantiate(&actuals, &mut 4096, &rule.span)
             .ok()

@@ -6,7 +6,7 @@ const MEANING: usize = 256;
 const WRITTEN_OUT: usize = 262_144;
 
 impl<'a> Reader<'a> {
-    pub(super) fn term(&mut self, depth: usize) -> Result<Term<'a>> {
+    pub(super) fn term(&mut self, depth: usize) -> Result<Term<'a, Word<'a>>> {
         if matches!(
             self.current(),
             "not" | "forall" | "exists" | "true" | "false" | "if"
@@ -46,13 +46,13 @@ impl<'a> Reader<'a> {
             None
         };
         Ok(Term {
-            name: Symbol::written(name),
+            name: name.into(),
             args,
             short: None,
         })
     }
 
-    pub(super) fn write_out(&mut self, meaning: &Term<'a>) -> Result<()> {
+    pub(super) fn write_out(&mut self, meaning: &Term<'a, Word<'a>>) -> Result<()> {
         let size = meaning.size();
         self.written_out += size;
         if size > MEANING || self.written_out > WRITTEN_OUT {
@@ -66,12 +66,12 @@ impl<'a> Reader<'a> {
     }
 
     /// A formula that stops at `implies` or `iff`.
-    pub fn side(&mut self) -> Result<Formula<'a>> {
+    pub fn side(&mut self) -> Result<Formula<'a, Word<'a>>> {
         self.disjunction(0)
     }
 
     /// One value, as after `match`.
-    pub fn value(&mut self) -> Result<Term<'a>> {
+    pub fn value(&mut self) -> Result<Term<'a, Word<'a>>> {
         self.sum(0)
     }
 
@@ -102,7 +102,7 @@ impl<'a> Reader<'a> {
         form && (!self.newline() || self.forms.named(self.next()).is_some())
     }
 
-    fn atom(&mut self) -> Result<Atom<'a>> {
+    fn atom(&mut self) -> Result<Atom<'a, Word<'a>>> {
         let start = self.here().start;
         let left = self.sum(0)?;
         if self.current() == "!" && self.next() == "=" {
@@ -120,7 +120,7 @@ impl<'a> Reader<'a> {
             }
             Ok(match sign {
                 "=" => Atom::Equal(left, right),
-                _ => Atom::Predicate(Term::call(Symbol::sign(sign), vec![left, right])),
+                _ => Atom::Predicate(Term::call(sign.into(), vec![left, right])),
             })
         } else if self.eat("=") {
             Ok(Atom::Equal(left, self.term(0)?))
@@ -143,7 +143,7 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn conjunction(&mut self, depth: usize) -> Result<Formula<'a>> {
+    fn conjunction(&mut self, depth: usize) -> Result<Formula<'a, Word<'a>>> {
         let mut parts = vec![];
         loop {
             // Keep authored groups for equivalence replacement. Conjunction
@@ -160,7 +160,7 @@ impl<'a> Reader<'a> {
         })
     }
 
-    fn primary(&mut self, depth: usize) -> Result<Formula<'a>> {
+    fn primary(&mut self, depth: usize) -> Result<Formula<'a, Word<'a>>> {
         self.deepest = self.deepest.max(depth);
         if depth >= 40 {
             return fail("unsupported", self.here(), "Formula nesting limit exceeded");
@@ -195,7 +195,7 @@ impl<'a> Reader<'a> {
         Ok(Formula::Atomic(self.atom()?))
     }
 
-    fn disjunction(&mut self, depth: usize) -> Result<Formula<'a>> {
+    fn disjunction(&mut self, depth: usize) -> Result<Formula<'a, Word<'a>>> {
         let mark = self.mark();
         let first = self.conjunction(depth)?;
         if !self.eat("or") {
@@ -214,7 +214,7 @@ impl<'a> Reader<'a> {
 
     // R-STEPS-17/21. Implication associates to the right, below "or".
     // Keep mixed or repeated infix equivalences explicitly grouped.
-    pub fn formula(&mut self, depth: usize) -> Result<Formula<'a>> {
+    pub fn formula(&mut self, depth: usize) -> Result<Formula<'a, Word<'a>>> {
         let mark = self.mark();
         let mut tail = self.disjunction(depth)?;
         if self.eat("iff") {
@@ -242,7 +242,7 @@ impl<'a> Reader<'a> {
 
     // Only another arrow tells us this operand is the head of a
     // grouped tail. Account for its surrounding group without reparsing.
-    fn next_operand(&mut self, depth: usize, from: usize) -> Result<Formula<'a>> {
+    fn next_operand(&mut self, depth: usize, from: usize) -> Result<Formula<'a, Word<'a>>> {
         let outer = std::mem::take(&mut self.deepest);
         let operand = self.disjunction(depth)?;
         if self.current() == "implies" {

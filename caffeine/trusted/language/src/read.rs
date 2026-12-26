@@ -10,7 +10,7 @@ mod spec;
 use crate::forms::Forms;
 use crate::lex::{reserved, tokens};
 use crate::syntax::{Atom, Formula, Line, Parameter, Spec, Term};
-use crate::types::{Symbol, Type};
+use crate::types::{Name, Type, Word};
 use crate::{Result, Span, fail};
 pub use pass::Item;
 pub use said::{Matched, Missing, Text, Under, all};
@@ -29,7 +29,7 @@ pub struct Reader<'a> {
     pub heads: std::collections::BTreeMap<&'a str, usize>,
     pub forms: Rc<Forms<'a>>,
     // The names that the headings around this place give, with their meaning.
-    pub short: Vec<(&'a str, Term<'a>)>,
+    pub short: Vec<(&'a str, Term<'a, Word<'a>>)>,
     /// Whether they are all the names there are.
     pub strict: bool,
     written_out: usize,

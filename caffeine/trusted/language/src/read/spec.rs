@@ -27,7 +27,7 @@ impl<'a> Reader<'a> {
     }
 
     /// A statement, and the same line by line with what is left to ask.
-    pub fn spec(&mut self, start: usize) -> Result<(Spec<'a>, Text<'a>)> {
+    pub fn spec(&mut self, start: usize) -> Result<(Spec<'a, Word<'a>>, Text<'a>)> {
         self.expect("spec")?;
         let name = self.name()?;
         let params = if self.current() == "(" {
@@ -169,7 +169,7 @@ impl<'a> Reader<'a> {
 
     // The first implication at minimum depth is the outermost one.
     // Strip only the parentheses enclosing the entire statement.
-    fn sides(&self, first: usize, statement: &Formula, span: &Span) -> (Span, Span) {
+    fn sides(&self, first: usize, statement: &Formula<Word>, span: &Span) -> (Span, Span) {
         if !matches!(statement, Formula::Implies(..)) || statement.lem_pivot().is_some() {
             return (span.clone(), span.clone());
         }

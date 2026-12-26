@@ -20,7 +20,7 @@ pub(super) fn statement<'a>(
         _ if p.at_block() => block(p, book, proof, fuel, depth),
         _ if p.at_let() => {
             let (value, span) = p.let_line(&book.specs[proof.name].params)?;
-            proof.short(book, value, &span)
+            proof.short(book, &value, &span)
         }
         "allow" | "." if depth == 0 => proof.offers.read(p),
         "allow" | "." => fail(
@@ -39,7 +39,7 @@ pub(super) fn statement<'a>(
             let call = p.value()?;
             let span = p.through(start);
             p.end_line()?;
-            proof.await_use(book, call, span)
+            proof.await_use(book, &call, span)
         }
         "done" if depth > 0 => fail(
             "invalid",
@@ -187,7 +187,7 @@ impl<'a> Headings<'a> {
         } else {
             let test = p.formula(0)?;
             let params = &book.specs[proof.name].params;
-            book.signature.formula(&test, params, &p.through(start))?;
+            let test = book.signature.formula(&test, params, &p.through(start))?;
             if self.form == "cases" && p.current() == "by" {
                 return fail(
                     "invalid",

@@ -6,10 +6,10 @@ use super::*;
 use crate::replay::Book;
 use caffeine_language::read::Pattern;
 use caffeine_language::syntax::{Atom, Formula, Parameter, Term};
-use caffeine_language::types::Type;
+use caffeine_language::types::{Type, Word};
 use caffeine_propagator::Shape;
 
-pub type Short<'a> = Vec<(&'a str, Term<'a>)>;
+pub type Short<'a> = Vec<(&'a str, Term<'a, Word<'a>>)>;
 
 pub struct Heading<'a> {
     /// What it supposes, if it says anything.
@@ -27,31 +27,30 @@ impl<'a> Book<'a> {
             let start = p.here().start;
             let value = p.value()?;
             let params = &self.specs[proof].params;
-            let kind = self.matched(&value, params, &p.through(start))?;
-            values.push((value, kind));
+            values.push(self.matched(&value, params, &p.through(start))?);
             if !p.eat(",") {
                 return Ok(values);
             }
         }
     }
 
-    // The type of a value after `match`.
+    // A value after `match`, with its type.
     pub(super) fn matched(
         &self,
-        value: &Term<'a>,
+        value: &Term<'a, Word<'a>>,
         inputs: &[Parameter<'a>],
         span: &Span,
-    ) -> Result<Type<'a>> {
-        let kind = self.signature.sort_of(value, inputs, span)?;
-        let Some(kind) = kind.filter(|kind| self.signature.forms.is_kind(kind)) else {
+    ) -> Result<(Term<'a>, Type<'a>)> {
+        let (value, kind) = self.signature.sort_of(value, inputs, span)?;
+        let known = |kind: &&Type| self.signature.forms.is_kind(kind);
+        let Some(kind) = kind.as_ref().filter(known) else {
             let mut message = format!("`{value}` has no forms, so it cannot be matched");
-            let whole = |kind: Type| kind.is_whole();
-            if self.signature.numbers && self.signature.kind(value, inputs).is_some_and(whole) {
+            if self.signature.numbers && kind.is_some_and(|kind| kind.is_whole()) {
                 message += ". For a number write `if`";
             }
             return fail("invalid", span.clone(), message);
         };
-        Ok(kind)
+        Ok((value, kind.clone()))
     }
 
     pub fn heading(

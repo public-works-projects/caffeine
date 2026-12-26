@@ -6,6 +6,7 @@ use super::judge::LINE;
 use super::select::Citation;
 use super::*;
 use caffeine_language::syntax::Counting;
+use caffeine_language::types::Type;
 use caffeine_numbers::int::Int;
 use caffeine_numbers::plan::{How, Planner, Trouble};
 use caffeine_numbers::poly::{Atoms, is_numeral, is_written, value};
@@ -25,27 +26,22 @@ impl<'a> Proof<'a> {
         span: &Span,
     ) -> Result<()> {
         let locals = &book.specs[self.name].params;
-        for fact in &counting.facts {
-            book.signature.formula(fact, locals, span)?;
-        }
-        if let Some(by) = &counting.by {
-            book.signature.check(
-                by,
-                locals,
-                Some(&caffeine_language::types::Type::whole()),
-                span,
-            )?;
-        }
-        let how = match (counting.word, &counting.by) {
-            ("multiplying", by) => How::Multiply(by.clone()),
-            ("dividing", Some(by)) => How::Divide(by.clone()),
-            ("squaring", Some(by)) => How::Square(by.clone()),
+        let facts = counting.facts.iter();
+        let facts = facts.map(|fact| book.signature.formula(fact, locals, span));
+        let facts = facts.collect::<Result<Vec<_>>>()?;
+        let whole = Some(&Type::whole());
+        let by = counting.by.as_ref();
+        let by = by.map(|by| book.signature.check(by, locals, whole, span));
+        let how = match (counting.word, by.transpose()?) {
+            ("multiplying", by) => How::Multiply(by),
+            ("dividing", Some(by)) => How::Divide(by),
+            ("squaring", Some(by)) => How::Square(by),
             // A fact by itself is a fact times itself.
             ("squaring", None) => How::Multiply(None),
             _ => How::Add,
         };
         let label = counting.to_string();
-        match self.calculated(book, &claim, (&how, &counting.facts), span)? {
+        match self.calculated(book, &claim, (&how, &facts), span)? {
             Ok(rule) => self.select(claim, rule, None, Citation::Numbers(label), span),
             Err(why) => {
                 let message = match counting.word {
@@ -70,8 +66,7 @@ impl<'a> Proof<'a> {
         let numeric = |formula: &Formula<'a>| {
             let mut terms = vec![];
             formula.terms(&mut terms);
-            let params = &book.specs[self.name].params;
-            terms.iter().any(|term| whole(book, params, term)) || *formula == Formula::False
+            terms.iter().any(|term| whole(book, term)) || *formula == Formula::False
         };
         if refused.status != "open" || !numeric(&claim) || !facts.iter().all(numeric) {
             return Err(refused);
@@ -223,8 +218,7 @@ impl<'a> Proof<'a> {
     fn is_true(&mut self, book: &Book<'a>, part: &Formula<'a>, span: &Span) -> Result<bool> {
         let mut work = Work(LINE.min(self.work));
         let before = work.0;
-        let params = &book.specs[self.name].params;
-        let whole = |term: &Term<'a>| whole(book, params, term);
+        let whole = |term: &Term<'a>| whole(book, term);
         let found = follows(std::iter::empty(), part, &whole, &mut work);
         self.charge(before - work.0, span)?;
         Ok(found.unwrap_or(false))
@@ -240,8 +234,7 @@ impl<'a> Proof<'a> {
     ) -> Result<std::result::Result<Formula<'a>, String>> {
         let mut work = Work(LINE.min(self.work));
         let before = work.0;
-        let params = &book.specs[self.name].params;
-        let whole = |term: &Term<'a>| whole(book, params, term);
+        let whole = |term: &Term<'a>| whole(book, term);
         let mut planner = Planner {
             how,
             facts,
@@ -302,8 +295,7 @@ impl<'a> Proof<'a> {
     ) -> Result<Vec<Formula<'a>>> {
         let mut more = self.unnamed(facts, span)?;
         more.truncate(24);
-        let params = &book.specs[self.name].params;
-        let whole = |term: &Term<'a>| whole(book, params, term);
+        let whole = |term: &Term<'a>| whole(book, term);
         let mut work = Work(TELLING);
         let mut enough = |more: &[Formula<'a>]| {
             let all: Vec<_> = facts.iter().chain(more).cloned().collect();
@@ -357,12 +349,8 @@ impl<'a> Proof<'a> {
     }
 }
 
-fn whole<'a>(book: &Book<'a>, params: &[Parameter<'a>], term: &Term<'a>) -> bool {
-    book.signature.numbers
-        && book
-            .signature
-            .kind(term, params)
-            .is_some_and(|kind| kind.is_whole())
+fn whole<'a>(book: &Book<'a>, term: &Term<'a>) -> bool {
+    book.signature.numbers && book.signature.is_whole(term)
 }
 
 // A comparison without any name in it, or of a term with itself.

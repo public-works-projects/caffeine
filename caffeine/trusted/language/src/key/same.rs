@@ -4,9 +4,10 @@
 //! letters in `core/letters.rs`.
 use super::Key;
 use crate::syntax::Atom;
+use crate::types::Name;
 use std::collections::BTreeSet;
 
-impl<'a> Key<'a> {
+impl<'a, N: Name<'a>> Key<'a, N> {
     /// The same for every spelling that the judge does not tell apart.
     pub fn same(&self) -> Self {
         match self {

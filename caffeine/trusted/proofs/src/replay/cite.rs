@@ -1,13 +1,17 @@
 //! What stands behind a line: what the statement or definition named after
 //! `by` says at the values given to it.
 use super::*;
+use caffeine_language::types::{Name, Symbol};
+
+/// What is cited, with its values, and what it says there.
+pub(super) type Said<'a> = (Term<'a>, Formula<'a>);
 
 impl<'a> Proof<'a> {
     pub(super) fn derive(
         &mut self,
         book: &Book<'a>,
         formula: Formula<'a>,
-        reason: Formula<'a>,
+        reason: Formula<'a, Word<'a>>,
         span: &Span,
         fuel: &mut usize,
     ) -> Result<()> {
@@ -37,7 +41,7 @@ impl<'a> Proof<'a> {
                         rule.name.text() == self.name || uses.ways.contains_key(rule.name.text())
                     }) =>
             {
-                let (says, instance) = self.itself(book, (&rule, &formula), span, fuel)?;
+                let ((rule, says), instance) = self.itself(book, (&rule, &formula), span, fuel)?;
                 self.compared(
                     book,
                     (formula, instance),
@@ -49,7 +53,7 @@ impl<'a> Proof<'a> {
             Formula::Atomic(Atom::Predicate(rule))
                 if !compares && !book.signature.symbols.contains_key(rule.name.text()) =>
             {
-                let instance = self.specialize(book, &rule, span, fuel)?;
+                let (rule, instance) = self.specialize(book, &rule, span, fuel)?;
                 self.compared(book, (formula, instance), None, Citation::Rule(rule), span)
             }
             Formula::Atomic(Atom::Predicate(call))
@@ -57,7 +61,7 @@ impl<'a> Proof<'a> {
                     && book.signature.symbols[call.name.text()].output.is_some()
                     && book.defines() =>
             {
-                let says = self.defined(book, &call, span, fuel)?;
+                let (call, says) = self.defined(book, &call, span, fuel)?;
                 self.compared(
                     book,
                     (formula, says),
@@ -66,7 +70,7 @@ impl<'a> Proof<'a> {
                     span,
                 )
             }
-            reason => self.by_facts(book, formula, reason, span, fuel),
+            reason => self.by_facts(book, formula, &reason, span, fuel),
         }
     }
 
@@ -75,12 +79,12 @@ impl<'a> Proof<'a> {
         &mut self,
         book: &Book<'a>,
         formula: Formula<'a>,
-        reason: Formula<'a>,
+        reason: &Formula<'a, Word<'a>>,
         span: &Span,
         fuel: &mut usize,
     ) -> Result<()> {
-        book.signature
-            .formula(&reason, &book.specs[self.name].params, span)?;
+        let locals = &book.specs[self.name].params;
+        let reason = book.signature.formula(reason, locals, span)?;
         let mut calls = vec![];
         reason.predicates(&mut calls);
         calls.retain(|call| book.definitions.contains_key(call.name.text()));
@@ -88,7 +92,7 @@ impl<'a> Proof<'a> {
         calls.dedup();
         let says = calls
             .iter()
-            .map(|call| self.defined(book, call, span, fuel));
+            .map(|call| Ok(self.defined(book, call, span, fuel)?.1));
         let mut says = says.collect::<Result<Vec<_>>>()?;
         let citation = match &reason {
             Formula::Atomic(Atom::Predicate(call)) if !says.is_empty() => {
@@ -117,13 +121,13 @@ impl<'a> Proof<'a> {
     }
 
     // The lines of a definition at these values.
-    pub(super) fn defined(
+    pub(super) fn defined<N: Name<'a>>(
         &mut self,
         book: &Book<'a>,
-        call: &Term<'a>,
+        call: &Term<'a, N>,
         span: &Span,
         fuel: &mut usize,
-    ) -> Result<Formula<'a>> {
+    ) -> Result<Said<'a>> {
         let name = call.name.text();
         let Some(definition) = book.definitions.get(name) else {
             let message = match self.forms.named(name) {
@@ -149,14 +153,13 @@ impl<'a> Proof<'a> {
             }
             self.dependencies.insert(proof);
         }
-        let locals = &book.specs[self.name].params;
-        let mut values = BTreeMap::new();
-        for (param, arg) in definition.params.iter().zip(args) {
-            book.signature.check(arg, locals, Some(&param.sort), span)?;
-            values.insert(param.name, arg);
-        }
-        let says = definition.says.instantiate(&values, fuel, span)?;
-        self.sure(book, says, span)
+        self.at_values(
+            book,
+            call,
+            &definition.params,
+            &definition.says,
+            (span, fuel),
+        )
     }
 
     // `valid f(..)` or `total f(..)` where no proof says it. What the checker
@@ -165,10 +168,10 @@ impl<'a> Proof<'a> {
         &mut self,
         book: &Book<'a>,
         (word, function): (&str, &str),
-        reason: &Term<'a>,
+        reason: &Term<'a, Word<'a>>,
         span: &Span,
         fuel: &mut usize,
-    ) -> Result<Formula<'a>> {
+    ) -> Result<Said<'a>> {
         let name = reason.name.text();
         let refuse = |message: String| fail("invalid", span.clone(), message);
         let Some(meaning) = book.meanings.get(function) else {
@@ -199,10 +202,10 @@ impl<'a> Proof<'a> {
     pub(super) fn specialize(
         &mut self,
         book: &Book<'a>,
-        reason: &Term<'a>,
+        reason: &Term<'a, Word<'a>>,
         span: &Span,
         fuel: &mut usize,
-    ) -> Result<Formula<'a>> {
+    ) -> Result<Said<'a>> {
         if !book.specs.contains_key(reason.name.text())
             && let Some((word, function)) = reason.name.text().split_once(' ')
         {
@@ -245,10 +248,10 @@ impl<'a> Proof<'a> {
     pub(super) fn instance(
         &mut self,
         book: &Book<'a>,
-        reason: &Term<'a>,
+        reason: &Term<'a, Word<'a>>,
         span: &Span,
         fuel: &mut usize,
-    ) -> Result<Formula<'a>> {
+    ) -> Result<Said<'a>> {
         let rule = &book.specs[reason.name.text()];
         if rule.name != self.name {
             self.dependencies.insert(rule.name);
@@ -256,29 +259,46 @@ impl<'a> Proof<'a> {
         self.at_values(book, reason, &rule.params, &rule.statement, (span, fuel))
     }
 
-    fn at_values(
+    fn at_values<N: Name<'a>>(
         &mut self,
         book: &Book<'a>,
-        reason: &Term<'a>,
+        reason: &Term<'a, N>,
         params: &[Parameter<'a>],
         says: &Formula<'a>,
         (span, fuel): (&Span, &mut usize),
-    ) -> Result<Formula<'a>> {
-        let locals = &book.specs[self.name].params;
-        let Some(args) = &reason.args else {
+    ) -> Result<Said<'a>> {
+        if reason.args.is_none() {
             return fail(
                 "invalid",
                 span.clone(),
                 "Write the rule arguments in parentheses",
             );
-        };
-        arity(reason, args.len(), params.len(), span)?;
-        let mut substitution = BTreeMap::new();
-        for (param, arg) in params.iter().zip(args) {
-            book.signature.check(arg, locals, Some(&param.sort), span)?;
-            substitution.insert(param.name, arg);
         }
+        let call = self.at_types(book, reason, params, span)?;
+        let names = params.iter().map(|param| param.name);
+        let substitution = names.zip(call.args.iter().flatten()).collect();
         let says = says.instantiate(&substitution, fuel, span)?;
-        self.sure(book, says, span)
+        let says = self.sure(book, says, span)?;
+        Ok((call, says))
+    }
+
+    /// What is named with a value for each of its inputs, once these have the
+    /// right types.
+    pub(super) fn at_types<N: Name<'a>>(
+        &self,
+        book: &Book<'a>,
+        call: &Term<'a, N>,
+        params: &[Parameter<'a>],
+        span: &Span,
+    ) -> Result<Term<'a>> {
+        let locals = &book.specs[self.name].params;
+        let args = call.args.as_deref().unwrap_or_default();
+        arity(call, args.len(), params.len(), span)?;
+        let check = |(param, arg): (&Parameter<'a>, _)| {
+            (book.signature).check(arg, locals, Some(&param.sort), span)
+        };
+        let args = params.iter().zip(args).map(check);
+        let args = args.collect::<Result<_>>()?;
+        Ok(Term::call(Symbol::plain(call.name.text()), args))
     }
 }

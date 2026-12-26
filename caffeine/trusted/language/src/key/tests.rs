@@ -47,8 +47,8 @@ fn neutral_and_singleton_groups_disappear_before_maximal_collection() {
     assert!(Key::of(&Formula::And(vec![p.clone(), truth])) == Key::of(&p));
     assert!(Key::of(&Formula::Or(vec![q.clone(), falsity])) == Key::of(&q));
     assert!(Key::of(&not(not(p.clone()))) == Key::of(&p));
-    assert!(matches!(Key::of(&Formula::False), Key::Or(parts) if parts.is_empty()));
-    assert!(matches!(Key::of(&not(Formula::False)), Key::And(parts) if parts.is_empty()));
+    assert!(matches!(Key::of(&Formula::<Symbol>::False), Key::Or(parts) if parts.is_empty()));
+    assert!(matches!(Key::of(&not(Formula::<Symbol>::False)), Key::And(parts) if parts.is_empty()));
 }
 
 #[test]

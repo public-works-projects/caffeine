@@ -55,7 +55,6 @@ fn in_each_case<'a>(
 impl<'a> Book<'a> {
     pub(super) fn follows(
         &self,
-        params: &[Parameter<'a>],
         known: &[&Formula<'a>],
         claim: &Formula<'a>,
         (span, work): (&Span, &mut usize),
@@ -68,11 +67,7 @@ impl<'a> Book<'a> {
             if !signature.numbers {
                 return Ok(false);
             }
-            let whole = |term: &Term<'a>| {
-                signature
-                    .kind(term, params)
-                    .is_some_and(|kind| kind.is_whole())
-            };
+            let whole = |term: &Term<'a>| signature.is_whole(term);
             let mut left = Work(*work);
             let mut facts = vec![];
             for fact in known {

@@ -81,7 +81,6 @@ impl<'a> Search<'_, 'a> {
         let says = whole(parts);
         let guard = Guard {
             signature: &self.book.signature,
-            locals: &self.body.params,
         };
         // By its name in a heading a part would not be asked about.
         if !guard.needs(&says.long(&|_| false)).is_empty() {
@@ -101,9 +100,7 @@ impl<'a> Search<'_, 'a> {
     {
         let all: Vec<_> = all.collect();
         let asked = (&self.body.entries[0].span, work);
-        let never = self
-            .book
-            .follows(&self.body.params, &all, &Formula::False, asked);
+        let never = self.book.follows(&all, &Formula::False, asked);
         never.unwrap_or(false)
     }
 }

@@ -80,7 +80,7 @@ fn place<'a>(at: usize, inputs: &[Parameter<'a>]) -> Term<'a> {
         Err(_) => "",
     };
     Term {
-        name: Symbol::input(&NAMES[..=at]),
+        name: Symbol::input(&NAMES[..=at], &inputs[at].sort),
         args: None,
         short: Some(match inputs[at].name {
             "_" => SPOKEN.get(at).unwrap_or(&"a later input"),
@@ -105,7 +105,7 @@ impl<'a> Program<'a> {
             true => self.same_name(&spec)?,
             false => self.book.signature.statement(&spec)?,
         }
-        self.written(&spec, &text)?;
+        let spec = self.written(spec, &text)?;
         let advice = "Name it in a heading of `match`, or say so in a condition, as in";
         self.guarded(&spec, advice, " implies ..")?;
         let before = out.len();
@@ -141,7 +141,7 @@ impl<'a> Program<'a> {
     }
 
     // `by f(..)` gives values to the spec as to the function.
-    fn same_name(&mut self, spec: &Spec<'a>) -> Result<()> {
+    fn same_name<N>(&mut self, spec: &Spec<'a, N>) -> Result<()> {
         let (name, span) = (spec.name, spec.span.clone());
         if self.book.by_definition.contains_key(name) {
             return fail("invalid", span, format!("Two specs have the name `{name}`"));

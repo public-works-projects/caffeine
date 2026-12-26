@@ -4,7 +4,9 @@ mod datatypes;
 
 use super::{Known, Task};
 use crate::SExpr;
-use caffeine_view::inspection::{Atom, Formula, Parameter, Prefix, Spec, Symbol, Term, bare_calls};
+use caffeine_view::inspection::{
+    Atom, Formula, Name, Parameter, Prefix, Spec, Term, Word, bare_calls,
+};
 use datatypes::Datatypes;
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, ops::Range};
@@ -58,7 +60,7 @@ fn declaration_head(name: &str, params: &str) -> String {
 }
 
 /// Terms that a `let` of Z3 gives a name.
-type Named<'e, 'a> = BTreeMap<&'e str, Term<'a>>;
+type Named<'e, 'a> = BTreeMap<&'e str, Term<'a, Word<'a>>>;
 
 /// The name given to a constant that Z3 made up. No source term has it.
 pub(super) const INVENTED: &str = "";
@@ -103,7 +105,7 @@ impl<'a> Names<'a> {
         }
     }
 
-    fn term(&self, t: &Term, vars: &Vars) -> String {
+    fn term<'n, N: Name<'n>>(&self, t: &Term<'n, N>, vars: &Vars) -> String {
         let Some(args) = &t.args else {
             return vars[t.name.text()].0.clone();
         };
@@ -118,7 +120,7 @@ impl<'a> Names<'a> {
     }
 
     /// The type of a term. The checker has read it, so it has one.
-    fn kind<'t>(&'t self, t: &Term, vars: &Vars<'t>) -> &'t str {
+    fn kind<'t, 'n, N: Name<'n>>(&'t self, t: &Term<'n, N>, vars: &Vars<'t>) -> &'t str {
         match (&t.args, self.data.results.get(t.name.text())) {
             (None, _) => vars[t.name.text()].1,
             (_, Some(sort)) => sort,
@@ -126,7 +128,7 @@ impl<'a> Names<'a> {
         }
     }
 
-    fn atom(&self, a: &Atom, vars: &Vars) -> String {
+    fn atom<'n, N: Name<'n>>(&self, a: &Atom<'n, N>, vars: &Vars) -> String {
         match a {
             Atom::Predicate(t) => self.term(t, vars),
             Atom::Is(value, whole) => {
@@ -139,7 +141,7 @@ impl<'a> Names<'a> {
         }
     }
 
-    fn formula(&self, f: &Formula, vars: &Vars) -> String {
+    fn formula<'n, N: Name<'n>>(&self, f: &Formula<'n, N>, vars: &Vars) -> String {
         match f {
             Formula::Atomic(a) => self.atom(a, vars),
             Formula::False => "false".into(),
@@ -289,7 +291,7 @@ impl<'a> Names<'a> {
         expr: &SExpr<'e>,
         named: &Named<'e, 'a>,
         depth: usize,
-    ) -> Option<Term<'a>> {
+    ) -> Option<Term<'a, Word<'a>>> {
         if depth >= 40 {
             return None;
         }
@@ -298,7 +300,7 @@ impl<'a> Names<'a> {
             SExpr::Atom(id) if id.starts_with('v') => {
                 let name = prefix.target.params.get(index(id, 'v')?)?.name;
                 return Some(Term {
-                    name: Symbol::input(name),
+                    name: name.into(),
                     args: None,
                     short: None,
                 });
@@ -320,9 +322,9 @@ impl<'a> Names<'a> {
             }
         };
         match self.reverse.get(id) {
-            Some(name) => Some(Term::call(Symbol::input(name), args)),
+            Some(name) => Some(Term::call((*name).into(), args)),
             None => id.contains('!').then_some(Term {
-                name: Symbol::sign(INVENTED),
+                name: INVENTED.into(),
                 args: None,
                 short: None,
             }),
@@ -355,7 +357,11 @@ impl<'a> Names<'a> {
 
     /// The name of a request and its arguments, as Z3 has them. There may be
     /// constants of its own among them.
-    pub fn called(&self, prefix: &Prefix<'a>, event: &str) -> Option<(String, Vec<Term<'a>>)> {
+    pub fn called(
+        &self,
+        prefix: &Prefix<'a>,
+        event: &str,
+    ) -> Option<(String, Vec<Term<'a, Word<'a>>>)> {
         let expr = SExpr::parse(event.split_once(' ')?.1).ok()?;
         let mut expr = &expr;
         let mut named = Named::new();
@@ -377,15 +383,23 @@ impl<'a> Names<'a> {
 
     /// The rule and the arguments of an event. Z3 may have fewer arguments
     /// than the rule.
-    pub fn request(&self, prefix: &Prefix<'a>, event: &str) -> Option<(usize, Vec<Term<'a>>)> {
+    pub fn request(
+        &self,
+        prefix: &Prefix<'a>,
+        event: &str,
+    ) -> Option<(usize, Vec<Term<'a, Word<'a>>>)> {
         let (id, args) = self.called(prefix, event)?;
         let rule = index(&id, 'r')?;
         (!prefix.rules.get(rule)?.params.is_empty()).then_some((rule, args))
     }
 
     /// The same for display: only what is an instance as it stands.
-    pub fn binding(&self, prefix: &Prefix<'a>, event: &str) -> Option<(usize, Vec<Term<'a>>)> {
-        fn invented(t: &Term) -> bool {
+    pub fn binding(
+        &self,
+        prefix: &Prefix<'a>,
+        event: &str,
+    ) -> Option<(usize, Vec<Term<'a, Word<'a>>>)> {
+        fn invented(t: &Term<Word>) -> bool {
             t.name.text() == INVENTED || t.args.iter().flatten().any(invented)
         }
         let (rule, args) = self.request(prefix, event)?;

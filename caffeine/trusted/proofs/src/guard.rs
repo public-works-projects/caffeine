@@ -12,7 +12,7 @@
 //! even if a part in it is missing.
 use caffeine_language::check::Signature;
 use caffeine_language::forms::{Form, Forms};
-use caffeine_language::syntax::{Atom, Formula, Parameter, Term};
+use caffeine_language::syntax::{Atom, Formula, Term};
 use std::collections::{BTreeMap, BTreeSet};
 
 type Names<'a> = BTreeSet<&'a str>;
@@ -89,7 +89,6 @@ struct Piece<'a> {
 
 pub struct Guard<'g, 'a> {
     pub signature: &'g Signature<'a>,
-    pub locals: &'g [Parameter<'a>],
 }
 
 fn meet<'a>(one: Known<'a>, other: Known<'a>) -> Known<'a> {
@@ -162,7 +161,7 @@ impl<'a> Guard<'_, 'a> {
         let forms = &self.signature.forms;
         if let Some([value]) = term.args.as_deref()
             && !self.signature.symbols.contains_key(term.name.text())
-            && let Some(kind) = self.signature.kind(value, self.locals)
+            && let Some(kind) = self.signature.kind(value)
         {
             let all = forms.of_kind(&kind);
             let (has, lacks): (Vec<_>, Vec<_>) =

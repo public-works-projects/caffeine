@@ -84,7 +84,7 @@ pub(super) fn put<'a>(term: &Term<'a>, body: &Body<'a>, inputs: &[Parameter<'a>]
         .position(|one| one.name == term.name.text());
     Term {
         name: match (args, input) {
-            (None, Some(at)) => Symbol::input(inputs[at].name),
+            (None, Some(at)) => inputs[at].local().name,
             _ => term.name.clone(),
         },
         args: args.map(|args| args.iter().map(|arg| put(arg, body, inputs)).collect()),

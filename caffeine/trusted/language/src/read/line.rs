@@ -95,7 +95,7 @@ impl<'a> Reader<'a> {
 
     // R-STEPS-30. Both abbreviations disappear here. Normalize the
     // written De Morgan form too, retaining the authored pivot grouping.
-    fn reason(&mut self) -> Result<Formula<'a>> {
+    fn reason(&mut self) -> Result<Formula<'a, Word<'a>>> {
         if self.eat("lem") || self.eat("lnc") {
             self.expect("(")?;
             let pivot = self.formula(0)?;
@@ -113,7 +113,7 @@ impl<'a> Reader<'a> {
                 return fail("invalid", self.through(start), message);
             };
             return Ok(Formula::Atomic(Atom::Predicate(Term {
-                name: Symbol::written(name),
+                name: name.into(),
                 ..call
             })));
         }
@@ -160,7 +160,7 @@ impl<'a> Reader<'a> {
     /// `let m = v`. From here to the end of the branch or proof m is short for
     /// v, like a name that a heading gives. The rules never hear of it. What
     /// it stands for is written out in full, and that is counted.
-    pub fn let_line(&mut self, inputs: &[Parameter<'a>]) -> Result<(Term<'a>, Span)> {
+    pub fn let_line(&mut self, inputs: &[Parameter<'a>]) -> Result<(Term<'a, Word<'a>>, Span)> {
         let start = self.here().start;
         self.expect("let")?;
         let (own, name) = (self.here(), self.name()?);

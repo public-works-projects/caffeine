@@ -1,7 +1,7 @@
 //! What is accepted holds for all values that are tried here, and what the
 //! rules are meant for is accepted.
 use caffeine_language::syntax::{Atom, Formula, Term};
-use caffeine_language::types::Symbol;
+use caffeine_language::types::{Symbol, Type};
 use caffeine_numbers::Work;
 use caffeine_numbers::int::Int;
 use caffeine_numbers::plan::{How, Planner, Trouble};
@@ -14,7 +14,7 @@ const SIGNS: [&str; 5] = ["=", "<=", "<", ">=", ">"];
 
 fn name(name: &str) -> Term<'_> {
     Term {
-        name: Symbol::input(name),
+        name: Symbol::input(name, &Type::whole()),
         args: None,
         short: None,
     }

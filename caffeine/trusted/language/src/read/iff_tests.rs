@@ -1,6 +1,6 @@
 use super::*;
 
-fn parse(text: &str) -> Formula<'_> {
+fn parse(text: &str) -> Formula<'_, Word<'_>> {
     let mut read = Reader::new(text).ok().expect("lex formula");
     read.heads
         .extend([("A", 0), ("B", 0), ("C", 0), ("D", 0), ("E", 0), ("F", 0)]);

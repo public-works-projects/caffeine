@@ -3,6 +3,7 @@
 use crate::{Classes, Node, Terms};
 use caffeine_language::forms::Forms;
 use caffeine_language::syntax::Term;
+use caffeine_language::types::{Name, Symbol};
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
@@ -19,8 +20,18 @@ impl<'a> Written<'a> {
         Self { terms, forms }
     }
 
-    pub fn add(&mut self, term: &Term<'a>) -> usize {
-        self.terms.add(term)
+    pub fn add<N: Name<'a>>(&mut self, term: &Term<'a, N>) -> usize {
+        self.terms.add(&worded(term))
+    }
+}
+
+// The finder knows no type with parameters. So here a word says it all.
+fn worded<'a, N: Name<'a>>(term: &Term<'a, N>) -> Term<'a> {
+    let args = term.args.as_ref();
+    Term {
+        name: Symbol::plain(term.name.text()),
+        args: args.map(|args| args.iter().map(worded).collect()),
+        short: None,
     }
 }
 

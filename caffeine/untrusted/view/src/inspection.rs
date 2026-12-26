@@ -5,7 +5,7 @@ use crate::View;
 pub use caffeine_closure::explain::{Joined, Pair, Why, Written};
 use caffeine_language::check::Signature;
 pub use caffeine_language::syntax::{Atom, Formula, Parameter, Spec, Term};
-pub use caffeine_language::types::{Symbol, Type};
+pub use caffeine_language::types::{Name, Symbol, Type, Word};
 use caffeine_proofs::program::Program;
 pub use outline::{Arm, Body, Item};
 use serde_json::Value;
@@ -197,19 +197,19 @@ impl<'a> Prefix<'a> {
     pub fn instance(
         &self,
         rule: &Spec<'a>,
-        args: &[Term<'a>],
+        args: &[Term<'a, Word<'a>>],
         fuel: &mut usize,
     ) -> Option<Formula<'a>> {
         if rule.params.len() != args.len() {
             return None;
         }
-        let mut subst = BTreeMap::new();
-        for (param, arg) in rule.params.iter().zip(args) {
+        let args = rule.params.iter().zip(args).map(|(param, arg)| {
             self.signature
                 .check(arg, &self.target.params, Some(&param.sort), &rule.span)
-                .ok()?;
-            subst.insert(param.name, arg);
-        }
+        });
+        let args = args.collect::<Result<Vec<_>, _>>().ok()?;
+        let names = rule.params.iter().map(|param| param.name);
+        let subst: BTreeMap<_, _> = names.zip(&args).collect();
         rule.statement.instantiate(&subst, fuel, &rule.span).ok()
     }
 }

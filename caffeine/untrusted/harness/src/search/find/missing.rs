@@ -4,7 +4,7 @@ use super::Site;
 use super::form::{F, FALSE, Forms, T};
 use super::gaps::{Gap, Gaps, Halt, Result, Said, Supposed, Target, forms_of};
 use super::page::{Arm, Row, Word, raised, walk};
-use caffeine_view::inspection::{Body, Formula, Item};
+use caffeine_view::inspection::{Body, Formula, Item, Word as Bare};
 use std::ops::Range;
 
 /// Cases with a name of their own. What is left then is one `else`.
@@ -31,7 +31,7 @@ pub(super) struct Lacking {
     pub outer: usize,
 }
 
-fn lone<'b, 'a>(body: &'b Body<'a>, visit: &mut impl FnMut(&'b Formula<'a>)) {
+fn lone<'b, 'a>(body: &'b Body<'a>, visit: &mut impl FnMut(&'b Formula<'a, Bare<'a>>)) {
     for item in &body.items {
         if let Item::Block { arms, other, .. } = item {
             if let (Some(_), Some(guard)) = (other, &arms[0].guard) {
