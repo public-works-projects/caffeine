@@ -20,11 +20,10 @@ jobs:
       - name: Check source and function sizes
         working-directory: caffeine
         run: |
-          python3 -m venv "$RUNNER_TEMP/review"
-          source "$RUNNER_TEMP/review/bin/activate"
-          python -m pip install --only-binary=:all: --require-hashes -r tools/requirements.lock
-          python -B tools/test_review.py
-          python -B tools/review.py
+          cargo fmt --manifest-path tools/review/Cargo.toml -- --check
+          cargo clippy --locked --all-targets --manifest-path tools/review/Cargo.toml -- -D warnings
+          cargo test --locked --manifest-path tools/review/Cargo.toml
+          cargo run --locked --manifest-path tools/review/Cargo.toml
 
   replay:
     runs-on: ubuntu-latest
