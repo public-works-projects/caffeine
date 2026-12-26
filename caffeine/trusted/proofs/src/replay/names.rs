@@ -87,8 +87,6 @@ impl<'a> Proof<'a> {
             return;
         };
         let leaves = self.leaves();
-        // A note costs the proof nothing and cannot stop it.
-        std::mem::swap(&mut self.work, &mut self.telling);
         let mut asked = BTreeSet::new();
         for need in needs {
             if !asked.insert((need.part, need.value.clone())) {
@@ -98,11 +96,20 @@ impl<'a> Proof<'a> {
                 self.facts[row].notices.push(Notice::Unsure(message));
             }
         }
-        std::mem::swap(&mut self.work, &mut self.telling);
     }
 
-    // Whether such a part may be missing on one of these paths, and why.
+    // Whether such a part may be missing on one of these paths, and why. The
+    // question costs the proof nothing, for a `let` as for a line. Otherwise a
+    // proof could be too long only because it uses a short name. It only finds
+    // slips, so no answer is as good as none.
     fn lacks(&mut self, need: &Need<'a>, leaves: &[usize]) -> Option<String> {
+        std::mem::swap(&mut self.work, &mut self.telling);
+        let lacks = self.asked_for(need, leaves);
+        std::mem::swap(&mut self.work, &mut self.telling);
+        lacks
+    }
+
+    fn asked_for(&mut self, need: &Need<'a>, leaves: &[usize]) -> Option<String> {
         let has = need.has.iter().filter_map(|form| self.forms.named(form));
         let mut has: Vec<_> = has.map(|form| Forms::test(form, &need.value)).collect();
         let claim = match has.len() {
