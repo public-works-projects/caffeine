@@ -1,5 +1,6 @@
 use crate::Span;
 use crate::types::{Name, Symbol, Type, Word};
+use std::cmp::Ordering;
 use std::fmt::{self, Display};
 
 #[derive(Clone)]
@@ -203,6 +204,33 @@ impl<N> Formula<'_, N> {
 }
 
 impl<'a, N: Name<'a>> Formula<'a, N> {
+    /// An order that tells formulas apart by their groups too, where `=` says
+    /// that `(A and B) and C` and `A and B and C` are the same.
+    pub fn grouped_cmp(&self, other: &Self) -> Ordering {
+        let place = |formula: &Self| match formula {
+            Self::Atomic(_) => 0,
+            Self::False => 1,
+            Self::Not(_) => 2,
+            Self::And(_) => 3,
+            Self::Or(_) => 4,
+            Self::Implies(..) => 5,
+            Self::Iff(..) => 6,
+        };
+        match (self, other) {
+            (Self::Atomic(one), Self::Atomic(two)) => one.cmp(two),
+            (Self::Not(one), Self::Not(two)) => one.grouped_cmp(two),
+            (Self::And(one), Self::And(two)) | (Self::Or(one), Self::Or(two)) => {
+                let parts = one.iter().zip(two).map(|(a, b)| a.grouped_cmp(b));
+                let first = { parts }.find(|order| order.is_ne());
+                first.unwrap_or_else(|| one.len().cmp(&two.len()))
+            }
+            (Self::Implies(a, b), Self::Implies(c, d)) | (Self::Iff(a, b), Self::Iff(c, d)) => {
+                a.grouped_cmp(c).then_with(|| b.grouped_cmp(d))
+            }
+            _ => place(self).cmp(&place(other)),
+        }
+    }
+
     /// How many formulas and terms it is written with.
     pub fn size(&self) -> usize {
         1 + match self {

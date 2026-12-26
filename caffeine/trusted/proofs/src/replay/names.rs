@@ -22,8 +22,8 @@ impl<'a> Proof<'a> {
         }
     }
 
-    /// `let m = v`: the name counts at this place and inwards. Later lines do
-    /// not ask whether the parts in v are there, so this one does.
+    /// `let m = v`: the name counts at this place and inwards. Whether the parts
+    /// in v are there is asked on the lines that use m, as if v stood there.
     pub fn short(
         &mut self,
         book: &Book<'a>,
@@ -38,18 +38,8 @@ impl<'a> Proof<'a> {
             let message = format!("`let` gives a name to a value, and `{long}` is a claim");
             return fail("invalid", span.clone(), message);
         }
-        let guard = Guard {
-            signature: &book.signature,
-        };
-        let mut needs = vec![];
-        guard.parts(&long, &mut needs);
-        let leaves = self.leaves();
-        for need in &needs {
-            if let Some(message) = self.lacks(need, &leaves) {
-                return fail("open", span.clone(), message);
-            }
-        }
         self.names.push((self.active, vec![name]));
+        self.lets.insert(name);
         Ok(())
     }
 
@@ -67,12 +57,15 @@ impl<'a> Proof<'a> {
         let guard = Guard {
             signature: &book.signature,
         };
-        let mut needs = guard.needs(formula);
+        // A name from a heading stands where its form is supposed. One from a
+        // `let` is no different from the value itself.
+        let plain = |short: &str| !self.lets.contains(short);
+        let mut needs = guard.needs(&formula.long(&plain));
         if let Formula::Atomic(Atom::Predicate(rule)) = reason {
             for arg in rule.args.iter().flatten() {
                 // One whose types do not fit is refused below.
                 if let Ok((arg, _)) = book.signature.sort_of(arg, locals, &(0..0)) {
-                    guard.parts(&arg, &mut needs);
+                    guard.parts(&arg.long(&plain), &mut needs);
                 }
             }
         }
@@ -99,9 +92,8 @@ impl<'a> Proof<'a> {
     }
 
     // Whether such a part may be missing on one of these paths, and why. The
-    // question costs the proof nothing, for a `let` as for a line. Otherwise a
-    // proof could be too long only because it uses a short name. It only finds
-    // slips, so no answer is as good as none.
+    // question costs the proof nothing. It only finds slips, so no answer is as
+    // good as none.
     fn lacks(&mut self, need: &Need<'a>, leaves: &[usize]) -> Option<String> {
         std::mem::swap(&mut self.work, &mut self.telling);
         let lacks = self.asked_for(need, leaves);

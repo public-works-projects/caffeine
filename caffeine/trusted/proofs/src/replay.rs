@@ -34,6 +34,7 @@ use caffeine_language::syntax::{Atom, Formula, Line, Parameter, Spec, Term};
 use caffeine_language::types::Word;
 use caffeine_language::{Diagnostic, Result, Span, fail};
 use caffeine_propagator::Approval;
+use conditional::Grouped;
 pub use context::{Witness, ids};
 use context::{discharge_at, rows};
 use judge::TOO_MUCH;
@@ -47,7 +48,7 @@ pub struct Proof<'a> {
     pub facts: Vec<Fact<'a>>,
     index: index::Index<'a>,
     private_count: usize,
-    conditionals: BTreeMap<(usize, String, Vec<usize>), usize>,
+    conditionals: BTreeMap<(usize, Grouped<'a>, Vec<usize>), usize>,
     pub offers: crate::offers::Offers<'a>,
     pub close: Option<Span>,
     // Closed, with nothing wrong up to its last brace.
@@ -68,6 +69,8 @@ pub struct Proof<'a> {
     pub forms: Rc<Forms<'a>>,
     // The scopes whose headings give names, with those names.
     names: Vec<(usize, Vec<&'a str>)>,
+    // Those that a `let` gives.
+    lets: BTreeSet<&'a str>,
     active: usize,
     has_blocks: bool,
     pub goals: Vec<Goal<'a>>,
@@ -109,6 +112,7 @@ impl<'a> Proof<'a> {
             blocks: vec![],
             forms: Rc::clone(forms),
             names: vec![],
+            lets: BTreeSet::new(),
             scopes: vec![Scope {
                 frame: 0,
                 arm: None,

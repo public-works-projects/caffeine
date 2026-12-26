@@ -35,7 +35,7 @@ impl<'a> LineCheck<'_, 'a> {
         if stated && open() {
             return Ok(None);
         }
-        let size = 1 + self.target.to_string().len();
+        let size = 1 + self.target.size();
         proof.charge(proof.facts.len().saturating_mul(size), self.span)?;
         let key = Key::of(self.target);
         let mut assumptions = vec![];

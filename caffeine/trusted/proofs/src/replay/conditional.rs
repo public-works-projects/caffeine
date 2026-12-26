@@ -3,6 +3,31 @@
 //! context. A private occurrence goes through the same lookup, Wide,
 //! support checks and licences as a written implication.
 use super::*;
+use std::cmp::Ordering;
+
+/// A formula with its groups as the author wrote them, since a replacement
+/// goes by these.
+pub(super) struct Grouped<'a>(Formula<'a>);
+
+impl Ord for Grouped<'_> {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.0.grouped_cmp(&other.0)
+    }
+}
+
+impl PartialOrd for Grouped<'_> {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl PartialEq for Grouped<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+
+impl Eq for Grouped<'_> {}
 
 impl Fact<'_> {
     pub fn conditional(&self) -> bool {
@@ -116,10 +141,9 @@ impl<'a> Proof<'a> {
             // Keep each arm's own body for explicit covers.
             let id = self.facts.len() - 1;
             let fact = &self.facts[id];
-            let index = (parent, fact.formula.to_string(), fact.support.clone());
-            if let Some(&old) = self.conditionals.get(&index)
-                && self.facts[old].formula == fact.formula
-            {
+            let formula = Grouped(fact.formula.clone());
+            let index = (parent, formula, fact.support.clone());
+            if self.conditionals.contains_key(&index) {
                 self.truncate_facts(id);
                 break;
             }

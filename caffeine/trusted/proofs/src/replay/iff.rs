@@ -160,7 +160,7 @@ impl<'a> Proof<'a> {
         let (left, right) = (&side(left)?, &side(right)?);
         let formula = Formula::Iff(left.clone(), right.clone());
         let citation = formula.to_string();
-        self.charge(self.facts.len().saturating_mul(1 + citation.len()), span)?;
+        self.charge(self.facts.len().saturating_mul(1 + formula.size()), span)?;
         let hits = self.stated(span, |f| {
             matches!(f, Formula::Iff(a, b)
                 if (a == left && b == right) || (a == right && b == left))

@@ -163,7 +163,7 @@ impl<'a> Proof<'a> {
         let opened = self.opened_by(heading);
         self.charge(opened.len(), span)?;
         for &source in visible.iter().filter(|id| opened.contains(id)) {
-            let width = self.facts[source].formula.to_string().len();
+            let width = self.facts[source].formula.size();
             self.charge(1 + width, span)?;
             let ways = self.facts[source].ways();
             for &assumption in heading {
@@ -249,7 +249,7 @@ impl<'a> Proof<'a> {
         let Some(held) = self.held_outside(core, id, work)? else {
             return Some(None);
         };
-        *work = work.checked_sub(end.saturating_mul(1 + formula.to_string().len()))?;
+        *work = work.checked_sub(end.saturating_mul(1 + formula.size()))?;
         let known = self.facts[..end]
             .iter()
             .any(|f| self.ancestor(f.scope, held.scope) && f.formula == *formula);
@@ -352,7 +352,7 @@ impl<'a> Proof<'a> {
     }
 
     pub(super) fn lift(&mut self, formula: Formula<'a>, span: &Span) -> Result<()> {
-        let size = 1 + formula.to_string().len();
+        let size = 1 + formula.size();
         self.charge(self.facts.len().saturating_mul(size), span)?;
         let mut work = LINE;
         let found = self.with_core(|proof, core| {

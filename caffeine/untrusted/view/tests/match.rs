@@ -209,6 +209,18 @@ fn a_part_that_may_not_be_there_gets_a_note() {
 }
 
 #[test]
+fn a_short_name_gets_the_note_that_its_value_gets() {
+    let notes = |body: &str| {
+        let doc = checks("t: List", "G()", body);
+        doc["scope"]["tree"]["facts"][0]["notices"][0]["message"].clone()
+    };
+    let long = notes("P(head(t)) by all(head(t))\nG() by g()");
+    let short = notes("let h = head(t)\nP(h) by all(h)\nG() by g()");
+    assert!(long.is_string());
+    assert_eq!(long, short);
+}
+
+#[test]
 fn declarations_are_refused_that_cannot_be_meant() {
     for (src, message) in [
         ("data A { F(b: B) } data B { K(a: A) }", "no way to build"),

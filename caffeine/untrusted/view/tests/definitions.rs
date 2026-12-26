@@ -40,7 +40,7 @@ fn proof(params: &str, says: &str, body: &str) -> String {
 fn whole_examples_are_answered() {
     answers::answered("def-spec", 226);
     answers::answered("numbers", 97);
-    answers::answered("gluing", 74);
+    answers::answered("gluing", 75);
 }
 
 #[test]

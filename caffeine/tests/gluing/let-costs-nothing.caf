@@ -1,0 +1,35 @@
+// Each line asks whether the parts in the values it names by a `let` are
+// there. That costs the proof nothing, as where a line writes them out.
+data N { Z, S(prev: N) }
+predicate P(a: N)
+postulate spec all(a: N) { P(a) }
+spec s(x0: N, x1: N, x2: N, x3: N, x4: N, x5: N, x6: N, x7: N, x8: N, x9: N, x10: N, x11: N, x12: N, x13: N, x14: N, x15: N, x16: N, x17: N, x18: N, x19: N, x20: N) { x0 = S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(x1)))))))))))))))))))) and x1 = S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(x2)))))))))))))))))))) and x2 = S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(x3)))))))))))))))))))) and x3 = S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(x4)))))))))))))))))))) and x4 = S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(x5)))))))))))))))))))) and x5 = S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(x6)))))))))))))))))))) and x6 = S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(x7)))))))))))))))))))) and x7 = S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(x8)))))))))))))))))))) and x8 = S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(x9)))))))))))))))))))) and x9 = S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(x10)))))))))))))))))))) and x10 = S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(x11)))))))))))))))))))) and x11 = S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(x12)))))))))))))))))))) and x12 = S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(x13)))))))))))))))))))) and x13 = S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(x14)))))))))))))))))))) and x14 = S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(x15)))))))))))))))))))) and x15 = S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(x16)))))))))))))))))))) and x16 = S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(x17)))))))))))))))))))) and x17 = S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(x18)))))))))))))))))))) and x18 = S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(x19)))))))))))))))))))) and x19 = S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(x20)))))))))))))))))))) implies P(x0) }
+proof s {
+assume x0 = S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(x1)))))))))))))))))))) and x1 = S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(x2)))))))))))))))))))) and x2 = S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(x3)))))))))))))))))))) and x3 = S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(x4)))))))))))))))))))) and x4 = S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(x5)))))))))))))))))))) and x5 = S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(x6)))))))))))))))))))) and x6 = S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(x7)))))))))))))))))))) and x7 = S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(x8)))))))))))))))))))) and x8 = S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(x9)))))))))))))))))))) and x9 = S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(x10)))))))))))))))))))) and x10 = S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(x11)))))))))))))))))))) and x11 = S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(x12)))))))))))))))))))) and x12 = S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(x13)))))))))))))))))))) and x13 = S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(x14)))))))))))))))))))) and x14 = S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(x15)))))))))))))))))))) and x15 = S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(x16)))))))))))))))))))) and x16 = S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(x17)))))))))))))))))))) and x17 = S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(x18)))))))))))))))))))) and x18 = S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(x19)))))))))))))))))))) and x19 = S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(x20))))))))))))))))))))
+let q0 = prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(x0)))))))))))))))))))))))))))))
+P(q0) by all(q0)
+let q1 = prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(x1)))))))))))))))))))))))))))))
+P(q1) by all(q1)
+let q2 = prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(x2)))))))))))))))))))))))))))))
+P(q2) by all(q2)
+let q3 = prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(x3)))))))))))))))))))))))))))))
+P(q3) by all(q3)
+let q4 = prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(x4)))))))))))))))))))))))))))))
+P(q4) by all(q4)
+let q5 = prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(x5)))))))))))))))))))))))))))))
+P(q5) by all(q5)
+let q6 = prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(x6)))))))))))))))))))))))))))))
+P(q6) by all(q6)
+let q7 = prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(x7)))))))))))))))))))))))))))))
+P(q7) by all(q7)
+let q8 = prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(x8)))))))))))))))))))))))))))))
+P(q8) by all(q8)
+let q9 = prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(x9)))))))))))))))))))))))))))))
+P(q9) by all(q9)
+let q10 = prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(x10)))))))))))))))))))))))))))))
+P(q10) by all(q10)
+let q11 = prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(prev(x11)))))))))))))))))))))))))))))
+P(q11) by all(q11)
+P(x0) by all(x0)
+done
+}

@@ -38,7 +38,7 @@ impl<'a> Proof<'a> {
             if self.scopes[f.scope].frame != self.active {
                 continue;
             }
-            extra = extra.saturating_add(f.iff_views.iter().map(|f| f.to_string().len()).sum());
+            extra = extra.saturating_add(f.iff_views.iter().map(|f| f.size()).sum());
             if (!f.identity && matches!(&f.formula, Formula::Implies(h, _) if **h == *head))
                 || f.iff_views.iter().any(|v| iff::licences(v, head))
             {
@@ -74,7 +74,7 @@ impl<'a> Proof<'a> {
         let mut expected = None;
         self.charge(
             (self.goals.len() + self.facts.len() + self.scopes.len())
-                .saturating_mul(1 + head.to_string().len()),
+                .saturating_mul(1 + head.size()),
             span,
         )?;
         self.fact_licences(&head, &mut groups, span)?;
@@ -144,7 +144,7 @@ impl<'a> Proof<'a> {
             .iter()
             .any(|part| matches!(part, Formula::Iff(..)))
         {
-            let cost = 2 * (1 + tail.to_string().len());
+            let cost = 2 * (1 + tail.size());
             self.charge(cost, span)?;
         }
         self.goals[id].opened = Some(child);
@@ -160,7 +160,7 @@ impl<'a> Proof<'a> {
             .goals
             .iter()
             .filter(|g| g.opened.is_none())
-            .map(|g| g.formula.to_string().len())
+            .map(|g| g.formula.size())
             .sum::<usize>();
         self.charge(size.saturating_mul(self.facts.len() + 1), span)?;
         let mut work = self.work;
@@ -279,7 +279,7 @@ impl<'a> Proof<'a> {
         let key = caffeine_language::key::Key::of(&formula);
         let directions = key.directions();
         if matches!(formula, Formula::Iff(..)) {
-            self.charge(2 * (1 + formula.to_string().len()), span)?;
+            self.charge(2 * (1 + formula.size()), span)?;
         }
         let mut fact = Fact {
             identity: key.lem_pivot().is_some(),
@@ -303,14 +303,14 @@ impl<'a> Proof<'a> {
         // Recording an input ID does not traverse that input's formula.
         // Bindings below separately charge its remaining support.
         let sources = fact.inputs();
-        self.charge(1 + fact.formula.to_string().len() + sources.len(), span)?;
+        self.charge(1 + fact.formula.size() + sources.len(), span)?;
         // The report includes full named premises and private conditional
         // recipes used by public rows. Internal proof edges store only IDs.
         for w in &sources {
             if matches!(fact.origin, Origin::Application { .. })
                 || (!fact.conditional() && self.facts[w.id].conditional())
             {
-                self.charge(self.facts[w.id].formula.to_string().len(), span)?;
+                self.charge(self.facts[w.id].formula.size(), span)?;
             }
         }
         let mut work = self.work;
@@ -388,8 +388,8 @@ impl<'a> Proof<'a> {
     fn open_fact(&mut self, source: usize, start: usize, span: &Span) -> Result<()> {
         let first = self.facts[source].cursor + 1;
         let width = match &self.facts[source].formula {
-            Formula::Implies(head, _) => head.to_string().len(),
-            f => f.to_string().len(),
+            Formula::Implies(head, _) => head.size(),
+            f => f.size(),
         };
         self.charge(self.scopes.len().saturating_mul(width + 1), span)?;
         // An earlier match on this path leaves every later option open.

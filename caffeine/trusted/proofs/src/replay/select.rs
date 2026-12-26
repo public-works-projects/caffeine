@@ -293,7 +293,7 @@ impl<'a> Proof<'a> {
 
 impl<'a> LineCheck<'_, 'a> {
     fn placed(&self, proof: &mut Proof<'a>, scope: usize, answer: &Answer) -> Result<Placed<'a>> {
-        proof.charge(1 + self.target.to_string().len(), self.span)?;
+        proof.charge(1 + self.target.size(), self.span)?;
         let mut notices = proof.prior_notice(scope, &Key::of(self.target), self.span)?;
         if notices.is_empty() && !answer.prior.is_empty() {
             let prior = proof.witnesses(scope, &answer.prior);

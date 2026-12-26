@@ -8,7 +8,7 @@ no-reason-needed.caf: 8:15: Invalid: A `let` only gives a name to a value. It ha
 not-for-a-claim.caf: 8:5: Invalid: `let` gives a name to a value, and `Le(x, y)` is a claim
 not-for-a-formula.caf: 8:15: Invalid: Expected the end of a proof line
 of-itself.caf: 8:5: Invalid: Unknown parameter `m`
-part-not-there.caf: 8:5: Open: `x is S` is not known here, so `prev(x)` could be anything
+part-not-there.caf: 9:5: Open: Still need Le(x, mid(mid(x, y), y)) before `done`
 part-there.caf: checked
 taken-arm.caf: 11:17: Invalid: `m` already means something here. Choose a new name
 taken-function.caf: 8:9: Invalid: `mid` already means something here. Choose a new name
