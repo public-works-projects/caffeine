@@ -2,6 +2,7 @@ mod counting;
 mod formula;
 mod line;
 pub(crate) mod number;
+pub use number::is_free;
 mod pass;
 mod said;
 mod spec;

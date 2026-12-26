@@ -56,7 +56,7 @@ pub(crate) fn show(
 
 /// Whether `Int` can mean the whole numbers: the file gives the name to
 /// nothing of its own. A form of a data type stands in braces, a type not.
-pub(super) fn is_free(source: &str, tokens: &[Span]) -> bool {
+pub fn is_free(source: &str, tokens: &[Span]) -> bool {
     let text = |at: usize| tokens.get(at).map_or("", |span| &source[span.clone()]);
     let mut open = vec![];
     for at in 0..tokens.len() {
