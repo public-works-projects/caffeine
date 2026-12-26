@@ -11,7 +11,8 @@ struct Names<'a> {
     scope: Option<&'a str>,
     header: bool,
     depth: usize,
-    // Whether data types are declared, and whether this is inside one.
+    // Whether forms or `def spec` are in the file: only then are some words
+    // more than names. And whether this is inside a data type.
     data: bool,
     defines: bool,
     forms: bool,
@@ -25,7 +26,23 @@ struct Names<'a> {
 impl<'a> Names<'a> {
     fn kind(&mut self, prev: &str, text: &'a str, next: &str) -> Option<&'static str> {
         self.first = prev == "{" && self.depth == 1 && (self.data || self.defines) && !self.forms;
+        if matches!(text, "{" | "}" | "(" | ")" | ":" | "," | "->" | "=") {
+            self.mark(text);
+            return None;
+        }
+        self.word(prev, text, next).or_else(|| match self.forms {
+            true if self.depth > 0 => self.part(text, next),
+            _ => self.name(prev, text, next),
+        })
+    }
+
+    fn mark(&mut self, text: &str) {
         match text {
+            "{" => {
+                self.measure = false;
+                self.depth += 1;
+                self.header = false;
+            }
             "}" => {
                 self.depth = self.depth.saturating_sub(1);
                 if self.depth == 0 {
@@ -33,85 +50,77 @@ impl<'a> Names<'a> {
                     self.forms = false;
                 }
                 self.header = false;
-                return None;
             }
-            "cases" if next == "{" && self.depth > 0 => return Some("keyword"),
-            "unrestrict"
-                if self.depth > 0 && lex::lift_keyword(next, self.globals.contains_key(text)) =>
-            {
-                return Some("keyword");
-            }
-            "{" => {
-                self.measure = false;
-                self.depth += 1;
-                self.header = false;
-                return None;
-            }
-            "(" | ")" if self.forms => {
-                self.list = text == "(";
-                return None;
-            }
-            "(" | ")" | ":" | "," | "->" | "=" => return None,
-            "refl" if prev == "by" && !matches!(next, "(" | "=") => return Some("keyword"),
-            "data" if self.depth == 0 && next.starts_with(lex::word) && !self.known(text) => {
+            "(" | ")" if self.forms => self.list = text == "(",
+            _ => {}
+        }
+    }
+
+    // A word that is no name here.
+    fn word(&mut self, prev: &str, text: &'a str, next: &str) -> Option<&'static str> {
+        let named = self.globals.contains_key(text);
+        let name = next.starts_with(lex::word);
+        let inside = self.depth > 0;
+        let typed = self.data || self.defines;
+        Some(match text {
+            "cases" if next == "{" && inside => "keyword",
+            "unrestrict" if inside && lex::lift_keyword(next, named) => "keyword",
+            "refl" if prev == "by" && !matches!(next, "(" | "=") => "keyword",
+            "data" if !inside && name && !named => {
                 (self.data, self.forms) = (true, true);
-                return Some("keyword");
+                (self.scope, self.header) = (None, false);
+                "keyword"
             }
-            "def" if self.depth == 0 && next.starts_with(lex::word) && !self.known(text) => {
+            "def" if !inside && name && !named => {
                 self.defines = true;
-                return Some("keyword");
+                "keyword"
             }
-            "decreases" if (self.header && self.defines || self.first) && !self.known(text) => {
+            "decreases" if (self.header || self.first) && name && !named && !declares(prev) => {
                 self.measure = true;
-                return Some("keyword");
+                "keyword"
             }
             "rank" if self.measure && next.starts_with(|c: char| c.is_ascii_digit()) => {
                 self.measure = false;
-                return Some("keyword");
+                "keyword"
             }
-            "max" | "min" | "multiset" if self.measure && next == "(" => {
-                return Some("function");
-            }
-            "terminates"
-                if (self.data || self.defines) && self.known(next) && !self.known(text) =>
-            {
-                return Some("keyword");
-            }
-            "match" if self.data && self.depth > 0 && !self.known(text) => {
-                return Some("keyword");
-            }
-            "is" if self.data && self.depth > 0 && self.known(next) => {
-                return Some("keyword");
-            }
-            "." => return Some("keyword"),
-            "true" | "false" => return Some("boolean"),
-            _ if lex::reserved(text) => return Some("keyword"),
-            _ if text.chars().all(|c| c.is_ascii_digit()) => return Some("number"),
-            _ if !text.starts_with(|c: char| c.is_alphabetic() || c == '_') => {
-                return Some("invalid");
-            }
-            _ => {}
+            "max" | "min" | "multiset" if self.measure && next == "(" => "function",
+            "terminates" if typed && self.globals.contains_key(next) && !named => "keyword",
+            "match" if self.data && inside && !named => "keyword",
+            "is" if self.data && inside && self.globals.contains_key(next) => "keyword",
+            "." => "keyword",
+            "true" | "false" => "boolean",
+            _ if lex::reserved(text) => "keyword",
+            _ if text.chars().all(|c| c.is_ascii_digit()) => "number",
+            _ if !text.starts_with(|c: char| c.is_alphabetic() || c == '_') => "invalid",
+            _ => return None,
+        })
+    }
+
+    // A form of a data type, or a part of one.
+    fn part(&mut self, text: &'a str, next: &str) -> Option<&'static str> {
+        if !self.list {
+            self.globals.insert(text, "function");
+        } else if next == ":" {
+            self.parts.insert(text);
+            return Some("parameter");
         }
-        if self.forms && self.depth > 0 {
-            if !self.list {
-                self.globals.insert(text, "function");
-            } else if next == ":" {
-                self.parts.insert(text);
-                return Some("parameter");
-            }
-            return self.globals.get(text).copied();
-        }
+        self.globals.get(text).copied()
+    }
+
+    fn name(&mut self, prev: &str, text: &'a str, next: &str) -> Option<&'static str> {
         match prev {
             "sort" | "data" => {
                 self.globals.insert(text, "sort");
+                (self.scope, self.header) = (None, false);
             }
-            // Studio uses one function colour for both kinds of symbol.
-            "function" | "predicate" => {
-                self.globals.insert(text, "function");
-            }
-            "spec" | "def" => {
-                let kind = if prev == "def" { "function" } else { "spec" };
-                self.globals.insert(text, kind);
+            // Studio uses one function colour for both kinds of symbol. A
+            // `def spec` can have the name of its function and looks like it.
+            "function" | "predicate" | "spec" => {
+                if prev == "spec" {
+                    self.globals.entry(text).or_insert("spec");
+                } else {
+                    self.globals.insert(text, "function");
+                }
                 self.parameters.insert(text, BTreeSet::new());
                 self.scope = Some(text);
                 self.header = true;
@@ -138,10 +147,13 @@ impl<'a> Names<'a> {
             _ => ((self.data || self.defines) && self.depth > 0).then_some("parameter"),
         })
     }
+}
 
-    fn known(&self, name: &str) -> bool {
-        self.globals.contains_key(name)
-    }
+fn declares(word: &str) -> bool {
+    matches!(
+        word,
+        "sort" | "data" | "function" | "predicate" | "spec" | "proof"
+    )
 }
 
 #[derive(Default)]
