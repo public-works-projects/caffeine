@@ -144,6 +144,7 @@ impl<'a> Proof<'a> {
         &mut self,
         claim: &Formula<'a>,
         reason: Reason<'_, 'a>,
+        brief: bool,
         work: &mut usize,
     ) -> std::result::Result<(Vec<usize>, Vec<Answer>), Exhausted> {
         let leaves = self.leaves().into_iter();
@@ -151,7 +152,7 @@ impl<'a> Proof<'a> {
         if leaves.is_empty() {
             leaves.push(self.active);
         }
-        let mut answers = self.judge(&leaves, claim, reason, work)?;
+        let mut answers = self.judge(&leaves, claim, reason, brief, work)?;
         let places = answers.iter().filter_map(|answer| match answer.verdict {
             Verdict::Proven { place, .. } => Some(place),
             _ => None,
@@ -160,7 +161,7 @@ impl<'a> Proof<'a> {
         if again.is_empty() || places.contains(&self.active) {
             return Ok((leaves, answers));
         }
-        match self.judge(&again, claim, reason, work) {
+        match self.judge(&again, claim, reason, brief, work) {
             Ok(more) => {
                 leaves.extend(again);
                 answers.extend(more);

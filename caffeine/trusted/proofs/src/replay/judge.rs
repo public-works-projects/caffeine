@@ -106,6 +106,7 @@ impl<'a> Proof<'a> {
         leaves: &[usize],
         claim: &Formula<'a>,
         reason: Reason<'_, 'a>,
+        brief: bool,
         work: &mut usize,
     ) -> std::result::Result<Vec<Answer>, Exhausted> {
         let floor = self.active;
@@ -116,7 +117,7 @@ impl<'a> Proof<'a> {
                 floor,
                 usable: &|row, scope| proof.usable(row, scope),
             };
-            core.judge(leaves, line, work)
+            core.judge(leaves, line, brief, work)
         })
     }
 

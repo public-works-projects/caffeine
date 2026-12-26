@@ -98,7 +98,7 @@ impl World {
             floor: 0,
             usable: &|row, at| own[row] == at || above[at].contains(&own[row]),
         };
-        let answer = self.core.judge(&[leaf], line, work).ok()?.remove(0);
+        let answer = self.core.judge(&[leaf], line, false, work).ok()?.remove(0);
         Some(match answer.verdict {
             Verdict::Proven { place, .. } => Some(place),
             _ => None,
@@ -149,7 +149,12 @@ fn every_proven_line_is_true_at_its_place_from_the_listed_rows_alone() {
                 floor: 0,
                 usable: &|row, at| own[row] == at || above[at].contains(&own[row]),
             };
-            let answers = world.core.judge(&[2, 3], line, &mut 1_000_000).unwrap();
+            let brief = random.below(2) == 0;
+            let answers = world.core.judge(&[2, 3], line, brief, &mut 1_000_000);
+            let Ok(answers) = answers else {
+                assert!(brief, "{claim}");
+                continue;
+            };
             for answer in answers {
                 if let Verdict::Proven {
                     place,

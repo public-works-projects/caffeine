@@ -97,6 +97,16 @@ pub enum Verdict {
 }
 
 impl Verdict {
+    // Whether a citation that seems to play no part cannot be behind it.
+    fn is_plain(&self, reason: Reason<'_, '_>) -> bool {
+        match self {
+            Self::Proven { .. } => true,
+            Self::Stalled => reason.cases().is_none(),
+            Self::Absent => matches!(reason, Reason::Local(_)) && reason.cases().is_none(),
+            Self::Idle { .. } => false,
+        }
+    }
+
     fn proven(place: usize, cited: Vec<RowId>, partners: Vec<RowId>) -> Self {
         Approval::grant().map_or(Self::Stalled, |approval| Self::Proven {
             place,
@@ -167,14 +177,21 @@ impl<'a> Core<'a> {
         }
     }
 
-    /// Judge one line on every path from its brace to an open leaf.
+    /// Judge one line on every path from its brace to an open leaf. If it is
+    /// `brief`, do not look whether the citation gives the equations that say
+    /// what the parts of values are. That can hide that it takes part, never
+    /// show it, and where it may have hidden it there is no answer.
     pub fn judge(
         &mut self,
         leaves: &[usize],
         line: Line<'_, 'a>,
+        brief: bool,
         work: &mut usize,
     ) -> Result<Vec<Answer>, Exhausted> {
-        self.ask(line.floor, |core| core.judged(leaves, line, work))
+        self.db.brief = brief;
+        let answers = self.ask(line.floor, |core| core.judged(leaves, line, work));
+        self.db.brief = false;
+        answers
     }
 
     fn judged(
@@ -198,7 +215,11 @@ impl<'a> Core<'a> {
         self.charge(work)?;
         let answers = leaves.iter().map(|&leaf| {
             let mut state = self.visit(leaf)?;
-            self.answer(&mut state, claim, reason, line, work)
+            let answer = self.answer(&mut state, claim, reason, line, work)?;
+            match self.db.brief && !answer.verdict.is_plain(line.reason) {
+                true => Err(Exhausted),
+                false => Ok(answer),
+            }
         });
         answers.collect()
     }

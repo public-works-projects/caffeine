@@ -189,7 +189,7 @@ fn many_equal_terms_stay_cheap_and_one_limit_holds_for_the_file() {
         usable: &|_, _| true,
     };
     for _ in 0..2 {
-        assert!(core.judge(&[0], line(), &mut 1000).is_err());
+        assert!(core.judge(&[0], line(), false, &mut 1000).is_err());
         assert!(crate::replay::Proof::limit(&core, "").starts_with("This proof"));
     }
 }

@@ -49,7 +49,14 @@ impl<'a> Proof<'a> {
             _ => Reason::Rule(&reason),
         };
         let mut work = LINE;
-        let Ok((leaves, answers)) = self.ask_paths(&target, source, &mut work) else {
+        let mut found = self.ask_paths(&target, source, false, &mut work);
+        // Long written-out values have many parts, and each line asks of every
+        // part whether the citation gives it. Ask once more without that.
+        if found.is_err() && self.charge(LINE, span).is_ok() {
+            work = LINE;
+            found = self.ask_paths(&target, source, true, &mut work);
+        }
+        let Ok((leaves, answers)) = found else {
             return fail("unsupported", span.clone(), Self::limit(&self.core, LIMIT));
         };
         self.charge(LINE - work, span)?;

@@ -101,6 +101,8 @@ pub(super) struct Letters<'a> {
     pub(super) tested: Tested<'a>,
     // Facts that need no premise. Only data types have them.
     pub(super) units: Vec<usize>,
+    // As the question asks for it, see `Core::judge`.
+    pub(super) brief: bool,
 }
 
 // More letters than any reviewed proof needs. Past it no line is judged.
@@ -125,6 +127,7 @@ impl Default for Letters<'_> {
             forms: Rc::default(),
             tested: Tested::default(),
             units: vec![],
+            brief: false,
         }
     }
 }

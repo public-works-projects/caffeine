@@ -187,6 +187,10 @@ impl State {
                 .mark(|lit| cited(lit).iter().any(|&l| l < NEVER))
         };
         for ((name, classes), rows) in &groups {
+            // It is paid below. Go no further than that can be paid.
+            if closure.classes.work > *work {
+                return Err(Exhausted);
+            }
             if *name == EQUALS && classes[0] == classes[1] {
                 closure.join(rows, marks);
             } else if rows.len() > 1 {
@@ -238,7 +242,11 @@ impl<'a> Closure<'_, 'a> {
     // The mark matters where the letter is denied, or where a written
     // clause goes on from it.
     fn open_to_mark(&self, lit: Lit) -> bool {
-        let written = |&id: &usize| self.db.clauses[id].owner != Owner::Equality;
+        let written = |&id: &usize| match self.db.clauses[id].owner {
+            Owner::Equality => false,
+            Owner::Data => !self.db.brief,
+            _ => true,
+        };
         !self.cited(lit)
             && (self.state.level(!lit) < NEVER
                 || self.db.falsifies[lit.index()].iter().any(written))
