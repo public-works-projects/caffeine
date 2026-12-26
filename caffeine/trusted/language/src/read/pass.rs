@@ -34,40 +34,60 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// Pass over the proof that begins at this place, however wrong it is. If
-    /// something else begins before its last brace, the braces do not match.
-    /// The answer is where that stands.
-    pub fn pass_proof(&mut self, place: usize) -> Option<Span> {
-        self.index = place + 1;
-        let mut depth = 0_usize;
-        loop {
-            match self.current() {
-                "" => return None,
-                _ if self.begins(self.index) => return Some(self.here()),
-                "{" => depth += 1,
-                "}" => depth = depth.saturating_sub(1),
+    // The brace that closes the outermost one, from here on with so many open.
+    // If something else begins before it, or the file ends, the braces do not
+    // match. Then the error is where that shows, and how many are open there.
+    fn closing(&self, from: usize, mut open: usize) -> std::result::Result<usize, (usize, usize)> {
+        for at in from..self.tokens.len() {
+            match self.text(at) {
+                "{" => open += 1,
+                "}" if open <= 1 => return Ok(at),
+                "}" => open -= 1,
+                "" => return Err((at, open)),
+                _ if self.begins(at) => return Err((at, open)),
                 _ => (),
             }
-            let end = depth == 0 && self.current() == "}";
-            self.index += 1;
-            if end {
-                return None;
+        }
+        Err((self.tokens.len(), open))
+    }
+
+    // Where each declaration and proof begins, and whether one before it is
+    // still open there. Braces that do not match go no further than that.
+    fn items(&self) -> impl Iterator<Item = (usize, bool)> {
+        let (mut from, mut inside) = (0, false);
+        std::iter::from_fn(move || {
+            let at = (from..self.tokens.len()).find(|&at| self.begins(at))?;
+            let item = (at, inside);
+            (from, inside) = match self.closing(at + 1, 0) {
+                Ok(end) => (end + 1, false),
+                Err((next, open)) => (next, open > 0),
+            };
+            Some(item)
+        })
+    }
+
+    /// Pass over the proof that begins at this place, however wrong it is. If
+    /// something else begins before its last brace, the answer is where.
+    pub fn pass_proof(&mut self, place: usize) -> Option<Span> {
+        match self.closing(place + 1, 0) {
+            Ok(end) => {
+                self.index = end + 1;
+                None
+            }
+            Err((next, _)) => {
+                self.index = next;
+                (!self.current().is_empty()).then(|| self.here())
             }
         }
     }
 
+    /// Where the proof ends whose lines stand here.
     pub fn proof_end(&self) -> usize {
-        let mut depth = 0;
-        for (at, span) in self.tokens.iter().enumerate().skip(self.index) {
-            match &self.source[span.clone()] {
-                _ if self.begins(at) => return self.tokens[at - 1].end,
-                "{" => depth += 1,
-                "}" if depth == 0 => return span.end,
-                "}" => depth -= 1,
-                _ => {}
-            }
+        match self.closing(self.index, 1) {
+            Ok(end) => self.tokens[end].end,
+            Err((next, _)) if self.text(next).is_empty() => self.source.len(),
+            Err((next, _)) => self.tokens[next - 1].end,
         }
-        self.source.len()
     }
 
     /// Pass over one declaration or proof, and say which kind it is.
@@ -113,18 +133,10 @@ impl<'a> Reader<'a> {
                 while !matches!(self.current(), "{" | "") {
                     self.index += 1;
                 }
-                let mut depth = 0;
-                while !self.current().is_empty() {
-                    match self.current() {
-                        "{" => depth += 1,
-                        "}" => depth -= 1,
-                        _ => (),
-                    }
-                    self.index += 1;
-                    if depth == 0 {
-                        break;
-                    }
-                }
+                self.index = match self.closing(self.index, 0) {
+                    Ok(end) => end + 1,
+                    Err((next, _)) => next,
+                };
             }
         }
         Ok(kind)
@@ -132,16 +144,8 @@ impl<'a> Reader<'a> {
 
     /// Whether some `data T {` or `def f` stands outside all braces.
     pub fn declares_data(&self) -> bool {
-        let mut depth = 0_usize;
-        (0..self.tokens.len()).any(|at| {
-            match self.text(at) {
-                "{" => depth += 1,
-                "}" => depth = depth.saturating_sub(1),
-                word if RESERVED.contains(&word) => depth = 0,
-                _ => (),
-            }
-            depth == 0 && matches!(self.text(at), "data" | "def") && self.begins(at)
-        })
+        let typed = |at| matches!(self.text(at), "data" | "def");
+        self.items().any(|(at, inside)| !inside && typed(at))
     }
 
     /// The names that may be declared from here on: each word of the line that
@@ -201,24 +205,13 @@ impl<'a> Reader<'a> {
         let mut declared = std::collections::BTreeSet::new();
         // Where each proof begins, and each statement that is assumed.
         let mut stands = vec![];
-        let mut depth = 0_usize;
-        for at in 0..self.tokens.len().saturating_sub(1) {
-            let text = |at: usize| &self.source[self.tokens[at].clone()];
-            match text(at) {
-                "{" => depth += 1,
-                "}" => depth = depth.saturating_sub(1),
-                _ if self.begins(at) => depth = 0,
-                _ => (),
-            }
-            match text(at) {
-                _ if depth > 0 => (),
-                "spec" => _ = declared.insert(text(at + 1)),
-                "postulate" if text(at + 1) != "spec" => stands.push((text(at + 1), None)),
-                "postulate" if at + 2 < self.tokens.len() => stands.push((text(at + 2), None)),
-                "proof" => {
-                    let place = (at + 2).min(self.tokens.len() - 1);
-                    stands.push((text(at + 1), Some(place)));
-                }
+        for (at, _) in self.items() {
+            let name = self.text(at + 1);
+            match self.text(at) {
+                "spec" => _ = declared.insert(name),
+                "postulate" if name != "spec" => stands.push((name, None)),
+                "postulate" => stands.push((self.text(at + 2), None)),
+                "proof" => stands.push((name, Some((at + 2).min(self.tokens.len() - 1)))),
                 _ => (),
             }
         }
