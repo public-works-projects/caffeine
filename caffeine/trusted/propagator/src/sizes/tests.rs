@@ -2,7 +2,7 @@
 //! be so for all small values, whatever a part of the wrong form gives. The
 //! reason alone must be enough for it.
 use super::*;
-use caffeine_language::forms::Form;
+use caffeine_language::types::Type;
 
 #[derive(Clone, Debug, PartialEq)]
 enum Tree {
@@ -25,14 +25,13 @@ fn forms() -> Rc<Forms<'static>> {
     forms.declare("T");
     for (name, parts) in [
         ("Leaf", vec![]),
-        ("One", vec![("p", "T")]),
-        ("Two", vec![("p", "T"), ("q", "T")]),
+        ("One", vec![("p", Type::plain("T"))]),
+        (
+            "Two",
+            vec![("p", Type::plain("T")), ("q", Type::plain("T"))],
+        ),
     ] {
-        forms.add(Form {
-            name,
-            kind: "T",
-            parts,
-        });
+        forms.add(name, "T", parts);
     }
     Rc::new(forms)
 }
@@ -49,7 +48,7 @@ impl Dice {
 
     fn term(&mut self, depth: usize) -> Term<'static> {
         let name = |name| Term {
-            name,
+            name: Symbol::sign(name),
             args: None,
             short: None,
         };
@@ -57,12 +56,15 @@ impl Dice {
             return name(["x", "y", "z"][self.roll(3)]);
         }
         match self.roll(6) {
-            0 => Term::call("Leaf", vec![]),
-            1 => Term::call("One", vec![self.term(depth - 1)]),
-            2 => Term::call("Two", vec![self.term(depth - 1), self.term(depth - 1)]),
-            3 => Term::call("f", vec![self.term(depth - 1)]),
-            4 => self.term(depth - 1).part("p"),
-            _ => self.term(depth - 1).part("q"),
+            0 => Term::call(Symbol::sign("Leaf"), vec![]),
+            1 => Term::call(Symbol::sign("One"), vec![self.term(depth - 1)]),
+            2 => Term::call(
+                Symbol::sign("Two"),
+                vec![self.term(depth - 1), self.term(depth - 1)],
+            ),
+            3 => Term::call(Symbol::sign("f"), vec![self.term(depth - 1)]),
+            4 => self.term(depth - 1).part(&Symbol::sign("p")),
+            _ => self.term(depth - 1).part(&Symbol::sign("q")),
         }
     }
 
@@ -103,7 +105,7 @@ impl World {
         let args = term.args.iter().flatten();
         let args: Vec<_> = args.map(|arg| self.term(arg)).collect();
         let boxed = |at: usize| Box::new(args[at].clone());
-        match term.name {
+        match term.name.text() {
             "x" => self.names[0].clone(),
             "y" => self.names[1].clone(),
             "z" => self.names[2].clone(),
@@ -146,7 +148,7 @@ fn smaller_is_smaller_for_every_value() {
         values.dedup();
     }
     let name = |name| Term {
-        name,
+        name: Symbol::sign(name),
         args: None,
         short: None,
     };
@@ -160,7 +162,7 @@ fn smaller_is_smaller_for_every_value() {
         let ask = Sizes {
             args: &args,
             given: &given,
-            kind: &|_| Some("T"),
+            kind: &|_| Some(Type::plain("T")),
             claim: claim.as_ref(),
         };
         let known: Vec<_> = rows.iter().collect();

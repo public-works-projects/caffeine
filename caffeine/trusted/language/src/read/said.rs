@@ -333,8 +333,8 @@ impl<'a> Reader<'a> {
     ) -> Result<Term<'a>> {
         let name = pattern.name;
         if let Some(form) = self.forms.named(name) {
-            let (kind, parts) = (form.name, form.parts.iter());
-            let parts: Vec<_> = parts.map(|part| value.part(part.0)).collect();
+            let (kind, parts) = (form.name.clone(), form.parts.iter());
+            let parts: Vec<_> = parts.map(|part| value.part(&part.0)).collect();
             let args = pattern.args.iter().flatten().zip(&parts);
             let args = args.map(|(arg, part)| self.meaning(arg, part, inputs));
             return Ok(Term::call(kind, args.collect::<Result<_>>()?));

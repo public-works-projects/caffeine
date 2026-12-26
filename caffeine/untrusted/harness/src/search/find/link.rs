@@ -8,7 +8,7 @@
 use super::super::query::{INVENTED, Names};
 use super::form::{F, Forms, Node, T};
 use crate::trace::Trace;
-use caffeine_view::inspection::{Prefix, Spec, Term};
+use caffeine_view::inspection::{Prefix, Spec, Symbol, Term};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
@@ -34,7 +34,7 @@ pub(super) struct Links {
 type Map<'a> = BTreeMap<&'a str, T>;
 
 fn invented(t: &Term) -> bool {
-    t.name == INVENTED || t.args.iter().flatten().any(invented)
+    t.name.text() == INVENTED || t.args.iter().flatten().any(invented)
 }
 
 pub(super) struct Linker<'l, 'a> {
@@ -220,7 +220,7 @@ impl<'a> Linker<'_, 'a> {
             form: forms.reduce(forms.read(&form)),
             rule: rule.name.into(),
             args: terms,
-            reason: Term::call(rule.name, args).to_string(),
+            reason: Term::call(Symbol::input(rule.name), args).to_string(),
             observed,
             offer,
         })
@@ -239,7 +239,7 @@ impl<'a> Linker<'_, 'a> {
             .zip(params)
             .map(|(&t, param)| match self.forms.sure(t) {
                 true => Some(self.forms.written(t)),
-                false => self.ground(param.sort, 0),
+                false => self.ground(param.sort.name, 0),
             });
         let args = args.collect::<Option<_>>()?;
         self.written(row.offer, args, row.observed.clone(), fuel)
@@ -290,7 +290,7 @@ impl<'a> Linker<'_, 'a> {
         let mut all = vec![];
         for &v in values {
             let same = rule.params.iter().zip(&params);
-            let same = same.filter(|(param, _)| forms.is_kind(v, param.sort));
+            let same = same.filter(|(param, _)| forms.is_kind(v, param.sort.name));
             all.extend(same.map(|(_, &x)| vec![(x, v)]));
             if inside {
                 all.extend(forms.parts_for(forms.read(&rule.statement), v));
@@ -315,7 +315,7 @@ impl<'a> Linker<'_, 'a> {
 
     fn arguments(&self, rule: &Spec<'a>, args: Vec<Term<'a>>) -> Option<Vec<Term<'a>>> {
         if args.len() == rule.params.len() {
-            let sorts = rule.params.iter().map(|p| p.sort);
+            let sorts = rule.params.iter().map(|p| p.sort.name);
             let fixed = args
                 .iter()
                 .zip(sorts)
@@ -342,9 +342,9 @@ impl<'a> Linker<'_, 'a> {
         let mut map = Map::new();
         for param in &rule.params {
             let term = match left.iter().position(|&name| name == param.name) {
-                Some(i) => self.writable(&args[i], param.sort)?,
+                Some(i) => self.writable(&args[i], param.sort.name)?,
                 None if gone.contains_key(param.name) => continue,
-                None => self.ground(param.sort, 0)?,
+                None => self.ground(param.sort.name, 0)?,
             };
             map.insert(param.name, self.forms.term(&term));
         }
@@ -361,12 +361,15 @@ impl<'a> Linker<'_, 'a> {
 
     /// Replace each made-up constant by some term of its sort.
     fn writable(&self, t: &Term<'a>, sort: &str) -> Option<Term<'a>> {
-        if t.name == INVENTED {
+        if t.name.text() == INVENTED {
             return self.ground(sort, 0);
         }
         let args = match &t.args {
             Some(args) if !args.is_empty() => {
-                let rank = self.scope.symbols().find(|(name, ..)| *name == t.name);
+                let rank = self
+                    .scope
+                    .symbols()
+                    .find(|(name, ..)| *name == t.name.text());
                 let Some(rank) = rank else {
                     // A part of a value.
                     return (!invented(t)).then(|| t.clone());
@@ -380,7 +383,7 @@ impl<'a> Linker<'_, 'a> {
             args => args.clone(),
         };
         Some(Term {
-            name: t.name,
+            name: t.name.clone(),
             args,
             short: None,
         })
@@ -388,9 +391,9 @@ impl<'a> Linker<'_, 'a> {
 
     fn ground(&self, sort: &str, depth: usize) -> Option<Term<'a>> {
         let params = &self.scope.target.params;
-        if let Some(param) = params.iter().find(|p| p.sort == sort) {
+        if let Some(param) = params.iter().find(|p| p.sort.name == sort) {
             return Some(Term {
-                name: param.name,
+                name: Symbol::input(param.name),
                 args: None,
                 short: None,
             });
@@ -401,7 +404,7 @@ impl<'a> Linker<'_, 'a> {
                 .filter(|(_, _, out)| *out == Some(sort))
         };
         if let Some((name, ..)) = makers().find(|(_, inputs, _)| inputs.is_empty()) {
-            return Some(Term::call(name, vec![]));
+            return Some(Term::call(Symbol::input(name), vec![]));
         }
         if depth > 4 {
             return None;
@@ -411,7 +414,10 @@ impl<'a> Linker<'_, 'a> {
                 let other = *input != sort;
                 other.then(|| self.ground(input, depth + 1)).flatten()
             });
-            Some(Term::call(name, args.collect::<Option<_>>()?))
+            Some(Term::call(
+                Symbol::input(name),
+                args.collect::<Option<_>>()?,
+            ))
         })
     }
 

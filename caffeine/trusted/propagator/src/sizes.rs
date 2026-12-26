@@ -16,6 +16,7 @@ use caffeine_closure::Node;
 use caffeine_language::forms::Forms;
 
 use caffeine_language::syntax::{Atom, Formula, Term};
+use caffeine_language::types::{Symbol, Type};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
@@ -37,7 +38,7 @@ pub struct Sizes<'q, 'a> {
     pub args: &'q [Term<'a>],
     /// What was given: names of inputs.
     pub given: &'q [Term<'a>],
-    pub kind: &'q dyn Fn(&Term<'a>) -> Option<&'a str>,
+    pub kind: &'q dyn Fn(&Term<'a>) -> Option<Type<'a>>,
     /// What a line says that uses this. As for the condition of any rule, it
     /// is supposed to be false. That helps to find the reasons, and they
     /// stay the condition of the use, so the judge still asks for them.
@@ -187,7 +188,7 @@ impl<'q, 'a> Walk<'q, 'a> {
                 .or_default()
                 .push(node);
             if let [value] = args.as_slice()
-                && core.db.forms.is_part(name)
+                && core.db.forms.is_part(name.text())
             {
                 parts.entry(*value).or_insert_with(Vec::new).push(node);
             }
@@ -211,7 +212,10 @@ impl<'q, 'a> Walk<'q, 'a> {
         let given = self.ask.given.iter().find(|given| given.name == *name);
         match given.filter(|_| args.is_empty()) {
             Some(given) => given.clone(),
-            None => Term::call(name, args.iter().map(|&arg| self.term(arg)).collect()),
+            None => Term::call(
+                name.clone(),
+                args.iter().map(|&arg| self.term(arg)).collect(),
+            ),
         }
     }
 
@@ -290,20 +294,20 @@ impl<'q, 'a> Walk<'q, 'a> {
         let Some(kind) = (self.ask.kind)(term) else {
             return vec![];
         };
-        let possible = self.possible(class, kind);
+        let possible = self.possible(class, &kind);
         let mut found = vec![];
         for &part in parts {
-            let name = self.core.db.equality.nodes()[part].0;
+            let name = self.core.db.equality.nodes()[part].0.clone();
             let has =
                 |form: &&caffeine_language::forms::Form| form.parts.iter().any(|p| p.0 == name);
-            let has: Vec<_> = forms.of_kind(kind).filter(has).collect();
+            let has: Vec<_> = forms.of_kind(&kind).filter(has).collect();
             let all = possible.iter().all(|f| has.iter().any(|h| h.name == *f));
             if !all || possible.is_empty() {
                 continue;
             }
             let mut tests: Vec<_> = has.iter().map(|form| Forms::test(form, term)).collect();
             let test = match tests.len() {
-                n if n == forms.of_kind(kind).count() => None,
+                n if n == forms.of_kind(&kind).count() => None,
                 1 => tests.pop(),
                 _ => Some(Formula::Or(tests)),
             };
@@ -313,9 +317,9 @@ impl<'q, 'a> Walk<'q, 'a> {
     }
 
     // The forms that the rows leave to the values of a class.
-    fn possible(&self, class: usize, kind: &str) -> Vec<&'a str> {
+    fn possible(&self, class: usize, kind: &Type) -> Vec<Symbol<'a>> {
         let forms = &self.core.db.forms;
-        let mut left: Vec<_> = forms.of_kind(kind).map(|form| form.name).collect();
+        let mut left: Vec<_> = forms.of_kind(kind).map(|form| form.name.clone()).collect();
         for &node in &self.members[&class] {
             let term = &self.term(node);
             if let Some(form) = forms.of(term) {

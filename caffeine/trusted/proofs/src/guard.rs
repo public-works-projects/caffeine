@@ -161,20 +161,21 @@ impl<'a> Guard<'_, 'a> {
         }
         let forms = &self.signature.forms;
         if let Some([value]) = term.args.as_deref()
-            && !self.signature.symbols.contains_key(term.name)
+            && !self.signature.symbols.contains_key(term.name.text())
             && let Some(kind) = self.signature.kind(value, self.locals)
         {
-            let all = forms.of_kind(kind);
+            let all = forms.of_kind(&kind);
             let (has, lacks): (Vec<_>, Vec<_>) =
                 all.partition(|form| form.parts.iter().any(|part| part.0 == term.name));
-            let names = |some: Vec<&Form<'a>>| some.into_iter().map(|form| form.name).collect();
+            let names =
+                |some: Vec<&Form<'a>>| some.into_iter().map(|form| form.name.text()).collect();
             let need = Need {
-                part: term.name,
+                part: term.name.text(),
                 value: value.clone(),
                 has: names(has),
                 lacks: names(lacks),
                 known: match forms.of(value) {
-                    Some(form) => Only(Names::from([form.name])),
+                    Some(form) => Only(Names::from([form.name.text()])),
                     None => AllBut(Names::new()),
                 },
             };
@@ -226,14 +227,14 @@ impl<'a> Guard<'_, 'a> {
                         && forms.of(value).is_none()
                     {
                         let whole = *written == Forms::whole(form, value);
-                        piece.test(value, form.name, whole);
+                        piece.test(value, form.name.text(), whole);
                     }
                 }
             }
             Atom::Is(value, whole) => {
                 self.parts(value, &mut piece.needs);
                 if let Some(form) = forms.of(whole) {
-                    piece.test(value, form.name, true);
+                    piece.test(value, form.name.text(), true);
                 }
             }
         }

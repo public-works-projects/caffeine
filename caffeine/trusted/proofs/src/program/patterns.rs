@@ -4,9 +4,9 @@
 //! about x means the same outside, with the long name.
 use super::*;
 use crate::replay::Book;
-use caffeine_language::WHOLE;
 use caffeine_language::read::Pattern;
 use caffeine_language::syntax::{Atom, Formula, Parameter, Term};
+use caffeine_language::types::Type;
 use caffeine_propagator::Shape;
 
 pub type Short<'a> = Vec<(&'a str, Term<'a>)>;
@@ -21,7 +21,7 @@ pub struct Heading<'a> {
 
 impl<'a> Book<'a> {
     /// The values after `match`, each with its type.
-    pub fn values(&self, p: &mut Reader<'a>, proof: &str) -> Result<Vec<(Term<'a>, &'a str)>> {
+    pub fn values(&self, p: &mut Reader<'a>, proof: &str) -> Result<Vec<(Term<'a>, Type<'a>)>> {
         let mut values = vec![];
         loop {
             let start = p.here().start;
@@ -41,11 +41,12 @@ impl<'a> Book<'a> {
         value: &Term<'a>,
         inputs: &[Parameter<'a>],
         span: &Span,
-    ) -> Result<&'a str> {
+    ) -> Result<Type<'a>> {
         let kind = self.signature.sort_of(value, inputs, span)?;
         let Some(kind) = kind.filter(|kind| self.signature.forms.is_kind(kind)) else {
             let mut message = format!("`{value}` has no forms, so it cannot be matched");
-            if self.signature.numbers && self.signature.kind(value, inputs) == Some(WHOLE) {
+            let whole = |kind: Type| kind.is_whole();
+            if self.signature.numbers && self.signature.kind(value, inputs).is_some_and(whole) {
                 message += ". For a number write `if`";
             }
             return fail("invalid", span.clone(), message);
@@ -57,7 +58,7 @@ impl<'a> Book<'a> {
         &self,
         p: &mut Reader<'a>,
         proof: &str,
-        values: &[(Term<'a>, &'a str)],
+        values: &[(Term<'a>, Type<'a>)],
     ) -> Result<Heading<'a>> {
         let start = p.here().start;
         let mut patterns = vec![p.pattern(0)?];
@@ -104,13 +105,13 @@ impl<'a> Book<'a> {
         &self,
         pattern: &Pattern<'a>,
         value: &Term<'a>,
-        kind: &str,
+        kind: &Type<'a>,
     ) -> Result<Shape<'a>> {
         let name = pattern.name;
         let wrong = |message: String| fail("invalid", pattern.span.clone(), message);
         let args = pattern.args.as_deref();
         if let Some(form) = self.signature.forms.named(name) {
-            if form.kind != kind {
+            if form.kind != *kind {
                 return wrong(format!(
                     "`{name}` is not a form of {kind}, the type of `{value}`"
                 ));
@@ -125,7 +126,10 @@ impl<'a> Book<'a> {
             }
             let parts = args.iter().zip(&form.parts);
             let shapes = parts.map(|(arg, (part, sort))| self.shape(arg, &value.part(part), sort));
-            return Ok(Shape::Form(form.name, shapes.collect::<Result<_>>()?));
+            return Ok(Shape::Form(
+                form.name.clone(),
+                shapes.collect::<Result<_>>()?,
+            ));
         }
         if args.is_some() {
             return wrong(format!("`{name}` is not a form of {kind}"));

@@ -34,15 +34,12 @@ pub(super) struct Data<'a> {
 
 impl<'a> Data<'a> {
     pub fn new(scope: &Prefix<'a>) -> Self {
-        let form = |(name, parts): (&'a str, &[_])| Form {
-            name,
-            parts: parts.to_vec(),
-        };
+        let form = |(name, parts): (&'a str, Vec<_>)| Form { name, parts };
         let kinds = scope.data();
         let kinds = kinds.map(|(kind, forms)| (kind, forms.into_iter().map(form).collect()));
         let results = scope.symbols();
         let results = results.filter_map(|(name, _, output)| Some((name, output?)));
-        let inputs = scope.target.params.iter().map(|p| (p.name, p.sort));
+        let inputs = scope.target.params.iter().map(|p| (p.name, p.sort.name));
         Self {
             kinds: kinds.collect(),
             sorts: results.chain(inputs).collect(),

@@ -103,18 +103,22 @@ impl<'a> Program<'a> {
         let parts = known.iter().flat_map(|fact| fact.parts());
         let mut facts: Vec<_> = parts.cloned().collect();
         let signature = &self.book.signature;
-        let whole = |term: &Term<'a>| signature.kind(term, &body.params) == Some(WHOLE);
+        let whole = |term: &Term<'a>| {
+            signature
+                .kind(term, &body.params)
+                .is_some_and(|kind| kind.is_whole())
+        };
         let columns = body.params.len();
         let old: Vec<_> = old.iter().map(|term| spoken(term, &call.call)).collect();
         // A definition has no line for what its conditions add up to: `a + b >= 0`
         // from `a >= 1` and `b >= 1`. The question is asked here instead.
         let compare = |left: &Term<'a>, sign, right: Term<'a>| {
             let both = vec![left.clone(), right];
-            Formula::Atomic(Atom::Predicate(Term::call(sign, both)))
+            Formula::Atomic(Atom::Predicate(Term::call(Symbol::sign(sign), both)))
         };
         for old in &old {
             let falls = new.iter().map(|new| compare(new, "<", old.clone()));
-            let floor = compare(old, ">=", Term::call("0", vec![]));
+            let floor = compare(old, ">=", Term::call(Symbol::numeral("0"), vec![]));
             for claim in falls.chain([floor]) {
                 let asked = (&line.span, &mut *work);
                 if self.book.follows(&body.params, &known, &claim, asked)? {
@@ -130,7 +134,7 @@ impl<'a> Program<'a> {
 
     // The inputs whose sizes can be compared.
     fn sized(&self, body: &Body<'a>) -> Vec<usize> {
-        let sized = |at: &usize| self.book.signature.forms.is_kind(body.params[*at].sort);
+        let sized = |at: &usize| self.book.signature.forms.is_kind(&body.params[*at].sort);
         (0..body.params.len()).filter(sized).collect()
     }
 
@@ -224,7 +228,7 @@ impl<'a> Program<'a> {
         let asked = guards.filter_map(|test| match test {
             Formula::Atomic(Atom::Equal(value, form) | Atom::Is(value, form)) => forms
                 .of(form)
-                .and(value.args.is_none().then_some(value.name)),
+                .and(value.args.is_none().then_some(value.name.text())),
             _ => None,
         });
         let asked: BTreeSet<_> = asked.collect();
@@ -249,7 +253,7 @@ fn settled<'a>(
         let mut named = vec![];
         let terms = &measures[&call.from].terms;
         terms.iter().for_each(|term| term.terms(&mut named));
-        let mut named = named.iter().map(|term| term.name);
+        let mut named = named.iter().map(|term| term.name.text());
         if let Some(other) = named.find(|name| open.binary_search(name).is_ok()) {
             let message = format!(
                 "`decreases` of `{}` names `{other}`, which is itself defined by going back to \
@@ -276,7 +280,7 @@ fn spoken<'a>(term: &Term<'a>, call: &Term<'a>) -> Term<'a> {
         return find(term, call).unwrap_or(term).clone();
     };
     let args = args.iter().map(|arg| spoken(arg, call)).collect();
-    Term::call(term.name, args)
+    Term::call(term.name.clone(), args)
 }
 
 // The uses that lead back to where they stand.
@@ -286,7 +290,7 @@ pub(super) fn calls_back<'a>(bodies: &[Body<'a>], work: &mut usize) -> Option<Ve
     let mut leads: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); bodies.len()];
     for (from, body) in bodies.iter().enumerate() {
         let calls = body.entries.iter().flat_map(|line| line.calls(&|_| true));
-        leads[from].extend(calls.filter_map(|(call, _)| number(call.name)));
+        leads[from].extend(calls.filter_map(|(call, _)| number(call.name.text())));
     }
     let links = leads.iter().enumerate();
     let links = links.flat_map(|(from, own)| own.iter().map(move |&to| (from, to)));
@@ -299,7 +303,7 @@ pub(super) fn calls_back<'a>(bodies: &[Body<'a>], work: &mut usize) -> Option<Ve
         };
         for (entry, line) in body.entries.iter().enumerate() {
             for (call, known) in line.calls(&|name| back(name).is_some()) {
-                if let Some(to) = back(call.name) {
+                if let Some(to) = back(call.name.text()) {
                     let call = call.clone();
                     calls.push(Call {
                         from,
@@ -366,7 +370,7 @@ fn within<'t, 'a>(
     let uses = |part: &Formula<'a>| {
         let mut terms = vec![];
         part.terms(&mut terms);
-        terms.iter().any(|term| defined(term.name))
+        terms.iter().any(|term| defined(term.name.text()))
     };
     let before = known.len();
     for (at, (part, _)) in parts.iter().enumerate() {

@@ -10,10 +10,10 @@ const OPERATIONS: [&str; 3] = ["multiplying", "dividing", "squaring"];
 fn factor<'a>(fact: &Formula<'a>) -> Option<&'a str> {
     let mut terms = vec![];
     fact.terms(&mut terms);
-    let products = terms.iter().filter(|term| term.name == "*");
+    let products = terms.iter().filter(|term| term.name.text() == "*");
     let mut factors = products.flat_map(|term| term.args.iter().flatten());
-    let number = |term: &&Term| term.name.starts_with(|c: char| c.is_ascii_digit());
-    factors.find(number).map(|term| term.name)
+    let number = |term: &&Term| term.name.text().starts_with(|c: char| c.is_ascii_digit());
+    factors.find(number).map(|term| term.name.text())
 }
 impl<'a> Reader<'a> {
     /// `numbers`, or a word for what is done with the facts after it.
@@ -39,7 +39,7 @@ impl<'a> Reader<'a> {
         // `squaring n` takes a term.
         if word == "squaring"
             && let Formula::Atomic(Atom::Predicate(term)) = &named
-            && !matches!(term.name, "<=" | ">=" | "<" | ">")
+            && !term.compares()
         {
             return Ok(Some(Counting {
                 word,

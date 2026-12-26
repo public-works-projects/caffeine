@@ -59,7 +59,7 @@ impl View<'_, '_> {
             for sort in &rank.inputs {
                 *out += &format!(" {sort}");
             }
-            if let Some(sort) = rank.output {
+            if let Some(sort) = &rank.output {
                 *out += &format!(" -> {sort}");
             }
         }
@@ -101,7 +101,7 @@ fn written(formula: &Formula, out: &mut String) {
 fn term(term: &Term, out: &mut String) {
     let args = term.args.as_deref().unwrap_or_default();
     if args.is_empty() {
-        *out += term.name;
+        *out += term.name.text();
         return;
     }
     *out += &format!("({}", term.name);
@@ -185,7 +185,7 @@ impl<'p, 'a> Writer<'p, 'a> {
         let Some(rule) = rule else {
             return Ok(None);
         };
-        let spec = &self.program.book.specs[rule.name];
+        let spec = &self.program.book.specs[rule.name.text()];
         let args = rule.args.as_deref().unwrap_or_default();
         let args: Vec<_> = args
             .iter()

@@ -1,5 +1,6 @@
 use super::*;
 use caffeine_language::syntax::{Atom, Formula as F, Term};
+use caffeine_language::types::Symbol;
 
 const NAMES: [&str; 4] = ["A", "B", "C", "D"];
 
@@ -28,7 +29,7 @@ impl Random {
 
 fn atom(id: usize) -> F<'static> {
     F::Atomic(Atom::Predicate(Term {
-        name: NAMES[id],
+        name: Symbol::sign(NAMES[id]),
         args: Some(vec![]),
         short: None,
     }))
@@ -37,7 +38,7 @@ fn atom(id: usize) -> F<'static> {
 fn truth(f: &F, row: usize) -> bool {
     match f {
         F::Atomic(Atom::Predicate(term)) => {
-            row >> NAMES.iter().position(|n| *n == term.name).unwrap() & 1 == 1
+            row >> NAMES.iter().position(|n| *n == term.name.text()).unwrap() & 1 == 1
         }
         F::Atomic(Atom::Equal(..) | Atom::Is(..)) => unreachable!(),
         F::False => false,
@@ -211,7 +212,7 @@ fn large_premises_need_a_large_allowance() {
     let forms = Rc::new(caffeine_language::forms::Forms::default());
     let claim = atom(0);
     let term = Term {
-        name: "x",
+        name: Symbol::sign("x"),
         args: None,
         short: None,
     };

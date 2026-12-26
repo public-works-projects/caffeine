@@ -58,8 +58,16 @@ fn local_formula_citations_keep_the_authored_shape() {
 fn only_well_sorted_formulas_can_be_negated_and_false_has_no_term_rank() {
     let mut signature = Signature::default();
     assert!(signature.sort("A", 0..0).is_ok());
-    assert!(signature.symbol("t", vec![], Some("A"), 0..0).is_ok());
-    assert!(signature.symbol("P", vec!["A"], None, 0..0).is_ok());
+    assert!(
+        signature
+            .symbol("t", vec![], Some(Type::plain("A")), 0..0)
+            .is_ok()
+    );
+    assert!(
+        signature
+            .symbol("P", vec![Type::plain("A")], None, 0..0)
+            .is_ok()
+    );
     for valid in [
         "false",
         "not false",
@@ -87,7 +95,7 @@ fn only_well_sorted_formulas_can_be_negated_and_false_has_no_term_rank() {
 fn negative_instances_charge_the_new_nodes() {
     let ast = formula("not P(x) implies false");
     let actual = Term {
-        name: "y",
+        name: Symbol::input("y"),
         args: None,
         short: None,
     };

@@ -12,6 +12,7 @@ use super::state::{Level, NEVER, Slot, State, spend};
 use caffeine_closure::{Classes, Node, Terms};
 use caffeine_language::forms::Forms;
 use caffeine_language::syntax::Atom;
+use caffeine_language::types::Symbol;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
@@ -22,7 +23,7 @@ pub(super) struct Equality<'a> {
     // question that writes the first one is forgotten again.
     waiting: Vec<(Lit, Atom<'a>)>,
     terms: Terms<'a>,
-    atoms: Vec<(Lit, &'a str, Vec<Node>)>,
+    atoms: Vec<(Lit, Symbol<'a>, Vec<Node>)>,
     active: bool,
     known: BTreeSet<Vec<Lit>>,
     classes: Classes<'a, Lit>,
@@ -65,8 +66,10 @@ impl<'a> Equality<'a> {
 
     fn file(&mut self, lit: Lit, atom: &Atom<'a>) {
         let (name, args) = match atom {
-            Atom::Equal(left, right) | Atom::Is(left, right) => (EQUALS, vec![left, right]),
-            Atom::Predicate(term) => (term.name, term.args.iter().flatten().collect()),
+            Atom::Equal(left, right) | Atom::Is(left, right) => {
+                (Symbol::sign(EQUALS), vec![left, right])
+            }
+            Atom::Predicate(term) => (term.name.clone(), term.args.iter().flatten().collect()),
         };
         let args = args.into_iter().map(|t| self.terms.add(t)).collect();
         self.atoms.push((lit, name, args));
@@ -99,7 +102,7 @@ impl<'a> Equality<'a> {
     }
 
     /// Every written term, its arguments first.
-    pub fn nodes(&self) -> &[(&'a str, Vec<Node>)] {
+    pub fn nodes(&self) -> &[(Symbol<'a>, Vec<Node>)] {
         &self.terms.nodes
     }
 
@@ -132,7 +135,7 @@ impl Letters<'_> {
     }
 }
 
-type Row<'e, 'a> = &'e (Lit, &'a str, Vec<Node>);
+type Row<'e, 'a> = &'e (Lit, Symbol<'a>, Vec<Node>);
 
 struct Closure<'e, 'a> {
     state: &'e State,
@@ -159,7 +162,7 @@ impl State {
     ) -> Result<(Vec<Vec<Lit>>, Classes<'a, Lit>), Exhausted> {
         let equality = &db.equality;
         spend(work, equality.atoms.len())?;
-        let equations = equality.atoms.iter().filter(|row| row.1 == EQUALS);
+        let equations = equality.atoms.iter().filter(|row| row.1.text() == EQUALS);
         let mut holding: Vec<_> = equations
             .filter(|row| self.level(row.0) < NEVER)
             .map(|row| (self.level(row.0), row.0, row.2[0], row.2[1]))
@@ -191,7 +194,7 @@ impl State {
             if closure.classes.spent() {
                 return Err(Exhausted);
             }
-            if *name == EQUALS && classes[0] == classes[1] {
+            if name.text() == EQUALS && classes[0] == classes[1] {
                 closure.join(rows, marks);
             } else if rows.len() > 1 {
                 closure.carry(rows, marks);
@@ -212,12 +215,12 @@ impl State {
 
 impl<'a> Closure<'_, 'a> {
     // An equation reads the same both ways.
-    fn key(&self, row: Row<'_, 'a>) -> (&'a str, Vec<usize>) {
+    fn key(&self, row: Row<'_, 'a>) -> (Symbol<'a>, Vec<usize>) {
         let mut classes: Vec<_> = row.2.iter().map(|&n| self.classes.class(n)).collect();
-        if row.1 == EQUALS {
+        if row.1.text() == EQUALS {
             classes.sort_unstable();
         }
-        (row.1, classes)
+        (row.1.clone(), classes)
     }
 
     fn cited(&self, lit: Lit) -> bool {
@@ -228,7 +231,7 @@ impl<'a> Closure<'_, 'a> {
     fn pairs(&self, from: Row, to: Row) -> Vec<(Node, Node)> {
         let same = |a: Node, b: Node| self.classes.class(a) == self.classes.class(b);
         let (a, b) = (&from.2, &to.2);
-        if from.1 == EQUALS && !(same(a[0], b[0]) && same(a[1], b[1])) {
+        if from.1.text() == EQUALS && !(same(a[0], b[0]) && same(a[1], b[1])) {
             return vec![(a[0], b[1]), (a[1], b[0])];
         }
         a.iter().copied().zip(b.iter().copied()).collect()

@@ -21,7 +21,7 @@ impl<'a> Reader<'a> {
         self.expect(":")?;
         Ok(Parameter {
             name,
-            sort: self.name()?,
+            sort: self.kind()?,
             span,
         })
     }
@@ -159,7 +159,7 @@ impl<'a> Reader<'a> {
             return self.parameter();
         }
         let span = self.here();
-        let sort = self.name()?;
+        let sort = self.kind()?;
         Ok(Parameter {
             name: "_",
             sort,

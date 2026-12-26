@@ -8,7 +8,7 @@ use super::link::{Instance, Linker, Links};
 use crate::events;
 use crate::solver::{Solver, call_solver};
 use crate::trace::Trace;
-use caffeine_view::inspection::{Prefix, Term};
+use caffeine_view::inspection::{Prefix, Symbol, Term};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -133,7 +133,7 @@ impl<'q, 'a> Asker<'q, 'a> {
                 && let Some((id, args)) = self.names.binding(self.scope, event)
             {
                 let name = self.scope.rules[id].name;
-                descriptions[i] = format!("{label} · {}", Term::call(name, args));
+                descriptions[i] = format!("{label} · {}", Term::call(Symbol::input(name), args));
             }
         }
         page["event_kinds"] = json!(kinds);

@@ -1,6 +1,6 @@
 //! Formulas as small numbers. Equal text has an equal number, "and" and
 //! "or" are flat, and `false` is the denial of `True`.
-use caffeine_view::inspection::{Atom, Formula, Term};
+use caffeine_view::inspection::{Atom, Formula, Symbol, Term};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -106,7 +106,7 @@ impl<'a> Forms<'a> {
     pub fn term(&self, t: &Term<'a>) -> T {
         let args = t.args.as_ref();
         let args = args.map(|args| args.iter().map(|t| self.term(t)).collect());
-        self.make(t.name, args)
+        self.make(t.name.text(), args)
     }
     pub fn make(&self, name: &'a str, args: Option<Rc<[T]>>) -> T {
         T(self.terms.borrow_mut().number((name, args)))
@@ -114,8 +114,11 @@ impl<'a> Forms<'a> {
     pub fn written(&self, t: T) -> Term<'a> {
         let (name, args) = self.call(t);
         let args = args.map(|args| args.iter().map(|&t| self.written(t)).collect());
-        let short = None;
-        Term { name, args, short }
+        Term {
+            name: Symbol::input(name),
+            args,
+            short: None,
+        }
     }
 
     pub fn read(&self, f: &Formula<'a>) -> F {
@@ -128,7 +131,7 @@ impl<'a> Forms<'a> {
             }
             Formula::Atomic(Atom::Predicate(t)) => {
                 let args = t.args.iter().flatten().map(|t| self.term(t)).collect();
-                self.put(Node::Atom(t.name, args))
+                self.put(Node::Atom(t.name.text(), args))
             }
             Formula::False => FALSE,
             Formula::Not(f) => self.not(self.read(f)),
@@ -175,7 +178,7 @@ impl<'a> Forms<'a> {
             Node::Not(TRUE) => Formula::False,
             Node::Atom(name, args) => {
                 let args = args.iter().map(|&t| self.written(t)).collect();
-                Formula::Atomic(Atom::Predicate(Term::call(name, args)))
+                Formula::Atomic(Atom::Predicate(Term::call(Symbol::input(name), args)))
             }
             Node::Equal(s, t) => Formula::Atomic(Atom::Equal(self.written(s), self.written(t))),
             Node::Not(f) => Formula::Not(boxed(f)),

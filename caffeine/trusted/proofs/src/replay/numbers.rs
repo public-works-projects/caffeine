@@ -29,8 +29,12 @@ impl<'a> Proof<'a> {
             book.signature.formula(fact, locals, span)?;
         }
         if let Some(by) = &counting.by {
-            let whole = Some(caffeine_language::WHOLE);
-            book.signature.check(by, locals, whole, span)?;
+            book.signature.check(
+                by,
+                locals,
+                Some(&caffeine_language::types::Type::whole()),
+                span,
+            )?;
         }
         let how = match (counting.word, &counting.by) {
             ("multiplying", by) => How::Multiply(by.clone()),
@@ -354,7 +358,11 @@ impl<'a> Proof<'a> {
 }
 
 fn whole<'a>(book: &Book<'a>, params: &[Parameter<'a>], term: &Term<'a>) -> bool {
-    book.signature.numbers && book.signature.kind(term, params) == Some(caffeine_language::WHOLE)
+    book.signature.numbers
+        && book
+            .signature
+            .kind(term, params)
+            .is_some_and(|kind| kind.is_whole())
 }
 
 // A comparison without any name in it, or of a term with itself.

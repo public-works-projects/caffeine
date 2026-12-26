@@ -114,9 +114,9 @@ pub struct Atoms<'a>(BTreeMap<Term<'a>, u32>);
 
 impl<'a> Atoms<'a> {
     pub fn poly(&mut self, term: &Term<'a>, work: &mut Work) -> Result<Poly, Exhausted> {
-        work.spend(1 + reading(term.name))?;
+        work.spend(1 + reading(term.name.text()))?;
         let args = term.args.as_deref().unwrap_or_default();
-        match (term.name, args) {
+        match (term.name.text(), args) {
             ("+", [left, right]) => {
                 let (left, right) = (self.poly(left, work)?, self.poly(right, work)?);
                 left.plus(&Int::from(1), &right, work)
@@ -132,7 +132,7 @@ impl<'a> Atoms<'a> {
             }
             ("^", [base, power]) => {
                 let power = is_numeral(power)
-                    .then(|| power.name.parse::<u32>().ok())
+                    .then(|| power.name.text().parse::<u32>().ok())
                     .flatten();
                 let base = self.poly(base, work)?;
                 let mut all = Poly::number(1);
@@ -144,7 +144,10 @@ impl<'a> Atoms<'a> {
                 Ok(all)
             }
             _ => Ok(
-                match is_numeral(term).then(|| Int::parse(term.name)).flatten() {
+                match is_numeral(term)
+                    .then(|| Int::parse(term.name.text()))
+                    .flatten()
+                {
                     Some(n) => Poly::number(n),
                     None => {
                         let atom = self.atom(term, work)?;
@@ -204,7 +207,7 @@ fn same(one: &Term, other: &Term, work: &mut Work) -> Result<bool, Exhausted> {
 
 /// Whether only written numbers and signs stand in it.
 pub fn is_written(term: &Term) -> bool {
-    let sign = matches!(term.name, "+" | "-" | "*" | "^");
+    let sign = matches!(term.name.text(), "+" | "-" | "*" | "^");
     let args = term.args.as_deref().unwrap_or_default();
     is_numeral(term) || sign && !args.is_empty() && args.iter().all(is_written)
 }
@@ -224,7 +227,8 @@ fn reading(digits: &str) -> usize {
 
 /// A numeral has no inputs and only digits.
 pub fn is_numeral(term: &Term) -> bool {
-    let digits = !term.name.is_empty() && term.name.bytes().all(|b| b.is_ascii_digit());
+    let digits =
+        !term.name.text().is_empty() && term.name.text().bytes().all(|b| b.is_ascii_digit());
     let bare = term.args.as_ref().is_some_and(Vec::is_empty);
     digits && bare
 }

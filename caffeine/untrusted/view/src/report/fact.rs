@@ -46,7 +46,7 @@ impl View<'_, '_> {
             Origin::Application {
                 reason, partners, ..
             } => {
-                let rule = self.book.place_of(reason.name);
+                let rule = self.book.place_of(reason.name.text());
                 let mut inputs = vec![];
                 let mut witnesses = vec![];
                 for w in partners.iter().flatten() {
@@ -64,7 +64,7 @@ impl View<'_, '_> {
             "reason_kind":kind,"reason":reason, "inputs":inputs,"witnesses":[]});
         if let Some(rule) = proof.lifted_rule(fact) {
             let inputs = row["inputs"].as_array_mut().expect("a list");
-            inputs.push(input("rule", self.book.place_of(rule.name)));
+            inputs.push(input("rule", self.book.place_of(rule.name.text())));
             row["rule"] = Value::from(rule.long(&proof.sees(fact.scope)).to_string());
         }
         row

@@ -112,14 +112,17 @@ impl<'a> Reader<'a> {
                 let message = format!("Write `by {name}(..)`, with a value for each input");
                 return fail("invalid", self.through(start), message);
             };
-            return Ok(Formula::Atomic(Atom::Predicate(Term { name, ..call })));
+            return Ok(Formula::Atomic(Atom::Predicate(Term {
+                name: Symbol::written(name),
+                ..call
+            })));
         }
         let first = self.index;
         let mut reason = self.formula(0)?;
         // Only a complete, bare reason denotes the reflexivity rule.
         // Inside a term or formula, refl has its ordinary declared rank.
         if let Formula::Atomic(Atom::Predicate(t)) = &mut reason
-            && t.name == "refl"
+            && t.name.text() == "refl"
             && !(first..self.index).any(|at| self.statement_refl(at))
         {
             t.args = None;
@@ -162,7 +165,7 @@ impl<'a> Reader<'a> {
         self.expect("let")?;
         let (own, name) = (self.here(), self.name()?);
         let taken = self.heads.contains_key(name)
-            || self.forms.is_kind(name)
+            || self.forms.is_type(name)
             || inputs.iter().any(|input| input.name == name)
             || self.short.iter().any(|known| known.0 == name);
         if taken || name == "_" {

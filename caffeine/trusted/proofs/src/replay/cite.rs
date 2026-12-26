@@ -14,10 +14,8 @@ impl<'a> Proof<'a> {
         let compares = matches!(&reason, Formula::Atomic(Atom::Predicate(term)) if term.compares());
         match reason {
             Formula::Atomic(Atom::Predicate(Term {
-                name: "refl",
-                args: None,
-                ..
-            })) => {
+                name, args: None, ..
+            })) if name.text() == "refl" => {
                 let approval = match formula.atom() {
                     Some(Atom::Equal(..)) => self.confirm(&[], &formula, span)?,
                     _ => None,
@@ -36,7 +34,7 @@ impl<'a> Proof<'a> {
             Formula::Atomic(Atom::Predicate(rule))
                 if book.defines()
                     && self.uses.as_ref().is_some_and(|uses| {
-                        rule.name == self.name || uses.ways.contains_key(rule.name)
+                        rule.name.text() == self.name || uses.ways.contains_key(rule.name.text())
                     }) =>
             {
                 let (says, instance) = self.itself(book, (&rule, &formula), span, fuel)?;
@@ -49,14 +47,14 @@ impl<'a> Proof<'a> {
                 )
             }
             Formula::Atomic(Atom::Predicate(rule))
-                if !compares && !book.signature.symbols.contains_key(rule.name) =>
+                if !compares && !book.signature.symbols.contains_key(rule.name.text()) =>
             {
                 let instance = self.specialize(book, &rule, span, fuel)?;
                 self.compared(book, (formula, instance), None, Citation::Rule(rule), span)
             }
             Formula::Atomic(Atom::Predicate(call))
                 if !compares
-                    && book.signature.symbols[call.name].output.is_some()
+                    && book.signature.symbols[call.name.text()].output.is_some()
                     && book.defines() =>
             {
                 let says = self.defined(book, &call, span, fuel)?;
@@ -85,7 +83,7 @@ impl<'a> Proof<'a> {
             .formula(&reason, &book.specs[self.name].params, span)?;
         let mut calls = vec![];
         reason.predicates(&mut calls);
-        calls.retain(|call| book.definitions.contains_key(call.name));
+        calls.retain(|call| book.definitions.contains_key(call.name.text()));
         calls.sort_unstable();
         calls.dedup();
         let says = calls
@@ -104,7 +102,7 @@ impl<'a> Proof<'a> {
         };
         // The predicate alone may be known, or only its specs say it.
         let told = match reason.atom() {
-            Some(Atom::Predicate(call)) => book.said_in(call.name),
+            Some(Atom::Predicate(call)) => book.said_in(call.name.text()),
             _ => None,
         };
         let line = says.is_none().then(|| (formula.clone(), reason.clone()));
@@ -126,7 +124,7 @@ impl<'a> Proof<'a> {
         span: &Span,
         fuel: &mut usize,
     ) -> Result<Formula<'a>> {
-        let name = call.name;
+        let name = call.name.text();
         let Some(definition) = book.definitions.get(name) else {
             let message = match self.forms.named(name) {
                 Some(_) => format!("`{name}` is a form. It is no reason"),
@@ -154,7 +152,7 @@ impl<'a> Proof<'a> {
         let locals = &book.specs[self.name].params;
         let mut values = BTreeMap::new();
         for (param, arg) in definition.params.iter().zip(args) {
-            book.signature.check(arg, locals, Some(param.sort), span)?;
+            book.signature.check(arg, locals, Some(&param.sort), span)?;
             values.insert(param.name, arg);
         }
         let says = definition.says.instantiate(&values, fuel, span)?;
@@ -171,7 +169,7 @@ impl<'a> Proof<'a> {
         span: &Span,
         fuel: &mut usize,
     ) -> Result<Formula<'a>> {
-        let name = reason.name;
+        let name = reason.name.text();
         let refuse = |message: String| fail("invalid", span.clone(), message);
         let Some(meaning) = book.meanings.get(function) else {
             return refuse(format!(
@@ -205,16 +203,16 @@ impl<'a> Proof<'a> {
         span: &Span,
         fuel: &mut usize,
     ) -> Result<Formula<'a>> {
-        if !book.specs.contains_key(reason.name)
-            && let Some((word, function)) = reason.name.split_once(' ')
+        if !book.specs.contains_key(reason.name.text())
+            && let Some((word, function)) = reason.name.text().split_once(' ')
         {
             return self.unproved(book, (word, function), reason, span, fuel);
         }
         if let Some(uses) = &self.uses
-            && book.specs.contains_key(reason.name)
+            && book.specs.contains_key(reason.name.text())
         {
             // A name that the first reading did not see is never used.
-            let refusal = match uses.cited.get(reason.name) {
+            let refusal = match uses.cited.get(reason.name.text()) {
                 Some(refusal) => refusal.clone(),
                 None => Some(format!("Write `{}` directly after `by`", reason.name)),
             };
@@ -223,11 +221,11 @@ impl<'a> Proof<'a> {
             }
             return self.instance(book, reason, span, fuel);
         }
-        let known = book.standing.postulated(reason.name)
-            || book.standing.proved(reason.name)
-            || book.unfinished.contains(reason.name);
-        if known && !book.offered.contains(reason.name) {
-            let (own, name) = (self.name, reason.name);
+        let known = book.standing.postulated(reason.name.text())
+            || book.standing.proved(reason.name.text())
+            || book.unfinished.contains(reason.name.text());
+        if known && !book.offered.contains(reason.name.text()) {
+            let (own, name) = (self.name, reason.name.text());
             let mut message = format!("`{own}` cannot be used in a proof of `{own}`");
             if name != own {
                 message = format!("`{name}` rests on `{own}`. {message}");
@@ -235,7 +233,7 @@ impl<'a> Proof<'a> {
             return fail("invalid", span.clone(), message);
         }
         if !known {
-            let name = reason.name;
+            let name = reason.name.text();
             let message = format!("No earlier postulate or completed proof named `{name}`");
             return fail("invalid", span.clone(), message);
         }
@@ -251,7 +249,7 @@ impl<'a> Proof<'a> {
         span: &Span,
         fuel: &mut usize,
     ) -> Result<Formula<'a>> {
-        let rule = &book.specs[reason.name];
+        let rule = &book.specs[reason.name.text()];
         if rule.name != self.name {
             self.dependencies.insert(rule.name);
         }
@@ -277,7 +275,7 @@ impl<'a> Proof<'a> {
         arity(reason, args.len(), params.len(), span)?;
         let mut substitution = BTreeMap::new();
         for (param, arg) in params.iter().zip(args) {
-            book.signature.check(arg, locals, Some(param.sort), span)?;
+            book.signature.check(arg, locals, Some(&param.sort), span)?;
             substitution.insert(param.name, arg);
         }
         let says = says.instantiate(&substitution, fuel, span)?;

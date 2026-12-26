@@ -5,13 +5,17 @@ use crate::View;
 pub use caffeine_closure::explain::{Joined, Pair, Why, Written};
 use caffeine_language::check::Signature;
 pub use caffeine_language::syntax::{Atom, Formula, Parameter, Spec, Term};
+pub use caffeine_language::types::{Symbol, Type};
 use caffeine_proofs::program::Program;
 pub use outline::{Arm, Body, Item};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-/// A form, and its parts with their types.
-pub type Shape<'p, 'a> = (&'a str, &'p [(&'a str, &'a str)]);
+/// A form, and its parts with their types. The finder knows no type with
+/// parameters, so here a name says it all.
+pub type Shape<'a> = (&'a str, Vec<(&'a str, &'a str)>);
+/// A function or predicate, the types of its inputs, and of what it gives.
+pub type Ranked<'a> = (&'a str, Vec<&'a str>, Option<&'a str>);
 
 pub struct Prefix<'a> {
     signature: Signature<'a>,
@@ -154,20 +158,27 @@ impl<'a> Prefix<'a> {
         own.into_iter().chain(whole)
     }
 
-    pub fn symbols(&self) -> impl Iterator<Item = (&'a str, &[&'a str], Option<&'a str>)> + '_ {
-        self.signature
-            .symbols
-            .iter()
-            .map(|(&name, rank)| (name, rank.inputs.as_slice(), rank.output))
+    pub fn symbols(&self) -> impl Iterator<Item = Ranked<'a>> + '_ {
+        self.signature.symbols.iter().map(|(&name, rank)| {
+            let inputs = rank.inputs.iter().map(|sort| sort.name).collect();
+            (name, inputs, rank.output.as_ref().map(|sort| sort.name))
+        })
     }
 
     /// The data types, each with its forms and their parts.
-    pub fn data(&self) -> impl Iterator<Item = (&'a str, Vec<Shape<'_, 'a>>)> + '_ {
+    pub fn data(&self) -> impl Iterator<Item = (&'a str, Vec<Shape<'a>>)> + '_ {
         let forms = &self.signature.forms;
-        let kinds = self.sorts().filter(|sort| forms.is_kind(sort));
+        let kinds = self.sorts().filter(|sort| forms.is_type(sort));
         kinds.map(|kind| {
-            let shapes = forms.of_kind(kind);
-            (kind, shapes.map(|f| (f.name, &f.parts[..])).collect())
+            let own = Type::plain(kind);
+            let shapes = forms.of_kind(&own).map(|form| {
+                let parts = form
+                    .parts
+                    .iter()
+                    .map(|(part, sort)| (part.text(), sort.name));
+                (form.name.text(), parts.collect())
+            });
+            (kind, shapes.collect())
         })
     }
 
@@ -195,7 +206,7 @@ impl<'a> Prefix<'a> {
         let mut subst = BTreeMap::new();
         for (param, arg) in rule.params.iter().zip(args) {
             self.signature
-                .check(arg, &self.target.params, Some(param.sort), &rule.span)
+                .check(arg, &self.target.params, Some(&param.sort), &rule.span)
                 .ok()?;
             subst.insert(param.name, arg);
         }

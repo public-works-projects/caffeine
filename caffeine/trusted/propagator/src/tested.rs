@@ -9,6 +9,7 @@ use super::letters::{Letters, Lit, Owner, Shape};
 use super::state::Level;
 use super::{Core, Place};
 use caffeine_language::syntax::{Atom, Term};
+use caffeine_language::types::Symbol;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Default)]
@@ -36,7 +37,7 @@ impl<'a> Letters<'a> {
             return None;
         }
         let id = self.tested.tests.len();
-        let name = Atom::Predicate(Term::call("is", vec![value.clone()]));
+        let name = Atom::Predicate(Term::call(Symbol::sign("is"), vec![value.clone()]));
         let lit = self.fresh(Shape::Atom, Some(&name));
         self.tested.ids.insert(value.clone(), id);
         let test = (value.clone(), lit, BTreeSet::new());

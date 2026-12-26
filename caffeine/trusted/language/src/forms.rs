@@ -9,13 +9,15 @@
 //! position. Here it is the name the author wrote, with one type for each
 //! name.
 use crate::syntax::{Atom, Formula, Term};
+use crate::types::{Symbol, Type};
 use std::collections::BTreeMap;
 
+/// One form of a type, with the names of its parts as they are at that type.
 pub struct Form<'a> {
-    pub name: &'a str,
-    pub kind: &'a str,
+    pub name: Symbol<'a>,
+    pub kind: Type<'a>,
     // Each part with its type.
-    pub parts: Vec<(&'a str, &'a str)>,
+    pub parts: Vec<(Symbol<'a>, Type<'a>)>,
 }
 
 #[derive(Default)]
@@ -33,45 +35,63 @@ impl<'a> Forms<'a> {
         self.kinds.entry(kind).or_default();
     }
 
-    pub fn add(&mut self, form: Form<'a>) {
-        self.kinds.entry(form.kind).or_default().push(form.name);
-        self.forms.insert(form.name, form);
+    pub fn add(&mut self, name: &'a str, kind: &'a str, parts: Vec<(&'a str, Type<'a>)>) {
+        self.kinds.entry(kind).or_default().push(name);
+        let parts = parts.into_iter();
+        let form = Form {
+            name: Symbol::written(name),
+            kind: Type::plain(kind),
+            parts: parts
+                .map(|part| (Symbol::written(part.0), part.1))
+                .collect(),
+        };
+        self.forms.insert(name, form);
     }
 
     pub fn named(&self, name: &str) -> Option<&Form<'a>> {
         self.forms.get(name)
     }
 
-    /// The form that a term is written in.
-    pub fn of(&self, term: &Term<'a>) -> Option<&Form<'a>> {
-        term.args.as_ref().and_then(|_| self.named(term.name))
+    /// The form of this name, at its types.
+    pub fn form(&self, name: &Symbol<'a>) -> Option<&Form<'a>> {
+        self.named(name.text())
     }
 
-    pub fn is_kind(&self, kind: &str) -> bool {
-        self.kinds.contains_key(kind)
+    /// The form that a term is written in.
+    pub fn of(&self, term: &Term<'a>) -> Option<&Form<'a>> {
+        term.args.as_ref().and_then(|_| self.form(&term.name))
+    }
+
+    pub fn is_type(&self, name: &str) -> bool {
+        self.kinds.contains_key(name)
+    }
+
+    pub fn is_kind(&self, kind: &Type) -> bool {
+        self.kinds.contains_key(kind.name)
     }
 
     /// The forms of a type, as declared.
-    pub fn of_kind(&self, kind: &str) -> impl Iterator<Item = &Form<'a>> {
-        let names = self.kinds.get(kind).into_iter().flatten();
+    pub fn of_kind(&self, kind: &Type) -> impl Iterator<Item = &Form<'a>> {
+        let names = self.kinds.get(kind.name).into_iter().flatten();
         names.map(|name| &self.forms[name])
     }
 
     pub fn is_part(&self, name: &str) -> bool {
         let mut parts = self.forms.values().flat_map(|form| &form.parts);
-        parts.any(|part| part.0 == name)
+        parts.any(|part| part.0.text() == name)
     }
 
     /// The type of a part, if this type has it.
-    pub fn part(&self, kind: &str, name: &str) -> Option<&'a str> {
+    pub fn part(&self, kind: &Type, name: &str) -> Option<&Type<'a>> {
         let mut parts = self.of_kind(kind).flat_map(|form| &form.parts);
-        parts.find(|part| part.0 == name).map(|part| part.1)
+        parts.find(|part| part.0.text() == name).map(|part| &part.1)
     }
 
     /// `A(p(v), ..)` for the form A.
     pub fn whole(form: &Form<'a>, value: &Term<'a>) -> Term<'a> {
         let parts = form.parts.iter();
-        Term::call(form.name, parts.map(|part| value.part(part.0)).collect())
+        let parts = parts.map(|part| value.part(&part.0)).collect();
+        Term::call(form.name.clone(), parts)
     }
 
     /// The formula `v is A`.
@@ -107,9 +127,9 @@ impl<'a> Forms<'a> {
         let mut open: Vec<_> = self.kinds.keys().copied().collect();
         loop {
             let before = open.len();
-            let built = |kind: &str| {
-                self.of_kind(kind)
-                    .any(|form| form.parts.iter().all(|part| !open.contains(&part.1)))
+            let built = |kind: &'a str| {
+                self.of_kind(&Type::plain(kind))
+                    .any(|form| form.parts.iter().all(|part| !open.contains(&part.1.name)))
             };
             let next: Vec<_> = open.iter().copied().filter(|kind| !built(kind)).collect();
             open = next;

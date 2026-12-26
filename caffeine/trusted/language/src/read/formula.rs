@@ -46,7 +46,7 @@ impl<'a> Reader<'a> {
             None
         };
         Ok(Term {
-            name,
+            name: Symbol::written(name),
             args,
             short: None,
         })
@@ -120,7 +120,7 @@ impl<'a> Reader<'a> {
             }
             Ok(match sign {
                 "=" => Atom::Equal(left, right),
-                _ => Atom::Predicate(Term::call(sign, vec![left, right])),
+                _ => Atom::Predicate(Term::call(Symbol::sign(sign), vec![left, right])),
             })
         } else if self.eat("=") {
             Ok(Atom::Equal(left, self.term(0)?))

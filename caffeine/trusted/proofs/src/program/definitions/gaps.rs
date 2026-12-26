@@ -229,9 +229,9 @@ impl<'s, 'a> Search<'s, 'a> {
                 && self.form(&value).is_none()
                 && self.there(&value)
                 && let Some(kind) = signature.kind(&value, &self.body.params)
-                && forms.is_kind(kind)
+                && forms.is_kind(&kind)
             {
-                let cases = forms.of_kind(kind).map(|form| {
+                let cases = forms.of_kind(&kind).map(|form| {
                     let whole = Forms::whole(form, &value);
                     Formula::Atomic(Atom::Equal(value.clone(), whole))
                 });
@@ -248,7 +248,9 @@ impl<'s, 'a> Search<'s, 'a> {
     pub fn of_input(&self, value: &Term<'a>) -> bool {
         match value.args.as_deref() {
             None => true,
-            Some([whole]) => self.book.signature.forms.is_part(value.name) && self.of_input(whole),
+            Some([whole]) => {
+                self.book.signature.forms.is_part(value.name.text()) && self.of_input(whole)
+            }
             Some(_) => false,
         }
     }
@@ -259,7 +261,7 @@ impl<'s, 'a> Search<'s, 'a> {
         value.args.iter().flatten().all(|arg| {
             let form = self.form(arg).and_then(|form| forms.of(form));
             let has = form.is_some_and(|form| form.parts.iter().any(|part| part.0 == value.name));
-            (has || !forms.is_part(value.name)) && self.there(arg)
+            (has || !forms.is_part(value.name.text())) && self.there(arg)
         })
     }
 
@@ -303,7 +305,7 @@ impl<'s, 'a> Search<'s, 'a> {
         let parts = form.args.iter().flatten().zip(&own.parts);
         let mut plain = true;
         for (arg, part) in parts {
-            let part = value.part(part.0);
+            let part = value.part(&part.0);
             plain &= *arg == part || self.heading(&part, arg, values);
         }
         plain

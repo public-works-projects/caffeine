@@ -9,6 +9,7 @@ mod spec;
 use crate::forms::Forms;
 use crate::lex::{reserved, tokens};
 use crate::syntax::{Atom, Formula, Line, Parameter, Spec, Term};
+use crate::types::{Symbol, Type};
 use crate::{Result, Span, fail};
 pub use pass::Item;
 pub use said::{Matched, Missing, Text, Under, all};
@@ -138,6 +139,11 @@ impl<'a> Reader<'a> {
         }
         self.index += 1;
         Ok(text)
+    }
+
+    /// A type.
+    pub fn kind(&mut self) -> Result<Type<'a>> {
+        Ok(Type::plain(self.name()?))
     }
 
     pub fn list<T>(&mut self, mut read: impl FnMut(&mut Self) -> Result<T>) -> Result<Vec<T>> {

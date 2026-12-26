@@ -1,6 +1,7 @@
 //! The numbered terms and formulas of one proof. Equal things share one
 //! number. `or`, `not` and `implies` are signs on an `and`.
 use caffeine_language::syntax::{Atom, Formula, Term};
+use caffeine_language::types::Symbol;
 use std::collections::BTreeMap;
 
 /// The number of a formula, or minus it for its denial.
@@ -10,8 +11,8 @@ pub(super) type Env<'a> = BTreeMap<&'a str, Lit>;
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub(super) enum Thing<'a> {
     Parameter(usize),
-    Term(&'a str, Vec<Lit>),
-    Atom(&'a str, Vec<Lit>),
+    Term(Symbol<'a>, Vec<Lit>),
+    Atom(Symbol<'a>, Vec<Lit>),
     Equal(Lit, Lit),
     And(Vec<Lit>),
     Iff(Lit, Lit),
@@ -36,7 +37,7 @@ impl<'a> Things<'a> {
         }
         let (head, parts) = match &thing {
             Thing::Parameter(_) => ("", vec![]),
-            Thing::Term(name, args) | Thing::Atom(name, args) => (*name, args.clone()),
+            Thing::Term(name, args) | Thing::Atom(name, args) => (name.text(), args.clone()),
             Thing::Equal(left, right) => ("=", vec![*left, *right]),
             Thing::And(parts) => ("and", parts.clone()),
             Thing::Iff(left, right) => ("iff", vec![*left, *right]),
@@ -68,10 +69,10 @@ impl<'a> Things<'a> {
 
     pub fn term(&mut self, term: &Term<'a>, env: &Env<'a>) -> Lit {
         let Some(args) = &term.args else {
-            return env[term.name];
+            return env[term.name.text()];
         };
         let args = args.iter().map(|arg| self.term(arg, env)).collect();
-        self.number(Thing::Term(term.name, args))
+        self.number(Thing::Term(term.name.clone(), args))
     }
 
     pub fn formula(&mut self, formula: &Formula<'a>, env: &Env<'a>) -> Lit {
@@ -83,7 +84,7 @@ impl<'a> Things<'a> {
             Formula::Atomic(Atom::Predicate(atom)) => {
                 let args = atom.args.iter().flatten();
                 let args = args.map(|arg| self.term(arg, env)).collect();
-                self.number(Thing::Atom(atom.name, args))
+                self.number(Thing::Atom(atom.name.clone(), args))
             }
             Formula::False => -self.and(vec![]),
             Formula::Not(inner) => -self.formula(inner, env),

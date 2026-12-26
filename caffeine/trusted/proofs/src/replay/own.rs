@@ -10,7 +10,6 @@
 use super::judge::LINE;
 use super::*;
 use crate::measure::{Falls, Measure, Relation, hint, put_in, unshown};
-use caffeine_language::WHOLE;
 use caffeine_propagator::Sizes;
 
 /// A coming use that the author wants to see compared.
@@ -78,7 +77,7 @@ impl<'a> Proof<'a> {
     ) -> Result<Vec<std::result::Result<Vec<Formula<'a>>, String>>> {
         let group = self.uses.as_ref().map(|uses| &uses.group);
         let own = group.and_then(|group| group.get(self.name));
-        let used = group.and_then(|group| group.get(call.name));
+        let used = group.and_then(|group| group.get(call.name.text()));
         let (Some(own), Some(used)) = (own, used) else {
             let message = format!("`{}` uses itself, and has no `decreases`", self.name);
             return fail("invalid", span.clone(), message);
@@ -133,8 +132,17 @@ impl<'a> Proof<'a> {
             .iter()
             .map(|row| row.iter().map(|cell| cell.relation).collect())
             .collect();
-        let new = put_in(&used.terms, &book.specs[call.name].params, call, &self.span)?;
-        let whole = |term: &Term<'a>| book.signature.kind(term, params) == Some(WHOLE);
+        let new = put_in(
+            &used.terms,
+            &book.specs[call.name.text()].params,
+            call,
+            &self.span,
+        )?;
+        let whole = |term: &Term<'a>| {
+            book.signature
+                .kind(term, params)
+                .is_some_and(|kind| kind.is_whole())
+        };
         let old = (new.as_slice(), own.terms.as_slice());
         let Ok(falls) = Falls::add((&mut table, params.len()), old, facts, &whole, work) else {
             let message = "Comparison work limit exceeded";
@@ -146,12 +154,16 @@ impl<'a> Proof<'a> {
                 && let Err(why) = &falls.cells[new][old]
             {
                 message = format!("`{call}` needs {why}");
-            } else if !own.terms.is_empty() && call.name == self.name {
+            } else if !own.terms.is_empty() && call.name.text() == self.name {
                 message = format!("`{call}` needs something smaller than what it was given");
-            } else if call.name == self.name {
-                let sized = (0..params.len()).filter(|&at| self.forms.is_kind(params[at].sort));
+            } else if call.name.text() == self.name {
+                let sized = (0..params.len()).filter(|&at| self.forms.is_kind(&params[at].sort));
                 message += &hint(params, &sized.collect::<Vec<_>>(), &table);
-            } else if let Some(way) = self.uses.as_ref().and_then(|u| u.ways.get(call.name)) {
+            } else if let Some(way) = self
+                .uses
+                .as_ref()
+                .and_then(|u| u.ways.get(call.name.text()))
+            {
                 message += &format!(". They use each other: {way}");
             }
             return Ok(Err(message));
@@ -175,7 +187,7 @@ impl<'a> Proof<'a> {
 
     /// `terminates s(..)`. It never stops a proof: the use itself decides.
     pub fn await_use(&mut self, book: &Book<'a>, call: Term<'a>, span: Span) -> Result<()> {
-        let Some(spec) = book.specs.get(call.name) else {
+        let Some(spec) = book.specs.get(call.name.text()) else {
             let message = format!("No statement has the name `{}`", call.name);
             return fail("invalid", span, message);
         };
@@ -183,12 +195,13 @@ impl<'a> Proof<'a> {
         arity(&call, args.len(), spec.params.len(), &span)?;
         for (param, arg) in spec.params.iter().zip(args) {
             let locals = &book.specs[self.name].params;
-            book.signature.check(arg, locals, Some(param.sort), &span)?;
+            book.signature
+                .check(arg, locals, Some(&param.sort), &span)?;
         }
         let own = &self.name;
         let group = self.uses.as_ref().map(|uses| &uses.group);
-        let answer = if group.is_none_or(|group| !group.contains_key(call.name)) {
-            let message = match call.name == *own {
+        let answer = if group.is_none_or(|group| !group.contains_key(call.name.text())) {
+            let message = match call.name.text() == *own {
                 true => format!("`{own}` has no `decreases`, so nothing is compared"),
                 false => format!("Nothing to show: this is not a use of `{own}` itself"),
             };

@@ -1,27 +1,28 @@
 use super::*;
 use caffeine_language::syntax::Term;
+use caffeine_language::types::Type;
 
 fn term<'a>(terms: &mut Terms<'a>, at: usize, depth: usize) -> Node {
     let names = ["a", "b", "c", "d"];
     let mut term = Term {
-        name: names[at % 4],
+        name: Symbol::sign(names[at % 4]),
         args: None,
         short: None,
     };
     for level in 0..depth {
         let other = Term {
-            name: names[(at >> level) % 4],
+            name: Symbol::sign(names[(at >> level) % 4]),
             args: None,
             short: None,
         };
         term = match (at >> (2 + level)) % 2 {
             0 => Term {
-                name: "f",
+                name: Symbol::sign("f"),
                 args: Some(vec![term]),
                 short: None,
             },
             _ => Term {
-                name: "g",
+                name: Symbol::sign("g"),
                 args: Some(vec![term, other]),
                 short: None,
             },
@@ -44,12 +45,11 @@ fn an_explanation_is_enough() {
     // In the second half `g(x, y)` is a form and `f(..)` its first part.
     let mut data = Forms::default();
     data.declare("K");
-    for (name, parts) in [("g", vec![("f", "K"), ("h", "K")]), ("a", vec![])] {
-        data.add(caffeine_language::forms::Form {
-            name,
-            kind: "K",
-            parts,
-        });
+    for (name, parts) in [
+        ("g", vec![("f", Type::plain("K")), ("h", Type::plain("K"))]),
+        ("a", vec![]),
+    ] {
+        data.add(name, "K", parts);
     }
     for round in 0..600 {
         let forms = if round < 300 {

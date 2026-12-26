@@ -3,6 +3,7 @@
 //! carried to another.
 use super::refute::Refute;
 use super::things::{Lit, Thing};
+use caffeine_language::types::Symbol;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 struct Terms {
@@ -136,7 +137,7 @@ impl Terms {
             };
             let classes: Vec<_> = args.iter().map(|&arg| self.class(arg)).collect();
             let (first, own) = seen
-                .entry((*name, classes))
+                .entry((name.clone(), classes))
                 .or_insert_with(|| (term, args.clone()));
             if !self.same(*first, term) {
                 let (first, own, args) = (*first, own.clone(), args.clone());
@@ -155,8 +156,8 @@ impl Terms {
         let mut groups = BTreeMap::<_, Vec<_>>::new();
         for (lit, args) in atoms {
             let name = match row.things.get(*lit) {
-                Thing::Atom(name, _) => *name,
-                _ => "=",
+                Thing::Atom(name, _) => name.clone(),
+                _ => Symbol::sign("="),
             };
             let classes: Vec<_> = args.iter().map(|&arg| self.class(arg)).collect();
             groups

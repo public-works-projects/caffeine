@@ -84,7 +84,7 @@ impl<'a> Program<'a> {
             .map(|((name, span), input)| Parameter {
                 name,
                 span,
-                sort: input.sort,
+                sort: input.sort.clone(),
             })
             .collect();
         let stated = Stated {

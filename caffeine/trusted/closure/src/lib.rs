@@ -11,6 +11,7 @@ mod values;
 
 pub type Level = usize;
 use caffeine_language::forms::Forms;
+use caffeine_language::types::Symbol;
 use cited::Mark;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::rc::Rc;
@@ -23,8 +24,8 @@ pub type Equation<L> = (Level, L, Node, Node);
 /// Every written term once.
 #[derive(Clone, Default)]
 pub struct Terms<'a> {
-    ids: BTreeMap<(&'a str, Vec<Node>), Node>,
-    pub nodes: Rc<Vec<(&'a str, Vec<Node>)>>,
+    ids: BTreeMap<(Symbol<'a>, Vec<Node>), Node>,
+    pub nodes: Rc<Vec<(Symbol<'a>, Vec<Node>)>>,
 }
 
 impl<'a> Terms<'a> {
@@ -38,7 +39,7 @@ impl<'a> Terms<'a> {
 
     pub fn add(&mut self, term: &caffeine_language::syntax::Term<'a>) -> Node {
         let args = term.args.iter().flatten().map(|t| self.add(t)).collect();
-        let key = (term.name, args);
+        let key = (term.name.clone(), args);
         *self.ids.entry(key.clone()).or_insert_with(|| {
             Rc::make_mut(&mut self.nodes).push(key);
             self.nodes.len() - 1
@@ -86,7 +87,7 @@ const SHORT: usize = 1024;
 pub struct Classes<'a, L> {
     // The equations and terms it was made for.
     made_for: Vec<Equation<L>>,
-    nodes: Rc<Vec<(&'a str, Vec<Node>)>>,
+    nodes: Rc<Vec<(Symbol<'a>, Vec<Node>)>>,
     class: Vec<usize>,
     members: Vec<Vec<Node>>,
     // Applications with an argument in this class.
@@ -165,8 +166,8 @@ impl<'a, L: Copy + Ord> Classes<'a, L> {
                 }
             }
         }
-        let written = |node: &(&'a str, Vec<Node>)| {
-            let form = forms.named(node.0)?;
+        let written = |node: &(Symbol<'a>, Vec<Node>)| {
+            let form = forms.form(&node.0)?;
             (form.parts.len() == node.1.len()).then_some(form)
         };
         let mut first = VecDeque::new();
@@ -202,15 +203,18 @@ impl<'a, L: Copy + Ord> Classes<'a, L> {
         classes
     }
 
-    fn signature(&self, node: Node) -> (&'a str, Vec<usize>) {
+    fn signature(&self, node: Node) -> (Symbol<'a>, Vec<usize>) {
         let (name, args) = &self.nodes[node];
-        (name, args.iter().map(|&arg| self.class[arg]).collect())
+        (
+            name.clone(),
+            args.iter().map(|&arg| self.class[arg]).collect(),
+        )
     }
 
     fn link(
         &mut self,
         link: Link<L>,
-        signatures: &mut BTreeMap<(&'a str, Vec<usize>), Node>,
+        signatures: &mut BTreeMap<(Symbol<'a>, Vec<usize>), Node>,
         todo: &mut VecDeque<Joined<L>>,
         forms: &Forms<'a>,
     ) {

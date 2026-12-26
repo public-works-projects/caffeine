@@ -18,6 +18,7 @@ use super::sweep::{Evidence, Question, Seed, Trial};
 use super::{Core, Exhausted, Usable};
 use caffeine_language::forms::{Form, Forms};
 use caffeine_language::syntax::{Atom, Term};
+use caffeine_language::types::{Symbol, Type};
 use std::rc::Rc;
 
 impl<'a> Letters<'a> {
@@ -47,14 +48,14 @@ impl<'a> Letters<'a> {
             (None, Some(form)) => (left, form, right),
             (None, None) => return,
         };
-        self.split(value, form.kind);
+        self.split(value, &form.kind);
         let test = self.is(value, &Forms::whole(form, value));
         if test == lit {
             return;
         }
         let mut parts = vec![test];
         for (part, says) in form.parts.iter().zip(written.args.iter().flatten()) {
-            parts.push(self.atom(&Atom::Equal(value.part(part.0), says.clone())));
+            parts.push(self.atom(&Atom::Equal(value.part(&part.0), says.clone())));
         }
         self.whole(lit, parts);
     }
@@ -72,7 +73,7 @@ impl<'a> Letters<'a> {
         self.clause(parts, Owner::Data);
     }
 
-    fn split(&mut self, value: &Term<'a>, kind: &str) {
+    fn split(&mut self, value: &Term<'a>, kind: &Type) {
         let Some(tested) = self.test(value) else {
             return;
         };
@@ -88,12 +89,12 @@ impl<'a> Letters<'a> {
 #[derive(Clone)]
 pub enum Shape<'a> {
     Any,
-    Form(&'a str, Vec<Self>),
+    Form(Symbol<'a>, Vec<Self>),
 }
 
 /// The values of a `match` with their types, and its headings in order.
 pub struct Cases<'a> {
-    pub values: Vec<(Term<'a>, &'a str)>,
+    pub values: Vec<(Term<'a>, Type<'a>)>,
     pub headings: Vec<Vec<Shape<'a>>>,
 }
 
@@ -101,7 +102,7 @@ pub struct Cases<'a> {
 #[derive(Clone)]
 struct Test<'a> {
     value: Term<'a>,
-    kind: &'a str,
+    kind: Type<'a>,
     asked: Vec<Shape<'a>>,
 }
 
@@ -111,7 +112,7 @@ struct Cover<'q, 'a> {
     cases: &'q Cases<'a>,
     usable: Usable<'q>,
     floor: Level,
-    given: Vec<(Term<'a>, &'a str, Lit)>,
+    given: Vec<(Term<'a>, Symbol<'a>, Lit)>,
     level: Level,
     evidence: Evidence,
     gaps: Vec<String>,
@@ -150,7 +151,7 @@ impl<'a> Core<'a> {
         let columns = cases.values.iter().enumerate();
         let tests = columns.map(|(at, (value, kind))| Test {
             value: value.clone(),
-            kind,
+            kind: kind.clone(),
             asked: cases.headings.iter().map(|row| row[at].clone()).collect(),
         });
         let tests = tests.collect();
@@ -196,7 +197,7 @@ impl<'a> Core<'a> {
             return self.covered_by(state, cover, tests, headings, work);
         }
         let forms = Rc::clone(&self.db.forms);
-        for form in forms.of_kind(test.kind) {
+        for form in forms.of_kind(&test.kind) {
             let mut next = test.inside(form);
             next.extend(tests.iter().cloned());
             let rows = column.iter().zip(&headings).filter_map(|(shape, rest)| {
@@ -217,7 +218,7 @@ impl<'a> Core<'a> {
 
     fn suppose(&mut self, cover: &mut Cover<'_, 'a>, form: &Form<'a>, value: &Term<'a>) {
         let lit = self.db.is(value, &Forms::whole(form, value));
-        cover.given.push((value.clone(), form.name, lit));
+        cover.given.push((value.clone(), form.name.clone(), lit));
     }
 
     // Whether the rows exclude the forms supposed. If they do not at once,
@@ -257,7 +258,7 @@ impl<'a> Core<'a> {
             return self.refuted(state, cover, rest, work);
         }
         let forms = Rc::clone(&self.db.forms);
-        for form in forms.of_kind(test.kind) {
+        for form in forms.of_kind(&test.kind) {
             let mut next = test.inside(form);
             next.extend(rest.iter().cloned());
             self.suppose(cover, form, &test.value);
@@ -277,8 +278,8 @@ impl<'a> Test<'a> {
         let rows: Vec<_> = self.asked.iter().filter_map(|s| s.inside(form)).collect();
         let parts = form.parts.iter().enumerate();
         let parts = parts.map(|(at, part)| Self {
-            value: self.value.part(part.0),
-            kind: part.1,
+            value: self.value.part(&part.0),
+            kind: part.1.clone(),
             asked: rows.iter().map(|row| row[at].clone()).collect(),
         });
         parts.collect()
@@ -308,14 +309,14 @@ impl<'a> Cover<'_, 'a> {
         let Some(given) = self.given.iter().find(|given| given.0 == *value) else {
             return "_".to_owned();
         };
-        let form = self.forms.named(given.1).expect("a form");
+        let form = self.forms.form(&given.1).expect("a form");
         let parts = form
             .parts
             .iter()
-            .map(|part| self.shown(&value.part(part.0)));
+            .map(|part| self.shown(&value.part(&part.0)));
         let parts: Vec<_> = parts.collect();
         match parts.is_empty() {
-            true => given.1.to_owned(),
+            true => given.1.to_string(),
             false => format!("{}({})", given.1, parts.join(", ")),
         }
     }

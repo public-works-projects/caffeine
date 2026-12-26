@@ -8,6 +8,7 @@ pub mod key;
 pub mod lex;
 pub mod read;
 pub mod syntax;
+pub mod types;
 
 use std::ops::Range;
 /// Maximum UTF-8 input length for one file.

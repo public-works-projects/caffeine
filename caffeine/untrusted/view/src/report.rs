@@ -21,7 +21,7 @@ fn diagnostic(e: &Diagnostic) -> Value {
 fn parameters(spec: &Spec) -> Vec<Value> {
     spec.params
         .iter()
-        .map(|p| json!({"name":p.name,"sort":p.sort,"span":range(&p.span)}))
+        .map(|p| json!({"name":p.name,"sort":p.sort.to_string(),"span":range(&p.span)}))
         .collect()
 }
 

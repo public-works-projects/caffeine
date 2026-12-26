@@ -16,9 +16,9 @@ mod total;
 use super::*;
 use crate::measure::{Falls, Relation, circle, hint, put_in, unshown};
 use crate::replay::{Definition, Meaning};
-use caffeine_language::WHOLE;
 use caffeine_language::forms::Forms;
 use caffeine_language::syntax::{Atom, Formula, Spec, Term};
+use caffeine_language::types::Symbol;
 use caffeine_propagator::{PROOF, Sizes};
 pub(super) use glue::Stated;
 use std::collections::BTreeSet;
@@ -80,7 +80,7 @@ fn place<'a>(at: usize, inputs: &[Parameter<'a>]) -> Term<'a> {
         Err(_) => "",
     };
     Term {
-        name: &NAMES[..=at],
+        name: Symbol::input(&NAMES[..=at]),
         args: None,
         short: Some(match inputs[at].name {
             "_" => SPOKEN.get(at).unwrap_or(&"a later input"),
@@ -146,8 +146,8 @@ impl<'a> Program<'a> {
         if self.book.by_definition.contains_key(name) {
             return fail("invalid", span, format!("Two specs have the name `{name}`"));
         }
-        let given = spec.params.iter().map(|param| param.sort);
-        if !given.eq(self.inputs[name].0.iter().map(|input| input.sort)) {
+        let given = spec.params.iter().map(|param| &param.sort);
+        if !given.eq(self.inputs[name].0.iter().map(|input| &input.sort)) {
             let message = format!(
                 "`{name}` has other inputs than this spec. Give both the same, or choose another \
                  name for the spec"
@@ -165,7 +165,7 @@ impl<'a> Program<'a> {
             if at.is_none() {
                 let (inputs, measure) = &self.inputs[line.function];
                 let params = inputs.iter().enumerate().map(|(at, input)| Parameter {
-                    name: place(at, inputs).name,
+                    name: place(at, inputs).name.text(),
                     ..input.clone()
                 });
                 let places = (0..inputs.len()).map(|at| place(at, inputs)).collect();

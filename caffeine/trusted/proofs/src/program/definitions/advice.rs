@@ -34,7 +34,7 @@ impl<'a> Shorts<'a> {
         forms: &Forms<'a>,
         nameless: &mut bool,
     ) -> Term<'a> {
-        let shape = shapes.get(term.name).filter(|_| term.args.is_none());
+        let shape = shapes.get(term.name.text()).filter(|_| term.args.is_none());
         let known = self.of.iter().find(|(_, own)| *own == term);
         let mut shown = shape.map_or(term, |shape| shape).clone();
         shown.short = None;
@@ -43,7 +43,7 @@ impl<'a> Shorts<'a> {
             return shown;
         }
         // It would be a part of a value that is itself shown by its parts.
-        if term.args.is_some() && forms.is_part(term.name) {
+        if term.args.is_some() && forms.is_part(term.name.text()) {
             *nameless = true;
             return shown;
         }
@@ -115,7 +115,7 @@ impl<'a> Program<'a> {
                 Formula::Atomic(Atom::Equal(value, form))
                     if value.args.is_none() && forms.of(form).is_some() =>
                 {
-                    same &= *shapes.entry(value.name).or_insert(form) == form;
+                    same &= *shapes.entry(value.name.text()).or_insert(form) == form;
                 }
                 _ if rest.contains(test) => (),
                 _ => rest.push(test.clone()),

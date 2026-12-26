@@ -4,14 +4,15 @@
 //! context, so substitution never descends into an inserted term.
 use crate::forms::Forms;
 use crate::syntax::{Atom, Formula, Parameter, Spec, Term};
+use crate::types::Type;
 use crate::{Result, Span, fail};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 #[derive(Clone)]
 pub struct Rank<'a> {
-    pub inputs: Vec<&'a str>,
-    pub output: Option<&'a str>,
+    pub inputs: Vec<Type<'a>>,
+    pub output: Option<Type<'a>>,
 }
 
 #[derive(Clone, Default)]
@@ -77,17 +78,17 @@ impl<'a> Signature<'a> {
     }
 
     // The type of a numeral or of a term with a sign, none for a comparison.
-    fn number<'b>(
-        &'b self,
-        term: &Term,
-        args: &[Term],
-        locals: &'b [Parameter],
+    fn number(
+        &self,
+        term: &Term<'a>,
+        args: &[Term<'a>],
+        locals: &[Parameter<'a>],
         span: &Span,
-    ) -> Result<Option<&'b str>> {
+    ) -> Result<Option<Type<'a>>> {
         for arg in args {
-            self.check(arg, locals, Some(crate::WHOLE), span)?;
+            self.check(arg, locals, Some(&Type::whole()), span)?;
         }
-        Ok((!term.compares()).then_some(crate::WHOLE))
+        Ok((!term.compares()).then(Type::whole))
     }
 
     pub fn sort(&mut self, name: &'a str, span: Span) -> Result<()> {
@@ -96,8 +97,8 @@ impl<'a> Signature<'a> {
         Ok(())
     }
 
-    fn known(&self, sort: &str, span: &Span) -> Result<()> {
-        if self.sorts.contains(sort) {
+    fn known(&self, sort: &Type, span: &Span) -> Result<()> {
+        if self.sorts.contains(sort.name) {
             return Ok(());
         }
         fail("invalid", span.clone(), format!("Unknown sort `{sort}`"))
@@ -106,12 +107,12 @@ impl<'a> Signature<'a> {
     pub fn symbol(
         &mut self,
         name: &'a str,
-        inputs: Vec<&'a str>,
-        output: Option<&'a str>,
+        inputs: Vec<Type<'a>>,
+        output: Option<Type<'a>>,
         span: Span,
     ) -> Result<()> {
         self.head(name, &span, inputs.is_empty() && output.is_none())?;
-        for sort in inputs.iter().copied().chain(output) {
+        for sort in inputs.iter().chain(&output) {
             self.known(sort, &span)?;
         }
         self.symbols.insert(name, Rank { inputs, output });
@@ -130,7 +131,7 @@ impl<'a> Signature<'a> {
         let mut locals = BTreeSet::new();
         for param in &spec.params {
             let name = param.name;
-            self.known(param.sort, &spec.span)?;
+            self.known(&param.sort, &spec.span)?;
             if self.names.contains(name) || !locals.insert(name) {
                 return fail(
                     "invalid",
@@ -143,7 +144,12 @@ impl<'a> Signature<'a> {
         Ok(())
     }
 
-    pub fn formula(&self, mut formula: &Formula, locals: &[Parameter], span: &Span) -> Result<()> {
+    pub fn formula(
+        &self,
+        mut formula: &Formula<'a>,
+        locals: &[Parameter<'a>],
+        span: &Span,
+    ) -> Result<()> {
         loop {
             match formula {
                 Formula::Atomic(atom) => return self.atom(atom, locals, span),
@@ -162,15 +168,14 @@ impl<'a> Signature<'a> {
 
     pub fn check(
         &self,
-        term: &Term,
-        locals: &[Parameter],
-        expected: Option<&str>,
+        term: &Term<'a>,
+        locals: &[Parameter<'a>],
+        expected: Option<&Type<'a>>,
         span: &Span,
     ) -> Result<()> {
         let actual = self.infer(term, locals, span)?;
-        if actual != expected {
-            let wanted = expected.unwrap_or("a predicate");
-            let found = actual.unwrap_or("a predicate");
+        if actual.as_ref() != expected {
+            let (wanted, found) = (said(expected), said(actual.as_ref()));
             return fail(
                 "invalid",
                 span.clone(),
@@ -180,36 +185,37 @@ impl<'a> Signature<'a> {
         Ok(())
     }
 
-    fn infer<'b>(
-        &'b self,
-        term: &Term,
-        locals: &'b [Parameter],
+    fn infer(
+        &self,
+        term: &Term<'a>,
+        locals: &[Parameter<'a>],
         span: &Span,
-    ) -> Result<Option<&'b str>> {
+    ) -> Result<Option<Type<'a>>> {
         Ok(match &term.args {
             None => {
-                let Some(param) = locals.iter().find(|p| p.name == term.name) else {
-                    let message = match self.forms.is_part(term.name) {
+                let Some(param) = locals.iter().find(|p| p.name == term.name.text()) else {
+                    let message = match self.forms.is_part(term.name.text()) {
                         true => format!("`{term}` is a part. Write `{term}(..)` with its value"),
                         false => format!("Unknown parameter `{term}`"),
                     };
                     return fail("invalid", span.clone(), message);
                 };
-                Some(param.sort)
+                Some(param.sort.clone())
             }
             Some(args)
                 if !term
                     .name
+                    .text()
                     .starts_with(|c: char| c.is_alphabetic() || c == '_') =>
             {
                 return self.number(term, args, locals, span);
             }
             Some(args) => {
-                let Some(rank) = self.symbols.get(term.name) else {
-                    if self.forms.is_part(term.name) {
+                let Some(rank) = self.symbols.get(term.name.text()) else {
+                    if self.forms.is_part(term.name.text()) {
                         return self.part(term, args, locals, span).map(Some);
                     }
-                    let message = match self.statements.contains(term.name) {
+                    let message = match self.statements.contains(term.name.text()) {
                         true => format!(
                             "`{}` is a statement, not a predicate. Cite it alone after `by`, as \
                              in `.. by {term}`",
@@ -223,25 +229,26 @@ impl<'a> Signature<'a> {
                 for (arg, sort) in args.iter().zip(&rank.inputs) {
                     self.check(arg, locals, Some(sort), span)?;
                 }
-                rank.output
+                rank.output.clone()
             }
         })
     }
 
     // The type of the value says whose part is meant.
-    fn part<'b>(
-        &'b self,
-        term: &Term,
-        args: &[Term],
-        locals: &'b [Parameter],
+    fn part(
+        &self,
+        term: &Term<'a>,
+        args: &[Term<'a>],
+        locals: &[Parameter<'a>],
         span: &Span,
-    ) -> Result<&'b str> {
+    ) -> Result<Type<'a>> {
         arity(term, args.len(), 1, span)?;
-        let kind = self.infer(&args[0], locals, span)?.unwrap_or("a predicate");
-        let found = self.forms.part(kind, term.name);
-        found.map_or_else(
+        let kind = self.infer(&args[0], locals, span)?;
+        let name = term.name.text();
+        let found = kind.as_ref().and_then(|kind| self.forms.part(kind, name));
+        found.cloned().map_or_else(
             || {
-                let name = term.name;
+                let kind = said(kind.as_ref());
                 let message = format!(
                     "`{}` is of type {kind}, which has no part `{name}`",
                     args[0]
@@ -255,20 +262,19 @@ impl<'a> Signature<'a> {
     /// The type of a term, or none for a predicate.
     pub fn sort_of(
         &self,
-        term: &Term,
+        term: &Term<'a>,
         locals: &[Parameter<'a>],
         span: &Span,
-    ) -> Result<Option<&'a str>> {
-        let sort = self.infer(term, locals, span)?;
-        Ok(sort.and_then(|sort| self.sorts.get(sort).copied()))
+    ) -> Result<Option<Type<'a>>> {
+        self.infer(term, locals, span)
     }
 
     /// The same for a term that has been checked.
-    pub fn kind(&self, term: &Term, locals: &[Parameter<'a>]) -> Option<&'a str> {
+    pub fn kind(&self, term: &Term<'a>, locals: &[Parameter<'a>]) -> Option<Type<'a>> {
         self.sort_of(term, locals, &(0..0)).ok().flatten()
     }
 
-    pub fn atom(&self, atom: &Atom, locals: &[Parameter], span: &Span) -> Result<()> {
+    pub fn atom(&self, atom: &Atom<'a>, locals: &[Parameter<'a>], span: &Span) -> Result<()> {
         match atom {
             Atom::Predicate(term) => self.check(term, locals, None, span),
             Atom::Equal(left, right) => {
@@ -279,13 +285,15 @@ impl<'a> Signature<'a> {
                         "Expected a term on the left of `=`, found a predicate",
                     );
                 };
-                self.check(right, locals, Some(sort), span)
+                self.check(right, locals, Some(&sort), span)
             }
             // The other side only repeats the value.
             Atom::Is(value, whole) => {
-                let sort = self.infer(value, locals, span)?.unwrap_or("a predicate");
-                let form = whole.name;
-                if self.forms.named(form).is_none_or(|form| form.kind != sort) {
+                let sort = self.infer(value, locals, span)?;
+                let form = whole.name.text();
+                let known = self.forms.named(form);
+                if known.is_none_or(|form| Some(&form.kind) != sort.as_ref()) {
+                    let sort = said(sort.as_ref());
                     let message =
                         format!("`{form}` is not a form of {sort}, the type of `{value}`");
                     return fail("invalid", span.clone(), message);
@@ -294,6 +302,11 @@ impl<'a> Signature<'a> {
             }
         }
     }
+}
+
+// What stands where a type is expected.
+fn said(sort: Option<&Type>) -> String {
+    sort.map_or_else(|| "a predicate".to_owned(), ToString::to_string)
 }
 
 pub fn arity(term: &Term, got: usize, expected: usize, span: &Span) -> Result<()> {
@@ -390,9 +403,9 @@ impl<'a> Term<'a> {
                 .iter()
                 .map(|t| t.instantiate(args, fuel, span))
                 .collect::<Result<_>>()?;
-            return Ok(Self::call(self.name, children));
+            return Ok(Self::call(self.name.clone(), children));
         }
-        let Some(value) = args.get(self.name) else {
+        let Some(value) = args.get(self.name.text()) else {
             return fail(
                 "invalid",
                 span.clone(),

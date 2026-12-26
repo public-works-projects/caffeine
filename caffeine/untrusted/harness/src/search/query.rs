@@ -4,7 +4,7 @@ mod datatypes;
 
 use super::{Known, Task};
 use crate::SExpr;
-use caffeine_view::inspection::{Atom, Formula, Parameter, Prefix, Spec, Term, bare_calls};
+use caffeine_view::inspection::{Atom, Formula, Parameter, Prefix, Spec, Symbol, Term, bare_calls};
 use datatypes::Datatypes;
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, ops::Range};
@@ -76,7 +76,7 @@ type Vars<'a> = BTreeMap<&'a str, (String, &'a str)>;
 fn binders<'a>(params: &[Parameter<'a>]) -> Vars<'a> {
     let params = params.iter().enumerate();
     params
-        .map(|(i, p)| (p.name, (format!("v{i}"), p.sort)))
+        .map(|(i, p)| (p.name, (format!("v{i}"), p.sort.name)))
         .collect()
 }
 
@@ -105,10 +105,11 @@ impl<'a> Names<'a> {
 
     fn term(&self, t: &Term, vars: &Vars) -> String {
         let Some(args) = &t.args else {
-            return vars[t.name].0.clone();
+            return vars[t.name.text()].0.clone();
         };
-        let id = self.symbols.get(t.name);
-        let id = id.unwrap_or_else(|| &self.data.parts[&(self.kind(&args[0], vars), t.name)].0);
+        let id = self.symbols.get(t.name.text());
+        let id =
+            id.unwrap_or_else(|| &self.data.parts[&(self.kind(&args[0], vars), t.name.text())].0);
         if args.is_empty() {
             return id.clone();
         }
@@ -118,10 +119,10 @@ impl<'a> Names<'a> {
 
     /// The type of a term. The checker has read it, so it has one.
     fn kind<'t>(&'t self, t: &Term, vars: &Vars<'t>) -> &'t str {
-        match (&t.args, self.data.results.get(t.name)) {
-            (None, _) => vars[t.name].1,
+        match (&t.args, self.data.results.get(t.name.text())) {
+            (None, _) => vars[t.name.text()].1,
             (_, Some(sort)) => sort,
-            (Some(args), None) => self.data.parts[&(self.kind(&args[0], vars), t.name)].1,
+            (Some(args), None) => self.data.parts[&(self.kind(&args[0], vars), t.name.text())].1,
         }
     }
 
@@ -129,7 +130,7 @@ impl<'a> Names<'a> {
         match a {
             Atom::Predicate(t) => self.term(t, vars),
             Atom::Is(value, whole) => {
-                let form = &self.symbols[whole.name];
+                let form = &self.symbols[whole.name.text()];
                 format!("((_ is {form}) {})", self.term(value, vars))
             }
             Atom::Equal(x, y) => {
@@ -207,7 +208,7 @@ impl<'a> Names<'a> {
                 let decls: Vec<_> = rule
                     .params
                     .iter()
-                    .map(|p| format!("({} {})", vars[p.name].0, self.sorts[p.sort]))
+                    .map(|p| format!("({} {})", vars[p.name].0, self.sorts[p.sort.name]))
                     .collect();
                 body = format!("(forall ({}) (! {body} :qid r{i}))", decls.join(" "));
             }
@@ -234,7 +235,7 @@ impl<'a> Names<'a> {
         let vars = binders(&target.params);
         for p in &target.params {
             let wire = &vars[p.name].0;
-            q.smt += &format!("(declare-const {wire} {})\n", self.sorts[p.sort]);
+            q.smt += &format!("(declare-const {wire} {})\n", self.sorts[p.sort.name]);
             q.declarations
                 .push(format!("Parameter {} of sort {} · {wire}", p.name, p.sort));
         }
@@ -297,7 +298,7 @@ impl<'a> Names<'a> {
             SExpr::Atom(id) if id.starts_with('v') => {
                 let name = prefix.target.params.get(index(id, 'v')?)?.name;
                 return Some(Term {
-                    name,
+                    name: Symbol::input(name),
                     args: None,
                     short: None,
                 });
@@ -319,9 +320,9 @@ impl<'a> Names<'a> {
             }
         };
         match self.reverse.get(id) {
-            Some(name) => Some(Term::call(name, args)),
+            Some(name) => Some(Term::call(Symbol::input(name), args)),
             None => id.contains('!').then_some(Term {
-                name: INVENTED,
+                name: Symbol::sign(INVENTED),
                 args: None,
                 short: None,
             }),
@@ -385,7 +386,7 @@ impl<'a> Names<'a> {
     /// The same for display: only what is an instance as it stands.
     pub fn binding(&self, prefix: &Prefix<'a>, event: &str) -> Option<(usize, Vec<Term<'a>>)> {
         fn invented(t: &Term) -> bool {
-            t.name == INVENTED || t.args.iter().flatten().any(invented)
+            t.name.text() == INVENTED || t.args.iter().flatten().any(invented)
         }
         let (rule, args) = self.request(prefix, event)?;
         let whole = args.len() == prefix.rules[rule].params.len();

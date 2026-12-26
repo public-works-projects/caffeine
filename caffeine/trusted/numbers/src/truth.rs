@@ -180,7 +180,7 @@ impl<'a> Rows<'_, 'a> {
                 name,
                 args: Some(args),
                 ..
-            }) if let [left, right] = args.as_slice() => (*name, left, right),
+            }) if let [left, right] = args.as_slice() => (name.text(), left, right),
             _ => return Err(Refused::Foreign),
         };
         if !matches!(sign, "=" | "<=" | "<" | ">=" | ">")

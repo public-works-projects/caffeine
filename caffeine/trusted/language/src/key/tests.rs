@@ -1,9 +1,10 @@
 use super::{Formula, Key};
 use crate::syntax::{Atom, Term};
+use crate::types::Symbol;
 
 fn atom(name: &'static str) -> Formula<'static> {
     Formula::Atomic(Atom::Predicate(Term {
-        name,
+        name: Symbol::sign(name),
         args: Some(Vec::new()),
         short: None,
     }))

@@ -29,7 +29,7 @@ impl<'a> Proof<'a> {
         let long = value.long(&|short| short != name);
         let locals = &book.specs[self.name].params;
         let kind = book.signature.kind(&long, locals);
-        book.signature.check(&long, locals, kind, span)?;
+        book.signature.check(&long, locals, kind.as_ref(), span)?;
         if kind.is_none() {
             let message = format!("`let` gives a name to a value, and `{long}` is a claim");
             return fail("invalid", span.clone(), message);

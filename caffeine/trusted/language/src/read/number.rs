@@ -1,6 +1,7 @@
 //! Whole numbers: `+`, `-`, `*`, `^` and comparisons.
 use super::*;
 
+const SIGNS: [&str; 8] = ["+", "-", "*", "^", "<=", ">=", "<", ">"];
 const COMPARE: [&str; 6] = ["<=", ">=", "=", "<", ">", "!="];
 
 // How tight a sign binds.
@@ -15,7 +16,7 @@ fn strength(name: &str, count: usize) -> usize {
 }
 
 pub(crate) fn is_sign(name: &str) -> bool {
-    matches!(name, "+" | "-" | "*" | "^" | "<=" | ">=" | "<" | ">")
+    SIGNS.contains(&name)
 }
 
 /// Write a term with signs so that it reads back as the same term.
@@ -27,7 +28,7 @@ pub(crate) fn show(
     let own = strength(name, args.len());
     let side = |term: &Term, least: usize, out: &mut std::fmt::Formatter<'_>| {
         let inner = term.args.as_deref().unwrap_or_default();
-        let bare = term.short.is_some() || strength(term.name, inner.len()) >= least;
+        let bare = term.short.is_some() || strength(term.name.text(), inner.len()) >= least;
         match bare {
             true => write!(out, "{term}"),
             false => write!(out, "({term})"),
@@ -94,9 +95,10 @@ impl<'a> Reader<'a> {
 
     // A sign belongs to the term before it only on the same line, since a new
     // line may begin with `-` or `(`.
-    fn sign(&self) -> Option<&'a str> {
+    fn sign(&self) -> Option<&'static str> {
         let known = self.whole && self.index > 0 && !self.newline();
-        known.then(|| self.current())
+        let word = self.current();
+        SIGNS.into_iter().find(|sign| known && *sign == word)
     }
 
     // `<=` is two tokens. They must touch.
@@ -123,8 +125,8 @@ impl<'a> Reader<'a> {
         found
     }
 
-    fn built(&self, name: &'a str, args: Vec<Term<'a>>, start: usize) -> Result<Term<'a>> {
-        let term = Term::call(name, args);
+    fn built(&self, sign: &'static str, args: Vec<Term<'a>>, start: usize) -> Result<Term<'a>> {
+        let term = Term::call(Symbol::sign(sign), args);
         if depth(&term) > 40 {
             let span = self.through(start);
             return fail("unsupported", span, "Term nesting limit exceeded");
@@ -194,7 +196,7 @@ impl<'a> Reader<'a> {
             return fail("invalid", self.here(), "Expected a whole number, like `12`");
         }
         self.index += 1;
-        Ok(Term::call(text, vec![]))
+        Ok(Term::call(Symbol::numeral(text), vec![]))
     }
 
     // Whether the `(` here begins a term, as in `(a + b)*c = d`, and not a
@@ -216,7 +218,7 @@ impl<'a> Reader<'a> {
                 break;
             }
         }
-        let after = self.sign().is_some_and(is_sign) || !self.newline() && self.at_comparison();
+        let after = self.sign().is_some() || !self.newline() && self.at_comparison();
         self.index = place;
         after
     }

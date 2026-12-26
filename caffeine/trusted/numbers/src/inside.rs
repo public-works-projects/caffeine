@@ -124,13 +124,13 @@ impl<'a> Planner<'_, 'a> {
         steps: &mut Vec<Step>,
         work: &mut Work,
     ) -> Result<(), Exhausted> {
-        if !matches!(term.name, "+" | "-" | "*") {
+        if !matches!(term.name.text(), "+" | "-" | "*") {
             return Ok(());
         }
         for inner in term.args.iter().flatten() {
             self.signs(inner, rows, steps, work)?;
         }
-        if let ("*", Some([a, b])) = (term.name, factors(term))
+        if let ("*", Some([a, b])) = (term.name.text(), factors(term))
             && steps.len() < PLACES
         {
             let (a, b) = (self.atoms.poly(a, work)?, self.atoms.poly(b, work)?);
@@ -163,7 +163,7 @@ impl<'a> Planner<'_, 'a> {
             for (from, to, keep) in [(&a, &b, &c), (&c, &d, &b), (&a, &b, &d), (&c, &d, &a)] {
                 add(found, to.minus(from, work)?, keep);
             }
-        } else if matches!(left.name, "+" | "-") {
+        } else if matches!(left.name.text(), "+" | "-") {
             let pairs = left.args.iter().flatten().zip(right.args.iter().flatten());
             for pair in pairs {
                 self.differ(pair, found, work)?;
@@ -195,7 +195,7 @@ impl<'a> Planner<'_, 'a> {
                 }
             }
         }
-        if matches!(term.name, "+" | "-" | "*") {
+        if matches!(term.name.text(), "+" | "-" | "*") {
             for inner in term.args.iter().flatten() {
                 self.factors(inner, said, found, work)?;
             }
@@ -213,9 +213,9 @@ fn add(found: &mut Vec<Change>, gap: Poly, keep: &Poly) {
 
 // `a*b`, or `a^2` as `a*a`.
 fn factors<'t, 'a>(term: &'t Term<'a>) -> Option<[&'t Term<'a>; 2]> {
-    match (term.name, term.args.as_deref()?) {
+    match (term.name.text(), term.args.as_deref()?) {
         ("*", [a, b]) => Some([a, b]),
-        ("^", [a, two]) if two.name == "2" => Some([a, a]),
+        ("^", [a, two]) if two.name.text() == "2" => Some([a, a]),
         _ => None,
     }
 }

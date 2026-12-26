@@ -24,7 +24,7 @@ impl<'a> Datatypes<'a> {
             results: results.collect(),
         };
         for (kind, forms) in prefix.data() {
-            for &(form, parts) in &forms {
+            for (form, parts) in &forms {
                 for &(part, sort) in parts {
                     let has = |other: &&Shape| other.1.iter().any(|p| p.0 == part);
                     let own = format!("p{}", data.selectors.len());
@@ -33,7 +33,7 @@ impl<'a> Datatypes<'a> {
                     reverse.insert(own.clone(), part);
                     reverse.insert(shared.clone(), part);
                     let name = if several { shared } else { own.clone() };
-                    data.selectors.insert((form, part), own);
+                    data.selectors.insert((*form, part), own);
                     data.parts.entry((kind, part)).or_insert((name, sort));
                 }
             }
@@ -50,12 +50,12 @@ impl Names<'_> {
         let kinds = data.keys().map(|kind| format!("({} 0)", self.sorts[kind]));
         let kinds: Vec<_> = kinds.collect();
         let forms = data.values().map(|forms| {
-            let forms = forms.iter().map(|&(form, parts)| {
+            let forms = forms.iter().map(|(form, parts)| {
                 let parts = parts.iter().map(|&(part, sort)| {
-                    let selector = &self.data.selectors[&(form, part)];
+                    let selector = &self.data.selectors[&(*form, part)];
                     format!(" ({selector} {})", self.sorts[sort])
                 });
-                format!("({}{})", self.symbols[form], parts.collect::<String>())
+                format!("({}{})", self.symbols[*form], parts.collect::<String>())
             });
             format!("({})", forms.collect::<Vec<_>>().join(" "))
         });
@@ -94,7 +94,7 @@ impl Names<'_> {
         query
             .declarations
             .push(format!("Part {part} of {kind} · {wire}"));
-        for &(form, parts) in forms {
+        for (form, parts) in forms {
             let Some(at) = parts.iter().position(|p| p.0 == part) else {
                 continue;
             };

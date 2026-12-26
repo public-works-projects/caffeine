@@ -16,7 +16,7 @@ impl<'a, L: Copy + Ord> Classes<'a, L> {
         todo: &mut VecDeque<Joined<L>>,
     ) {
         let (name, args) = &self.nodes[written];
-        let form = forms.named(name).expect("a form");
+        let form = forms.form(name).expect("a form");
         for &node in &self.uses[class] {
             self.work += 1;
             let (part, of) = &self.nodes[node];

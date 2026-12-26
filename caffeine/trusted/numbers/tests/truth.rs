@@ -1,6 +1,7 @@
 //! What is accepted holds for all values that are tried here, and what the
 //! rules are meant for is accepted.
 use caffeine_language::syntax::{Atom, Formula, Term};
+use caffeine_language::types::Symbol;
 use caffeine_numbers::Work;
 use caffeine_numbers::int::Int;
 use caffeine_numbers::plan::{How, Planner, Trouble};
@@ -13,21 +14,21 @@ const SIGNS: [&str; 5] = ["=", "<=", "<", ">=", ">"];
 
 fn name(name: &str) -> Term<'_> {
     Term {
-        name,
+        name: Symbol::input(name),
         args: None,
         short: None,
     }
 }
 
 fn number(digits: &str) -> Term<'_> {
-    Term::call(digits, vec![])
+    Term::call(Symbol::numeral(digits), vec![])
 }
 
-fn two<'a>(sign: &'a str, left: Term<'a>, right: Term<'a>) -> Term<'a> {
-    Term::call(sign, vec![left, right])
+fn two<'a>(sign: &'static str, left: Term<'a>, right: Term<'a>) -> Term<'a> {
+    Term::call(Symbol::sign(sign), vec![left, right])
 }
 
-fn compare<'a>(sign: &'a str, left: Term<'a>, right: Term<'a>) -> Formula<'a> {
+fn compare<'a>(sign: &'static str, left: Term<'a>, right: Term<'a>) -> Formula<'a> {
     Formula::Atomic(match sign {
         "=" => Atom::Equal(left, right),
         _ => Atom::Predicate(two(sign, left, right)),
@@ -136,16 +137,21 @@ impl Random {
 
 fn value(term: &Term, at: [i64; 3]) -> i64 {
     match term.args.as_deref() {
-        None => at[NAMES.iter().position(|name| *name == term.name).unwrap()],
+        None => {
+            at[NAMES
+                .iter()
+                .position(|name| *name == term.name.text())
+                .unwrap()]
+        }
         Some([left, right]) => {
             let (left, right) = (value(left, at), value(right, at));
-            match term.name {
+            match term.name.text() {
                 "+" => left + right,
                 "-" => left - right,
                 _ => left * right,
             }
         }
-        Some(_) => term.name.parse().unwrap(),
+        Some(_) => term.name.text().parse().unwrap(),
     }
 }
 
@@ -156,7 +162,7 @@ fn holds(formula: &Formula, at: [i64; 3]) -> bool {
         Formula::Atomic(Atom::Predicate(term)) => {
             let args = term.args.as_deref().unwrap();
             let (left, right) = (value(&args[0], at), value(&args[1], at));
-            match term.name {
+            match term.name.text() {
                 "<=" => left <= right,
                 "<" => left < right,
                 ">=" => left >= right,
@@ -234,7 +240,7 @@ fn what_the_rules_are_for() {
 #[test]
 fn too_much_is_refused() {
     let long = "9".repeat(20_000);
-    let term = Term::call("*", vec![number(&long), number(&long)]);
+    let term = Term::call(Symbol::sign("*"), vec![number(&long), number(&long)]);
     let claim = compare("=", term.clone(), term);
     assert!(!accepts(&How::Add, &[], &claim));
 }

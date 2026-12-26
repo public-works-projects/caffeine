@@ -3,7 +3,8 @@
 //! order, then each proof from top to bottom. What the declarations say is
 //! read here, not whether it holds.
 use super::*;
-use caffeine_language::forms::{Form, Forms};
+use caffeine_language::forms::Forms;
+use caffeine_language::types::Type;
 use std::rc::Rc;
 
 impl<'a> Program<'a> {
@@ -98,11 +99,12 @@ impl<'a> Program<'a> {
         p.expect("data")?;
         let kind = p.name()?;
         forms.declare(kind);
+        let own_kind = Type::plain(kind);
         p.expect("{")?;
         while !p.eat("}") {
             let start = p.here().start;
             let name = p.name()?;
-            let mut own = Vec::<(&str, &str)>::new();
+            let mut own = Vec::<(&str, Type)>::new();
             if p.current() == "(" {
                 p.list(|p| {
                     let part = p.parameter()?;
@@ -111,8 +113,8 @@ impl<'a> Program<'a> {
                     } else if own.iter().any(|old| old.0 == part.name) {
                         format!("Two parts of `{name}` have the name `{}`", part.name)
                     } else if forms
-                        .part(kind, part.name)
-                        .is_some_and(|sort| sort != part.sort)
+                        .part(&own_kind, part.name)
+                        .is_some_and(|sort| *sort != part.sort)
                     {
                         format!(
                             "In {kind} the part `{}` already has another type. Rename one of them.",
@@ -130,15 +132,11 @@ impl<'a> Program<'a> {
             if name == "_" {
                 return fail("invalid", span, "Give this form a name");
             }
-            let inputs: Vec<_> = own.iter().map(|part| part.1).collect();
+            let inputs: Vec<_> = own.iter().map(|part| part.1.clone()).collect();
             p.heads.insert(name, inputs.len());
             let signature = &mut self.book.signature;
-            signature.symbol(name, inputs, Some(kind), span)?;
-            forms.add(Form {
-                name,
-                kind,
-                parts: own,
-            });
+            signature.symbol(name, inputs, Some(own_kind.clone()), span)?;
+            forms.add(name, kind, own);
             if p.current() != "}" {
                 p.expect(",")?;
             }

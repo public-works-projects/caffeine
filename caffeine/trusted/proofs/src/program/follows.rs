@@ -3,7 +3,6 @@
 //! numbers stand in the file: `n <= 0` and `n >= 1` never hold together.
 use super::statements::ask;
 use super::*;
-use caffeine_language::WHOLE;
 use caffeine_language::syntax::{Formula, Term};
 use caffeine_numbers::{Work, follows};
 use caffeine_propagator::Core;
@@ -69,7 +68,11 @@ impl<'a> Book<'a> {
             if !signature.numbers {
                 return Ok(false);
             }
-            let whole = |term: &Term<'a>| signature.kind(term, params) == Some(WHOLE);
+            let whole = |term: &Term<'a>| {
+                signature
+                    .kind(term, params)
+                    .is_some_and(|kind| kind.is_whole())
+            };
             let mut left = Work(*work);
             let mut facts = vec![];
             for fact in known {

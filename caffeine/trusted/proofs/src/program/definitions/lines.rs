@@ -74,14 +74,14 @@ pub(super) fn moved<'a>(
     missing: &mut Option<&'a str>,
 ) -> Term<'a> {
     let Some(args) = &old.args else {
-        return meant.get(old.name).cloned().unwrap_or_else(|| {
-            missing.get_or_insert(old.name);
+        return meant.get(old.name.text()).cloned().unwrap_or_else(|| {
+            missing.get_or_insert(old.name.text());
             old.clone()
         });
     };
     let args = args.iter().map(|arg| moved(arg, meant, missing));
     Term {
-        name: old.name,
+        name: old.name.clone(),
         args: Some(args.collect()),
         short: old.short,
     }
@@ -90,15 +90,17 @@ pub(super) fn moved<'a>(
 // `7` or `-7`.
 fn is_written_number(term: &Term) -> bool {
     match term.args.as_deref() {
-        Some([]) => term.name.starts_with(|c: char| c.is_ascii_digit()),
-        Some([inner]) => term.name == "-" && inner.name != "-" && is_written_number(inner),
+        Some([]) => term.name.text().starts_with(|c: char| c.is_ascii_digit()),
+        Some([inner]) => {
+            term.name.text() == "-" && inner.name.text() != "-" && is_written_number(inner)
+        }
         _ => false,
     }
 }
 
 fn mentions(term: &Term, name: &str) -> bool {
     let mut args = term.args.iter().flatten();
-    term.args.is_none() && term.name == name || args.any(|arg| mentions(arg, name))
+    term.args.is_none() && term.name.text() == name || args.any(|arg| mentions(arg, name))
 }
 
 // The equations and the other conditions, one by one.
@@ -136,7 +138,7 @@ impl<'a> Program<'a> {
                  predicate, `P(..)`, `not P(..)` or `P(..) iff ..`. Anything else needs a proof",
             );
         };
-        let known = self.inputs.get_key_value(left.name);
+        let known = self.inputs.get_key_value(left.name.text());
         let (Some((&function, (inputs, _))), Some(args)) = (known, &left.args) else {
             return fail(
                 "invalid",
@@ -216,13 +218,13 @@ impl<'a> Program<'a> {
     ) -> Result<Term<'a>> {
         let (meant, tests) = found;
         let Some(args) = &arg.args else {
-            if let Some(known) = meant.get(arg.name) {
+            if let Some(known) = meant.get(arg.name.text()) {
                 tests.push(Formula::Atomic(Atom::Equal(value.clone(), known.clone())));
                 return Ok(value.clone());
             }
             let mut named = value.clone();
-            named.short = Some(arg.name);
-            meant.insert(arg.name, named.clone());
+            named.short = Some(arg.name.text());
+            meant.insert(arg.name.text(), named.clone());
             return Ok(named);
         };
         if self.book.signature.numbers && is_written_number(arg) {
@@ -235,7 +237,7 @@ impl<'a> Program<'a> {
                 None => "is neither",
             };
             let mut message = format!("On the left stand inputs and forms, and `{arg}` {what}");
-            if self.book.signature.numbers && matches!(arg.name, "+" | "-" | "*" | "^") {
+            if self.book.signature.numbers && matches!(arg.name.text(), "+" | "-" | "*" | "^") {
                 message +=
                     ". Write an input `n` there, and say in a condition which `n` it is about";
             }
@@ -243,9 +245,9 @@ impl<'a> Program<'a> {
         };
         let mut parts = vec![];
         for (arg, part) in args.iter().zip(&form.parts) {
-            parts.push(self.meet(arg, &value.part(part.0), (&mut *meant, &mut *tests), span)?);
+            parts.push(self.meet(arg, &value.part(&part.0), (&mut *meant, &mut *tests), span)?);
         }
-        Ok(Term::call(form.name, parts))
+        Ok(Term::call(form.name.clone(), parts))
     }
 }
 

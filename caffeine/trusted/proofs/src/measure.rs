@@ -13,7 +13,8 @@
 use caffeine_language::check::Signature;
 use caffeine_language::read::Reader;
 use caffeine_language::syntax::{Parameter, Term};
-use caffeine_language::{Result, Span, WHOLE, fail};
+use caffeine_language::types::{Symbol, Type};
+use caffeine_language::{Result, Span, fail};
 pub use falls::Falls;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -93,7 +94,7 @@ impl<'a> Measure<'a> {
         values: Vec<Term<'a>>,
         span: &Span,
     ) -> Result<Self> {
-        let call = Term::call("", values);
+        let call = Term::call(Symbol::sign(""), values);
         Ok(Self {
             terms: put_in(&self.terms, params, &call, span)?,
             ..self.clone()
@@ -167,10 +168,10 @@ impl<'a> Measure<'a> {
             let span = p.through(span.start);
             // An input with forms stands without parentheses.
             let form = signature.kind(&term, params);
-            if form.is_some_and(|sort| signature.forms.is_kind(sort)) {
+            if form.is_some_and(|sort| signature.forms.is_kind(&sort)) {
                 return fail("invalid", span, HOW);
             }
-            signature.check(&term, params, Some(WHOLE), &span)?;
+            signature.check(&term, params, Some(&Type::whole()), &span)?;
             terms.push(term);
             return Ok(params.len() + terms.len() - 1);
         }
@@ -181,7 +182,7 @@ impl<'a> Measure<'a> {
             let message = format!("`decreases` names `{name}`, which is not an input");
             return fail("invalid", span, message);
         };
-        if !signature.forms.is_kind(params[at].sort) {
+        if !signature.forms.is_kind(&params[at].sort) {
             let message = format!("`{name}` has no forms, so nothing is known about its size");
             return fail("invalid", span, message);
         }
@@ -232,7 +233,7 @@ impl<'a> Measure<'a> {
 // Whether a number begins here, and not an input that has forms.
 fn starts_number(p: &Reader, params: &[Parameter]) -> bool {
     match params.iter().find(|param| param.name == p.current()) {
-        Some(param) => param.sort == WHOLE,
+        Some(param) => param.sort.is_whole(),
         None => {
             let first = p.current().chars().next();
             first.is_some_and(|c| c.is_ascii_digit() || matches!(c, '-' | '('))

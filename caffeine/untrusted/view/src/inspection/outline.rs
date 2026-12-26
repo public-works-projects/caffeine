@@ -4,6 +4,7 @@
 use crate::View;
 use caffeine_language::read::Reader;
 use caffeine_language::syntax::{Atom, Formula, Line, Term};
+use caffeine_language::types::Type;
 use caffeine_language::{Result, Span};
 use caffeine_proofs::offers::Offers;
 use caffeine_proofs::replay::Proof;
@@ -222,7 +223,7 @@ impl<'a> View<'_, 'a> {
         &self,
         p: &mut Reader<'a>,
         depth: usize,
-        values: Option<(&str, &[(Term<'a>, &'a str)])>,
+        values: Option<(&str, &[(Term<'a>, Type<'a>)])>,
     ) -> Result<Arm<'a>> {
         let start = p.here().start;
         let otherwise = p.eat("else");
@@ -281,15 +282,17 @@ impl<'a> View<'_, 'a> {
         let Formula::Atomic(Atom::Predicate(Term { name, .. })) = reason else {
             return None;
         };
+        let name = name.text();
         let rule =
             self.book.specs.contains_key(name) && !self.book.signature.symbols.contains_key(name);
-        rule.then_some(*name)
+        rule.then_some(name)
     }
 
     fn cited(&self, reason: &Formula<'a>) -> Option<Formula<'a>> {
         let Formula::Atomic(Atom::Predicate(Term { name, args, .. })) = reason else {
             return None;
         };
+        let name = name.text();
         let rule = self.book.specs.get(name)?;
         let args = args.as_ref()?;
         if args.len() != rule.params.len() || self.book.signature.symbols.contains_key(name) {

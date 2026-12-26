@@ -5,6 +5,7 @@ use crate::plan::{How, Planner, Trouble};
 use crate::poly::{Atoms, Poly};
 use crate::truth::{Question, Row, Whole, questions};
 use caffeine_language::syntax::{Atom, Formula, Term};
+use caffeine_language::types::Symbol;
 
 /// What is wrong with this part of the claim, as far as that is easy to see.
 pub fn why<'a>(
@@ -74,7 +75,7 @@ fn turned<'a>(
     else {
         return None;
     };
-    let other = match *name {
+    let other = match name.text() {
         "<=" => ">=",
         "<" => ">",
         ">=" => "<=",
@@ -84,7 +85,10 @@ fn turned<'a>(
     if !matches!(how, How::Multiply(_) | How::Divide(_)) {
         return None;
     }
-    let right = Formula::Atomic(Atom::Predicate(Term::call(other, args.clone())));
+    let right = Formula::Atomic(Atom::Predicate(Term::call(
+        Symbol::sign(other),
+        args.clone(),
+    )));
     let question = questions(facts, &right, whole, atoms, work).ok()?;
     let mut planner = Planner {
         how,

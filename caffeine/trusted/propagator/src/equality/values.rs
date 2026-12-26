@@ -116,7 +116,13 @@ impl Closure<'_, '_> {
             return;
         }
         let mut denied = BTreeMap::new();
-        for row in self.db.equality.atoms.iter().filter(|row| row.1 == EQUALS) {
+        for row in self
+            .db
+            .equality
+            .atoms
+            .iter()
+            .filter(|row| row.1.text() == EQUALS)
+        {
             if self.state.level(!row.0) < NEVER {
                 let old = denied.entry(self.key(row).1).or_insert(row);
                 if self.state.level(!row.0) < self.state.level(!old.0) {
@@ -153,7 +159,7 @@ impl Closure<'_, '_> {
         }
         if let Some(no) = denied.get(&key) {
             premises.insert(!no.0);
-            let ends = (EQUALS, vec![left, right]);
+            let ends = (Symbol::sign(EQUALS), vec![left, right]);
             for (a, b) in self.pairs(&(no.0, ends.0, ends.1), no) {
                 self.classes.explain(a, b, premises);
             }

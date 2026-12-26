@@ -21,7 +21,12 @@ impl<'e, 'a> Closure<'e, 'a> {
     pub(super) fn separate(&mut self) {
         let db = self.db;
         let mut wanted = BTreeMap::<_, Vec<Row>>::new();
-        for row in db.equality.atoms.iter().filter(|row| row.1 == EQUALS) {
+        for row in db
+            .equality
+            .atoms
+            .iter()
+            .filter(|row| row.1.text() == EQUALS)
+        {
             if self.state.level(row.0) == NEVER && self.state.level(!row.0) == NEVER {
                 wanted.entry(self.key(row).1).or_default().push(row);
             }
@@ -32,7 +37,7 @@ impl<'e, 'a> Closure<'e, 'a> {
         let mut holding = BTreeMap::<_, Vec<Row>>::new();
         for row in &db.equality.atoms {
             if self.state.level(row.0) < NEVER {
-                holding.entry(row.1).or_default().push(row);
+                holding.entry(&row.1).or_default().push(row);
             }
         }
         let mut best = Best::new();
@@ -44,11 +49,11 @@ impl<'e, 'a> Closure<'e, 'a> {
             if self.classes.spent() {
                 return;
             }
-            if no.1 == EQUALS {
+            if no.1.text() == EQUALS {
                 self.apart(None, no, vec![(no.2[0], no.2[1])], &wanted, &mut best);
                 continue;
             }
-            for yes in holding.get(no.1).into_iter().flatten() {
+            for yes in holding.get(&no.1).into_iter().flatten() {
                 self.classes.work += 1;
                 let pairs = yes.2.iter().zip(&no.2);
                 let class = |&node| self.classes.class(node);
@@ -134,7 +139,7 @@ impl<'e, 'a> Closure<'e, 'a> {
 
     // What joins the two sides of the gap to those of the equation.
     fn ends(&self, gap: (Node, Node), row: Row) -> Vec<(Node, Node)> {
-        self.pairs(&(row.0, EQUALS, vec![gap.0, gap.1]), row)
+        self.pairs(&(row.0, Symbol::sign(EQUALS), vec![gap.0, gap.1]), row)
     }
 
     fn refute(&mut self, row: Row, reason: &Refuted) {

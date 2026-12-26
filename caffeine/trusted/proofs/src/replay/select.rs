@@ -527,7 +527,7 @@ fn silent<'a>(
     says: &Formula<'a>,
 ) -> Option<Formula<'a>> {
     use Formula::{And, Atomic, Implies, Not};
-    let form = |term: &Term<'a>| forms.of(term).map(|form| form.name);
+    let form = |term: &Term<'a>| forms.of(term).map(|form| form.name.clone());
     let fails = |part: &Formula<'a>| {
         let denied = |fact: &&Formula<'a>| match (part, fact) {
             (Not(one), fact) if **one == **fact => true,

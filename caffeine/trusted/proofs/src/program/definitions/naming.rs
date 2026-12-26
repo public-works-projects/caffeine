@@ -106,7 +106,9 @@ impl<'a> Search<'_, 'a> {
         let defined = tests.any(|test| {
             let mut terms = vec![];
             test.terms(&mut terms);
-            terms.iter().any(|term| self.defined.contains(term.name))
+            terms
+                .iter()
+                .any(|term| self.defined.contains(term.name.text()))
         });
         if !defined {
             return String::new();
@@ -203,19 +205,19 @@ impl<'a> Search<'_, 'a> {
         if let Some(form) = self.form(term) {
             let own = self.book.signature.forms.of(form).expect("a form");
             let parts = own.parts.iter();
-            let parts = parts.map(|part| self.say(&term.part(part.0), names));
-            return Term::call(own.name, parts.collect());
+            let parts = parts.map(|part| self.say(&term.part(&part.0), names));
+            return Term::call(own.name.clone(), parts.collect());
         }
         if self.of_input(term) && self.there(term) {
             return Term {
-                name: self.called(term, names),
+                name: Symbol::input(self.called(term, names)),
                 args: None,
                 short: None,
             };
         }
         let args = term.args.as_ref();
         Term {
-            name: term.name,
+            name: term.name.clone(),
             args: args.map(|args| args.iter().map(|arg| self.say(arg, names)).collect()),
             short: None,
         }
@@ -262,10 +264,10 @@ impl<'a> Search<'_, 'a> {
         };
         let own = self.book.signature.forms.of(form).expect("a form");
         let parts = own.parts.iter();
-        let parts = parts.map(|part| self.shape(&value.part(part.0), names));
+        let parts = parts.map(|part| self.shape(&value.part(&part.0), names));
         let parts: Vec<_> = parts.collect();
         match form.args.as_deref() {
-            Some([]) | None => own.name.into(),
+            Some([]) | None => own.name.to_string(),
             _ => format!("{}({})", own.name, parts.join(", ")),
         }
     }

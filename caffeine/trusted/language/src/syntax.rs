@@ -1,17 +1,18 @@
 use crate::Span;
+use crate::types::{Symbol, Type};
 use std::fmt::{self, Display};
 
 #[derive(Clone)]
 pub struct Parameter<'a> {
     pub name: &'a str,
-    pub sort: &'a str,
+    pub sort: Type<'a>,
     pub span: Span,
 }
 
 impl<'a> Parameter<'a> {
     pub fn local(&self) -> Term<'a> {
         Term {
-            name: self.name,
+            name: Symbol::input(self.name),
             args: None,
             short: None,
         }
@@ -20,7 +21,7 @@ impl<'a> Parameter<'a> {
 
 #[derive(Clone)]
 pub struct Term<'a> {
-    pub name: &'a str,
+    pub name: Symbol<'a>,
     // None is a local. Even a nullary symbol has an argument list.
     pub args: Option<Vec<Self>>,
     /// The name that a heading gave this part. For display alone: the term
@@ -44,13 +45,13 @@ impl PartialOrd for Term<'_> {
 
 impl Ord for Term<'_> {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        let names = self.name.cmp(other.name);
+        let names = self.name.cmp(&other.name);
         names.then_with(|| self.args.cmp(&other.args))
     }
 }
 
 impl<'a> Term<'a> {
-    pub fn call(name: &'a str, args: Vec<Self>) -> Self {
+    pub fn call(name: Symbol<'a>, args: Vec<Self>) -> Self {
         Self {
             name,
             args: Some(args),
@@ -60,11 +61,11 @@ impl<'a> Term<'a> {
 
     /// A comparison of numbers. `=` is not among them.
     pub fn compares(&self) -> bool {
-        matches!(self.name, "<=" | ">=" | "<" | ">")
+        matches!(self.name.text(), "<=" | ">=" | "<" | ">")
     }
 
-    pub fn part(&self, name: &'a str) -> Self {
-        Self::call(name, vec![self.clone()])
+    pub fn part(&self, name: &Symbol<'a>) -> Self {
+        Self::call(name.clone(), vec![self.clone()])
     }
 
     /// This term and all in it. What a short name stands for is left out.
@@ -86,7 +87,7 @@ impl<'a> Term<'a> {
         }
         let args = self.args.as_ref();
         Self {
-            name: self.name,
+            name: self.name.clone(),
             args: args.map(|args| args.iter().map(|arg| arg.long(keep)).collect()),
             short: None,
         }
@@ -99,11 +100,11 @@ impl Display for Term<'_> {
             return out.write_str(short);
         }
         if let Some(args) = &self.args
-            && crate::read::number::is_sign(self.name)
+            && crate::read::number::is_sign(self.name.text())
         {
-            return crate::read::number::show(self.name, args, out);
+            return crate::read::number::show(self.name.text(), args, out);
         }
-        out.write_str(self.name)?;
+        write!(out, "{}", self.name)?;
         if let Some(args) = &self.args
             && !args.is_empty()
         {

@@ -3,13 +3,14 @@ use super::*;
 use crate::guard::Guard;
 use caffeine_language::read::{Missing, Text};
 use caffeine_language::syntax::{Formula, Spec, Term};
+use caffeine_language::types::Type;
 use caffeine_propagator::{Cases, Core, Exhausted, PROOF, Shape};
 
 // Work for one question about a declaration.
 const QUESTION: usize = 262_144;
 
 // A value after `match` with its type, and what one heading asks of it.
-type Asked<'a> = ((Term<'a>, &'a str), Shape<'a>);
+type Asked<'a> = ((Term<'a>, Type<'a>), Shape<'a>);
 
 /// One question, paid from what the declarations have left.
 pub(super) fn ask<T>(
@@ -49,7 +50,7 @@ impl<'a> Program<'a> {
         }
         let output = if kind == "function" {
             p.expect("->")?;
-            Some(p.name()?)
+            Some(p.kind()?)
         } else {
             None
         };
@@ -58,9 +59,9 @@ impl<'a> Program<'a> {
             true => Some(Measure::read(p, &inputs, &self.book.signature)?),
             false => None,
         };
-        let kind = output.map_or("pred", |_| "fun");
+        let kind = output.as_ref().map_or("pred", |_| "fun");
         self.declarations.push((kind, name));
-        let sorts = inputs.iter().map(|input| input.sort).collect();
+        let sorts = inputs.iter().map(|input| input.sort.clone()).collect();
         self.book.signature.symbol(name, sorts, output, span)?;
         p.heads.insert(name, inputs.len());
         self.inputs.insert(name, (inputs, measure));
@@ -109,7 +110,7 @@ impl<'a> Program<'a> {
         let mut shapes = vec![];
         for one in &text.matched {
             let kind = self.book.matched(&one.value, &spec.params, &one.span)?;
-            let shape = self.book.shape(&one.pattern, &one.value, kind)?;
+            let shape = self.book.shape(&one.pattern, &one.value, &kind)?;
             shapes.push(((one.value.clone(), kind), shape));
         }
         // Each line first, to blame the right one. An empty branch is not in the
