@@ -129,7 +129,7 @@ impl<'a> Core<'a> {
     /// Sections as in the author's preprint. DOI 10.1017/S0956796807006223
     /// Adapted: every form of the type is tried, up to GAPS gaps are kept,
     /// and a case that no heading names is a gap only if the rows do not
-    /// exclude it.
+    /// exclude it. The paper has no such rows, see `refuted`.
     pub(super) fn cover_forms(
         &mut self,
         state: &mut State,

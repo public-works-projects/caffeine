@@ -1,7 +1,8 @@
 //! R-STEPS-28. [CruzFilipeEtAl2017] §2. Deny one part of the claim and
 //! force outwards first. A clash reached by the citation's mark proves the
 //! line. The claim's own remaining alternatives are cut only if plain
-//! forcing has not settled the question. Nothing else is ever guessed.
+//! forcing has not settled the question. Nothing else is ever guessed. The
+//! paper is about clauses alone: what the citation's mark shows is ours.
 use super::letters::{Letters, Lit, Shape, TRUE};
 use super::state::{Level, NEVER, Slot, State, Stop, Why};
 use super::{Exhausted, RowId, Usable};

@@ -1,4 +1,5 @@
-//! R-STEPS-28. [CruzFilipeEtAl2017] §2, unit propagation. Every forced
+//! R-STEPS-28. [CruzFilipeEtAl2017] §2, unit propagation of clauses. The
+//! places and marks here are a local derivation. Every forced
 //! literal keeps the outermost place on one path at which it is forced.
 //! The queue works outwards first, so the first clash gives the place.
 //! A mark follows what is forced from the citation. A letter put together

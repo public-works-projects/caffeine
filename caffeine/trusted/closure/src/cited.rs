@@ -79,7 +79,9 @@ impl<L: Copy + Ord> Classes<'_, L> {
     // [Tarjan1972] §3, Lemma 3 and procedure BICONNECT, which Tarjan credits
     // to Hopcroft and himself: links are in one component if one circle has
     // both. Adapted: a link from the first term to the second closes the
-    // circle. A hub may be met twice, so components that share one are one.
+    // circle. A hub may be met twice, so components that share one are one. The
+    // paper is about plain graphs: the hubs, and the two ways through them, are
+    // a local derivation.
     fn on_a_way(&mut self, (left, right): (Node, Node), before: usize, marked: &mut Vec<usize>) {
         let size = self.nodes.len();
         let mut near = BTreeMap::<usize, Vec<usize>>::new();

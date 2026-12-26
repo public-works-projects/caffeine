@@ -13,8 +13,10 @@ impl<'a> Book<'a> {
     // [KraussFunctionsTutorial] "Avoiding automatic pattern splitting": two
     // lines may match one input if their answers are equal, one question for
     // each pair. Adapted: the equality is forced from the headings and the
-    // conditions, and the lines themselves may not be used.
-    // Compare [CockxEtAl2014] §5, Prop. 2, which may use the lines themselves.
+    // conditions, and the lines themselves may not be used. That one function
+    // then fits all lines is a local derivation, see `shrink`: neither the
+    // tutorial nor [CockxEtAl2014] §5, Prop. 2, has such conditions. The latter
+    // is about rewriting, and may use the lines themselves.
     pub(super) fn agree(&self, p: &Reader<'a>, body: &Body<'a>, work: &mut usize) -> Result<()> {
         let plain = body.entries.iter().filter(|entry| !entry.otherwise);
         let plain: Vec<_> = plain.collect();
