@@ -42,3 +42,17 @@ fn a_checked_proof_names_what_it_assumes() {
     assert_eq!(part.0, Some(1));
     assert!(part.2.contains("good: checked\n  Assumes h\n"), "{part:?}");
 }
+
+#[test]
+fn a_definition_stands_beside_an_open_proof() {
+    let define = "function f(N) -> N data N { Z, S(prev: N) }
+def spec f(n: N) { match n { Z { } S(k) { f(n) = k } } }
+";
+    let said = "Defined f by f\n  Nothing is said about `f(Z)`\n";
+    let whole = ask(&[&file("defined.caf", define)]);
+    assert_eq!((whole.0, &*whole.1), (Some(0), said));
+    let open = format!("{define}spec open {{ f(Z) = Z }} proof open {{ done }}");
+    let part = ask(&[&file("defined-part.caf", &open)]);
+    assert_eq!(part.0, Some(1));
+    assert!(part.2.contains(said), "{part:?}");
+}

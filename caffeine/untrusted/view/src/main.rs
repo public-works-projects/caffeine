@@ -117,13 +117,16 @@ fn display(path: &str, source: &str, reply: &Value) {
                 );
             }
         }
+        for meaning in reply["defined"].as_array().into_iter().flatten() {
+            eprintln!("{}", defined(meaning));
+        }
         if !reply["stopped"].is_null() && reply["stopped"] != reply["error"] {
             refusal(&"invalid".into(), &reply["stopped"]);
         }
         return;
     }
     for meaning in reply["defined"].as_array().into_iter().flatten() {
-        defined(meaning);
+        println!("{}", defined(meaning));
     }
     for spec in reply["specs"].as_array().unwrap() {
         println!(
@@ -150,7 +153,7 @@ fn capital(word: &str) -> String {
 }
 
 // By which specs a function is defined, and what they leave open.
-fn defined(meaning: &Value) {
+fn defined(meaning: &Value) -> String {
     let list = |key: &str| {
         let words = meaning[key].as_array().into_iter().flatten();
         words
@@ -161,19 +164,22 @@ fn defined(meaning: &Value) {
     let name = meaning["name"].as_str().unwrap_or_default();
     let (by, idle, gaps) = (list("by"), list("idle"), list("gaps"));
     let unsure = list("unsure");
-    match by.is_empty() {
-        true => println!("Nothing is said about {name}: the conditions of {idle} never hold"),
-        false => println!("Defined {name} by {by}"),
+    if by.is_empty() {
+        return format!("Nothing is said about {name}: the conditions of {idle} never hold");
     }
-    if !by.is_empty() && !idle.is_empty() {
-        println!("  The conditions of {idle} never hold");
+    let mut said = format!("Defined {name} by {by}");
+    for (what, before, after) in [
+        (idle, "The conditions of ", " never hold"),
+        (gaps, "Nothing is said about ", ""),
+        (
+            unsure,
+            "Too many conditions to tell in every case. Perhaps nothing is said about ",
+            "",
+        ),
+    ] {
+        if !what.is_empty() {
+            said += &format!("\n  {before}{what}{after}");
+        }
     }
-    if !by.is_empty() && !gaps.is_empty() {
-        println!("  Nothing is said about {gaps}");
-    }
-    if !by.is_empty() && !unsure.is_empty() {
-        println!(
-            "  Too many conditions to tell in every case. Perhaps nothing is said about {unsure}"
-        );
-    }
+    said
 }

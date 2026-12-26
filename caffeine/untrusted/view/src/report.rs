@@ -101,7 +101,8 @@ impl View<'_, '_> {
         if let Some(stopped) = &self.stopped {
             reply["stopped"] = diagnostic(stopped);
         }
-        if status == "checked" && !self.book.meanings.is_empty() {
+        // A definition stands or falls without the proofs.
+        if !self.book.meanings.is_empty() {
             let meanings = self.book.meanings.iter();
             let said = meanings
                 .clone()
