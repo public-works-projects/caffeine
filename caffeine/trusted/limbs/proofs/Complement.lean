@@ -1,4 +1,4 @@
-import Multi
+import Magnitude
 
 open Aeneas Aeneas.Std Result replay_probe
 local macro_rules | `(tactic| get_elem_tactic) => `(tactic| grind)
@@ -8,7 +8,7 @@ set_option maxHeartbeats 1000000
 -- A one-radix bias keeps the widened subtraction nonnegative. The high
 -- word distinguishes whether the low digit consumed the bias.
 @[step]
-private theorem word_spec (a b : U32) (borrow : U64)
+private theorem difference_spec (a b : U32) (borrow : U64)
     (hb : borrow.val ≤ 1) :
     complement.difference_word a b borrow ⦃ digit next =>
       next.val ≤ 1 ∧
@@ -19,21 +19,6 @@ private theorem word_spec (a b : U32) (borrow : U64)
   have splitValue := Nat.mod_add_div v.val radix
   unfold radix at *
   scalar_tac
-
-@[step]
-private theorem padded_spec (d : Slice U32) (i : Usize) :
-    complement.padded d i ⦃ word =>
-      value (d.val.drop i.val) = word.val + radix * value (d.val.drop (i.val+1)) ⦄ := by
-  unfold complement.padded
-  simp
-  split
-  · rename_i lt
-    step
-    simpa [word_post] using peel d.val i.val lt
-  · rename_i ge
-    have stop : d.val.length ≤ i.val := by scalar_tac
-    simp [List.drop_eq_nil_of_le stop,
-      List.drop_eq_nil_of_le (Nat.le_trans stop (Nat.le_succ _)), value]
 
 @[step]
 private theorem difference_loop_spec (r d : Slice U32) (borrow : U64)
@@ -53,7 +38,7 @@ private theorem difference_loop_spec (r d : Slice U32) (borrow : U64)
     simp [s_post, i4_post] at last_post last_post2
     rw [extend r.val i.val digit lt, List.drop_set_of_lt (Nat.lt_succ_self i.val)] at last_post2
     refine ⟨last_post, last_post1, ?_⟩
-    rw [peel r.val i.val lt, i3_post]
+    rw [peel r.val i.val lt, tail_peel d.val i.val, ← i3_post]
     simp [i2_post] at digit_post1 last_post2 ⊢
     rw [pow_succ] at last_post2
     linarith only [last_post2, congrArg (radix ^ i.val * ·) digit_post1]

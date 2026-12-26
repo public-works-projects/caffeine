@@ -44,8 +44,8 @@ private theorem locate_loop_spec (m : Map V N) (k : U32) (lo hi : Usize) (h : Va
     (ordered : lo.val ≤ hi.val) (live : hi.val ≤ (entries m).length)
     (below : Below (entries m) k lo.val) (above : Above (entries m) k hi.val) :
     Map.locate_loop m.data k lo hi ⦃ found => LowerBound (entries m) k found.val ⦄ := by
-  have len := entries_length m h.1
-  have capacity := h.1
+  have len := entries_length m h.fits
+  have capacity := h.fits
   unfold Map.locate_loop
   simp
   split
@@ -54,13 +54,13 @@ private theorem locate_loop_spec (m : Map V N) (k : U32) (lo hi : Usize) (h : Va
       have hm : mid.val < (entries m).length := by scalar_tac
       have key : (entries m)[mid.val].1 = i2 := by rw [live_entry m mid.val hm, ← i2_post]
       rw [lo1_post]
-      apply below_mid h.2 mid.val hm
+      apply below_mid h.sorted mid.val hm
       rw [key]
       scalar_tac
     case above =>
       have hm : mid.val < (entries m).length := by scalar_tac
       have key : (entries m)[mid.val].1 = i2 := by rw [live_entry m mid.val hm, ← i2_post]
-      apply above_mid h.2 mid.val hm
+      apply above_mid h.sorted mid.val hm
       rw [key]
       scalar_tac
   · simp
@@ -106,32 +106,34 @@ private theorem locate_finish {xs : Rows V} {k : U32} {i : Nat} {found : Bool}
 @[step]
 theorem locate_spec (c : core.marker.Copy V) (m : Map V N) (k : U32) (h : Valid m) :
     Map.locate c m k ⦃ i b => Located (entries m) k i.val b ⦄ := by
-  have len := entries_length m h.1
-  have cap := h.1
+  have len := entries_length m h.fits
+  have cap := h.fits
   unfold Map.locate
   step*
   case below => intro j _ hj; scalar_tac
   case above => intro j _ hj; omega
   · have inside : lo.val < (entries m).length := by scalar_tac
-    refine locate_finish h.2 lo_post (fun _ => inside) ?_
+    refine locate_finish h.sorted lo_post (fun _ => inside) ?_
     intro _
     rw [live_entry m lo.val inside, ← i_post]
     simp
-  · refine locate_finish h.2 lo_post (by simp) ?_
+  · refine locate_finish h.sorted lo_post (by simp) ?_
     intro inside
     scalar_tac
 
 @[step]
 theorem get_spec (c : core.marker.Copy V) (m : Map V N) (k : U32) (h : Valid m) :
     Map.get c m k ⦃ res => ∀ v, res = some v ↔ (k, v) ∈ entries m ⦄ := by
-  have len := entries_length m h.1
-  have cap := h.1
+  have len := entries_length m h.fits
+  have cap := h.fits
   unfold Map.get
   step*
+  · have inside := i_post.live (by assumption)
+    scalar_tac
   · have yes : found = true := by assumption
-    have inside := i_post.2.1 yes
+    have inside := i_post.live yes
     have row : (entries m)[i.val] = (k, t) := by
-      refine Prod.ext ((i_post.2.2.2 i.val inside).mpr ⟨rfl, yes⟩) ?_
+      refine Prod.ext ((i_post.here i.val inside).mpr ⟨rfl, yes⟩) ?_
       rw [live_entry m i.val inside, ← __post]
     intro v
     constructor
@@ -141,7 +143,7 @@ theorem get_spec (c : core.marker.Copy V) (m : Map V N) (k : U32) (h : Valid m) 
       exact List.mem_iff_getElem.mpr ⟨i.val, inside, row⟩
     · intro mem
       obtain ⟨j, hj, other⟩ := List.mem_iff_getElem.mp mem
-      have atIndex := ((i_post.2.2.2 j hj).mp (congrArg Prod.fst other)).1
+      have atIndex := ((i_post.here j hj).mp (congrArg Prod.fst other)).1
       subst j
       exact congrArg some (congrArg Prod.snd (row.symm.trans other))
   · intro v
@@ -149,7 +151,7 @@ theorem get_spec (c : core.marker.Copy V) (m : Map V N) (k : U32) (h : Valid m) 
     · simp
     · intro mem
       obtain ⟨j, hj, row⟩ := List.mem_iff_getElem.mp mem
-      have yes := ((i_post.2.2.2 j hj).mp (congrArg Prod.fst row)).2
+      have yes := ((i_post.here j hj).mp (congrArg Prod.fst row)).2
       contradiction
 
 #print axioms locate_spec

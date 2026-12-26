@@ -99,12 +99,23 @@ theorem used_len_spec (x : Slice U32) :
   unfold canonical.used_len
   simpa using used_len_loop_spec x x.len (by simp) (by simp)
 
+-- What a result is: its used prefix is canonical and denotes z, and every
+-- word above it is zero.
+structure Digits (x : Slice U32) (n : Usize) (neg : Bool) (z : Int) : Prop where
+  used : n.val ≤ x.length
+  form : Canonical (x.val.take n.val) neg
+  padding : ∀ word ∈ x.val.drop n.val, word.val = 0
+  amount : signed neg (value (x.val.take n.val)) = z
+
 @[step]
 theorem canonical_spec (x : Slice U32) (negative : Bool) :
     canonical.canonical x negative ⦃ result =>
+      Digits x result.2 result.1 (signed negative (value x.val)) ⦄ := by
+  suffices spec : canonical.canonical x negative ⦃ result =>
       result.2.val ≤ x.length ∧ Canonical (x.val.take result.2.val) result.1 ∧
         (∀ word ∈ x.val.drop result.2.val, word.val = 0) ∧
-        signed result.1 (value (x.val.take result.2.val)) = signed negative (value x.val) ⦄ := by
+        signed result.1 (value (x.val.take result.2.val)) = signed negative (value x.val) ⦄ from
+    WP.spec_mono spec fun _ ⟨a, b, c, d⟩ => ⟨a, b, c, d⟩
   unfold canonical.canonical
   step as ⟨used, bound, form, padding⟩
   have same := value_prefix x.val used.val padding

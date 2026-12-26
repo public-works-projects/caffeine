@@ -62,11 +62,11 @@ theorem remove_raw (c : core.marker.Copy V) (m : Map V N) (k : U32) (h : Valid m
         else ok = false ∧ out = m) ⦄ := by
   unfold Map.remove
   step as ⟨i, found, located⟩
-  have live := entries_length m h.1
+  have live := entries_length m h.fits
   split
   · rename_i yes
-    have index : i.val < m.len.val := by rw [← live]; exact located.2.1 yes
-    have bound := h.1
+    have index : i.val < m.len.val := by rw [← live]; exact located.live yes
+    have bound := h.fits
     step as ⟨last, lastVal, lastPos⟩
     step as ⟨data, shifted⟩
     have size : last.val + 1 = m.len.val := by scalar_tac

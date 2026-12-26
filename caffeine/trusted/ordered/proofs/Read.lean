@@ -7,23 +7,24 @@ set_option maxHeartbeats 800000
 @[step] theorem new_spec (c : core.marker.Copy V) (n : Usize) (v : V) :
     Map.new n c v ⦃ m => Valid m ∧ entries m = [] ⦄ := by
   unfold Map.new
-  simp [Valid, entries, Sorted]
+  simp [entries]
+  exact ⟨by simp, by simp [entries, Sorted]⟩
 
 @[step] theorem len_spec (c : core.marker.Copy V) (m : Map V N) (h : Valid m) :
     Map.impl.len c m ⦃ n => n.val = (entries m).length ⦄ := by
-  simp [Map.impl.len, entries_length m h.1]
+  simp [Map.impl.len, entries_length m h.fits]
 
 @[step] theorem empty_spec (c : core.marker.Copy V) (m : Map V N) (h : Valid m) :
     Map.is_empty c m ⦃ b => b = true ↔ entries m = [] ⦄ := by
   have eq : m.len = 0#usize ↔ m.len.val = 0 :=
     ⟨fun e => by rw [e]; rfl, fun e => UScalar.eq_of_val_eq e⟩
-  simp [Map.is_empty, ← List.length_eq_zero_iff, entries_length m h.1, eq]
+  simp [Map.is_empty, ← List.length_eq_zero_iff, entries_length m h.fits, eq]
 
 -- Reading the successive indices enumerates the entire live prefix.
 -- This contract includes the first end marker and every later read.
 @[step] theorem at_spec (c : core.marker.Copy V) (m : Map V N) (i : Usize) (h : Valid m) :
     Map.at c m i ⦃ result => result = (entries m)[i.val]? ⦄ := by
-  have bound := h.1
+  have bound := h.fits
   unfold Map.at
   simp [entries, List.getElem?_take]
   split
@@ -75,7 +76,7 @@ theorem canonical {xs ys : Rows V} (hx : Sorted xs) (hy : Sorted ys)
 
 theorem slice_spec (c : core.marker.Copy V) (m : Map V N) (h : Valid m) :
     Map.as_slice c m ⦃ s => s.val = entries m ∧ Sorted s.val ⦄ := by
-  have bound := h.1
+  have bound := h.fits
   unfold Map.as_slice
   step as ⟨s, same, _⟩
   have eq : s.val = entries m := by simp [same, entries, List.slice]

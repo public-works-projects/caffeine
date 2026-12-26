@@ -9,12 +9,12 @@ variable {xs : Rows V} {i : Nat} {k : U32} {b : Bool}
 theorem present (h : Located xs k i b) : b = true ↔ ∃ v, (k, v) ∈ xs := by
   constructor
   · intro yes
-    have hi := h.2.1 yes
-    have key := (h.2.2.2 i hi).mpr ⟨rfl, yes⟩
+    have hi := h.live yes
+    have key := (h.here i hi).mpr ⟨rfl, yes⟩
     exact ⟨xs[i].2, List.mem_iff_getElem.mpr ⟨i, hi, by simp [← key]⟩⟩
   · rintro ⟨v, mem⟩
     obtain ⟨j, hj, eq⟩ := List.mem_iff_getElem.mp mem
-    exact ((h.2.2.2 j hj).mp (by rw [eq])).2
+    exact ((h.here j hj).mp (by rw [eq])).2
 
 private theorem left_lt (h : Located xs k i b) :
     ∀ p ∈ xs.take i, p.1.val < k.val := by
@@ -22,7 +22,7 @@ private theorem left_lt (h : Located xs k i b) :
   obtain ⟨j, hj, rfl⟩ := List.mem_iff_getElem.mp mem
   have len := List.length_take (i := i) (l := xs)
   rw [List.getElem_take]
-  exact (h.2.2.1 _ _).mpr (by omega)
+  exact (h.before _ _).mpr (by omega)
 
 private theorem right_gt (h : Located xs k i b) :
     ∀ p ∈ xs.drop (if b then i+1 else i), k.val < p.1.val := by
@@ -32,10 +32,10 @@ private theorem right_gt (h : Located xs k i b) :
   have lb : i ≤ n := by split at e <;> omega
   rw [List.getElem_drop]
   have live : n+j < xs.length := by simp only [List.length_drop] at hj; omega
-  have ge := mt (h.2.2.1 (n+j) live).mp (by omega)
+  have ge := mt (h.before (n+j) live).mp (by omega)
   have ne : xs[n+j].1 ≠ k := by
     intro eq
-    obtain ⟨atIndex, yes⟩ := (h.2.2.2 _ live).mp eq
+    obtain ⟨atIndex, yes⟩ := (h.here _ live).mp eq
     rw [ite_eq_left yes] at e
     omega
   exact Nat.lt_of_le_of_ne (Nat.le_of_not_lt ge) (fun same => ne (UScalar.eq_of_val_eq same.symm))
@@ -77,10 +77,10 @@ theorem cut_mem (h : Located xs k i b) (p : U32 × V) :
     · right
       split
       · rename_i yes
-        have lt := h.2.1 yes
+        have lt := h.live yes
         rw [List.drop_eq_getElem_cons lt] at right
         rcases List.mem_cons.mp right with rfl | tail
-        · exact (ne ((h.2.2.2 i lt).mpr ⟨rfl,yes⟩)).elim
+        · exact (ne ((h.here i lt).mpr ⟨rfl,yes⟩)).elim
         · exact tail
       · exact right
 

@@ -1,6 +1,6 @@
 //! Unsigned little-endian arithmetic. Missing high words are zero.
 
-fn word(input: &[u32], i: usize) -> u32 {
+pub(crate) fn word(input: &[u32], i: usize) -> u32 {
     if i < input.len() { input[i] } else { 0 }
 }
 

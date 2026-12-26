@@ -31,7 +31,7 @@ theorem insert_spec (c : core.marker.Copy V) (m : Map V N) (k : U32) (v : V) (h 
     simp [h, failed]
   · rename_i room
     obtain ⟨rfl, bound, vals⟩ := raw
-    have valid : Valid out := ⟨bound, vals.symm ▸ sorted_put loc h.2 v⟩
+    have valid : Valid out := ⟨bound, vals.symm ▸ sorted_put loc h.sorted v⟩
     simp only [valid, Bool.true_eq_false, room, iff_self, true_and, false_implies, true_implies]
     intro p
     rw [vals, put_mem loc]
@@ -52,7 +52,7 @@ theorem remove_spec (c : core.marker.Copy V) (m : Map V N) (k : U32) (h : Valid 
   · rename_i hit
     obtain ⟨rfl, bound, vals⟩ := raw
     subst b
-    exact ⟨⟨bound, by rw [vals]; exact sorted_cut loc h.2⟩,
+    exact ⟨⟨bound, by rw [vals]; exact sorted_cut loc h.sorted⟩,
       by simp, by simp, fun p => by rw [vals]; exact cut_mem loc p⟩
   · rename_i miss
     obtain ⟨rfl,rfl⟩ := raw

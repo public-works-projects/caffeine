@@ -25,10 +25,10 @@ theorem merge_spec (c : core.marker.Copy V) (x y : Map V N) (filler : V)
     refine ⟨iff_of_false (by simp) (by omega), ?_⟩
     intro m same
     cases same
-    refine ⟨⟨bound, by rw [eq]; exact sorted_unite _ _ hx.2 hy.2⟩, eq, ?_⟩
+    refine ⟨⟨bound, by rw [eq]; exact sorted_unite _ _ hx.sorted hy.sorted⟩, eq, ?_⟩
     intro k
     rw [eq]
-    exact lookup_unite _ _ hx.2 hy.2 k
+    exact lookup_unite _ _ hx.sorted hy.sorted k
   · rename_i full
     subst result
     simp [Nat.lt_of_not_ge full]

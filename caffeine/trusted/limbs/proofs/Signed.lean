@@ -6,13 +6,8 @@ namespace Trial
 set_option maxHeartbeats 1500000
 attribute [local step] multiply_spec
 
--- The canonical prefix is the returned integer. The rest of the destination
--- contains only zero padding.
 def signedResult (p : Bool × Usize) (res out : Slice U32) (target : Int) : Prop :=
-  res.length = out.length ∧ p.2.val ≤ res.length ∧
-    Canonical (res.val.take p.2.val) p.1 ∧
-    (∀ word ∈ res.val.drop p.2.val, word.val = 0) ∧
-    signed p.1 (value (res.val.take p.2.val)) = target
+  res.length = out.length ∧ Digits res p.2 p.1 target
 
 def signedOutput (valid : Prop) [Decidable valid] (p : Option (Bool × Usize))
     (res out : Slice U32) (target : Int) : Prop :=
@@ -104,7 +99,7 @@ theorem signed_add_spec (out x : Slice U32) (nx : Bool) (y : Slice U32) (ny : Bo
   step*
   · have size : out.length = max x.length y.length + 1 := b_post.mp (by assumption)
     rw [signedOutput, ite_eq_left size]
-    exact ⟨negative_post, p_post, p_post1, p_post2, p_post3.trans negative_post1⟩
+    exact ⟨negative_post, negative_post1 ▸ p_post⟩
   · have wrong : out.length ≠ max x.length y.length + 1 := by
       intro size
       have yes := b_post.mpr size
@@ -141,8 +136,8 @@ theorem signed_mul_spec (out x : Slice U32) (nx : Bool) (y : Slice U32) (ny : Bo
   · have size : out.length = x.length + y.length := by split at b_post <;> simp_all
     rw [ite_eq_left size] at b_post
     rw [signedOutput, ite_eq_left size]
-    refine ⟨b_post.2.1, p_post, p_post1, p_post2, ?_⟩
-    rw [p_post3, b_post.2.2, signed_product]
+    rw [b_post.2.2, signed_product] at p_post
+    exact ⟨b_post.2.1, p_post⟩
   · have size : out.length ≠ x.length + y.length := by split at b_post <;> simp_all
     rw [ite_eq_right size] at b_post
     simp [signedOutput, size, b_post.2]
