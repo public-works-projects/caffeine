@@ -38,7 +38,7 @@ attack-16-never-ends.caf: 3:20: Invalid: `f` uses itself. Name the inputs of `f`
 attack-17-circle-in-pieces.caf: 4:20: Invalid: `P` and `Q` use each other. Name the inputs of `P` on its own line, with what gets smaller: `P(a: ..) .. decreases a`
 attack-18-liar-by-condition.caf: 3:20: Invalid: `P` uses itself. Name the inputs of `P` on its own line, with what gets smaller: `P(a: ..) .. decreases a`
 attack-19-condition-about-the-value.caf: 3:26: Invalid: `k` does not stand in `f(n)`, so `f` cannot depend on it
-attack-20-match-with-a-gap.caf: 3:29: Invalid: These branches leave something out. If you mean that, write an empty branch, as in `else { }`
+attack-20-match-with-a-gap.caf: 3:29: Invalid: These branches leave something out: `Z`. If you mean that, write an empty branch, as in `else { }`
 attack-21-not-match-with-a-gap.caf: 4:22: Invalid: In a proof `match` is a block that stands alone, with a reason on each line inside. Here write its branches out with `implies`
 attack-22-define-a-part.caf: 2:14: Invalid: `prev(Z)` is there only if `Z is S`. Name it in a heading of `match`, or say so in a condition, as in `Z is S implies ..`
 attack-23-two-names.caf: 4:1: Invalid: Duplicate declaration `a`. Rename one declaration.
@@ -53,7 +53,7 @@ attack-30-both-lines-at-once.caf: checked
 attack-31-both-lines-refused.caf: 6:13: Open: gS(n) concludes g(S(n)) = Z. The available facts do not establish g(n) = Z here.
 attack-32-define-changes-a-gap.caf: checked
 attack-33-left-side-inside-a-branch.caf: 4:46: Invalid: On the left stand inputs and forms, and `t` is only a part of the value that its heading takes apart
-attack-34-branch-not-written.caf: 3:25: Invalid: These branches leave something out. If you mean that, write an empty branch, as in `else { }`
+attack-34-branch-not-written.caf: 3:25: Invalid: These branches leave something out: `Z`. If you mean that, write an empty branch, as in `else { }`
 attack-35-branch-written-empty.caf: checked
 attack-36-first-branch-elsewhere.caf: checked
 attack-37-nested-left-side.caf: checked
@@ -187,7 +187,7 @@ blocks-6-behind-iff-as-a-goal.caf: checked
 blocks-7-behind-iff-by-the-definition.caf: checked
 blocks-8-statement-with-by.caf: 7:21: Invalid: This line has no reason. Write `by` and what gives it
 blocks-9-block-with-by-behind.caf: 6:58: Invalid: An `if` has its reasons inside, one on each line, and none behind it
-gaps-1-spec-gap-refused.caf: 3:26: Invalid: These branches leave something out. If you mean that, write an empty branch, as in `else { }`
+gaps-1-spec-gap-refused.caf: 3:26: Invalid: These branches leave something out: `Z`. If you mean that, write an empty branch, as in `else { }`
 gaps-10-assume-with-a-gap.caf: 4:22: Invalid: In a proof `match` is a block that stands alone, with a reason on each line inside. Here write its branches out with `implies`
 gaps-11-assume-whole-with-empty-branch.caf: 4:18: Invalid: In a proof `match` is a block that stands alone, with a reason on each line inside. Here write its branches out with `implies`
 gaps-12-all-branches-open.caf: checked

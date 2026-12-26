@@ -1,0 +1,11 @@
+data N { Z, S(prev: N) }
+data I { A(l: N), B(k: N, i: I) }
+function f(I) -> N
+def spec f(it: I) {
+    match it {
+        A(Z) { f(it) = Z }
+        A(S(r)) { f(it) = Z }
+        B(Z, i) { f(it) = Z }
+        B(S(S(k)), i) { f(it) = Z }
+    }
+}

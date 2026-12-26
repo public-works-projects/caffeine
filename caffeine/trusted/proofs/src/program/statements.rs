@@ -1,12 +1,15 @@
 //! Functions, predicates and statements as they are declared.
 use super::*;
 use crate::guard::Guard;
-use caffeine_language::read::Text;
-use caffeine_language::syntax::{Formula, Spec};
-use caffeine_propagator::{Core, Exhausted, PROOF};
+use caffeine_language::read::{Missing, Text};
+use caffeine_language::syntax::{Formula, Spec, Term};
+use caffeine_propagator::{Cases, Core, Exhausted, PROOF, Shape};
 
 // Work for one question about a declaration.
 const QUESTION: usize = 262_144;
+
+// A value after `match` with its type, and what one heading asks of it.
+type Asked<'a> = ((Term<'a>, &'a str), Shape<'a>);
 
 /// One question, paid from what the declarations have left.
 pub(super) fn ask<T>(
@@ -106,9 +109,11 @@ impl<'a> Program<'a> {
     /// has all its cases. Then a block says the same as "one of these holds,
     /// and there ..".
     pub(super) fn written(&mut self, spec: &Spec<'a>, text: &Text<'a>) -> Result<()> {
+        let mut shapes = vec![];
         for one in &text.matched {
             let kind = self.book.matched(&one.value, &spec.params, &one.span)?;
-            self.book.shape(&one.pattern, &one.value, kind)?;
+            let shape = self.book.shape(&one.pattern, &one.value, kind)?;
+            shapes.push(((one.value.clone(), kind), shape));
         }
         // Each line first, to blame the right one. An empty branch is not in the
         // whole, so its condition is asked for alone.
@@ -121,23 +126,56 @@ impl<'a> Program<'a> {
         }
         signature.formula(&spec.statement, &spec.params, &spec.statement_span)?;
         let mut work = self.left.unwrap_or(PROOF);
-        for (open, span) in &text.missing {
-            let open: Vec<_> = open.iter().collect();
-            let forms = &self.book.signature.forms;
-            let whole = ask(span, &mut work, |work| {
-                Core::follows(forms, &open, &Formula::False, work)
-            })?;
-            if !whole {
-                return fail(
-                    "invalid",
-                    span.clone(),
-                    "These branches leave something out. If you mean that, write an empty branch, \
-                     as in `else { }`",
+        for block in &text.missing {
+            let left = self.left_out(block, &shapes, &mut work)?;
+            if let Some(left) = left {
+                let message = format!(
+                    "These branches leave something out{left}. If you mean that, write an empty \
+                     branch, as in `else {{ }}`"
                 );
+                return fail("invalid", block.span.clone(), message);
             }
         }
         self.left = Some(work);
         Ok(())
+    }
+
+    // What no branch of a block covers, in words, if there is anything.
+    fn left_out(
+        &self,
+        block: &Missing<'a>,
+        matched: &[Asked<'a>],
+        work: &mut usize,
+    ) -> Result<Option<String>> {
+        let forms = &self.book.signature.forms;
+        let known = block.known.iter();
+        if block.values == 0 {
+            let open: Vec<_> = known.chain(&block.denied).collect();
+            let whole = ask(&block.span, work, |work| {
+                Core::follows(forms, &open, &Formula::False, work)
+            })?;
+            return Ok((!whole).then(String::new));
+        }
+        // As for a `match` in a proof.
+        let row = |&at: &usize| &matched[at..at + block.values];
+        let rows = block.headings.iter().map(row);
+        let cases = Cases {
+            values: rows
+                .clone()
+                .take(1)
+                .flatten()
+                .map(|one| one.0.clone())
+                .collect(),
+            headings: rows
+                .map(|row| row.iter().map(|one| one.1.clone()).collect())
+                .collect(),
+        };
+        let known: Vec<_> = known.collect();
+        let left = ask(&block.span, work, |work| {
+            Core::uncovered(forms, &known, &cases, work)
+        })?;
+        let left: Vec<_> = left.iter().map(|one| format!("`{one}`")).collect();
+        Ok((!left.is_empty()).then(|| format!(": {}", left.join(", "))))
     }
 
     /// People read and trust a statement, so each part in it must be there.
