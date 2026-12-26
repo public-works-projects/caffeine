@@ -67,6 +67,9 @@ impl<'a> Book<'a> {
 
     /// Why the finder and the record leave such a file alone.
     pub fn beyond(&self) -> &'static str {
+        if self.signature.numbers {
+            return "has whole numbers";
+        }
         match self.signature.forms.is_empty() && self.meanings.is_empty() {
             false => "has data types or definitions",
             true => "has a proof that cites a statement further down, or one without a proof",

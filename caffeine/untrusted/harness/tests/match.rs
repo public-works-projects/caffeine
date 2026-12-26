@@ -331,3 +331,13 @@ proof goal {
     let told = reply["error"].as_str().unwrap_or_else(|| panic!("{reply}"));
     assert!(told.contains("uses its own statement"), "{told}");
 }
+
+#[test]
+fn numbers_are_left_alone() {
+    let source = "predicate P(Int) spec s(a: Int) { P(a + 1) } proof s {\n    done\n}\n";
+    let reply = suggest_source(source, |_| panic!("nothing to ask"));
+    let reply: Value = serde_json::from_str(&reply).unwrap();
+    assert_eq!(reply["proposal"], Value::Null);
+    let error = reply["error"].as_str().unwrap();
+    assert!(error.starts_with("This file has whole numbers."), "{error}");
+}

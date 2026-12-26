@@ -72,7 +72,9 @@ pub fn tokens(source: &str, mut comment: impl FnMut(Span)) -> Result<Vec<Span>> 
         } else {
             count += 1;
         }
-        if count > 8192 + usize::from(c == '(') || end - start > 128 {
+        // A name is short, a number may be long.
+        let longest = if c.is_ascii_digit() { 4096 } else { 128 };
+        if count > 8192 + usize::from(c == '(') || end - start > longest {
             return fail("unsupported", start..end, "Token or name limit exceeded");
         }
         tokens.push(start..end);

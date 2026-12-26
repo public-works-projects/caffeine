@@ -57,6 +57,9 @@ impl View<'_, '_> {
         if !self.book.meanings.is_empty() {
             return Some("has definitions");
         }
+        if self.book.signature.numbers {
+            return Some(self.book.beyond());
+        }
         let uses = self.proofs.last().and_then(|proof| proof.uses.as_ref());
         if uses.is_some_and(|uses| !uses.group.is_empty()) {
             return Some("has a proof that uses its own statement");
@@ -145,7 +148,10 @@ fn extract<'a>(
 
 impl<'a> Prefix<'a> {
     pub fn sorts(&self) -> impl Iterator<Item = &'a str> + '_ {
-        self.signature.sorts.iter().copied()
+        // `Int` last, since every file has it and few use it.
+        let (whole, own): (Vec<_>, Vec<_>) = (self.signature.sorts.iter().copied())
+            .partition(|&sort| sort == caffeine_language::WHOLE);
+        own.into_iter().chain(whole)
     }
 
     pub fn symbols(&self) -> impl Iterator<Item = (&'a str, &[&'a str], Option<&'a str>)> + '_ {

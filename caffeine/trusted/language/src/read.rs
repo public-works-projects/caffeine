@@ -1,5 +1,6 @@
 mod formula;
 mod line;
+pub(crate) mod number;
 mod pass;
 mod said;
 mod spec;
@@ -33,6 +34,8 @@ pub struct Reader<'a> {
     chained: usize,
     // Only while a statement is read, and not a proof.
     statement: Option<Text<'a>>,
+    /// Whether `Int` means the whole numbers. Not if the file declares it.
+    pub whole: bool,
 }
 
 /// One form in a heading, as written.
@@ -62,10 +65,13 @@ impl<'a> Reader<'a> {
     pub fn new(source: &'a str) -> Result<Self> {
         let ends = source.match_indices(['\n', '\r']);
         let ends = ends.filter(|(at, _)| !source[*at..].starts_with("\r\n"));
+        let tokens = tokens(source, |_| {})?;
+        let whole = number::is_free(source, &tokens);
         Ok(Self {
             source,
             lines: ends.map(|(at, _)| at + 1).collect(),
-            tokens: tokens(source, |_| {})?,
+            tokens,
+            whole,
             index: 0,
             deepest: 0,
             heads: Default::default(),

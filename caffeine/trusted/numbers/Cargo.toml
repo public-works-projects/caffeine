@@ -1,0 +1,13 @@
+[package]
+name = "caffeine-numbers"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+caffeine-language = { path = "../language" }
+caffeine-limbs = { path = "../limbs" }
+caffeine-ordered = { path = "../ordered" }
+
+[dev-dependencies]
+num-bigint = "0.4.8"

@@ -58,6 +58,11 @@ impl<'a> Term<'a> {
         }
     }
 
+    /// A comparison of numbers. `=` is not among them.
+    pub fn compares(&self) -> bool {
+        matches!(self.name, "<=" | ">=" | "<" | ">")
+    }
+
     pub fn part(&self, name: &'a str) -> Self {
         Self::call(name, vec![self.clone()])
     }
@@ -92,6 +97,11 @@ impl Display for Term<'_> {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         if let Some(short) = self.short {
             return out.write_str(short);
+        }
+        if let Some(args) = &self.args
+            && crate::read::number::is_sign(self.name)
+        {
+            return crate::read::number::show(self.name, args, out);
         }
         out.write_str(self.name)?;
         if let Some(args) = &self.args

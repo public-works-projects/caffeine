@@ -67,6 +67,9 @@ impl<'a> Program<'a> {
     // Judges all there is, and gives the end of the file.
     fn read(&mut self, source: &'a str, seen: Seen<'_, 'a>) -> Result<Span> {
         let mut p = Reader::new(source)?;
+        if p.whole {
+            self.book.signature.whole_numbers(p.has_numbers());
+        }
         let (below, several) = p.cites_below();
         self.book.twice = below || p.declares_data();
         if self.book.twice || several {

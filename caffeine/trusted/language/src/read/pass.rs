@@ -225,9 +225,13 @@ impl<'a> Reader<'a> {
     // The words after `decreases`, as `Measure` reads them.
     fn skip_measure(&mut self) -> Result<()> {
         loop {
-            self.name()?;
-            if self.current() == "(" {
-                self.list(Self::name)?;
+            if self.whole {
+                self.value()?;
+            } else {
+                self.name()?;
+                if self.current() == "(" {
+                    self.list(Self::name)?;
+                }
             }
             if !self.eat(",") {
                 break;
@@ -244,6 +248,21 @@ impl<'a> Reader<'a> {
     pub fn declares_data(&self) -> bool {
         let typed = |at| matches!(self.text(at), "data" | "def");
         self.items().any(typed)
+    }
+
+    /// Whether a proof may count down a whole number. A file that has something
+    /// called `decreases` keeps its meaning.
+    pub fn counts(&self) -> bool {
+        let decreases = |at| self.text(at) == "decreases";
+        let first = |at| (at..self.tokens.len()).find(|&at| self.text(at) == "{");
+        let starts = |at| first(at).is_some_and(|brace| decreases(brace + 1));
+        self.whole
+            && !self
+                .items()
+                .any(|at| decreases(at + 1) || decreases(at + 2))
+            && self
+                .items()
+                .any(|at| self.text(at) == "proof" && starts(at))
     }
 
     /// The names that may be declared from here on: each word of the line that
