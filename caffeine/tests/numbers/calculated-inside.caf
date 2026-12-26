@@ -1,0 +1,28 @@
+function fib(n: Int) -> Int decreases n
+predicate P(Int)
+def spec fibEnds(n: Int) { n <= 1 implies fib(n) = n }
+def spec fibMore(n: Int) { n >= 2 implies fib(n) = fib(n - 1) + fib(n - 2) }
+postulate spec down(n: Int) { P(n) implies P(n - 1) }
+spec a() { fib(2) = fib(1) + fib(0) } proof a { fib(2) = fib(1) + fib(0) by fibMore(2)
+done }
+spec b() { fib(3) = 2 } proof b {
+fib(1) = 1 by fibEnds(1)
+fib(0) = 0 by fibEnds(0)
+fib(2) = fib(1) + fib(0) by fibMore(2)
+fib(3) = fib(2) + fib(1) by fibMore(3)
+fib(3) = 2 by fib(3) = fib(2) + fib(1) and fib(2) = fib(1) + fib(0) and fib(1) = 1 and fib(0) = 0
+done }
+spec c() { fib(2) = 1 } proof c {
+fib(1) = 1 by fibEnds(1)
+fib(0) = 0 by fibEnds(0)
+fib(2) = fib(2 - 1) + fib(2 - 2) by fibMore(2)
+fib(2) = 1 by fib(2) = fib(2 - 1) + fib(2 - 2) and fib(1) = 1 and fib(0) = 0
+done }
+spec d() { P(7) implies P(5) } proof d { assume P(7)
+P(6) by down(7)
+P(2*3 - 1) by down(6)
+P(5) by P(2*3 - 1)
+done }
+spec e(m: Int) { fib(m) = 3 implies fib(2 + 2 + m) = fib(4 + m) } proof e { assume fib(m) = 3
+fib(2 + 2 + m) = fib(4 + m) by fib(m) = 3
+done }

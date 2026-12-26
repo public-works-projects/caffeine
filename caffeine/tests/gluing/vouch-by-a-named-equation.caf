@@ -1,0 +1,13 @@
+// A proof of its own, and no def spec has the name `p`.
+data N { Z, S(prev: N) }
+spec p(a: N) { a = a }
+proof p { a = a by refl
+ done }
+function f(a: N) -> N
+def spec f(a: N) { f(a) = Z }
+proof valid f(a) { a = a by p(a)
+ done }
+spec s(a: N) { f(a) = S(Z) implies S(Z) = f(a) }
+proof s { assume f(a) = S(Z)
+ S(Z) = f(a) by f(a) = S(Z)
+ done }

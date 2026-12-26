@@ -1,0 +1,4 @@
+// #56 decreases on unnamed
+data N { Z, S(prev: N) }
+function f(N, N) -> N decreases _
+def spec a(k: N) { f(S(k), Z) = f(k, Z) }

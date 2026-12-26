@@ -82,7 +82,11 @@ impl<'a> Reader<'a> {
                     );
                 }
                 let start = self.here().start;
-                Line::By(written, self.reason()?, self.through(start))
+                if let Some(counting) = self.counting()? {
+                    Line::Count(written, counting, self.through(start))
+                } else {
+                    Line::By(written, self.reason()?, self.through(start))
+                }
             }
         };
         self.end_line()?;
@@ -100,6 +104,15 @@ impl<'a> Reader<'a> {
                 pivot.clone(),
                 Formula::Not(Box::new(pivot)),
             ]));
+        }
+        if self.cites_function(self.index) {
+            let (name, start) = (self.proved(self.index), self.here().start);
+            self.index += 1;
+            let Formula::Atomic(Atom::Predicate(call)) = self.formula(0)? else {
+                let message = format!("Write `by {name}(..)`, with a value for each input");
+                return fail("invalid", self.through(start), message);
+            };
+            return Ok(Formula::Atomic(Atom::Predicate(Term { name, ..call })));
         }
         let first = self.index;
         let mut reason = self.formula(0)?;
@@ -134,14 +147,75 @@ impl<'a> Reader<'a> {
         &self.source[word.clone()] == "refl" && next.is_some_and(values)
     }
 
+    /// Whether `let m = ..` stands here. No other line begins like that.
+    pub fn at_let(&self) -> bool {
+        self.current() == "let"
+            && self.next().starts_with(crate::lex::word)
+            && self.text(self.index + 2) == "="
+    }
+
+    /// `let m = v`. From here to the end of the branch or proof m is short for
+    /// v, like a name that a heading gives. The rules never hear of it. What
+    /// it stands for is written out in full, and that is counted.
+    pub fn let_line(&mut self, inputs: &[Parameter<'a>]) -> Result<(Term<'a>, Span)> {
+        let start = self.here().start;
+        self.expect("let")?;
+        let (own, name) = (self.here(), self.name()?);
+        let taken = self.heads.contains_key(name)
+            || self.forms.is_kind(name)
+            || inputs.iter().any(|input| input.name == name)
+            || self.short.iter().any(|known| known.0 == name);
+        if taken || name == "_" {
+            let message = format!("`{name}` already means something here. Choose a new name");
+            return fail("invalid", own, message);
+        }
+        self.expect("=")?;
+        let mut meaning = self.value()?;
+        let span = self.through(start);
+        if self.current() == "by" {
+            let message = "A `let` only gives a name to a value. It has no reason";
+            return fail("invalid", self.here(), message);
+        }
+        self.end_line()?;
+        self.write_out(&meaning)?;
+        meaning.short = Some(name);
+        self.short.push((name, meaning.clone()));
+        Ok((meaning, span))
+    }
+
+    /// Open a branch. `else if A { .. }` is `else { if A { .. } }`: that branch
+    /// has no braces, holds one block, and ends with it. The answer is whether
+    /// it is one. A list of cases is long and not deep, so it has its own limit.
+    pub fn open_branch(&mut self) -> Result<bool> {
+        let chain = self.current() == "if" && self.index > 0 && self.text(self.index - 1) == "else";
+        if !chain {
+            self.expect("{")?;
+        } else if self.chained == 200 {
+            return fail(
+                "unsupported",
+                self.here(),
+                "Too many `else if` in one block",
+            );
+        }
+        self.chained += usize::from(chain);
+        Ok(chain)
+    }
+
+    /// Close it, and say where its last brace stands.
+    pub fn close_branch(&mut self, chain: bool) -> Result<Span> {
+        if !chain {
+            self.expect("}")?;
+        }
+        self.chained -= usize::from(chain);
+        Ok(self.tokens[self.index - 1].clone())
+    }
+
     /// Whether an `if`, `cases` or `match` block starts here. `cases` is
     /// otherwise an ordinary name, and `match` where no data type is declared.
     pub fn at_block(&self) -> bool {
         match self.current() {
-            "if" => true,
             "cases" => self.next() == "{",
-            "match" => !self.forms.is_empty() && !self.heads.contains_key("match"),
-            _ => false,
+            _ => self.at_branches(),
         }
     }
 

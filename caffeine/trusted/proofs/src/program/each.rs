@@ -63,6 +63,10 @@ impl<'a> Program<'a> {
     pub(super) fn each(&mut self, p: &mut Reader<'a>, seen: Seen<'_, 'a>) -> Result<()> {
         let (place, count) = (p.place(), self.proofs.len());
         let start = p.here().start;
+        let name = p.proof_at(place);
+        if self.needless(name) {
+            return Self::pass(p, place);
+        }
         p.begin_proof();
         let result = self.proof(p, start);
         if let Some(proof) = self.proofs.get_mut(count) {
@@ -82,9 +86,7 @@ impl<'a> Program<'a> {
             }
             None => self.fault(error.clone(), seen),
         }
-        p.go(place + 1);
-        let name = p.current();
-        let unclear = p.pass_proof(place);
+        let passed = Self::pass(p, place);
         if let Some(proof) = self.proofs.get_mut(count) {
             proof.error = Some(error);
         } else {
@@ -94,7 +96,11 @@ impl<'a> Program<'a> {
         if let Some(spec) = self.book.specs.get(name) {
             self.book.unfinished.insert(spec.name);
         }
-        match unclear {
+        passed
+    }
+
+    fn pass(p: &mut Reader<'a>, place: usize) -> Result<()> {
+        match p.pass_proof(place) {
             Some(span) => fail(
                 "invalid",
                 span,
@@ -108,7 +114,7 @@ impl<'a> Program<'a> {
     /// A name that is used up to this mistake and may be declared where the
     /// file could not be read. Then nobody can say yet that it is a mistake.
     pub(super) fn lacks(&self, p: &Reader<'a>, error: &Diagnostic) -> Option<&'a str> {
-        let (_, below) = self.unread.as_ref()?;
+        let (place, below) = self.unread.as_ref()?;
         let known = |name| {
             let named = self
                 .proofs
@@ -118,7 +124,7 @@ impl<'a> Program<'a> {
             self.book.signature.taken(name)
                 || params.is_some_and(|all| all.iter().any(|one| one.name == name))
         };
-        p.words_up_to(error.span.end)
+        p.words_up_to(error.span.end, *place)
             .find(|name| below.contains(name) && !known(name))
     }
 

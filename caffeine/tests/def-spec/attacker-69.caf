@@ -1,0 +1,5 @@
+// #69 const in left
+data N { Z, S(prev: N) }
+function c -> N
+function f(N) -> N
+def spec a { f(c) = Z }

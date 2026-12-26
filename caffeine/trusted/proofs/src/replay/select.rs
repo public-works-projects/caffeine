@@ -2,23 +2,51 @@
 //! judge alone accepts it. This layer names the evidence with its actual
 //! binders and explains a refusal.
 mod cover;
+mod narrow;
 use super::judge::LINE;
 use super::*;
 use caffeine_language::key::Key;
 use caffeine_propagator::{Answer, Core, Cover, Reason, Verdict};
+use std::rc::Rc;
 
 const LIMIT: &str =
     "Too much work for one step. State an intermediate result or divide the formula.";
 
+#[derive(Clone)]
 pub(super) enum Citation<'a> {
     Rule(Term<'a>),
     /// What is defined, at these values.
     Definition(Term<'a>),
     /// The statement itself at smaller values, and what it says there.
     Own(Term<'a>, Formula<'a>),
+    /// A rule of arithmetic, as the author wrote its reason.
+    Numbers(String),
     Local,
 }
 
+impl Citation<'_> {
+    // What the judge is asked, if this is what the citation says.
+    fn asks<'p, 'a>(
+        &self,
+        written: &'p Formula<'a>,
+        defined: bool,
+        says: &'p Formula<'a>,
+    ) -> Reason<'p, 'a> {
+        let known = matches!(self, Self::Local);
+        match (known, defined) {
+            (_, true) => Reason::Defined {
+                says,
+                written,
+                known,
+            },
+            (true, false) => Reason::Local(says),
+            (false, false) => Reason::Rule(says),
+        }
+    }
+}
+
+// The open ends that were asked about, and the answer for each.
+type Answers = (Vec<usize>, Vec<Answer>);
 type Placed<'a> = (usize, Origin<'a>, Vec<Notice>);
 
 struct LineCheck<'p, 'a> {
@@ -39,42 +67,50 @@ impl<'a> Proof<'a> {
         citation: Citation<'a>,
         span: &Span,
     ) -> Result<()> {
-        let source = match (&citation, &says) {
-            (_, Some(says)) => Reason::Defined {
-                says,
-                written: &reason,
-                known: matches!(citation, Citation::Local),
-            },
-            (Citation::Local, None) => Reason::Local(&reason),
-            _ => Reason::Rule(&reason),
+        let said = says.as_ref().unwrap_or(&reason);
+        let asked = |said| citation.asks(&reason, says.is_some(), said);
+        let mut work = LINE;
+        let narrow = match (&citation, &says) {
+            (Citation::Local, None) => None,
+            _ => self.narrow(said, &target, &mut work),
         };
-        // Long written-out values have many parts, and each line asks of every
-        // part whether the citation gives it. So ask in brief first, without
-        // that. If that passed over something, a longer look could still place
-        // the line further out.
-        let (mut work, before) = (LINE, self.work);
-        let mut found = self.ask_paths(&target, source, true, &mut work);
-        let outermost = |answer: &Answer| match answer.verdict {
-            Verdict::Proven { place, .. } => place == self.active,
-            _ => true,
-        };
-        let is_final = |found: &(_, Vec<Answer>)| found.1.iter().all(outermost);
-        if self.core.passed_over() && !found.as_ref().is_ok_and(is_final) {
-            // The longer look does all of that again, so only it is paid. If
-            // it is too much, what the brief one found still counts.
-            let brief = before - std::mem::replace(&mut self.work, before);
-            let mut left = LINE;
-            let full = self.ask_paths(&target, source, false, &mut left);
-            if full.is_ok() {
-                (found, work) = (full, left);
-            } else {
-                self.charge(LINE + brief, span)?;
-            }
-        }
-        let Ok((leaves, answers)) = found else {
-            return fail("unsupported", span.clone(), Self::limit(&self.core, LIMIT));
-        };
+        let some = narrow.as_ref().and_then(|narrow| {
+            let found = self.ask_paths(&target, asked(narrow), true, &mut work);
+            found.ok()
+        });
         self.charge(LINE - work, span)?;
+        // Then the whole can add nothing.
+        let outermost = |answer: &Answer| {
+            matches!(answer.verdict,
+            Verdict::Proven { place, .. } if place == self.active)
+        };
+        let enough = some
+            .as_ref()
+            .is_some_and(|some| some.1.iter().all(outermost));
+        let found = match enough {
+            true => None,
+            false => self.ask_whole(&target, asked(said), span)?,
+        };
+        let shown = |some: &(_, Vec<Answer>)| {
+            let mut answers = some.1.iter();
+            answers.any(|answer| matches!(answer.verdict, Verdict::Proven { .. }))
+        };
+        let Some((leaves, answers)) = found.or_else(|| some.filter(shown)) else {
+            let known = self.visible_ids(self.active, span)?;
+            let known: Vec<_> = known
+                .iter()
+                .flat_map(|&id| self.facts[id].views())
+                .collect();
+            let more = match &citation {
+                Citation::Local => None,
+                _ => lacking(&self.forms, &known, said, &target),
+            };
+            let limit = Self::limit(&self.core, LIMIT);
+            let message = more.map_or(limit.to_string(), |more| {
+                format!("{limit} Perhaps {more} is missing: state it first.")
+            });
+            return fail("unsupported", span.clone(), message);
+        };
         let line = LineCheck {
             target: &target,
             reason: &reason,
@@ -93,6 +129,42 @@ impl<'a> Proof<'a> {
             _ => Some(reason.clone()),
         };
         self.publish(&line, rule.as_ref(), plans)
+    }
+
+    // Ask with all that the citation says. None if that is too much work.
+    fn ask_whole(
+        &mut self,
+        target: &Formula<'a>,
+        source: Reason<'_, 'a>,
+        span: &Span,
+    ) -> Result<Option<Answers>> {
+        // Long written-out values have many parts, and each line asks of every
+        // part whether the citation gives it. So ask in brief first, without
+        // that. If that passed over something, a longer look could still place
+        // the line further out.
+        let (mut work, before) = (LINE, self.work);
+        let mut found = self.ask_paths(target, source, true, &mut work);
+        let outermost = |answer: &Answer| match answer.verdict {
+            Verdict::Proven { place, .. } => place == self.active,
+            _ => true,
+        };
+        let is_final = |found: &Answers| found.1.iter().all(outermost);
+        if self.core.passed_over() && !found.as_ref().is_ok_and(is_final) {
+            // The longer look does all of that again, so only it is paid. If
+            // it is too much, what the brief one found still counts.
+            let brief = before - std::mem::replace(&mut self.work, before);
+            let mut left = LINE;
+            let full = self.ask_paths(target, source, false, &mut left);
+            if full.is_ok() {
+                (found, work) = (full, left);
+            } else {
+                self.charge(LINE + brief, span)?;
+            }
+        }
+        if found.is_ok() {
+            self.charge(LINE - work, span)?;
+        }
+        Ok(found.ok())
     }
 
     // The outermost scope on each path that takes the line.
@@ -315,8 +387,11 @@ impl<'a> LineCheck<'_, 'a> {
                     approval,
                 }
             }
-            Citation::Local => Origin::Selected {
-                reading,
+            Citation::Local | Citation::Numbers(_) => Origin::Selected {
+                reading: match self.citation {
+                    Citation::Numbers(_) => "calculation",
+                    _ => reading,
+                },
                 citation: self.label(),
                 cited,
                 partners,
@@ -330,6 +405,7 @@ impl<'a> LineCheck<'_, 'a> {
             Citation::Rule(rule) | Citation::Definition(rule) | Citation::Own(rule, _) => {
                 rule.to_string()
             }
+            Citation::Numbers(label) => label.clone(),
             Citation::Local => self.reason.to_string(),
         }
     }
@@ -342,6 +418,23 @@ impl<'a> LineCheck<'_, 'a> {
             .flat_map(|&id| proof.facts[id].views())
             .collect();
         let label = self.label();
+        let instance = match (&self.citation, self.says) {
+            (Citation::Own(_, says), _) => says,
+            (Citation::Definition(_), Some(says)) => says,
+            _ => self.reason,
+        };
+        let known: Vec<_> = formulas.iter().flat_map(|f| f.parts()).collect();
+        if !matches!(self.citation, Citation::Local)
+            && let Some(part) = silent(&proof.forms, &known, instance)
+        {
+            return format!("{label} says nothing here: it is only for {part}");
+        }
+        if let Some(part) = lacking(&proof.forms, &formulas, instance, self.target) {
+            return match self.citation {
+                Citation::Numbers(_) => format!("`{part}` is not known here"),
+                _ => format!("{label} needs {part}"),
+            };
+        }
         if let Citation::Definition(_) = self.citation {
             let known = formulas.iter().any(|f| f.same_key(self.reason));
             let (target, hint) = (self.target, proof.forms.hint(self.target));
@@ -361,19 +454,8 @@ impl<'a> LineCheck<'_, 'a> {
             Citation::Own(_, says) => says,
             _ => self.reason,
         };
-        let mut missing = None;
-        while let Formula::Implies(head, body) = tail {
-            for part in head.parts() {
-                if missing.is_none() && !formulas.iter().any(|f| f.same_key(part)) {
-                    missing = Some(part);
-                }
-            }
+        while let Formula::Implies(_, body) = tail {
             tail = body;
-            if self.target.same_key(tail)
-                && let Some(f) = missing
-            {
-                return format!("{label} needs {f}");
-            }
         }
         let rule = matches!(self.citation, Citation::Rule(_) | Citation::Own(..));
         if rule && !tail.same_key(self.target) {
@@ -388,5 +470,101 @@ impl<'a> LineCheck<'_, 'a> {
             self.target,
             proof.forms.hint(self.target).trim_start_matches('.')
         )
+    }
+}
+
+// The first condition that is not known, on the way to what is wanted. Of
+// several ways it is the one that lacks the least.
+fn lacking<'a>(
+    forms: &Rc<Forms<'a>>,
+    known: &[&Formula<'a>],
+    says: &Formula<'a>,
+    target: &Formula<'a>,
+) -> Option<Formula<'a>> {
+    fn ways<'f, 'a>(
+        says: &'f Formula<'a>,
+        target: &Formula<'a>,
+        way: &mut Vec<&'f Formula<'a>>,
+        found: &mut Vec<Vec<&'f Formula<'a>>>,
+    ) {
+        if says.same_key(target) {
+            return found.push(way.clone());
+        }
+        match says {
+            Formula::And(parts) => parts.iter().for_each(|part| ways(part, target, way, found)),
+            Formula::Implies(head, body) => {
+                let before = way.len();
+                way.extend(head.parts());
+                ways(body, target, way, found);
+                way.truncate(before);
+            }
+            _ => (),
+        }
+    }
+    let mut found = vec![];
+    ways(says, target, &mut vec![], &mut found);
+    let stands = |part: &Formula<'a>| known.iter().any(|fact| fact.same_key(part));
+    let lacks = |way: &Vec<&Formula<'a>>| way.iter().filter(|part| !stands(part)).count();
+    let way = found.into_iter().min_by_key(lacks)?;
+    // It may follow from what is known. This only words a refusal.
+    let mut work = LINE / 8;
+    let mut follows = |part: &Formula<'a>| Core::follows(forms, known, part, &mut work);
+    let part = way
+        .into_iter()
+        .find(|part| !stands(part) && !follows(part).unwrap_or(false));
+    // A heading is shown by its form alone.
+    let part = part?.clone();
+    if let Formula::Atomic(Atom::Equal(value, whole)) = &part
+        && let Some(form) = forms.of(whole)
+        && Forms::whole(form, value) == *whole
+    {
+        return Some(Formula::Atomic(Atom::Is(value.clone(), whole.clone())));
+    }
+    Some(part)
+}
+
+// The condition that surely fails, if what is cited says nothing in this case.
+fn silent<'a>(
+    forms: &Forms<'a>,
+    known: &[&Formula<'a>],
+    says: &Formula<'a>,
+) -> Option<Formula<'a>> {
+    use Formula::{And, Atomic, Implies, Not};
+    let form = |term: &Term<'a>| forms.of(term).map(|form| form.name);
+    let fails = |part: &Formula<'a>| {
+        let denied = |fact: &&Formula<'a>| match (part, fact) {
+            (Not(one), fact) if **one == **fact => true,
+            (one, Not(fact)) => *one == **fact,
+            _ => false,
+        };
+        if known.iter().any(denied) {
+            return Some(part.clone());
+        }
+        // A heading asks for a form too.
+        let Atomic(Atom::Is(value, whole) | Atom::Equal(value, whole)) = part else {
+            return None;
+        };
+        let wanted = form(whole)?;
+        let own = known.iter().filter_map(|fact| match fact {
+            Atomic(Atom::Is(one, whole) | Atom::Equal(one, whole)) if one == value => form(whole),
+            _ => None,
+        });
+        let mut own = own.chain(form(value));
+        let other = own.any(|own| own != wanted);
+        other.then(|| Atomic(Atom::Is(value.clone(), whole.clone())))
+    };
+    match says {
+        Implies(head, body) => {
+            let mut parts = head.parts().into_iter();
+            parts.find_map(fails).or_else(|| silent(forms, known, body))
+        }
+        And(parts) => {
+            let all: Option<Vec<_>> = parts
+                .iter()
+                .map(|part| silent(forms, known, part))
+                .collect();
+            all?.into_iter().next()
+        }
+        _ => None,
     }
 }

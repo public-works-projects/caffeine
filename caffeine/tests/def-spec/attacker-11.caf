@@ -1,0 +1,4 @@
+// #11 pattern name = part name
+data N { Z, S(prev: N) }
+predicate P(N)
+def spec a(n: N) { match n { Z { P(n) } S(prev) { P(n) iff not P(prev) } } }

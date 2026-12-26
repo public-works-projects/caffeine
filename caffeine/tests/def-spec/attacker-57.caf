@@ -1,0 +1,7 @@
+// #57 decreases without def
+data N { Z, S(prev: N) }
+function f(a: N) -> N decreases a
+postulate spec a(k: N) { f(k) = f(S(k)) }
+spec b { f(Z) = f(S(Z)) }
+proof b { f(Z) = f(S(Z)) by a(Z)
+ done }

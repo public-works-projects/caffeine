@@ -1,0 +1,74 @@
+clamp-low-above-high.caf: 9:45: Invalid: `clampLow` (line 8) and `clampHigh` (line 9) can both apply to one input, and it does not follow that they agree: low and high. Look at `clamp(x, low, high)` where `Le(x, low) and Le(high, x)`. If the answers differ there, say in one of them when it applies. If they are the same, prove it:
+compare.caf: checked
+insert-tie.caf: 12:44: Invalid: `insertHere` (line 11) and `insertLater` (line 12) can both apply to one input, and it does not follow that they agree: Put(n, Put(m, r)) and Put(m, insert(n, r)). Look at `insert(n, Put(m, r))` where `Le(n, m) and Le(m, n)`. If the answers differ there, say in one of them when it applies. If they are the same, that needs a proof, and for a function that uses itself none can be given yet
+leads-back.caf: 7:23: Invalid: `addS` (line 6) and `addR` (line 7) can both apply to one input, and it does not follow that they agree: S(add(k, n)) and m. Look at `add(S(k), Z)`. If the answers differ there, say in one of them when it applies. If they are the same, that needs a proof, and for a function that uses itself none can be given yet
+max-at-other-values.caf: 69:5: Open: leAgree(a, a) concludes a = a. The available facts do not establish b = a here.
+max-inputs-without-names.caf: checked
+max-no-proofs-named.caf: 57:33: Invalid: `right` (line 56) and `left` (line 57) can both apply to one input, and it does not follow that they agree: b and a. Look at `max(a, b)` where `Le(a, b) and Le(b, a)`. If the answers differ there, say in one of them when it applies. If they are the same, prove it:
+max-only-the-overlap.caf: checked
+max-only-the-whole.caf: 57:33: Invalid: `right` (line 56) and `left` (line 57) can both apply to one input, and it does not follow that they agree: b and a. Look at `max(a, b)` where `Le(a, b) and Le(b, a)`. If the answers differ there, say in one of them when it applies. If they are the same, prove it:
+max-steps-above-the-line.caf: checked
+max-steps-turned.caf: checked
+max-wrong-answer.caf: 61:5: Open: leAgree(a, b) concludes a = b. The available facts do not establish b = S(a) here.
+max.caf: checked
+named-by-the-function.caf: checked
+no-such-function.caf: 6:1: Invalid: No function or predicate has the name `g`
+nothing-to-fit.caf: 6:7: Invalid: No `def spec` says what `f` is, so there is nothing to show about its steps
+older-function-defined-above.caf: checked
+older-function-defined-below.caf: checked
+older-function-never-defined.caf: checked
+parts-of-an-input.caf: checked
+pieces.caf: checked
+predicate.caf: checked
+proof-below.caf: checked
+proof-is-a-step.caf: 59:1: Invalid: That the steps of `max` agree must be proved without `max`, but `valid max` leads to `right`, which leads to `max`
+proof-is-about-the-function.caf: 60:1: Invalid: That the steps of `max` agree must be proved without `max`, but `valid max` leads to `same`, which leads to `max`
+proof-missing.caf: 45:5: Invalid: `valid max` cites `leAgree`, which has no proof
+proof-postulated.caf: checked
+proof-rests-on-a-postulate.caf: checked
+proof-rests-on-it-through-an-older-function.caf: 51:1: Invalid: That the steps of `max` agree must be proved without `max`, but `valid max` leads to `leAgree`, which leads to `less`, which leads to `twice`, which leads to `twiceIs`, which leads to `max`
+proof-rests-on-one-below.caf: checked
+proof-rests-on-the-function-through-another.caf: 56:1: Invalid: That the steps of `max` agree must be proved without `max`, but `valid max` leads to `leAgree`, which leads to `other`, which leads to `max`
+proof-rests-on-the-function.caf: 51:1: Invalid: That the steps of `max` agree must be proved without `max`, but `valid max` leads to `leAgree`, which leads to `max`
+proof-unfinished.caf: 32:5: Open: Still need a = b before `done`
+proofs-that-use-each-other.caf: checked
+sign.caf: checked
+steps-use-one-defined-below.caf: checked
+vouch-by-the-line-of-another.caf: 10:1: Invalid: That the steps of `f` agree must be proved without `f`, but `valid f` leads to `h`, which leads to `valid h`, which leads to `f`
+vouch-by-the-name-of-the-function.caf: 32:1: Invalid: That the steps of `f` agree must be proved without `f`, but `valid f` leads to `fAgrees`, which leads to `f`
+vouch-for-each-other-turned.caf: 43:1: Invalid: That the steps of `g` agree must be proved without `g`, but `valid g` leads to `f`, which leads to `valid f`, which leads to `fAgrees`, which leads to `g`
+vouch-for-each-other.caf: 43:1: Invalid: That the steps of `f` agree must be proved without `f`, but `valid f` leads to `fAgrees`, which leads to `f`
+vouch-one-function-at-a-time-turned.caf: 41:1: Invalid: That the steps of `g` agree must be proved without `g`, but `valid g` leads to `f`, which leads to `valid f`, which leads to `fAgrees`, which leads to `g`
+vouch-one-function-at-a-time.caf: 41:1: Invalid: That the steps of `f` agree must be proved without `f`, but `valid f` leads to `fAgrees`, which leads to `f`
+vouch-through-a-third-turned.caf: 50:1: Invalid: That the steps of `g` agree must be proved without `g`, but `valid g` leads to `f`, which leads to `valid f`, which leads to `fAgrees`, which leads to `absurd`, which leads to `g`
+vouch-through-a-third.caf: 50:1: Invalid: That the steps of `f` agree must be proved without `f`, but `valid f` leads to `fAgrees`, which leads to `absurd`, which leads to `f`
+a-part-that-has-no-name.caf: 6:22: Invalid: `one` (line 5) and `two` (line 6) can both apply to one input, and it does not follow that they agree: n and Z. They would differ at `f(a)` where `a is S and P(a)`. If that can happen, say in one of them when it applies. If it never does, prove it:
+clamp.caf: checked
+name-in-a-heading-is-that-of-a-step.caf: 15:11: Invalid: `r` is already declared. Choose a new name
+no-line-ever-holds.caf: 11:47: Invalid: `k` is already declared. Choose a new name
+not-needed.caf: checked
+step-named-as-its-predicate.caf: checked
+total-of-a-deep-form.caf: checked
+vouch-by-a-named-equation.caf: checked
+gap-below-fourteen-forms.caf: checked
+gap-of-eight-steps.caf: checked
+gap-names-of-parts.caf: checked
+gap-names-of-two-inputs.caf: checked
+gap-only-where-equal.caf: checked
+forgotten-condition-of-many.caf: 9:2: Unsupported: Too much work for one step. State an intermediate result or divide the formula. Perhaps not Q(c(a)) is missing: state it first.
+gap-that-may-never-happen.caf: checked
+cite-total-behind-its-agreement-through-another-function.caf: 36:1: Invalid: That the steps of `max` agree must be proved without `max`, but `valid max` leads to `total twin`, which leads to `max`
+cite-total-behind-its-agreement.caf: 42:1: Invalid: That the steps of `max` agree must be proved without `max`, but `valid max` leads to `leAgree`, which leads to `max`
+cite-total-by-induction.caf: checked
+cite-total-in-its-own-proof.caf: 33:5: Invalid: `total max` uses itself, and has no `decreases`
+cite-total-of-a-step-without-conditions.caf: 6:5: Invalid: One step of `same` has no condition, so `total same` says nothing. Cite that step
+cite-total-of-an-open-function.caf: 34:5: Invalid: The checker does not see that the steps of `max` leave nothing out. Only `proof total max` could show it, and there is none
+cite-total-of-an-unfinished-proof.caf: 33:5: Open: Still need Le(a, b) or not Le(a, b) and Le(b, a) before `done`
+cite-total-seen-by-the-checker.caf: checked
+cite-total-through-another-statement.caf: 33:1: Invalid: `some` and `total max` use each other: some uses total max (line 34), total max uses some (line 38). Each needs `decreases`. The proof of `some` has none
+cite-total-with-a-proof.caf: checked
+cite-valid-in-its-own-proof.caf: 32:1: Invalid: That the steps of `max` agree must be proved without `max`, but `valid max` leads to `max`
+cite-valid-seen-by-the-checker.caf: 8:5: Invalid: The checker sees by itself that the steps of `half` agree. Cite the two steps instead of `valid half`
+cite-valid-with-a-proof.caf: checked
+match-inside-two-forms-one-left-out.caf: 5:5: Invalid: These branches leave something out: `B(S(Z), _)`. If you mean that, write an empty branch, as in `else { }`
+match-inside-two-forms.caf: checked

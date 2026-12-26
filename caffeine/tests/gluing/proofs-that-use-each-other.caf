@@ -1,0 +1,64 @@
+// The two proofs are one group, and stand below the function.
+data N { Z, S(prev: N) }
+function half(n: N) -> N
+def spec atEven(n: N) { Even(n) implies half(n) = Z }
+def spec atOdd(n: N) { Odd(n) implies half(n) = S(Z) }
+predicate Even(n: N) decreases n
+predicate Odd(n: N) decreases n
+def spec evenZ { Even(Z) }
+def spec oddZ { not Odd(Z) }
+def spec evenS(k: N) { Even(S(k)) iff Odd(k) }
+def spec oddS(k: N) { Odd(S(k)) iff Even(k) }
+spec evenOrOdd(n: N) { Even(n) or Odd(n) }
+proof evenOrOdd {
+    decreases n
+    match n {
+        Z { Even(n) by evenZ }
+        S(k) {
+            Odd(k) or Even(k) by oddOrEven(k)
+            Even(n) iff Odd(k) by evenS(k)
+            Odd(n) iff Even(k) by oddS(k)
+            Even(n) or Odd(n) by Odd(k) or Even(k)
+        }
+    }
+    done
+}
+spec oddOrEven(n: N) { Odd(n) or Even(n) }
+proof oddOrEven {
+    decreases n
+    match n {
+        Z { Even(n) by evenZ }
+        S(k) {
+            Even(k) or Odd(k) by evenOrOdd(k)
+            Even(n) iff Odd(k) by evenS(k)
+            Odd(n) iff Even(k) by oddS(k)
+            Odd(n) or Even(n) by Even(k) or Odd(k)
+        }
+    }
+    done
+}
+spec notBoth(n: N) { not (Even(n) and Odd(n)) }
+proof notBoth {
+    decreases n
+    match n {
+        Z { not Odd(n) by oddZ }
+        S(k) {
+            not (Even(k) and Odd(k)) by notBoth(k)
+            Even(n) iff Odd(k) by evenS(k)
+            Odd(n) iff Even(k) by oddS(k)
+            not (Even(n) and Odd(n)) by not (Even(k) and Odd(k))
+        }
+    }
+    done
+}
+
+proof valid half(n) {
+    assume Even(n) and Odd(n)
+    false by notBoth(n)
+    done
+}
+
+proof total half(n) {
+    Even(n) or Odd(n) by evenOrOdd(n)
+    done
+}

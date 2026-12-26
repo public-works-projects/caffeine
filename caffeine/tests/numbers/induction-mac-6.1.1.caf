@@ -1,0 +1,24 @@
+// Induction over whole numbers. `pow2(n - 1)` may be used because n >= 0 is known and n - 1 < n is calculated.
+function pow2(n: Int) -> Int decreases n
+def spec pow2(n: Int) {
+    pow2(0) = 1
+    n >= 1 implies pow2(n) = 2*pow2(n - 1)
+}
+spec powerBig(n: Int) { n >= 0 implies pow2(n) >= n + 1 }
+proof powerBig {
+    decreases n
+    assume n >= 0
+    if n = 0 {
+        pow2(n) = 1 by pow2(n)
+        pow2(n) >= n + 1 by pow2(n) = 1 and n = 0
+    } else {
+        n >= 1 by n >= 0 and not n = 0
+        n - 1 >= 0 by n >= 1
+        pow2(n - 1) >= n - 1 + 1 by powerBig(n - 1)
+        pow2(n) = 2*pow2(n - 1) by pow2(n)
+        2*pow2(n - 1) >= 2*n by pow2(n - 1) >= n - 1 + 1
+        2*n >= n + 1 by n >= 1
+        pow2(n) >= n + 1 by pow2(n) = 2*pow2(n - 1) and 2*pow2(n - 1) >= 2*n and 2*n >= n + 1
+    }
+    done
+}

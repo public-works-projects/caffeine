@@ -1,0 +1,6 @@
+// #09 iff in parens left
+data N { Z, S(prev: N) }
+predicate P(N)
+predicate Q(N)
+def spec a(n: N) { (P(n) iff Q(n)) }
+def spec b(n: N) { Q(n) iff P(n) }

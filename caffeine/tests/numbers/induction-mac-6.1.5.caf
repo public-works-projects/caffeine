@@ -1,0 +1,75 @@
+// mac-6.1.5 | induction step, 3^n | Macbeth, Example 6.1.5
+function pow2(n: Int) -> Int decreases n
+def spec pow2(n: Int) {
+    pow2(0) = 1
+    n >= 1 implies pow2(n) = 2*pow2(n - 1)
+}
+function pow3(n: Int) -> Int decreases n
+def spec pow3(n: Int) {
+    pow3(0) = 1
+    n >= 1 implies pow3(n) = 3*pow3(n - 1)
+}
+spec positive3(n: Int) { n >= 0 implies pow3(n) >= 1 }
+proof positive3 {
+    decreases n
+    assume n >= 0
+    if n = 0 {
+        pow3(n) = 1 by pow3(n)
+        pow3(n) >= 1 by pow3(n) = 1
+    } else {
+        n >= 1 by n >= 0 and not n = 0
+        n - 1 >= 0 by n >= 1
+        pow3(n - 1) >= 1 by positive3(n - 1)
+        pow3(n) = 3*pow3(n - 1) by pow3(n)
+        pow3(n) >= 1 by pow3(n) = 3*pow3(n - 1) and pow3(n - 1) >= 1
+    }
+    done
+}
+spec step(k: Int) {
+    pow3(k) >= pow2(k) + 5 and pow3(k + 1) = 3*pow3(k) and pow2(k + 1) = 2*pow2(k) and pow3(k) >= 0 implies pow3(k + 1) >= pow2(k + 1) + 5
+}
+proof step {
+    assume pow3(k) >= pow2(k) + 5 and pow3(k + 1) = 3*pow3(k) and pow2(k + 1) = 2*pow2(k) and pow3(k) >= 0
+    pow3(k + 1) = 2*pow3(k) + pow3(k) by pow3(k + 1) = 3*pow3(k)
+    2*pow3(k) + pow3(k) >= 2*(pow2(k) + 5) + pow3(k) by pow3(k) >= pow2(k) + 5
+    2*(pow2(k) + 5) + pow3(k) = pow2(k + 1) + 5 + (5 + pow3(k)) by pow2(k + 1) = 2*pow2(k)
+    pow2(k + 1) + 5 + (5 + pow3(k)) >= pow2(k + 1) + 5 by pow3(k) >= 0
+    pow3(k + 1) >= pow2(k + 1) + 5 by pow3(k + 1) = 2*pow3(k) + pow3(k) and 2*pow3(k) + pow3(k) >= 2*(pow2(k) + 5) + pow3(k) and 2*(pow2(k) + 5) + pow3(k) = pow2(k + 1) + 5 + (5 + pow3(k)) and pow2(k + 1) + 5 + (5 + pow3(k)) >= pow2(k + 1) + 5
+    done
+}
+
+spec all(n: Int) { n >= 2 implies pow3(n) >= pow2(n) + 5 }
+proof all {
+    decreases n
+    assume n >= 2
+    if n = 2 {
+        pow2(0) = 1 by pow2(0)
+        1 >= 1 and 1 - 1 = 0 by numbers
+        pow2(1) = 2*pow2(1 - 1) by pow2(1)
+        pow2(1) = 2 by pow2(1) = 2*pow2(0) and pow2(0) = 1
+        2 >= 1 and 2 - 1 = 1 by numbers
+        pow2(2) = 2*pow2(2 - 1) by pow2(2)
+        pow2(2) = 4 by pow2(2) = 2*pow2(1) and pow2(1) = 2
+        pow3(0) = 1 by pow3(0)
+        pow3(1) = 3*pow3(1 - 1) by pow3(1)
+        pow3(1) = 3 by pow3(1) = 3*pow3(0) and pow3(0) = 1
+        pow3(2) = 3*pow3(2 - 1) by pow3(2)
+        pow3(2) = 9 by pow3(2) = 3*pow3(1) and pow3(1) = 3
+        pow3(2) >= pow2(2) + 5 by pow3(2) = 9 and pow2(2) = 4
+        pow3(n) >= pow2(n) + 5 by pow3(2) >= pow2(2) + 5 and n = 2
+    } else {
+        n - 1 >= 2 by n >= 2 and not n = 2
+        n - 1 + 1 = n by numbers
+        n >= 1 and n - 1 >= 0 by n - 1 >= 2
+        pow3(n - 1) >= pow2(n - 1) + 5 by all(n - 1)
+        pow3(n - 1) >= 1 by positive3(n - 1)
+        pow3(n - 1) >= 0 by pow3(n - 1) >= 1
+        pow2(n) = 2*pow2(n - 1) by pow2(n)
+        pow3(n) = 3*pow3(n - 1) by pow3(n)
+        pow2(n - 1 + 1) = 2*pow2(n - 1) by pow2(n) = 2*pow2(n - 1) and n - 1 + 1 = n
+        pow3(n - 1 + 1) = 3*pow3(n - 1) by pow3(n) = 3*pow3(n - 1) and n - 1 + 1 = n
+        pow3(n - 1 + 1) >= pow2(n - 1 + 1) + 5 by step(n - 1)
+        pow3(n) >= pow2(n) + 5 by pow3(n - 1 + 1) >= pow2(n - 1 + 1) + 5 and n - 1 + 1 = n
+    }
+    done
+}

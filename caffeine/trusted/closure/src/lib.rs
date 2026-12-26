@@ -108,17 +108,32 @@ pub struct Classes<'a, L> {
     // Every term written in a form, and those of each class.
     written: Vec<Node>,
     held: BTreeMap<usize, Vec<Node>>,
+    // The classes that grew since circles were looked for.
+    grown: Vec<usize>,
     /// Values that would be a part of themselves: the equal pairs on the way.
     pub circles: BTreeSet<Vec<(Node, Node)>>,
     pub work: usize,
+    /// Past so much work every answer may be cut short, and none may be used.
+    /// Whoever asks sees that by the work.
+    pub limit: usize,
 }
 
 impl<'a, L: Copy + Ord> Classes<'a, L> {
+    /// Whether the answers since then may be cut short.
+    pub fn spent(&self) -> bool {
+        self.work > self.limit
+    }
+
     pub fn fits(&self, terms: &Terms, equations: &[Equation<L>]) -> bool {
         self.nodes.len() == terms.nodes.len() && self.made_for == equations
     }
 
-    pub fn new(terms: &Terms<'a>, equations: &[Equation<L>], forms: &Forms<'a>) -> Self {
+    pub fn new(
+        terms: &Terms<'a>,
+        equations: &[Equation<L>],
+        forms: &Forms<'a>,
+        limit: usize,
+    ) -> Self {
         let size = terms.nodes.len();
         let mut classes = Self {
             made_for: equations.to_vec(),
@@ -134,8 +149,10 @@ impl<'a, L: Copy + Ord> Classes<'a, L> {
             clashes: vec![],
             written: vec![],
             held: BTreeMap::new(),
+            grown: (0..size).collect(),
             circles: BTreeSet::new(),
             work: size,
+            limit,
         };
         let mut signatures = BTreeMap::new();
         if !equations.is_empty() || !forms.is_empty() {
@@ -177,10 +194,11 @@ impl<'a, L: Copy + Ord> Classes<'a, L> {
                 classes.link(link, &mut signatures, &mut todo, forms);
             }
             // The outermost equations that close a circle are met first.
-            if given.peek().is_none_or(|next| next.0 != level) {
+            if given.peek().is_none_or(|next| next.0 != level) && classes.may_turn() {
                 classes.find_circles();
             }
         }
+        classes.hold();
         classes
     }
 
@@ -213,6 +231,7 @@ impl<'a, L: Copy + Ord> Classes<'a, L> {
         }
         self.unions[from] = Some(Union { into, id, ends });
         self.join_forms(from, into, forms, todo);
+        self.grown.push(into);
         for node in std::mem::take(&mut self.members[from]) {
             self.class[node] = into;
             self.members[into].push(node);

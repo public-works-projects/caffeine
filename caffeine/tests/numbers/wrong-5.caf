@@ -1,0 +1,10 @@
+// 5 multiplying by a negative number, sign not turned
+
+spec it(x: Int, y: Int) {
+    x <= y implies -2*x <= -2*y
+}
+proof it {
+    assume x <= y
+    -2*x <= -2*y by multiplying x <= y by -2
+    done
+}

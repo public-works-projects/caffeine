@@ -1,0 +1,3 @@
+data N { Z, S(prev: N) }
+predicate Safe(N)
+def spec safe(n: N) { if n is S and n = Z { Safe(n) } else { } }

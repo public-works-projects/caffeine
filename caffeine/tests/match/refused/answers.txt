@@ -1,0 +1,43 @@
+01-no-first.caf: 1:1: Invalid: Stream: there is no way to build a first one. Every form needs one already
+02-no-first-pair.caf: 1:1: Invalid: Egg, Hen: there is no way to build a first one. Every form needs one already
+10-capture.caf: 5:83: Invalid: `x` already stands for a value here. Choose a new name
+11-escape.caf: 8:1: Invalid: Unknown parameter `x`
+12-same-word.caf: 7:18: Invalid: `first(t)` is there only if `t is Left`. Say so beside it, as in `t is Left implies ..`
+15-missing.caf: 7:47: Open: Still need P(t) before `done`
+17-part-two-types.caf: 3:25: Invalid: In D the part `p` already has another type. Rename one of them.
+18-junk.caf: 6:1: Invalid: refl requires the same term on both sides of `=`, found prev(Zero) = Zero
+19-forms-differ-junk.caf: 5:83: Open: Still need t = Cons(head(t), tail(t)) before `done`
+b-test-first.caf: 10:17: Open: The available facts do not establish P(c) by P(Red) and P(Green) here.
+b-test-last.caf: 9:17: Open: The available facts do not establish P(c) by P(Red) and P(Green) here.
+def-04-def-same.caf: 8:19: Invalid: `bad(Succ(m))` needs something smaller than what it was given, and the forms do not show that
+def-05-def-swap.caf: 8:19: Invalid: `bad(k, m)` needs something smaller than what it was given, and the forms do not show that. `decreases multiset(a, b)` would allow this use, once `bad` gives its inputs names
+def-06-def-overlap.caf: 7:5: Invalid: `bad` (line 6) and `bad` (line 7) can both apply to one input, and it does not follow that they agree: Zero and Succ(Zero). They differ at `bad(Empty)`. Say in one of them when it applies
+def-07-liar.caf: 8:22: Invalid: `Liar(Cons(x, r))` needs something smaller than what it was given, and the forms do not show that
+def-08-def-mutual.caf: 6:5: Invalid: `down(n)` needs something smaller than what it was given, and the forms do not show that. They use each other: up uses down (line 6), down uses up (line 10)
+def-09-def-stray.caf: 7:17: Invalid: Unknown parameter `n`
+def-by-neither.caf: 13:2: Open: `Held(m)` and its definition do not give Q
+def-by-unknown.caf: 13:2: Open: `Held(m)` is not known here, and its definition alone does not give Held(m)
+def-d1-together.caf: 9:22: Invalid: `f` and `g` use each other, so what `decreases` lists must have the same shape in each: the same number of levels, of the same kinds
+def-n3-merge-p.caf: 12:20: Invalid: `merge(Cons(x, p0), q0)` needs something smaller than what it was given, and the forms do not show that. `decreases multiset(p, q)` would allow this use
+def-plus-agree.caf: 8:19: Invalid: `plus` (line 6) and `plus` (line 8) can both apply to one input, and it does not follow that they agree: a and S(plus(k, b)). Look at `plus(S(k), Z)`. If the answers differ there, say in one of them when it applies. If they are the same, that needs a proof, and for a function that uses itself none can be given yet
+def-rank-circle.caf: 8:5: Invalid: `f(n)` needs something smaller than what it was given, and the forms do not show that. They use each other: g uses f (line 8), f uses g (line 4)
+def-uses-dismiss-each-other.caf: 5:5: Invalid: `P(a)` needs something smaller than what it was given, and the forms do not show that
+group-08-def-mutual.caf: 6:5: Invalid: `down(n)` needs something smaller than what it was given, and the forms do not show that. They use each other: up uses down (line 6), down uses up (line 10)
+group-below-no-proof.caf: 3:11: Invalid: `a` cites `b`, which has no proof
+group-below-open.caf: 8:1: Open: Still need A before `done`
+group-d1-pq.caf: 9:22: Invalid: `g(r, Cons(x, q))` needs something smaller than what it was given, and the forms do not show that. They use each other: f uses g (line 9), g uses f (line 16)
+group-g-circle3.caf: 5:1: Invalid: `a` and `b` use each other: a uses b (line 5), b uses c (line 7), c uses a (line 9). Each needs `decreases`. The proof of `a` has none
+group-g-member-open.caf: 28:2: Open: Still need Q(n) before `done`. The branch `S(k)` does not show it
+group-g-one-without.caf: 9:1: Invalid: `allP` and `allQ` use each other: allP uses allQ (line 14), allQ uses allP (line 24). Each needs `decreases`. The proof of `allQ` has none
+group-g-shape.caf: 9:1: Invalid: `allP` and `allQ` use each other, so what `decreases` lists must have the same shape in each: the same number of levels, of the same kinds
+group-s1-none.caf: 6:1: Invalid: `A` and `B` use each other: A uses B (line 10), B uses A (line 18). Each needs `decreases`. The proof of `A` has none
+group-s1-shape.caf: 6:1: Invalid: `A` and `B` use each other, so what `decreases` lists must have the same shape in each: the same number of levels, of the same kinds
+group-s1-tie.caf: 20:18: Open: `A(Cons(h, x), r)` needs something smaller than what it was given, and the forms do not show that. They use each other: B uses A (line 20), A uses B (line 11)
+group-second-proof-cites-no-member.caf: 12:1: Invalid: `a` and `b` use each other: a uses b (line 13), b uses a (line 16). `a` has two proofs. Only one can take part
+own-13-self-same.caf: 5:44: Open: `bang(t)` needs something smaller than what it was given, and the forms do not show that
+own-14-self-part-word.caf: 5:26: Open: `bang(tail(t))` needs something smaller than what it was given, and the forms do not show that
+own-20-base-only.caf: 6:1: Open: Still need t = Empty before `done`. The branch `Cons(x, r)` does not show it
+own-21-part-of-other.caf: 5:96: Open: `bang(r)` needs something smaller than what it was given, and the forms do not show that
+own-nothing-supposed.caf: 8:5: Open: `s(p(n))` needs something smaller than what it was given, and the forms do not show that
+own-supposed-is-no-help.caf: 8:5: Open: `s(n)` needs something smaller than what it was given, and the forms do not show that
+own-swap-no-decreases.caf: 38:13: Invalid: `countdown` uses itself, and has no `decreases`

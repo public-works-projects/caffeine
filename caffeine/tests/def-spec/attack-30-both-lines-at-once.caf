@@ -1,0 +1,12 @@
+data N { Z, S(prev: N) }
+function f(N) -> N
+def spec f(n: N) { match n { Z { f(n) = Z } S(k) { f(n) = Z } } }
+function g(N) -> N
+def spec gZ { g(Z) = Z }
+def spec gS(k: N) { g(S(k)) = Z }
+spec one(n: N) { f(n) = Z }
+proof one { f(n) = Z by f(n)
+ done }
+spec two(n: N) { g(n) = Z }
+proof two { match n { Z { g(n) = Z by gZ } S(k) { g(n) = Z by gS(k) } }
+ done }

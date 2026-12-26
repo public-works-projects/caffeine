@@ -1,0 +1,5 @@
+data N { Z, S(prev: N) }
+function f(N) -> N
+function g(N) -> N
+def spec gi(n: N) { g(n) = S(n) }
+def spec f1(n: N, k: N) { g(k) = n implies f(n) = k }

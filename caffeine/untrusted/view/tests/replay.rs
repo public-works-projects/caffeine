@@ -156,10 +156,26 @@ spec s { A() implies B() }\nproof s {\nassume A()\nB() by r()\ndone\n}";
     assert_eq!(check(&src.replace("by r()", "by r"))["checked"], true);
 }
 
+// Only the bytes of a file are limited, not its tokens.
+#[test]
+fn a_file_of_many_tokens_is_read() {
+    let sorts: String = (0..5000).map(|at| format!("sort S{at} ")).collect();
+    let source = format!("{sorts}{TWICE}");
+    assert!(source.len() < MAX_SOURCE_BYTES);
+    assert_eq!(check(&source)["checked"], true);
+}
+
 #[test]
 fn bounded_reader_and_instance_limits_fail_without_acceptance() {
     rejected(&" ".repeat(MAX_SOURCE_BYTES + 1), "65536");
-    rejected(&"sort S ".repeat(4100), "Token");
+    let named = |bytes| {
+        format!(
+            "predicate P spec {0} {{ P implies P }} proof {0} {{ assume P\ndone }}",
+            "n".repeat(bytes)
+        )
+    };
+    rejected(&named(129), "128 bytes");
+    assert_eq!(check(&named(128))["checked"], true);
     let nested = |n| format!("{}x{}", "f(".repeat(n), ")".repeat(n));
     rejected(
         &TWICE.replace("P(x)", &format!("P({})", nested(39))),

@@ -1,0 +1,9 @@
+// N3, other: how often each fact is taken is written.
+spec mix(x: Int, y: Int) { x <= 4 and y <= 1 implies 2*x + 3*y <= 11 }
+proof mix {
+    assume x <= 4 and y <= 1
+    2*x <= 8 by multiplying x <= 4 by 2
+    3*y <= 3 by multiplying y <= 1 by 3
+    2*x + 3*y <= 11 by 2*x <= 8 and 3*y <= 3
+    done
+}

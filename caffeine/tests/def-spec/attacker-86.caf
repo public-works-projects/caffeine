@@ -1,0 +1,11 @@
+// #86 assume with an empty branch, plain reuse
+data B { Yes, No }
+data W { E, C(x: B, r: W) }
+predicate P(B)
+predicate Q(W)
+function g(W) -> W
+postulate spec okay(b: B) { b = b }
+spec s(b: B) { match b { No { } Yes { } } implies match b { No { } Yes { } } }
+proof s { assume match b { No { } Yes { } }
+ match b { No { } Yes { } } by match b { No { } Yes { } }
+ done }

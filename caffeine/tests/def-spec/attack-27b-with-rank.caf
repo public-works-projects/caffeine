@@ -1,0 +1,7 @@
+data N { Z, S(prev: N) }
+function f(n: N) -> N decreases n rank 1
+function g(n: N) -> N decreases n
+def spec fZ { f(Z) = Z }
+def spec gZ { g(Z) = Z }
+def spec a(k: N) { f(S(k)) = g(S(k)) }
+def spec b(k: N) { g(S(k)) = f(k) }

@@ -1,0 +1,5 @@
+data N { Z, S(prev: N) }
+predicate A(N)
+function f(N, N) -> N
+def spec a(x: N, y: N) { x = y implies f(x, y) = Z }
+def spec b(x: N, y: N) { not x = y and (A(x) or A(y)) implies f(x, y) = x }

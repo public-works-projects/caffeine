@@ -1,0 +1,10 @@
+sort Item
+data List { Nil, Cons(head: Item, tail: List) }
+function append(List, List) -> List
+def spec appendNil(q: List) { append(Nil, q) = q }
+def spec appendIs(p: List, q: List) {
+    match p {
+        Nil { append(p, q) = q }
+        Cons(x, r) { append(p, q) = Cons(x, append(r, q)) }
+    }
+}

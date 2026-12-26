@@ -1,0 +1,11 @@
+data N { Z, S(prev: N) }
+predicate P(a: N)
+postulate spec all(a: N) { P(a) }
+spec s(x: N) { x is S and prev(x) is S implies P(prev(prev(x))) }
+proof s {
+    assume x is S and prev(x) is S
+    let m = prev(x)
+    let k = prev(m)
+    P(k) by all(k)
+    done
+}

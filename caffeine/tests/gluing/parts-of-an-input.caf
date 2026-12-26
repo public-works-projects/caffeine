@@ -1,0 +1,22 @@
+// The two steps meet at `Cons(x, Nil)`, and the proof is about x.
+data N { Z, S(prev: N) }
+data List { Nil, Cons(head: N, tail: List) }
+function first(p: List) -> N
+function low(n: N) -> N
+function high(n: N) -> N
+postulate spec lowHigh(n: N) { low(n) = high(n) }
+function pick(p: List) -> N
+def spec pickNil { pick(Nil) = Z }
+def spec pickAny(x: N, r: List) { pick(Cons(x, r)) = low(x) }
+def spec pickOne(x: N) { pick(Cons(x, Nil)) = high(x) }
+spec s(x: N) { pick(Cons(x, Nil)) = high(x) }
+proof s {
+    pick(Cons(x, Nil)) = high(x) by pickOne(x)
+    done
+}
+
+proof valid pick(p) {
+    assume p is Cons and tail(p) is Nil
+    low(head(p)) = high(head(p)) by lowHigh(head(p))
+    done
+}

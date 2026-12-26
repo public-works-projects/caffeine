@@ -1,0 +1,5 @@
+// #07 postulate g named as function g, def named h
+data N { Z, S(prev: N) }
+function f(N) -> N
+function g(N) -> N
+def spec g(n: N) { f(n) = Z }

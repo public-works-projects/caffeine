@@ -1,0 +1,34 @@
+// The steps of `f` and `h` do not name each other, but the proofs do.
+data N { Z, S(prev: N) }
+predicate A(N)
+predicate B(N)
+postulate spec a(n: N) { A(n) }
+postulate spec b(n: N) { B(n) }
+function f(n: N) -> N
+def spec fa(n: N) { A(n) implies f(n) = Z }
+def spec fb(n: N) { B(n) implies f(n) = S(Z) }
+proof valid f(n) {
+    assume A(n) and B(n)
+    h(n) = Z by ha(n)
+    h(n) = S(Z) by hb(n)
+    false by h(n) = Z
+    done
+}
+proof total f(n) {
+    A(n) or B(n) by a(n)
+    done
+}
+function h(n: N) -> N
+def spec ha(n: N) { A(n) implies h(n) = Z }
+def spec hb(n: N) { B(n) implies h(n) = S(Z) }
+proof valid h(n) {
+    assume A(n) and B(n)
+    f(n) = Z by fa(n)
+    f(n) = S(Z) by fb(n)
+    false by f(n) = Z
+    done
+}
+proof total h(n) {
+    A(n) or B(n) by a(n)
+    done
+}

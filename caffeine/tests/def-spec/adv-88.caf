@@ -1,0 +1,11 @@
+// #88 goal if with if in the test
+data B { Yes, No }
+data W { E, C(x: B, r: W) }
+predicate P(B)
+predicate Q(W)
+function g(W) -> W
+postulate spec okay(b: B) { b = b }
+spec s(b: B) { P(b) implies if match b { No { P(b) } Yes { P(b) } } { P(b) } else { P(b) } }
+proof s { assume P(b)
+ if match b { No { P(b) } Yes { P(b) } } { P(b) } else { P(b) } by P(b)
+ done }

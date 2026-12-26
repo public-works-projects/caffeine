@@ -1,0 +1,6 @@
+// #91 separate three deep
+sort Item
+data List { Nil, Cons(head: Item, tail: List) }
+data N { Z, S(prev: N) }
+function third(List) -> Item
+def spec third3(a: Item, b: Item, c: Item, r: List) { third(Cons(a, Cons(b, Cons(c, r)))) = c }

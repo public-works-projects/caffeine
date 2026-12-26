@@ -1,0 +1,6 @@
+// #103 injectivity-like
+sort Item
+predicate In(Item)
+predicate Out(Item)
+def spec apart(x: Item) { In(x) implies not Out(x) }
+def spec outer(x: Item) { not In(x) implies Out(x) }

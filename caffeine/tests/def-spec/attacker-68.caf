@@ -1,0 +1,4 @@
+// #68 false from def on a sort without data? empty sorts
+sort A
+function f(A) -> A
+def spec a(x: A, y: A) { f(x) = x }

@@ -1,0 +1,7 @@
+// N3, plain: that the first fact is taken twice and the second three times is not written.
+spec mix(x: Int, y: Int) { x <= 4 and y <= 1 implies 2*x + 3*y <= 11 }
+proof mix {
+    assume x <= 4 and y <= 1
+    2*x + 3*y <= 11 by x <= 4 and y <= 1
+    done
+}

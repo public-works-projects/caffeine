@@ -1,0 +1,12 @@
+data N { Z, S(prev: N) }
+data List { Nil, Cons(head: N, tail: List) }
+function add(m: N, n: N) -> N
+postulate spec zero(m: N) { m = m }
+def spec addZ(n: N) { add(Z, n) = n }
+def spec addS(k: N, n: N) { add(S(k), n) = S(add(k, n)) }
+def spec addR(m: N) { add(m, Z) = m }
+
+proof valid add(m, n) {
+    assume n is Z and m is S
+    done
+}

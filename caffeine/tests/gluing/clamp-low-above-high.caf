@@ -1,0 +1,10 @@
+// Two answers if `high` is below `low`.
+data N { Z, S(prev: N) }
+predicate Le(a: N, b: N) decreases a
+def spec leZero(b: N) { Le(Z, b) }
+def spec leNone(a: N) { not Le(S(a), Z) }
+def spec leBoth(a: N, b: N) { Le(S(a), S(b)) iff Le(a, b) }
+function clamp(x: N, low: N, high: N) -> N
+def spec clampLow(x: N, low: N, high: N) { Le(x, low) implies clamp(x, low, high) = low }
+def spec clampHigh(x: N, low: N, high: N) { Le(high, x) implies clamp(x, low, high) = high }
+def spec clampInside(x: N, low: N, high: N) { Le(low, x) and Le(x, high) implies clamp(x, low, high) = x }

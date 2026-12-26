@@ -1,0 +1,9 @@
+spec t(n: Int) { n >= 0 implies not n = 2 }
+proof t {
+ assume n >= 0
+ cases {
+ n <= 1 { not n = 2 by n <= 1 }
+ n >= 3 { not n = 2 by n >= 3 }
+ }
+ done
+}

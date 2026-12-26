@@ -12,13 +12,19 @@ function append(List, List) -> List
 postulate spec regroup(p: List, x: Key, q: List, y: Key, r: List) {
     append(append(p, Cons(x, q)), Cons(y, r)) = append(p, Cons(x, append(q, Cons(y, r))))
 }
-def keys(t: Tree) -> List {
-    keys(Leaf) = Empty
-    keys(Node(a, x, b)) = append(keys(a), Cons(x, keys(b)))
+function keys(Tree) -> List
+def spec keys(t: Tree) {
+    match t {
+        Leaf { keys(t) = Empty }
+        Node(a, x, b) { keys(t) = append(keys(a), Cons(x, keys(b))) }
+    }
 }
-def turn(t: Tree) -> Tree {
-    turn(Node(Node(a, x, b), y, c)) = Node(a, x, Node(b, y, c))
-    else turn(t) = t
+function turn(Tree) -> Tree
+def spec turn(t: Tree) {
+    match t {
+        Node(Node(a, x, b), y, c) { turn(t) = Node(a, x, Node(b, y, c)) }
+        else { turn(t) = t }
+    }
 }
 spec sameKeys(t: Tree) { keys(turn(t)) = keys(t) }
 proof sameKeys {

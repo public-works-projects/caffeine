@@ -22,7 +22,7 @@ impl Default for Allowance {
 }
 
 /// Where the letters stood before a question.
-struct Mark<'a> {
+struct Mark {
     shapes: usize,
     clauses: usize,
     written: usize,
@@ -30,11 +30,11 @@ struct Mark<'a> {
     tested: usize,
     units: usize,
     work: usize,
-    equality: super::equality::Mark<'a>,
+    equality: super::equality::Mark,
 }
 
 impl<'a> Letters<'a> {
-    fn mark(&self) -> Mark<'a> {
+    fn mark(&self) -> Mark {
         Mark {
             shapes: self.shapes.len(),
             clauses: self.clauses.len(),
@@ -47,7 +47,7 @@ impl<'a> Letters<'a> {
         }
     }
 
-    fn rewind(&mut self, mark: Mark<'a>) {
+    fn rewind(&mut self, mark: Mark) {
         for clause in self.clauses.drain(mark.clauses..).rev() {
             for lit in clause.lits {
                 self.falsifies[(!lit).index()].pop();

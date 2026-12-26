@@ -1,0 +1,5 @@
+// #01 const
+data N { Z, S(prev: N) }
+function c -> N
+def spec a { c = Z }
+def spec b { c = S(c) }

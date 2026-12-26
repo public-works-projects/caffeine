@@ -44,6 +44,11 @@ impl<'a> Program<'a> {
             })
         };
         for (name, assumed) in &standing {
+            if let Some(proofs) = self.book.by_definition.get(name)
+                && crate::standing::rests_on(&standing, proofs).as_ref() == Some(assumed)
+            {
+                continue;
+            }
             let mut own = checked().filter(|proof| proof.name == *name).peekable();
             let first = own.peek().map(|proof| proof.span.clone());
             let postulated = self.book.standing.postulated(name) && first.is_none();

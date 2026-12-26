@@ -6,7 +6,7 @@ const MEANING: usize = 256;
 const WRITTEN_OUT: usize = 262_144;
 
 impl<'a> Reader<'a> {
-    fn term(&mut self, depth: usize) -> Result<Term<'a>> {
+    pub(super) fn term(&mut self, depth: usize) -> Result<Term<'a>> {
         if matches!(
             self.current(),
             "not" | "forall" | "exists" | "true" | "false" | "if"
@@ -28,7 +28,7 @@ impl<'a> Reader<'a> {
             && self.newline()
             && !self.empty_tuple();
         let args = if self.current() == "(" && !next_claim {
-            Some(self.list(|p| p.term(depth + 1))?)
+            Some(self.list(|p| p.sum(depth + 1))?)
         } else if rank.is_some() {
             Some(vec![])
         } else if let Some(known) = self.short.iter().find(|known| known.0 == name) {
@@ -52,7 +52,7 @@ impl<'a> Reader<'a> {
         })
     }
 
-    fn write_out(&mut self, meaning: &Term<'a>) -> Result<()> {
+    pub(super) fn write_out(&mut self, meaning: &Term<'a>) -> Result<()> {
         let size = meaning.size();
         self.written_out += size;
         if size > MEANING || self.written_out > WRITTEN_OUT {
@@ -72,13 +72,17 @@ impl<'a> Reader<'a> {
 
     /// One value, as after `match`.
     pub fn value(&mut self) -> Result<Term<'a>> {
-        self.term(0)
+        self.sum(0)
     }
 
     pub fn pattern(&mut self, depth: usize) -> Result<Pattern<'a>> {
         let start = self.here().start;
         if depth >= 40 {
             return fail("unsupported", self.here(), "Term nesting limit exceeded");
+        }
+        if self.whole && self.current().starts_with(|c: char| c.is_ascii_digit()) {
+            let message = "A number cannot stand in a heading of `match`. Write an `if` inside";
+            return fail("invalid", self.here(), message);
         }
         let name = self.name()?;
         let args = match self.current() {
@@ -100,14 +104,25 @@ impl<'a> Reader<'a> {
 
     fn atom(&mut self) -> Result<Atom<'a>> {
         let start = self.here().start;
-        let left = self.term(0)?;
+        let left = self.sum(0)?;
         if self.current() == "!" && self.next() == "=" {
             self.index += 2;
-            let right = self.term(0)?;
+            let right = self.sum(0)?;
             let message = format!("Write `not {left} = {right}`");
             return fail("invalid", self.through(start), message);
         }
-        if self.eat("=") {
+        if self.whole && self.at_comparison() {
+            let sign = self.comparison().unwrap_or("=");
+            let right = self.sum(0)?;
+            if self.at_comparison() {
+                let message = "Write each comparison in full, with its own left side";
+                return fail("invalid", self.here(), message);
+            }
+            Ok(match sign {
+                "=" => Atom::Equal(left, right),
+                _ => Atom::Predicate(Term::call(sign, vec![left, right])),
+            })
+        } else if self.eat("=") {
             Ok(Atom::Equal(left, self.term(0)?))
         } else if self.at_test() {
             self.expect("is")?;
@@ -151,28 +166,37 @@ impl<'a> Reader<'a> {
             return fail("unsupported", self.here(), "Formula nesting limit exceeded");
         }
         if self.eat("not") {
-            return Ok(Formula::Not(Box::new(self.primary(depth + 1)?)));
+            let mark = self.mark();
+            let inner = self.primary(depth + 1)?;
+            self.not_said(mark);
+            return Ok(Formula::Not(Box::new(inner)));
         }
         if self.eat("false") {
             return Ok(Formula::False);
         }
-        if self.eat("(") {
+        if !self.at_grouped_term() && self.eat("(") {
             let part = self.formula(depth + 1)?;
             self.expect(")")?;
             return Ok(part);
         }
+        if self.at_branches() {
+            return self.grouped(depth);
+        }
         if self.eat("iff") {
+            let mark = self.mark();
             self.expect("(")?;
             let left = self.formula(depth + 1)?;
             self.expect(",")?;
             let right = self.formula(depth + 1)?;
             self.expect(")")?;
+            self.not_said(mark);
             return Ok(Formula::Iff(Box::new(left), Box::new(right)));
         }
         Ok(Formula::Atomic(self.atom()?))
     }
 
     fn disjunction(&mut self, depth: usize) -> Result<Formula<'a>> {
+        let mark = self.mark();
         let first = self.conjunction(depth)?;
         if !self.eat("or") {
             return Ok(first);
@@ -184,25 +208,31 @@ impl<'a> Reader<'a> {
                 break;
             }
         }
+        self.not_said(mark);
         Ok(Formula::Or(parts))
     }
 
     // R-STEPS-17/21. Implication associates to the right, below "or".
     // Keep mixed or repeated infix equivalences explicitly grouped.
     pub fn formula(&mut self, depth: usize) -> Result<Formula<'a>> {
+        let mark = self.mark();
         let mut tail = self.disjunction(depth)?;
         if self.eat("iff") {
             let right = self.disjunction(depth)?;
+            self.not_said(mark);
             self.end_relation()?;
             return Ok(Formula::Iff(Box::new(tail), Box::new(right)));
         }
         let mut heads = Vec::new();
         while self.eat("implies") {
+            self.not_said(mark);
+            self.suppose(std::slice::from_ref(&tail));
             let from = self.here().start;
             let next = self.next_operand(depth + heads.len(), from)?;
             heads.push(tail);
             tail = next;
         }
+        self.forget(heads.len());
         self.end_relation()?;
         for head in heads.into_iter().rev() {
             tail = Formula::Implies(Box::new(head), Box::new(tail));

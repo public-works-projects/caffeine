@@ -1,0 +1,8 @@
+// #84 literal value
+data B { Yes, No }
+data W { E, C(x: B, r: W) }
+predicate P(B)
+predicate Q(W)
+function g(W) -> W
+postulate spec okay(b: B) { b = b }
+postulate spec s(w: W) { match E { C(_, k) { Q(k) } else { } } }

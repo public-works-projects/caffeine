@@ -1,0 +1,4 @@
+// #22 match on f(n) with decreases claim
+data N { Z, S(prev: N) }
+function f(n: N) -> N decreases n
+def spec f(n: N) { match n { Z { f(n) = Z } S(k) { match f(k) { Z { f(n) = S(Z) } S(j) { f(n) = f(j) } } } } }

@@ -1,0 +1,154 @@
+// One definition by ordered conditions: the first that holds decides.
+sort Input
+data Result { Choice0, Choice1, Choice2, Choice3, Choice4, Choice5, Choice6, Choice7, Choice8, Choice9, Choice10, Choice11, Choice12, Choice13, Choice14, Choice15, Choice16, Choice17 }
+predicate Test0(Input)
+predicate Test1(Input)
+predicate Test2(Input)
+predicate Test3(Input)
+predicate Test4(Input)
+predicate Test5(Input)
+predicate Test6(Input)
+predicate Test7(Input)
+predicate Test8(Input)
+predicate Test9(Input)
+predicate Test10(Input)
+predicate Test11(Input)
+predicate Test12(Input)
+predicate Test13(Input)
+predicate Test14(Input)
+predicate Test15(Input)
+predicate Test16(Input)
+function choose(Input) -> Result
+def spec choose(x: Input) {
+    if Test0(x) { choose(x) = Choice0 }
+    else if Test1(x) { choose(x) = Choice1 }
+    else if Test2(x) { choose(x) = Choice2 }
+    else if Test3(x) { choose(x) = Choice3 }
+    else if Test4(x) { choose(x) = Choice4 }
+    else if Test5(x) { choose(x) = Choice5 }
+    else if Test6(x) { choose(x) = Choice6 }
+    else if Test7(x) { choose(x) = Choice7 }
+    else if Test8(x) { choose(x) = Choice8 }
+    else if Test9(x) { choose(x) = Choice9 }
+    else if Test10(x) { choose(x) = Choice10 }
+    else if Test11(x) { choose(x) = Choice11 }
+    else if Test12(x) { choose(x) = Choice12 }
+    else if Test13(x) { choose(x) = Choice13 }
+    else if Test14(x) { choose(x) = Choice14 }
+    else if Test15(x) { choose(x) = Choice15 }
+    else if Test16(x) { choose(x) = Choice16 }
+    else { choose(x) = Choice17 }
+}
+spec first(x: Input) { Test0(x) implies choose(x) = Choice0 }
+proof first {
+    assume Test0(x)
+    choose(x) = Choice0 by choose(x)
+    done
+}
+spec middle(x: Input) { not Test0(x) and not Test1(x) and not Test2(x) and not Test4(x) and not Test5(x) and not Test6(x) and not Test7(x) and Test8(x) implies choose(x) = Choice8 }
+proof middle {
+    assume not Test0(x) and not Test1(x) and not Test2(x) and not Test4(x) and not Test5(x) and not Test6(x) and not Test7(x) and Test8(x)
+    choose(x) = Choice8 by choose(x)
+    done
+}
+spec last(x: Input) { not Test0(x) and not Test1(x) and not Test2(x) and not Test3(x) and not Test4(x) and not Test5(x) and not Test6(x) and not Test7(x) and not Test8(x) and not Test9(x) and not Test10(x) and not Test11(x) and not Test12(x) and not Test13(x) and not Test14(x) and not Test15(x) and not Test16(x) implies choose(x) = Choice17 }
+proof last {
+    assume not Test0(x) and not Test1(x) and not Test2(x) and not Test3(x) and not Test4(x) and not Test5(x) and not Test6(x) and not Test7(x) and not Test8(x) and not Test9(x) and not Test10(x) and not Test11(x) and not Test12(x) and not Test13(x) and not Test14(x) and not Test15(x) and not Test16(x)
+    choose(x) = Choice17 by choose(x)
+    done
+}
+predicate Good(Result)
+postulate spec good0 { Good(Choice0) }
+postulate spec good1 { Good(Choice1) }
+postulate spec good2 { Good(Choice2) }
+postulate spec good3 { Good(Choice3) }
+postulate spec good4 { Good(Choice4) }
+postulate spec good5 { Good(Choice5) }
+postulate spec good6 { Good(Choice6) }
+postulate spec good7 { Good(Choice7) }
+postulate spec good8 { Good(Choice8) }
+postulate spec good9 { Good(Choice9) }
+postulate spec good10 { Good(Choice10) }
+postulate spec good11 { Good(Choice11) }
+postulate spec good12 { Good(Choice12) }
+postulate spec good13 { Good(Choice13) }
+postulate spec good14 { Good(Choice14) }
+postulate spec good15 { Good(Choice15) }
+postulate spec good16 { Good(Choice16) }
+postulate spec good17 { Good(Choice17) }
+spec good(x: Input) { Good(choose(x)) }
+proof good {
+    if Test0(x) {
+        choose(x) = Choice0 by choose(x)
+        Good(choose(x)) by good0
+    }
+    else if Test1(x) {
+        choose(x) = Choice1 by choose(x)
+        Good(choose(x)) by good1
+    }
+    else if Test2(x) {
+        choose(x) = Choice2 by choose(x)
+        Good(choose(x)) by good2
+    }
+    else if Test3(x) {
+        choose(x) = Choice3 by choose(x)
+        Good(choose(x)) by good3
+    }
+    else if Test4(x) {
+        choose(x) = Choice4 by choose(x)
+        Good(choose(x)) by good4
+    }
+    else if Test5(x) {
+        choose(x) = Choice5 by choose(x)
+        Good(choose(x)) by good5
+    }
+    else if Test6(x) {
+        choose(x) = Choice6 by choose(x)
+        Good(choose(x)) by good6
+    }
+    else if Test7(x) {
+        choose(x) = Choice7 by choose(x)
+        Good(choose(x)) by good7
+    }
+    else if Test8(x) {
+        choose(x) = Choice8 by choose(x)
+        Good(choose(x)) by good8
+    }
+    else if Test9(x) {
+        choose(x) = Choice9 by choose(x)
+        Good(choose(x)) by good9
+    }
+    else if Test10(x) {
+        choose(x) = Choice10 by choose(x)
+        Good(choose(x)) by good10
+    }
+    else if Test11(x) {
+        choose(x) = Choice11 by choose(x)
+        Good(choose(x)) by good11
+    }
+    else if Test12(x) {
+        choose(x) = Choice12 by choose(x)
+        Good(choose(x)) by good12
+    }
+    else if Test13(x) {
+        choose(x) = Choice13 by choose(x)
+        Good(choose(x)) by good13
+    }
+    else if Test14(x) {
+        choose(x) = Choice14 by choose(x)
+        Good(choose(x)) by good14
+    }
+    else if Test15(x) {
+        choose(x) = Choice15 by choose(x)
+        Good(choose(x)) by good15
+    }
+    else if Test16(x) {
+        choose(x) = Choice16 by choose(x)
+        Good(choose(x)) by good16
+    }
+    else {
+        choose(x) = Choice17 by choose(x)
+        Good(choose(x)) by good17
+    }
+    done
+}

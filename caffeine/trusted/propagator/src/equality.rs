@@ -18,7 +18,8 @@ use std::rc::Rc;
 /// The atoms as rows of terms. An equation is an atom named `=`.
 #[derive(Default)]
 pub(super) struct Equality<'a> {
-    // Atoms written before the first equation wait here.
+    // Atoms written before the first equation wait here. They stay, since a
+    // question that writes the first one is forgotten again.
     waiting: Vec<(Lit, Atom<'a>)>,
     terms: Terms<'a>,
     atoms: Vec<(Lit, &'a str, Vec<Node>)>,
@@ -29,9 +30,9 @@ pub(super) struct Equality<'a> {
 }
 
 /// Where the atoms stood before a question.
-pub(super) struct Mark<'a> {
+pub(super) struct Mark {
     // None once an equation was written.
-    waiting: Option<Vec<(Lit, Atom<'a>)>>,
+    waiting: Option<usize>,
     atoms: usize,
     terms: usize,
 }
@@ -49,37 +50,45 @@ impl<'a> Equality<'a> {
     }
 
     pub fn add(&mut self, lit: Lit, atom: &Atom<'a>) {
-        self.active |= matches!(atom, Atom::Equal(..));
-        self.waiting.push((lit, atom.clone()));
         if self.active {
-            for (lit, atom) in std::mem::take(&mut self.waiting) {
-                let (name, args) = match &atom {
-                    Atom::Equal(left, right) | Atom::Is(left, right) => (EQUALS, vec![left, right]),
-                    Atom::Predicate(term) => (term.name, term.args.iter().flatten().collect()),
-                };
-                let args = args.into_iter().map(|t| self.terms.add(t)).collect();
-                self.atoms.push((lit, name, args));
-            }
+            return self.file(lit, atom);
         }
+        if !matches!(atom, Atom::Equal(..)) {
+            return self.waiting.push((lit, atom.clone()));
+        }
+        self.active = true;
+        let waiting = std::mem::take(&mut self.waiting);
+        waiting.iter().for_each(|(lit, atom)| self.file(*lit, atom));
+        self.waiting = waiting;
+        self.file(lit, atom);
     }
 
-    pub fn mark(&self) -> Mark<'a> {
+    fn file(&mut self, lit: Lit, atom: &Atom<'a>) {
+        let (name, args) = match atom {
+            Atom::Equal(left, right) | Atom::Is(left, right) => (EQUALS, vec![left, right]),
+            Atom::Predicate(term) => (term.name, term.args.iter().flatten().collect()),
+        };
+        let args = args.into_iter().map(|t| self.terms.add(t)).collect();
+        self.atoms.push((lit, name, args));
+    }
+
+    pub fn mark(&self) -> Mark {
         Mark {
-            waiting: (!self.active).then(|| self.waiting.clone()),
+            waiting: (!self.active).then_some(self.waiting.len()),
             atoms: self.atoms.len(),
             terms: self.terms.nodes.len(),
         }
     }
 
     /// Also drop every clause that equality wrote.
-    pub fn rewind(&mut self, mark: Mark<'a>) {
+    pub fn rewind(&mut self, mark: Mark) {
         self.known.clear();
         self.classes = Classes::default();
         self.atoms.truncate(mark.atoms);
         self.terms.truncate(mark.terms);
         if let Some(waiting) = mark.waiting {
             self.active = false;
-            self.waiting = waiting;
+            self.waiting.truncate(waiting);
         }
     }
 
@@ -162,10 +171,12 @@ impl State {
             classes: if kept.fits(&equality.terms, &holding) {
                 kept
             } else {
-                Classes::new(&equality.terms, &holding, &equality.forms)
+                Classes::new(&equality.terms, &holding, &equality.forms, *work)
             },
             found: vec![],
         };
+        // All of this is paid below. Go no further than that can be paid.
+        closure.classes.limit = *work;
         let mut groups = BTreeMap::<_, Vec<Row>>::new();
         for row in &equality.atoms {
             groups.entry(closure.key(row)).or_default().push(row);
@@ -177,8 +188,7 @@ impl State {
                 .mark(|lit| cited(lit).iter().any(|&l| l < NEVER))
         };
         for ((name, classes), rows) in &groups {
-            // It is paid below. Go no further than that can be paid.
-            if closure.classes.work > *work {
+            if closure.classes.spent() {
                 return Err(Exhausted);
             }
             if *name == EQUALS && classes[0] == classes[1] {
@@ -260,6 +270,9 @@ impl<'a> Closure<'_, 'a> {
     // Equations between two terms already joined.
     fn join(&mut self, rows: &[Row], marks: bool) {
         for row in rows {
+            if self.classes.spent() {
+                return;
+            }
             let (left, right) = (row.2[0], row.2[1]);
             let level = self.state.level(row.0);
             if level > self.classes.joined(left, right) {
@@ -296,6 +309,9 @@ impl<'a> Closure<'_, 'a> {
                 .iter()
                 .filter(|row| self.state.level(sign(row)) > least)
             {
+                if self.classes.spent() {
+                    return;
+                }
                 let pairs = self.pairs(first, row);
                 let joined = pairs.iter().map(|&(a, b)| self.classes.joined(a, b));
                 if self.state.level(sign(row)) <= joined.fold(least, Level::max) {
@@ -319,6 +335,9 @@ impl<'a> Closure<'_, 'a> {
 
     fn carry_mark(&mut self, known: &[Row], row: Row, sign: impl Fn(Row) -> Lit) {
         for &from in known.iter().filter(|from| from.0 != row.0) {
+            if self.classes.spent() {
+                return;
+            }
             let pairs = self.pairs(from, row);
             for at in 0..pairs.len() {
                 let mut premises = BTreeSet::from([sign(from)]);

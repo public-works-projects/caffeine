@@ -1,0 +1,10 @@
+// 22 the wrong equation is named
+
+spec it(a: Int, b: Int, c: Int) {
+    a - 5*b = 4 and b = 1 and c = 7 implies a = 9
+}
+proof it {
+    assume a - 5*b = 4 and b = 1 and c = 7
+    a = 9 by a - 5*b = 4 and c = 7
+    done
+}

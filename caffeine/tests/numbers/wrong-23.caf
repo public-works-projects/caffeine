@@ -1,0 +1,10 @@
+// 23 a fact that is not there
+
+spec it(x: Int) {
+    x <= 3 implies x <= 5
+}
+proof it {
+    assume x <= 3
+    x <= 5 by x <= 4
+    done
+}

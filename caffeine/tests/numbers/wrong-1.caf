@@ -1,0 +1,10 @@
+// 1 dividing by something that may be 0
+
+spec it(x: Int, y: Int) {
+    (x - y)*(x + y) = 5*(x - y) implies x + y = 5
+}
+proof it {
+    assume (x - y)*(x + y) = 5*(x - y)
+    x + y = 5 by dividing (x - y)*(x + y) = 5*(x - y) by x - y
+    done
+}

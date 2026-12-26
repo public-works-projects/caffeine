@@ -1,0 +1,10 @@
+// 10 strict once too often
+
+spec it(x: Int, y: Int) {
+    x < y implies x + 1 < y
+}
+proof it {
+    assume x < y
+    x + 1 < y by x < y
+    done
+}

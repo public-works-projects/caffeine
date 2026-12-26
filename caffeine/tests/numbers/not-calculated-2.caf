@@ -1,0 +1,8 @@
+function fib(n: Int) -> Int decreases n
+predicate P(Int)
+def spec fibEnds(n: Int) { n <= 1 implies fib(n) = n }
+def spec fibMore(n: Int) { n >= 2 implies fib(n) = fib(n - 1) + fib(n - 2) }
+postulate spec down(n: Int) { P(n) implies P(n - 1) }
+spec w2(n: Int) { P(n + n) implies P(2*n) } proof w2 { assume P(n + n)
+P(2*n) by P(n + n)
+done }

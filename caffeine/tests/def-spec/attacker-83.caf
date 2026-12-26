@@ -1,0 +1,8 @@
+// #83 three deep nested matches
+data B { Yes, No }
+data W { E, C(x: B, r: W) }
+predicate P(B)
+predicate Q(W)
+function g(W) -> W
+postulate spec okay(b: B) { b = b }
+postulate spec s(w: W) { match w { E { } C(_, a) { match a { E { } C(_, b) { match b { E { } C(_, k) { Q(k) } } } } } } }

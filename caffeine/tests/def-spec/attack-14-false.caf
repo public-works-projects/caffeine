@@ -1,0 +1,3 @@
+sort X
+predicate A(X)
+def spec bad(x: X) { false }

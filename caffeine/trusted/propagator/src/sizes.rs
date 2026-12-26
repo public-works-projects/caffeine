@@ -55,8 +55,7 @@ struct Walk<'q, 'a> {
     core: &'q Core<'a>,
     state: &'q State,
     ask: &'q Sizes<'q, 'a>,
-    // All written values, and those of each class.
-    terms: Vec<Term<'a>>,
+    // The written values of each class.
     members: BTreeMap<usize, Vec<Node>>,
     // The nodes that are a part taken of this one.
     parts: BTreeMap<Node, Vec<Node>>,
@@ -80,11 +79,7 @@ impl<'a> Core<'a> {
         ask: &Sizes<'_, 'a>,
         work: &mut usize,
     ) -> Result<Vec<Vec<Size<'a>>>, Exhausted> {
-        let mut core = Self::new(forms);
-        core.place((None, None), &[]);
-        for (row, premise) in premises.iter().enumerate() {
-            core.post(0, premise, row);
-        }
+        let mut core = Self::supposing(forms, premises, work)?;
         let before = *work;
         core.allowance.0 = before;
         let sizes = core.sizes(0, ask, work);
@@ -98,6 +93,15 @@ impl<'a> Core<'a> {
         ask: &Sizes<'_, 'a>,
         work: &mut usize,
     ) -> Result<Vec<Vec<Size<'a>>>, Exhausted> {
+        if self.db.forms.is_empty() {
+            // Only whole numbers get smaller here, and those are not compared here.
+            let cell = |_| Size {
+                relation: Relation::Unknown,
+                because: vec![],
+            };
+            let row = |_| ask.given.iter().map(cell).collect();
+            return Ok(ask.args.iter().map(row).collect());
+        }
         let terms = ask.args.iter().chain(ask.given);
         let nodes: Vec<_> = terms.map(|term| self.db.equality.term(term)).collect();
         let claim = ask.claim.map(|claim| self.db.formula(claim));
@@ -118,8 +122,8 @@ impl<'a> Core<'a> {
             state.put(!claim, level, Why::Denied, Slot::Given);
             state.run(&mut self.db, None, work)?;
         }
+        super::state::spend(work, self.db.equality.nodes().len())?;
         let walk = Walk::new(self, &state, ask);
-        super::state::spend(work, walk.terms.len())?;
         let ways: Vec<_> = given.iter().map(|&node| walk.down(node)).collect();
         let walk = &walk;
         let rows = args.iter().map(|&arg| {
@@ -176,15 +180,8 @@ impl<'a> Core<'a> {
 impl<'q, 'a> Walk<'q, 'a> {
     fn new(core: &'q Core<'a>, state: &'q State, ask: &'q Sizes<'q, 'a>) -> Self {
         let nodes = core.db.equality.nodes();
-        let mut terms: Vec<Term> = vec![];
         let (mut members, mut parts) = (BTreeMap::<_, Vec<_>>::new(), BTreeMap::new());
         for (node, (name, args)) in nodes.iter().enumerate() {
-            let own = args.iter().map(|&arg| terms[arg].clone()).collect();
-            let given = ask.given.iter().find(|given| given.name == *name);
-            terms.push(match given.filter(|_| args.is_empty()) {
-                Some(given) => given.clone(),
-                None => Term::call(name, own),
-            });
             members
                 .entry(core.db.equality.class(node))
                 .or_default()
@@ -199,7 +196,6 @@ impl<'q, 'a> Walk<'q, 'a> {
             core,
             state,
             ask,
-            terms,
             members,
             parts,
         }
@@ -209,9 +205,18 @@ impl<'q, 'a> Walk<'q, 'a> {
         self.core.db.equality.class(node)
     }
 
+    // The value as it is written. Only the few that a reason names are made.
+    fn term(&self, node: Node) -> Term<'a> {
+        let (name, args) = &self.core.db.equality.nodes()[node];
+        let given = self.ask.given.iter().find(|given| given.name == *name);
+        match given.filter(|_| args.is_empty()) {
+            Some(given) => given.clone(),
+            None => Term::call(name, args.iter().map(|&arg| self.term(arg)).collect()),
+        }
+    }
+
     fn equal(&self, one: Node, other: Node) -> Option<Formula<'a>> {
-        let terms = [one, other].map(|node| self.terms[node].clone());
-        let [one, other] = terms;
+        let [one, other] = [one, other].map(|node| self.term(node));
         (one != other).then_some(Formula::Atomic(Atom::Equal(one, other)))
     }
 
@@ -274,7 +279,7 @@ impl<'q, 'a> Walk<'q, 'a> {
 
     // What is directly below this written value, and the test that says so.
     fn below(&self, whole: Node, class: usize) -> Vec<(Node, Option<Formula<'a>>)> {
-        let (forms, term) = (&self.core.db.forms, &self.terms[whole]);
+        let (forms, term) = (&self.core.db.forms, &self.term(whole));
         if forms.of(term).is_some() {
             let args = self.core.db.equality.nodes()[whole].1.iter();
             return args.map(|&arg| (arg, None)).collect();
@@ -288,7 +293,7 @@ impl<'q, 'a> Walk<'q, 'a> {
         let possible = self.possible(class, kind);
         let mut found = vec![];
         for &part in parts {
-            let name = self.terms[part].name;
+            let name = self.core.db.equality.nodes()[part].0;
             let has =
                 |form: &&caffeine_language::forms::Form| form.parts.iter().any(|p| p.0 == name);
             let has: Vec<_> = forms.of_kind(kind).filter(has).collect();
@@ -312,7 +317,7 @@ impl<'q, 'a> Walk<'q, 'a> {
         let forms = &self.core.db.forms;
         let mut left: Vec<_> = forms.of_kind(kind).map(|form| form.name).collect();
         for &node in &self.members[&class] {
-            let term = &self.terms[node];
+            let term = &self.term(node);
             if let Some(form) = forms.of(term) {
                 left.retain(|name| *name == form.name);
                 continue;

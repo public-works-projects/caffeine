@@ -1,0 +1,4 @@
+// #36 name used as function & input name
+data N { Z, S(prev: N) }
+function f(f: N) -> N decreases f
+def spec f(f: N) { f(f) = Z }

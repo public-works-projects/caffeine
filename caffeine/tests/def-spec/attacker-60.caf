@@ -1,0 +1,7 @@
+// #60 later branch dead in statement
+data N { Z, S(prev: N) }
+predicate P(N)
+postulate spec a(n: N) { match n { S(_) { P(n) } S(Z) { not P(n) } Z { P(n) } } }
+spec bad { false }
+proof bad { false by a(S(Z))
+ done }

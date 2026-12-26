@@ -1,0 +1,7 @@
+// #93 numbers three deep separate
+sort Item
+data List { Nil, Cons(head: Item, tail: List) }
+data N { Z, S(prev: N) }
+function third(List) -> Item
+function f(N) -> N
+def spec f3(k: N) { f(S(S(S(k)))) = f(k) }

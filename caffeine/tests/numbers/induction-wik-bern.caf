@@ -1,0 +1,40 @@
+// wik-bern | Bernoulli, induction step | Wikipedia, Bernoulli's inequality, Proof for integer exponent
+function pw(y: Int, n: Int) -> Int decreases n
+def spec pw(y: Int, n: Int) {
+    pw(y, 0) = 1
+    n >= 1 implies pw(y, n) = pw(y, n - 1)*y
+}
+spec step(k: Int, x: Int) {
+    x >= -1 and k >= 0 and pw(1 + x, k) >= 1 + k*x and pw(1 + x, k + 1) = pw(1 + x, k)*(1 + x) implies pw(1 + x, k + 1) >= 1 + (k + 1)*x
+}
+proof step {
+    assume x >= -1 and k >= 0 and pw(1 + x, k) >= 1 + k*x and pw(1 + x, k + 1) = pw(1 + x, k)*(1 + x)
+    pw(1 + x, k + 1) = pw(1 + x, k)*(1 + x) by pw(1 + x, k + 1) = pw(1 + x, k)*(1 + x)
+    pw(1 + x, k)*(1 + x) >= (1 + k*x)*(1 + x) by pw(1 + x, k) >= 1 + k*x and x >= -1
+    (1 + k*x)*(1 + x) = 1 + k*x + x + k*x^2 by numbers
+    1 + k*x + x + k*x^2 = 1 + x*(k + 1) + k*x^2 by numbers
+    x^2 >= 0 by squaring x
+    1 + x*(k + 1) + k*x^2 >= 1 + (k + 1)*x by multiplying k >= 0 and x^2 >= 0
+    pw(1 + x, k + 1) >= 1 + (k + 1)*x by pw(1 + x, k + 1) = pw(1 + x, k)*(1 + x) and pw(1 + x, k)*(1 + x) >= (1 + k*x)*(1 + x) and (1 + k*x)*(1 + x) = 1 + k*x + x + k*x^2 and 1 + k*x + x + k*x^2 = 1 + x*(k + 1) + k*x^2 and 1 + x*(k + 1) + k*x^2 >= 1 + (k + 1)*x
+    done
+}
+
+spec all(n: Int, x: Int) { n >= 0 and x >= -1 implies pw(1 + x, n) >= 1 + n*x }
+proof all {
+    decreases n
+    assume n >= 0 and x >= -1
+    if n = 0 {
+        pw(1 + x, n) = 1 by pw(1 + x, n)
+        pw(1 + x, n) >= 1 + n*x by pw(1 + x, n) = 1 and n = 0
+    } else {
+        n - 1 >= 0 by n >= 0 and not n = 0
+        n - 1 + 1 = n by numbers
+        n >= 1 by n - 1 >= 0
+        pw(1 + x, n - 1) >= 1 + (n - 1)*x by all(n - 1, x)
+        pw(1 + x, n) = pw(1 + x, n - 1)*(1 + x) by pw(1 + x, n)
+        pw(1 + x, n - 1 + 1) = pw(1 + x, n - 1)*(1 + x) by pw(1 + x, n) = pw(1 + x, n - 1)*(1 + x) and n - 1 + 1 = n
+        pw(1 + x, n - 1 + 1) >= 1 + (n - 1 + 1)*x by step(n - 1, x)
+        pw(1 + x, n) >= 1 + n*x by pw(1 + x, n - 1 + 1) >= 1 + (n - 1 + 1)*x and n - 1 + 1 = n
+    }
+    done
+}

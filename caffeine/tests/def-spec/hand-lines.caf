@@ -1,0 +1,18 @@
+sort Item
+data List { Nil, Cons(head: Item, tail: List) }
+function append(List, List) -> List
+def spec appendNil(q: List) { append(Nil, q) = q }
+def spec appendCons(x: Item, r: List, q: List) { append(Cons(x, r), q) = Cons(x, append(r, q)) }
+
+spec rightNil(p: List) { append(p, Nil) = p }
+proof rightNil {
+    decreases p
+    match p {
+        Nil { append(p, Nil) = p by appendNil(Nil) }
+        Cons(x, r) {
+            append(r, Nil) = r by rightNil(r)
+            append(p, Nil) = p by appendCons(x, r, Nil)
+        }
+    }
+    done
+}

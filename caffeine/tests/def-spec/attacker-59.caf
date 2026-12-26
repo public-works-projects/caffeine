@@ -1,0 +1,6 @@
+// #59 unused two forms after misspelling
+data C { Red, Green }
+data B { Yes, No }
+data W { Wrap(c: C) }
+function f(W) -> B
+def spec f(w: W) { match w { Wrap(Rde) { f(w) = Yes } Wrap(Green) { f(w) = Yes } } }

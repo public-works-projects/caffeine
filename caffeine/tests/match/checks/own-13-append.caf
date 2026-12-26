@@ -5,9 +5,12 @@ data List {
     Empty,
     Cons(head: Thing, tail: List)
 }
-def append(p: List, q: List) -> List {
-    append(Empty, q) = q
-    append(Cons(x, r), q) = Cons(x, append(r, q))
+function append(List, List) -> List
+def spec append(p: List, q: List) {
+    match p {
+        Empty { append(p, q) = q }
+        Cons(x, r) { append(p, q) = Cons(x, append(r, q)) }
+    }
 }
 spec appendEmpty(t: List) { append(t, Empty) = t }
 proof appendEmpty {

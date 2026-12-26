@@ -112,7 +112,7 @@ impl<'a> Words<'a> {
                         self.close[from] = at;
                     }
                 }
-                "function" | "def" if open.is_empty() => {
+                "function" if open.is_empty() => {
                     let list = self.list(at + 2).0;
                     if self.at(list) == "->" {
                         self.results.insert(name, self.at(list + 1));

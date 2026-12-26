@@ -1,12 +1,19 @@
+mod counting;
 mod formula;
 mod line;
+pub(crate) mod number;
+pub use number::is_free;
 mod pass;
+mod said;
 mod spec;
 
 use crate::forms::Forms;
 use crate::lex::{reserved, tokens};
 use crate::syntax::{Atom, Formula, Line, Parameter, Spec, Term};
 use crate::{Result, Span, fail};
+pub use pass::Item;
+pub use said::{Matched, Missing, Text, Under, all};
+pub use spec::{Head, OfFunction};
 use std::rc::Rc;
 
 pub struct Reader<'a> {
@@ -25,6 +32,12 @@ pub struct Reader<'a> {
     /// Whether they are all the names there are.
     pub strict: bool,
     written_out: usize,
+    // How many `else if` stand around this place.
+    chained: usize,
+    // Only while a statement is read, and not a proof.
+    statement: Option<Text<'a>>,
+    /// Whether `Int` means the whole numbers. Not if the file declares it.
+    pub whole: bool,
 }
 
 /// One form in a heading, as written.
@@ -54,10 +67,13 @@ impl<'a> Reader<'a> {
     pub fn new(source: &'a str) -> Result<Self> {
         let ends = source.match_indices(['\n', '\r']);
         let ends = ends.filter(|(at, _)| !source[*at..].starts_with("\r\n"));
+        let tokens = tokens(source, |_| {})?;
+        let whole = number::is_free(source, &tokens);
         Ok(Self {
             source,
             lines: ends.map(|(at, _)| at + 1).collect(),
-            tokens: tokens(source, |_| {})?,
+            tokens,
+            whole,
             index: 0,
             deepest: 0,
             heads: Default::default(),
@@ -65,6 +81,8 @@ impl<'a> Reader<'a> {
             short: vec![],
             strict: false,
             written_out: 0,
+            chained: 0,
+            statement: None,
         })
     }
 
@@ -92,6 +110,7 @@ impl<'a> Reader<'a> {
         self.short.clear();
         self.deepest = 0;
         self.written_out = 0;
+        self.chained = 0;
     }
 
     pub fn eat(&mut self, text: &str) -> bool {
@@ -138,11 +157,11 @@ impl<'a> Reader<'a> {
     }
 
     pub fn next(&self) -> &'a str {
-        &self.source[self.tokens[self.index + 1].clone()]
+        self.text(self.index + 1)
     }
 
     pub fn empty_tuple(&self) -> bool {
-        self.current() == "(" && &self.source[self.tokens[self.index + 1].clone()] == ")"
+        self.current() == "(" && self.next() == ")"
     }
 
     /// The number of a line, as people count them.

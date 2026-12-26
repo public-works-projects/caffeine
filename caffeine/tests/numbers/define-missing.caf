@@ -1,0 +1,3 @@
+function sg(n: Int) -> Int
+def spec sg(n: Int) { n < 0 implies sg(n) = -1
+n > 0 implies sg(n) = 1 }

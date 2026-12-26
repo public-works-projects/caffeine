@@ -9,6 +9,7 @@ mod carry;
 mod cover;
 mod either;
 mod equality;
+mod excluded;
 mod forms;
 mod groups;
 mod history;
@@ -38,7 +39,7 @@ use letters::{Letters, Lit, TRUE};
 pub use lift::{Finish, Lifted, Shared};
 use places::{Export, Place, Posted};
 use seeds::Need;
-pub use sizes::{Relation, Sizes};
+pub use sizes::{Relation, Size, Sizes};
 use state::{Level, NEVER, State};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
@@ -496,6 +497,39 @@ impl<'a> Core<'a> {
         Ok(follows.then(Approval::grant).flatten())
     }
 
+    // The rows are these formulas alone. Each is paid for before the next.
+    fn supposing(
+        forms: &Rc<Forms<'a>>,
+        premises: &[&Formula<'a>],
+        work: &mut usize,
+    ) -> Result<Self, Exhausted> {
+        let mut core = Self::new(forms);
+        core.place((None, None), &[]);
+        for (row, premise) in premises.iter().enumerate() {
+            core.post(0, premise, row);
+            core.charge(work)?;
+        }
+        Ok(core)
+    }
+
+    /// What these headings of a `match` leave out of all that these formulas
+    /// allow. It is empty if they cover everything.
+    pub fn uncovered(
+        forms: &Rc<Forms<'a>>,
+        premises: &[&Formula<'a>],
+        cases: &Cases<'a>,
+        work: &mut usize,
+    ) -> Result<Vec<String>, Exhausted> {
+        let mut core = Self::supposing(forms, premises, work)?;
+        core.ask(0, |core| {
+            core.allowance.0 = *work;
+            let mut state = core.visit(0)?;
+            *work = core.allowance.0;
+            let found = core.cover_forms(&mut state, cases, (0, &|_, _| true), work)?;
+            Ok(found.err().unwrap_or_default())
+        })
+    }
+
     /// Whether the claim follows from these formulas alone.
     pub fn follows(
         forms: &Rc<Forms<'a>>,
@@ -503,11 +537,7 @@ impl<'a> Core<'a> {
         claim: &Formula<'a>,
         work: &mut usize,
     ) -> Result<bool, Exhausted> {
-        let mut core = Self::new(forms);
-        core.place((None, None), &[]);
-        for (row, premise) in premises.iter().enumerate() {
-            core.post(0, premise, row);
-        }
+        let mut core = Self::supposing(forms, premises, work)?;
         core.ask(0, |core| {
             let claim = core.db.formula(claim);
             core.charge(work)?;

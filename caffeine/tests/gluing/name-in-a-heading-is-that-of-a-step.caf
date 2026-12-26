@@ -1,0 +1,27 @@
+// `match` calls a part `r`, which is also the name of a step. The checker
+// says that, and not that the proof leads back to `f`.
+data N { Z, S(prev: N) }
+predicate P(N)
+predicate Q(N)
+postulate spec notBoth(n: N) { not (P(n) and Q(n)) }
+postulate spec either(n: N) { P(n) or Q(n) }
+function f(a: N) -> N
+def spec r(a: N) { P(a) implies f(a) = Z }
+def spec k(a: N) { Q(a) implies f(a) = S(Z) }
+spec agree(n: N) { not (P(n) and Q(n)) }
+proof agree {
+    match n {
+        Z { not (P(n) and Q(n)) by notBoth(n) }
+        S(r) { not (P(n) and Q(n)) by notBoth(n) }
+    }
+    done
+}
+proof valid f(a) {
+    assume P(a) and Q(a)
+    false by agree(a)
+    done
+}
+proof total f(a) {
+    P(a) or Q(a) by either(a)
+    done
+}

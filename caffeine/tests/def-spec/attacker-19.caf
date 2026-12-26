@@ -1,0 +1,4 @@
+// #19 misspelt form in nested
+data N { Z, S(prev: N) }
+function f(N) -> N
+def spec a(n: N) { match n { S(Zz) { f(n) = Z } else { f(n) = S(Z) } } }

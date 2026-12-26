@@ -1,0 +1,5 @@
+sort X
+data List { Nil, Cons(head: X, tail: List) }
+function last(List) -> X
+def spec lastOne(x: X) { last(Cons(x, Nil)) = x }
+def spec lastMore(x: X, y: X, r: List) { last(Cons(x, Cons(y, r))) = last(Cons(y, r)) }

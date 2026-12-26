@@ -1,0 +1,4 @@
+// #122 same with match on both
+data N { Z, S(prev: N) }
+function f(N, N) -> N
+def spec f(a: N, b: N) { match b { Z { match a { Z { } S(k) { f(a, b) = f(k, S(Z)) } } } S(_) { } } }

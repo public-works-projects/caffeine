@@ -1,0 +1,7 @@
+// #03 postulate with the name of the function
+data N { Z, S(prev: N) }
+function f(N) -> N
+postulate spec f(n: N) { f(n) = S(f(n)) }
+spec bad(n: N) { false }
+proof bad { false by f(n)
+ done }

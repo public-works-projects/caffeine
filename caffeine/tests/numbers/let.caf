@@ -1,0 +1,49 @@
+function low(a: Int, b: Int) -> Int decreases a
+def spec lowEnds(a: Int, b: Int) { a >= 0 and a < b implies low(a, b) = 0 }
+def spec lowGoesOn(a: Int, b: Int) { a >= 0 and b >= 1 and a >= b implies low(a, b) = low(a - b, b) + 1 }
+postulate spec half(a: Int) { a >= 0 implies 2*low(a, 2) <= a and a < 2*low(a, 2) + 2 }
+spec between(lo: Int, hi: Int) { lo < hi implies lo <= lo + low(hi - lo, 2) and lo + low(hi - lo, 2) < hi }
+proof between {
+    assume lo < hi
+    let d = hi - lo
+    let m = lo + low(d, 2)
+    d >= 1 by lo < hi
+    d >= 0 by d >= 1
+    2*low(d, 2) <= d and d < 2*low(d, 2) + 2 by half(d)
+    lo <= m by d < 2*low(d, 2) + 2 and d >= 1
+    m < hi by 2*low(d, 2) <= d and d >= 1
+    done
+}
+spec written() { low(7, 2) = low(5, 2) + 1 }
+proof written {
+    let two = 1 + 1
+    let seven = 5 + two
+    low(seven, two) = low(5, two) + 1 by lowGoesOn(seven, two)
+    low(7, 2) = low(5, 2) + 1 by low(seven, two) = low(5, two) + 1
+    done
+}
+spec down(n: Int) { n >= 0 implies low(n, 1) = n }
+proof down {
+    decreases n
+    assume n >= 0
+    let before = n - 1
+    if n = 0 {
+        n < 1 by n = 0
+        low(n, 1) = 0 by lowEnds(n, 1)
+        low(n, 1) = n by low(n, 1) = 0 and n = 0
+    } else {
+        before >= 0 by n >= 0 and not n = 0
+        n >= 1 by before >= 0
+        low(before, 1) = before by down(before)
+        low(n, 1) = low(before, 1) + 1 by lowGoesOn(n, 1)
+        low(n, 1) = n by low(n, 1) = low(before, 1) + 1 and low(before, 1) = before
+    }
+    done
+}
+spec wrong(n: Int) { n >= 0 }
+proof wrong {
+    let m = n - 1
+    m < n by numbers
+    m >= n by m < n
+    done
+}

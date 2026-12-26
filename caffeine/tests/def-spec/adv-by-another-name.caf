@@ -1,0 +1,6 @@
+data N { Z, S(prev: N) }
+predicate Even(N)
+def spec whatEvenIs(n: N) { match n { Z { Even(n) } S(k) { Even(n) iff not Even(k) } } }
+spec s { Even(Z) }
+proof s { Even(Z) by whatEvenIs(Z)
+ done }

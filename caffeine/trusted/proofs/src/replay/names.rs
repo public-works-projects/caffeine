@@ -22,6 +22,34 @@ impl<'a> Proof<'a> {
         }
     }
 
+    /// `let m = v`: the name counts at this place and inwards. Later lines do
+    /// not ask whether the parts in v are there, so this one does.
+    pub fn short(&mut self, book: &Book<'a>, value: Term<'a>, span: &Span) -> Result<()> {
+        let name = value.short.expect("a name");
+        let long = value.long(&|short| short != name);
+        let locals = &book.specs[self.name].params;
+        let kind = book.signature.kind(&long, locals);
+        book.signature.check(&long, locals, kind, span)?;
+        if kind.is_none() {
+            let message = format!("`let` gives a name to a value, and `{long}` is a claim");
+            return fail("invalid", span.clone(), message);
+        }
+        let guard = Guard {
+            signature: &book.signature,
+            locals,
+        };
+        let mut needs = vec![];
+        guard.parts(&long, &mut needs);
+        let leaves = self.leaves();
+        for need in &needs {
+            if let Some(message) = self.lacks(need, &leaves) {
+                return fail("open", span.clone(), message);
+            }
+        }
+        self.names.push((self.active, vec![name]));
+        Ok(())
+    }
+
     // The parts on a line that the line itself does not allow.
     pub(super) fn unsure(
         &self,
@@ -53,40 +81,49 @@ impl<'a> Proof<'a> {
             return;
         };
         let leaves = self.leaves();
+        // A note costs the proof nothing and cannot stop it.
+        std::mem::swap(&mut self.work, &mut self.telling);
         let mut asked = BTreeSet::new();
         for need in needs {
             if !asked.insert((need.part, need.value.clone())) {
                 continue;
             }
-            let has = need.has.iter().filter_map(|form| self.forms.named(form));
-            let mut has: Vec<_> = has.map(|form| Forms::test(form, &need.value)).collect();
-            let claim = match has.len() {
-                1 => has.remove(0),
-                _ => Formula::Or(has),
-            };
-            for &scope in &leaves {
-                let before = self.work.min(judge::LINE);
-                let mut work = before;
-                let held = self.with_core(|proof, core| {
-                    let line = Line {
-                        claim: &claim,
-                        reason: Reason::Local(&claim),
-                        floor: 0,
-                        usable: &|row, at| proof.usable(row, at),
-                    };
-                    core.holds(scope, line, false, &mut work)
-                });
-                self.work = self.work.saturating_sub(before - work);
-                if matches!(held, Ok(None)) {
-                    let (part, value) = (need.part, &need.value);
-                    let message = format!(
-                        "`{}` is not known here, so `{part}({value})` could be anything",
-                        need.tests()
-                    );
-                    self.facts[row].notices.push(Notice::Unsure(message));
-                    break;
-                }
+            if let Some(message) = self.lacks(&need, &leaves) {
+                self.facts[row].notices.push(Notice::Unsure(message));
             }
         }
+        std::mem::swap(&mut self.work, &mut self.telling);
+    }
+
+    // Whether such a part may be missing on one of these paths, and why.
+    fn lacks(&mut self, need: &Need<'a>, leaves: &[usize]) -> Option<String> {
+        let has = need.has.iter().filter_map(|form| self.forms.named(form));
+        let mut has: Vec<_> = has.map(|form| Forms::test(form, &need.value)).collect();
+        let claim = match has.len() {
+            1 => has.remove(0),
+            _ => Formula::Or(has),
+        };
+        for &scope in leaves {
+            let before = self.work.min(judge::LINE);
+            let mut work = before;
+            let held = self.with_core(|proof, core| {
+                let line = Line {
+                    claim: &claim,
+                    reason: Reason::Local(&claim),
+                    floor: 0,
+                    usable: &|row, at| proof.usable(row, at),
+                };
+                core.holds(scope, line, false, &mut work)
+            });
+            self.work = self.work.saturating_sub(before - work);
+            if matches!(held, Ok(None)) {
+                let (part, value) = (need.part, &need.value);
+                return Some(format!(
+                    "`{}` is not known here, so `{part}({value})` could be anything",
+                    need.tests()
+                ));
+            }
+        }
+        None
     }
 }

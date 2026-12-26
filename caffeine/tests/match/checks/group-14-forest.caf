@@ -7,13 +7,19 @@ data Forest {
     Bare,
     Plant(tree: Tree, others: Forest)
 }
-def copy(t: Tree) -> Tree {
-    copy(Leaf) = Leaf
-    copy(Node(f)) = Node(copyAll(f))
+function copy(Tree) -> Tree
+def spec copy(t: Tree) {
+    match t {
+        Leaf { copy(t) = Leaf }
+        Node(f) { copy(t) = Node(copyAll(f)) }
+    }
 }
-def copyAll(f: Forest) -> Forest {
-    copyAll(Bare) = Bare
-    copyAll(Plant(t, r)) = Plant(copy(t), copyAll(r))
+function copyAll(Forest) -> Forest
+def spec copyAll(f: Forest) {
+    match f {
+        Bare { copyAll(f) = Bare }
+        Plant(t, r) { copyAll(f) = Plant(copy(t), copyAll(r)) }
+    }
 }
 spec copyAllSame(f: Forest) { copyAll(f) = f }
 spec copySame(t: Tree) { copy(t) = t }

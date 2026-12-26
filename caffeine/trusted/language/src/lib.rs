@@ -13,6 +13,9 @@ use std::ops::Range;
 /// Maximum UTF-8 input length for one file.
 pub const MAX_SOURCE_BYTES: usize = 65536;
 
+/// PROVISIONAL: the name of the sort of whole numbers.
+pub const WHOLE: &str = "Int";
+
 pub type Span = Range<usize>;
 pub type Result<T> = std::result::Result<T, Diagnostic>;
 

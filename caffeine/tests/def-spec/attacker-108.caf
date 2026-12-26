@@ -1,0 +1,6 @@
+// #108 constant with form-like name in heading
+data N { Z, S(prev: N) }
+function One -> N
+function f(N) -> N
+def spec one { One = S(Z) }
+def spec f(n: N) { match n { One { f(n) = Z } else { f(n) = n } } }

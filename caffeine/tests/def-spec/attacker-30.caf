@@ -1,0 +1,4 @@
+// #30 condition is a match
+data N { Z, S(prev: N) }
+predicate P(N)
+def spec a(n: N) { match n { Z { n = n } S(k) { P(k) } } implies P(n) }

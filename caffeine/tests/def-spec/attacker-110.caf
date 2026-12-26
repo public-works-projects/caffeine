@@ -1,0 +1,6 @@
+// #110 no def at all, name listed?
+data N { Z, S(prev: N) }
+function f(N) -> N
+spec s(n: N) { n = n }
+proof s { n = n by f(n)
+ done }

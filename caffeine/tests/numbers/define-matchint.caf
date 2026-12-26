@@ -1,0 +1,3 @@
+data L { Nil, Cons(item: Int, rest: L) }
+spec s(n: Int) { n = n } proof s { match n { 0 { n = n by numbers } }
+done }

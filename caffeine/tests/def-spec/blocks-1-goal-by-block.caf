@@ -1,0 +1,9 @@
+data N { Z, S(prev: N) }
+predicate Good(N)
+predicate Even(N)
+postulate spec all(n: N) { Good(n) }
+spec g(n: N) { match n { Z { Good(n) } S(k) { Good(k)
+ Good(n) } } }
+proof g { match n { Z { Good(n) by all(n) } S(k) { Good(k) by all(k)
+ Good(n) by all(n) } }
+ done }

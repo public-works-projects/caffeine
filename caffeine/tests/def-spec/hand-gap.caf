@@ -1,0 +1,6 @@
+data N { Z, S(prev: N) }
+sort Item
+data List { Nil, Cons(head: Item, tail: List) }
+function nth(List, N) -> Item
+def spec nthZero(x: Item, r: List) { nth(Cons(x, r), Z) = x }
+def spec nthNext(x: Item, r: List, k: N) { nth(Cons(x, r), S(k)) = nth(r, k) }

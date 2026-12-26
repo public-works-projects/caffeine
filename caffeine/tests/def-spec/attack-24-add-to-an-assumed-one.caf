@@ -1,0 +1,8 @@
+data N { Z, S(prev: N) }
+function f(N) -> N
+postulate spec was(n: N) { f(n) = S(n) }
+def spec is(n: N) { f(n) = n }
+spec bad(n: N) { false }
+proof bad { f(n) = S(n) by was(n)
+ false by is(n)
+ done }

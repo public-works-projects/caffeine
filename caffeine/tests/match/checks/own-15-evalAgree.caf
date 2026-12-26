@@ -10,15 +10,21 @@ data Expr {
     Var(name: Name),
     Binary(op: Op, left: Expr, right: Expr)
 }
-def eval(e: Expr, s: State) -> Value {
-    eval(Num(n), s) = n
-    eval(Var(x), s) = read(s, x)
-    eval(Binary(o, a, b), s) = apply(o, eval(a, s), eval(b, s))
+function eval(Expr, State) -> Value
+def spec eval(e: Expr, s: State) {
+    match e {
+        Num(n) { eval(e, s) = n }
+        Var(x) { eval(e, s) = read(s, x) }
+        Binary(o, a, b) { eval(e, s) = apply(o, eval(a, s), eval(b, s)) }
+    }
 }
-def Agree(e: Expr, s: State, t: State) {
-    Agree(Num(n), s, t)
-    Agree(Var(x), s, t) iff read(s, x) = read(t, x)
-    Agree(Binary(o, a, b), s, t) iff (Agree(a, s, t) and Agree(b, s, t))
+predicate Agree(Expr, State, State)
+def spec Agree(e: Expr, s: State, t: State) {
+    match e {
+        Num(n) { Agree(e, s, t) }
+        Var(x) { Agree(e, s, t) iff read(s, x) = read(t, x) }
+        Binary(o, a, b) { Agree(e, s, t) iff (Agree(a, s, t) and Agree(b, s, t)) }
+    }
 }
 spec evalAgree(e: Expr, s: State, t: State) { Agree(e, s, t) implies eval(e, s) = eval(e, t) }
 proof evalAgree {

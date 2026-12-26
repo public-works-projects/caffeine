@@ -1,0 +1,5 @@
+data N { Z, S(prev: N) }
+predicate Good(N)
+spec g(n: N) { (match n { Z { false } S(k) { Good(k) } }) implies n is S }
+proof g { assume match n { Z { false } S(k) { Good(k) } }
+ done }

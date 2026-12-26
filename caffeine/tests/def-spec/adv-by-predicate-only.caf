@@ -1,0 +1,7 @@
+data N { Z, S(prev: N) }
+predicate Even(N)
+def spec evenZero { Even(Z) }
+def spec evenNext(k: N) { Even(S(k)) iff not Even(k) }
+spec s { Even(Z) }
+proof s { Even(Z) by Even(Z)
+ done }

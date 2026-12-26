@@ -1,0 +1,4 @@
+sort X
+data List { Nil, Cons(head: X, tail: List) }
+function last(List) -> X
+def spec last(l: List) { match l { Nil { } Cons(x, Nil) { last(l) = x } Cons(_, Cons(y, r)) { last(l) = last(Cons(y, r)) } } }

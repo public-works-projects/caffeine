@@ -1,0 +1,6 @@
+data N { Z, S(prev: N) }
+function mod3(n: N) -> N decreases n
+def spec m(n: N) { mod3(Z) = Z
+ mod3(n) = Z implies mod3(S(n)) = S(Z)
+ mod3(n) = S(Z) implies mod3(S(n)) = S(S(Z))
+ mod3(n) = S(S(Z)) implies mod3(S(n)) = Z }

@@ -1,0 +1,3 @@
+sort Order
+predicate Safe(Order)
+spec safe(o: Order) { Safe(o) }

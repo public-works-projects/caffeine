@@ -1,0 +1,5 @@
+// #27 condition uses f on later line
+data N { Z, S(prev: N) }
+predicate P(N)
+def spec a(n: N) { P(S(n)) iff not P(n) }
+def spec b(n: N) { not P(S(n)) implies P(Z) }

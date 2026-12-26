@@ -1,0 +1,8 @@
+// #80 three deep in a statement
+data B { Yes, No }
+data W { E, C(x: B, r: W) }
+predicate P(B)
+predicate Q(W)
+function g(W) -> W
+postulate spec okay(b: B) { b = b }
+postulate spec s(w: W) { match w { C(_, C(_, C(_, k))) { Q(k) } else { } } }

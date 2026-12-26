@@ -1,0 +1,8 @@
+data L { Nil, Cons(item: Int, rest: L) }
+function len(l: L) -> Int decreases l
+def spec leng(r: L, x: Int) { len(Nil) = 0
+len(Cons(x, r)) = len(r) + 1 }
+function z(l: L) -> Int decreases l
+def spec zz(r: L, x: Int) { z(Nil) = 0
+z(Cons(0, r)) = 1 + z(r)
+x > 0 implies z(Cons(x, r)) = z(r) }

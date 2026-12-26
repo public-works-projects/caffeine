@@ -1,0 +1,5 @@
+// #102 reads like a claim about min/order: transitivity-like condition
+data N { Z, S(prev: N) }
+predicate Le(N, N)
+predicate Lt(N, N)
+def spec ltIsLe(a: N, b: N) { Lt(a, b) implies Le(a, b) }

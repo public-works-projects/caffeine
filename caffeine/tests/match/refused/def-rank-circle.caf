@@ -1,3 +1,9 @@
 data N { Z, S(prev: N) }
-def f(n: N) -> N decreases n rank 1 { f(n) = g(n) }
-def g(n: N) -> N decreases n rank 0 { g(n) = f(n) }
+function f(n: N) -> N decreases n rank 1
+def spec f(n: N) {
+    f(n) = g(n)
+}
+function g(n: N) -> N decreases n rank 0
+def spec g(n: N) {
+    g(n) = f(n)
+}

@@ -1,0 +1,10 @@
+// 11 squaring an inequality with a negative side
+
+spec it(x: Int, y: Int) {
+    x <= y implies x^2 <= y^2
+}
+proof it {
+    assume x <= y
+    x^2 <= y^2 by squaring x <= y
+    done
+}

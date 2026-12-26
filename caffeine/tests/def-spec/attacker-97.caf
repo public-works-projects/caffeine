@@ -1,0 +1,8 @@
+// #97 _ numbers
+sort Item
+data List { Nil, Cons(head: Item, tail: List) }
+data N { Z, S(prev: N) }
+predicate Q(List)
+function third(List) -> Item
+function f(N) -> N
+def spec f(n: N) { match n { S(S(S(_))) { f(n) = Z } else { f(n) = n } } }

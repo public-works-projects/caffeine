@@ -1,0 +1,8 @@
+data N { Z, S(prev: N) }
+predicate Good(N)
+predicate Bad(N)
+spec s(n: N) { (match n { Z { } S(k) { match k { Z { Bad(k) } S(j) { Good(j) } } } }) implies (n = S(S(Z)) implies Good(Z)) }
+proof s { assume n = S(prev(n)) implies ((prev(n) = Z implies Bad(prev(n))) and (prev(n) = S(prev(prev(n))) implies Good(prev(prev(n)))))
+ assume n = S(S(Z))
+ Good(Z) by n = S(prev(n)) implies ((prev(n) = Z implies Bad(prev(n))) and (prev(n) = S(prev(prev(n))) implies Good(prev(prev(n)))))
+ done }

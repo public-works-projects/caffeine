@@ -5,6 +5,7 @@ use crate::standing::{Names, Standing};
 
 pub struct Waits<'p, 'a> {
     all: &'p Standing<'a>,
+    by_definition: &'p BTreeMap<&'a str, Names<'a>>,
     /// Every spec that stands, and what it assumes.
     pub standing: BTreeMap<&'a str, Names<'a>>,
     // The proofs of each spec whose lines all hold.
@@ -34,6 +35,7 @@ impl<'p, 'a> Waits<'p, 'a> {
         });
         Self {
             all,
+            by_definition: &program.book.by_definition,
             proofs,
             apart: apart.collect(),
             standing,
@@ -54,6 +56,12 @@ impl<'p, 'a> Waits<'p, 'a> {
         group.chain(&proof.dependencies).copied()
     }
 
+    // The proofs that a step of a function rests on, if there are any.
+    fn behind(&self, name: &str) -> Option<&Names<'a>> {
+        let proofs = self.by_definition.get(name);
+        proofs.filter(|proofs| !proofs.is_empty())
+    }
+
     // A postulate stands in for a proof, but not inside a group.
     fn open_in_group(&self, name: &str) -> impl Iterator<Item = &'a str> {
         let group = self.all.group(name).into_iter().flatten().copied();
@@ -68,8 +76,13 @@ impl<'p, 'a> Waits<'p, 'a> {
             return vec![];
         }
         let needs = self.needs(proof.name, proof);
+        let open = |name: &&str| *name != proof.name && !self.stands_for(proof.name, name);
         let mut open: Names = needs
-            .filter(|name| *name != proof.name && !self.stands_for(proof.name, name))
+            .filter(open)
+            .flat_map(|name| match self.behind(name) {
+                Some(proofs) => proofs.iter().copied().filter(open).collect(),
+                None => vec![name],
+            })
             .chain(self.open_in_group(proof.name))
             .collect();
         // Of a group, name only those whose own lines are still open.
@@ -93,7 +106,10 @@ impl<'p, 'a> Waits<'p, 'a> {
             open.extend(self.open_in_group(name));
             match self.proofs.get(name) {
                 Some(own) => next.extend(own.iter().flat_map(|proof| self.needs(name, proof))),
-                None => _ = open.insert(name),
+                None => match self.behind(name) {
+                    Some(proofs) => next.extend(proofs),
+                    None => _ = open.insert(name),
+                },
             }
         }
         // Several may wait only for each other.

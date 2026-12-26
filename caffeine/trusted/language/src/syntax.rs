@@ -58,6 +58,11 @@ impl<'a> Term<'a> {
         }
     }
 
+    /// A comparison of numbers. `=` is not among them.
+    pub fn compares(&self) -> bool {
+        matches!(self.name, "<=" | ">=" | "<" | ">")
+    }
+
     pub fn part(&self, name: &'a str) -> Self {
         Self::call(name, vec![self.clone()])
     }
@@ -92,6 +97,11 @@ impl Display for Term<'_> {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         if let Some(short) = self.short {
             return out.write_str(short);
+        }
+        if let Some(args) = &self.args
+            && crate::read::number::is_sign(self.name)
+        {
+            return crate::read::number::show(self.name, args, out);
         }
         out.write_str(self.name)?;
         if let Some(args) = &self.args
@@ -158,6 +168,20 @@ impl PartialEq for Formula<'_> {
 }
 
 impl<'a> Formula<'a> {
+    /// How many formulas and terms it is written with.
+    pub fn size(&self) -> usize {
+        1 + match self {
+            Self::False => 0,
+            Self::Atomic(Atom::Predicate(term)) => term.size(),
+            Self::Atomic(Atom::Equal(one, other) | Atom::Is(one, other)) => {
+                one.size() + other.size()
+            }
+            Self::Not(inner) => inner.size(),
+            Self::And(parts) | Self::Or(parts) => parts.iter().map(Self::size).sum(),
+            Self::Implies(one, other) | Self::Iff(one, other) => one.size() + other.size(),
+        }
+    }
+
     // R-STEPS-06. [Gentzen1935I] Untersuchungen über das logische
     // Schließen I, §II.2.21. Flatten conjunction only at the current
     // boundary. In particular, never expose an implication's conclusion.
@@ -219,18 +243,31 @@ impl<'a> Formula<'a> {
 
     /// The same formula with only those short names that mean something.
     pub fn long(&self, keep: &impl Fn(&str) -> bool) -> Self {
-        let all = |parts: &[Self]| parts.iter().map(|part| part.long(keep)).collect();
-        let one = |part: &Self| Box::new(part.long(keep));
+        self.map(&mut |term| term.long(keep))
+    }
+
+    /// How many single claims `and` and `implies` hold together here.
+    pub fn claims(&self) -> usize {
+        match self {
+            Self::And(parts) => parts.iter().map(Self::claims).sum(),
+            Self::Implies(_, tail) => tail.claims(),
+            _ => 1,
+        }
+    }
+
+    /// The same formula with other values.
+    pub fn map(&self, each: &mut impl FnMut(&Term<'a>) -> Term<'a>) -> Self {
+        let mut one = |part: &Self| Box::new(part.map(each));
         match self {
             Self::Atomic(atom) => Self::Atomic(match atom {
-                Atom::Predicate(term) => Atom::Predicate(term.long(keep)),
-                Atom::Equal(left, right) => Atom::Equal(left.long(keep), right.long(keep)),
-                Atom::Is(value, whole) => Atom::Is(value.long(keep), whole.long(keep)),
+                Atom::Predicate(term) => Atom::Predicate(each(term)),
+                Atom::Equal(left, right) => Atom::Equal(each(left), each(right)),
+                Atom::Is(value, whole) => Atom::Is(each(value), each(whole)),
             }),
             Self::False => Self::False,
             Self::Not(inner) => Self::Not(one(inner)),
-            Self::And(parts) => Self::And(all(parts)),
-            Self::Or(parts) => Self::Or(all(parts)),
+            Self::And(parts) => Self::And(parts.iter().map(|part| part.map(each)).collect()),
+            Self::Or(parts) => Self::Or(parts.iter().map(|part| part.map(each)).collect()),
             Self::Implies(head, tail) => Self::Implies(one(head), one(tail)),
             Self::Iff(left, right) => Self::Iff(one(left), one(right)),
         }
@@ -311,8 +348,34 @@ impl<'a> Spec<'a> {
     }
 }
 
+/// A reason about whole numbers: what is done, with which facts, and the
+/// term after the second `by`.
+#[derive(Clone)]
+pub struct Counting<'a> {
+    pub word: &'static str,
+    pub facts: Vec<Formula<'a>>,
+    pub by: Option<Term<'a>>,
+}
+
+impl Display for Counting<'_> {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        out.write_str(self.word)?;
+        match self.facts.as_slice() {
+            [] => (),
+            [one] => write!(out, " {one}")?,
+            _ => write!(out, " {}", Formula::And(self.facts.clone()))?,
+        }
+        match &self.by {
+            Some(by) if self.facts.is_empty() => write!(out, " {by}"),
+            Some(by) => write!(out, " by {by}"),
+            None => Ok(()),
+        }
+    }
+}
+
 #[derive(Clone)]
 pub enum Line<'a> {
+    Count(Formula<'a>, Counting<'a>, Span),
     Assume(Formula<'a>),
     Unrestrict(Formula<'a>),
     Unpack(Formula<'a>),

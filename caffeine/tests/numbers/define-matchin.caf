@@ -1,0 +1,2 @@
+data L { Nil, Cons(item: Int, rest: L) }
+spec s(l: L) { match l { Cons(0, r) { l = l } Nil { l = l } } }

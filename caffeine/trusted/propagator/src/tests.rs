@@ -200,3 +200,60 @@ fn a_refused_or_unfinished_line_changes_nothing() {
     }
     assert!(proven > 100 && starved > 1000, "{proven} {starved}");
 }
+
+// What is posted before a question is paid for as it is written, whoever
+// asks. Else a small allowance would not stop a large input.
+#[test]
+fn large_premises_need_a_large_allowance() {
+    let mut random = Random(0x2545_f491_4f6c_dd1d);
+    let premises: Vec<_> = (0..4000).map(|_| random.formula(3)).collect();
+    let premises: Vec<_> = premises.iter().collect();
+    let forms = Rc::new(caffeine_language::forms::Forms::default());
+    let claim = atom(0);
+    let term = Term {
+        name: "x",
+        args: None,
+        short: None,
+    };
+    let ask = Sizes {
+        args: std::slice::from_ref(&term),
+        given: std::slice::from_ref(&term),
+        kind: &|_| None,
+        claim: None,
+    };
+    let (mut work, mut other) = (1000, 1000);
+    assert!(Core::follows(&forms, &premises, &claim, &mut work).is_err());
+    assert!(Core::sizes_under(&forms, &premises, &ask, &mut other).is_err());
+    let (mut work, mut other) = (1 << 25, 1 << 25);
+    assert!(Core::follows(&forms, &premises, &claim, &mut work).is_ok());
+    assert!(Core::sizes_under(&forms, &premises, &ask, &mut other).is_ok());
+    assert!(work.max(other) < (1 << 25) - 1000);
+}
+
+// The caller names a row for each branch. Too few of them, or in another
+// order, and nothing leaves the block.
+#[test]
+fn a_lift_needs_the_rows_of_its_branches_in_order() {
+    let (case, other) = (atom(0), F::Not(Box::new(atom(0))));
+    let whole = F::Or(vec![case.clone(), other.clone()]);
+    let lift = |rows: &[usize]| {
+        let mut core = Core::new(&Rc::default());
+        core.place((None, None), &[]);
+        core.place((Some(0), Some(7)), &[(&case, 0)]);
+        core.post(1, &atom(1), 1);
+        core.place((Some(0), Some(7)), &[(&other, 2)]);
+        core.post(2, &atom(1), 3);
+        let shared = Shared {
+            formula: atom(1),
+            rows: rows.to_vec(),
+        };
+        let (question, mut work) = ((&whole, None), 100_000);
+        let found = core.finish((0, 0, 7), question, &[shared], &|_, _| true, &mut work);
+        match found {
+            Ok(Finish::Covered(answers)) => answers[0].is_some(),
+            _ => panic!("the branches cover everything"),
+        }
+    };
+    assert!(lift(&[1, 3]));
+    assert!(!lift(&[3, 1]) && !lift(&[1]) && !lift(&[1, 3, 3]));
+}

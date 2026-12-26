@@ -1,0 +1,7 @@
+// #12 pattern name = spec name / later spec
+data N { Z, S(prev: N) }
+predicate P(N)
+def spec a(n: N) { match n { Z { P(n) } S(later) { P(n) iff not P(later) } } }
+spec later { P(Z) }
+proof later { P(Z) by a(Z)
+ done }

@@ -1,0 +1,6 @@
+// #101 match on a call, written as a separate spec with the name
+data N { Z, S(prev: N) }
+function f(N) -> N
+function g(N) -> N
+def spec gi(n: N) { g(n) = S(n) }
+def spec f1(n: N, k: N) { g(n) = S(k) implies f(n) = k }

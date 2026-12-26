@@ -2,4 +2,6 @@ sort Thing
 data Nat { Zero, Succ(prev: Nat) }
 data List { Empty, Cons(head: Thing, tail: List) }
 spec s { false }
-proof s { if prev(Zero) = Zero { Succ(prev(Zero)) = Succ(Zero) by prev(Zero) = Zero } prev(Zero) = Zero by refl done }
+proof s { if prev(Zero) = Zero { Succ(prev(Zero)) = Succ(Zero) by prev(Zero) = Zero }
+prev(Zero) = Zero by refl
+done }

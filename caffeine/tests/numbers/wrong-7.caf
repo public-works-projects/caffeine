@@ -1,0 +1,10 @@
+// 7 the same as one fact
+
+spec it(x: Int, y: Int, z: Int) {
+    x <= y implies x*z <= y*z
+}
+proof it {
+    assume x <= y
+    x*z <= y*z by x <= y
+    done
+}

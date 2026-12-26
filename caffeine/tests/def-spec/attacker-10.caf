@@ -1,0 +1,4 @@
+// #10 not not
+data N { Z, S(prev: N) }
+predicate P(N)
+def spec a(n: N) { not not P(n) }

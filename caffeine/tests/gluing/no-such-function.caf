@@ -1,0 +1,8 @@
+data N { Z, S(prev: N) }
+data List { Nil, Cons(head: N, tail: List) }
+function f(m: N) -> N
+def spec fIs(n: N) { f(n) = Z }
+
+proof valid g(m) {
+    done
+}

@@ -137,16 +137,16 @@ fn display(path: &str, source: &str, reply: &Value) {
                 );
             }
         }
-        if let Some(names) = defined(reply) {
-            eprintln!("{names}");
+        for meaning in reply["defined"].as_array().into_iter().flatten() {
+            eprintln!("{}", defined(meaning));
         }
         if !reply["stopped"].is_null() && reply["stopped"] != reply["error"] {
             refusal(&"invalid".into(), &reply["stopped"]);
         }
         return;
     }
-    if let Some(names) = defined(reply) {
-        println!("{names}");
+    for meaning in reply["defined"].as_array().into_iter().flatten() {
+        println!("{}", defined(meaning));
     }
     for spec in reply["specs"].as_array().unwrap() {
         println!(
@@ -172,8 +172,52 @@ fn capital(word: &str) -> String {
     first.to_uppercase() + rest
 }
 
-fn defined(reply: &Value) -> Option<String> {
-    let names = reply["definitions"].as_array()?.iter();
-    let names: Vec<_> = names.filter_map(Value::as_str).collect();
-    Some(format!("Definitions checked: {}", names.join(", ")))
+// By which specs a function is defined, and what they leave open.
+fn defined(meaning: &Value) -> String {
+    let list = |key: &str| {
+        let words = meaning[key].as_array().into_iter().flatten();
+        words
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let name = meaning["name"].as_str().unwrap_or_default();
+    let waits = list("waits");
+    if !waits.is_empty() {
+        return format!("Not defined {name}: it waits for {waits}");
+    }
+    let (by, idle) = (list("by"), list("idle"));
+    // Each gap on a line of its own, so that a forgotten one is seen.
+    let lines = |key: &str, before: &str| {
+        let gaps = meaning[key].as_array().into_iter().flatten();
+        let gaps = gaps.filter_map(Value::as_str).collect::<Vec<_>>();
+        gaps.join(&format!("\n  {before}"))
+    };
+    const PERHAPS: &str =
+        "Too many conditions to tell in every case. Perhaps nothing is said about ";
+    let gaps = lines("gaps", "Nothing is said about ");
+    let unsure = lines("unsure", PERHAPS);
+    let total = meaning["total"].as_str().unwrap_or_default().to_owned();
+    if by.is_empty() {
+        return format!("Nothing is said about {name}: the conditions of {idle} never hold");
+    }
+    let mut said = format!("Defined {name} by {by}");
+    for (what, before, after) in [
+        (idle, "The conditions of ", " never hold"),
+        (list("valid"), "Its steps agree by ", ""),
+        (list("postulates"), "Assumes ", ""),
+        (total, "They leave nothing out by ", ""),
+        (gaps, "Nothing is said about ", ""),
+        (unsure, PERHAPS, ""),
+        (
+            list("spare"),
+            "Not needed: ",
+            ". The checker sees that by itself",
+        ),
+    ] {
+        if !what.is_empty() {
+            said += &format!("\n  {before}{what}{after}");
+        }
+    }
+    said
 }

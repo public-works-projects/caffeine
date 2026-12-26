@@ -1,0 +1,4 @@
+// #120 separate
+data N { Z, S(prev: N) }
+function f(N, N) -> N
+def spec f1(k: N) { f(S(k), Z) = f(k, S(Z)) }

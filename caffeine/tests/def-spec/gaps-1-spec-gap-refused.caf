@@ -1,0 +1,3 @@
+data N { Z, S(prev: N) }
+predicate Good(N)
+postulate spec g(n: N) { match n { S(k) { Good(k) } } }

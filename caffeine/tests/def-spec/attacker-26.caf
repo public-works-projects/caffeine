@@ -1,0 +1,5 @@
+// #26 auto measure mixed lines
+data N { Z, S(prev: N) }
+function f(N, N) -> N
+def spec a(n: N, m: N) { f(S(n), Z) = f(n, S(S(n))) }
+def spec b(n: N, m: N) { f(Z, S(m)) = f(S(m), m) }

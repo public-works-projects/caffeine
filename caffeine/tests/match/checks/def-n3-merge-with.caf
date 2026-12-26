@@ -2,9 +2,14 @@ sort Thing
 data List { Empty, Cons(head: Thing, tail: List) }
 
 predicate Le(Thing, Thing)
-def merge(p: List, q: List) -> List decreases multiset(p, q) {
- merge(Empty, q) = q
- merge(Cons(x, p), Empty) = Cons(x, p)
- Le(x, y) implies merge(Cons(x, p), Cons(y, q)) = Cons(x, merge(p, Cons(y, q)))
- not Le(x, y) implies merge(Cons(x, p), Cons(y, q)) = Cons(y, merge(Cons(x, p), q))
+function merge(p: List, q: List) -> List decreases multiset(p, q)
+def spec merge(p: List, q: List) {
+    match p, q {
+        Empty, _ { merge(p, q) = q }
+        Cons(x, p0), Empty { merge(p, q) = Cons(x, p0) }
+        Cons(x, p0), Cons(y, q0) {
+            if Le(x, y) { merge(p, q) = Cons(x, merge(p0, Cons(y, q0))) }
+            else { merge(p, q) = Cons(y, merge(Cons(x, p0), q0)) }
+        }
+    }
 }

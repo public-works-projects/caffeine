@@ -1,0 +1,4 @@
+// #37 input named like a form
+data N { Z, S(prev: N) }
+function f(Z: N) -> N decreases Z
+def spec a(k: N) { f(S(k)) = f(k) }

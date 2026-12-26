@@ -10,19 +10,28 @@ data Move {
     Return,
     Hold(holder: Call, target: Call)
 }
-def Running(m: Move, x: Call) {
-    Running(Enter(c), x) iff (WasRunning(x) or x = c)
-    Running(Return, x) iff (WasRunning(x) and not x = top)
-    Running(Hold(h, t), x) iff WasRunning(x)
+predicate Running(Move, Call)
+def spec Running(m: Move, x: Call) {
+    match m {
+        Enter(c) { Running(m, x) iff (WasRunning(x) or x = c) }
+        Return { Running(m, x) iff (WasRunning(x) and not x = top) }
+        Hold(h, t) { Running(m, x) iff WasRunning(x) }
+    }
 }
-def Held(m: Move, x: Call, y: Call) {
-    Held(Enter(c), x, y) iff WasHeld(x, y)
-    Held(Return, x, y) iff (WasHeld(x, y) and not x = top)
-    Held(Hold(h, t), x, y) iff (WasHeld(x, y) or (x = h and y = t))
+predicate Held(Move, Call, Call)
+def spec Held(m: Move, x: Call, y: Call) {
+    match m {
+        Enter(c) { Held(m, x, y) iff WasHeld(x, y) }
+        Return { Held(m, x, y) iff (WasHeld(x, y) and not x = top) }
+        Hold(h, t) { Held(m, x, y) iff (WasHeld(x, y) or (x = h and y = t)) }
+    }
 }
-def Allowed(m: Move) {
-    Allowed(Hold(h, t)) iff (WasRunning(h) and WasRunning(t))
-    else Allowed(m)
+predicate Allowed(Move)
+def spec Allowed(m: Move) {
+    match m {
+        Hold(h, t) { Allowed(m) iff (WasRunning(h) and WasRunning(t)) }
+        else { Allowed(m) }
+    }
 }
 postulate spec before(x: Call, y: Call) { WasHeld(x, y) implies (WasRunning(x) and WasRunning(y) and Older(y, x)) }
 postulate spec newest(x: Call) { WasRunning(x) implies Older(x, top) }

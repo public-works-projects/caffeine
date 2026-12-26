@@ -1,0 +1,6 @@
+// The message must come to an end.
+data N { Z, S(prev: N) }
+predicate P(N)
+function f(N) -> N
+def spec one(n: N) { P(n) implies f(n) = n }
+def spec two(n: N) { f(S(n)) = Z }

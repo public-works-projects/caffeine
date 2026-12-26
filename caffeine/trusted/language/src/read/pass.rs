@@ -11,8 +11,17 @@ const RESERVED: [&str; 6] = [
     "proof",
 ];
 
+/// A declaration or a proof, as words. Those behind `by` stand in both lists.
+/// The head of a proof is left out.
+pub struct Item<'a> {
+    pub name: &'a str,
+    pub words: Vec<&'a str>,
+    pub cited: Vec<&'a str>,
+}
+
 impl<'a> Reader<'a> {
-    fn text(&self, at: usize) -> &'a str {
+    // The word at this place, or nothing behind the end.
+    pub(super) fn text(&self, at: usize) -> &'a str {
         self.tokens
             .get(at)
             .map_or("", |span| &self.source[span.clone()])
@@ -30,6 +39,8 @@ impl<'a> Reader<'a> {
             .is_some_and(|before| matches!(self.text(before), "by" | "("));
         match word {
             "data" => brace == "{" && named() && !self.allowed(at),
+            "def" if name == "spec" => true,
+            // The old way to write it, as in `no_item`.
             "def" => {
                 matches!(brace, "(" | "->" | "{" | "decreases")
                     && named()
@@ -48,6 +59,26 @@ impl<'a> Reader<'a> {
             comma = !comma;
             !(comma && *word == "," || !comma && word.starts_with(crate::lex::word))
         }) == Some("allow")
+    }
+
+    /// Where neither a declaration nor a proof begins.
+    pub fn no_item<T>(&self) -> Result<T> {
+        // Only for the change to `def spec`. It can go once nobody writes
+        // `def f(..)` any more.
+        if self.current() == "def" && self.next().starts_with(crate::lex::word) {
+            let name = self.next();
+            let message = format!(
+                "Write `def spec`. Its function has a line of its own: `function {name}(..) -> ..`, \
+                 or `predicate {name}(..)`, and then `def spec {name}(..) {{ match .. }}`, or one \
+                 `def spec` for each case"
+            );
+            return fail("invalid", self.here(), message);
+        }
+        fail(
+            "unsupported",
+            self.here(),
+            "Expected a declaration or proof. Nothing from here on was checked",
+        )
     }
 
     // The brace that closes the outermost one, from here on with so many open.
@@ -81,6 +112,38 @@ impl<'a> Reader<'a> {
         })
     }
 
+    /// Each declaration and proof, but for the types.
+    pub fn items_named(&mut self) -> Vec<Item<'a>> {
+        let here = self.index;
+        let starts: Vec<_> = self.items().collect();
+        let ends = starts.iter().skip(1).copied().chain([self.tokens.len()]);
+        let mut items = vec![];
+        for (&at, end) in starts.iter().zip(ends) {
+            let (mut first, mut name) = (at, self.text(at + 1));
+            match self.text(at) {
+                "sort" | "data" => continue,
+                "proof" => {
+                    name = self.proved(at + 1);
+                    let brace = (at..end).find(|&at| self.text(at) == "{");
+                    first = brace.unwrap_or(end);
+                }
+                _ if name == "spec" => name = self.text(at + 2),
+                _ => (),
+            }
+            let cited = match self.text(at) {
+                "proof" if first < end => {
+                    self.index = first + 1;
+                    self.cited().into_iter().map(|one| one.0).collect()
+                }
+                _ => vec![],
+            };
+            let words = (first..end).map(|at| self.text(at)).collect();
+            items.push(Item { name, words, cited });
+        }
+        self.index = here;
+        items
+    }
+
     /// Pass over the proof that begins at this place, however wrong it is. If
     /// something else begins before its last brace, the answer is where.
     pub fn pass_proof(&mut self, place: usize) -> Option<Span> {
@@ -110,18 +173,12 @@ impl<'a> Reader<'a> {
         let kind = match self.current() {
             "sort" => "sort",
             "data" => "data",
-            "def" => "def",
+            "def" if self.next() == "spec" => "def",
             "function" | "predicate" => "symbol",
             "postulate" if self.next() != "spec" => "postulate",
             "spec" | "postulate" => "spec",
             "proof" => "proof",
-            _ => {
-                return fail(
-                    "unsupported",
-                    self.here(),
-                    "Expected a declaration or proof",
-                );
-            }
+            _ => return self.no_item(),
         };
         let place = self.index;
         self.index += 1;
@@ -138,14 +195,22 @@ impl<'a> Reader<'a> {
             "symbol" => {
                 self.name()?;
                 if self.current() == "(" {
-                    self.list(Self::name)?;
+                    self.list(Self::input)?;
                 }
                 if self.eat("->") {
                     self.name()?;
                 }
+                if self.decreases() {
+                    self.skip_measure()?;
+                }
             }
             _ => {
-                while !matches!(self.current(), "{" | "") {
+                // A lack of braces is said when it is read.
+                let ends = |p: &Self| p.current().is_empty() || p.begins(p.index);
+                if self.current() == "spec" {
+                    self.index += 1;
+                }
+                while self.current() != "{" && !ends(self) {
                     self.index += 1;
                 }
                 self.index = match self.closing(self.index, 0) {
@@ -157,11 +222,47 @@ impl<'a> Reader<'a> {
         Ok(kind)
     }
 
-    /// Whether some `data T {` or `def f` stands here, even if a brace before
+    // The words after `decreases`, as `Measure` reads them.
+    fn skip_measure(&mut self) -> Result<()> {
+        loop {
+            if self.whole {
+                self.value()?;
+            } else {
+                self.name()?;
+                if self.current() == "(" {
+                    self.list(Self::name)?;
+                }
+            }
+            if !self.eat(",") {
+                break;
+            }
+        }
+        if self.eat("rank") {
+            self.number();
+        }
+        Ok(())
+    }
+
+    /// Whether some `data T {` or `def spec` stands here, even if a brace before
     /// it is missing.
     pub fn declares_data(&self) -> bool {
         let typed = |at| matches!(self.text(at), "data" | "def");
         self.items().any(typed)
+    }
+
+    /// Whether a proof may count down a whole number. A file that has something
+    /// called `decreases` keeps its meaning.
+    pub fn counts(&self) -> bool {
+        let decreases = |at| self.text(at) == "decreases";
+        let first = |at| (at..self.tokens.len()).find(|&at| self.text(at) == "{");
+        let starts = |at| first(at).is_some_and(|brace| decreases(brace + 1));
+        self.whole
+            && !self
+                .items()
+                .any(|at| decreases(at + 1) || decreases(at + 2))
+            && self
+                .items()
+                .any(|at| self.text(at) == "proof" && starts(at))
     }
 
     /// The names that may be declared from here on: each word of the line that
@@ -183,11 +284,31 @@ impl<'a> Reader<'a> {
     }
 
     /// The words of the declaration or proof around this offset, as far as
-    /// there.
-    pub fn words_up_to(&self, offset: usize) -> impl Iterator<Item = &'a str> + '_ {
-        let end = self.tokens.partition_point(|span| span.start < offset);
+    /// there, or up to this place.
+    pub fn words_up_to(&self, offset: usize, place: usize) -> impl Iterator<Item = &'a str> + '_ {
+        let end = self
+            .tokens
+            .partition_point(|span| span.start < offset)
+            .min(place);
         let start = (0..end).rev().find(|&at| self.begins(at)).unwrap_or(0);
         (start..end).map(|at| self.text(at))
+    }
+
+    // Whether what begins here is one side of an equation or of `is`. Then it is
+    // no citation, though its function may have a `def spec` of its own name.
+    fn is_fact(&self, name: usize) -> bool {
+        let (mut at, mut open) = (name + 1, 0);
+        loop {
+            match self.text(at) {
+                "(" => open += 1,
+                ")" if open > 0 => open -= 1,
+                ")" => (),
+                "" => return false,
+                word if open == 0 => return matches!(word, "=" | "is"),
+                _ => (),
+            }
+            at += 1;
+        }
     }
 
     /// The names after `by` from here to the end of this proof. Parentheses
@@ -205,7 +326,13 @@ impl<'a> Reader<'a> {
         {
             let place = (at + 1..own.len()).find(|&place| text(own[place]) != "(");
             if let Some(place) = place
+                && self.cites_function(self.index + place)
+            {
+                let span = own[place].start..own[place + 1].end;
+                cited.push((&self.source[span.clone()], span));
+            } else if let Some(place) = place
                 && (text(own[place]) != "refl" || self.statement_refl(self.index + place))
+                && !self.is_fact(self.index + place)
             {
                 cited.push((text(own[place]), own[place].clone()));
             }
@@ -222,7 +349,7 @@ impl<'a> Reader<'a> {
         // Where each proof begins, and each statement that is assumed.
         let mut stands = vec![];
         for at in self.items() {
-            let name = self.text(at + 1);
+            let name = self.proved(at + 1);
             match self.text(at) {
                 "spec" => _ = declared.insert(name),
                 "postulate" if name != "spec" => stands.push((name, None)),

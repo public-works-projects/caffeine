@@ -1,0 +1,4 @@
+// #25 auto measure two inputs swap
+data N { Z, S(prev: N) }
+function f(N, N) -> N
+def spec a(n: N, m: N) { f(S(n), S(m)) = f(m, S(n)) }

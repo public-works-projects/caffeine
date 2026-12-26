@@ -1,0 +1,4 @@
+// #38 def spec with form name
+data N { Z, S(prev: N) }
+function f(N) -> N
+def spec S(n: N) { f(n) = Z }

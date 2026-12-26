@@ -1,0 +1,10 @@
+// 12 root of an inequality
+
+spec it(a: Int, b: Int) {
+    a^2 >= b^2 implies a >= b
+}
+proof it {
+    assume a^2 >= b^2
+    a >= b by a^2 >= b^2
+    done
+}

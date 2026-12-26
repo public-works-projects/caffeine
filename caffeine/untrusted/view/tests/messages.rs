@@ -48,9 +48,6 @@ fn other_spellings_are_told_the_right_one() {
     assert_eq!(proof("P by x != y\ndone"), unequal);
     let spec = format!("{HEAD}spec s(x: T, y: T) {{ x != y }}");
     assert_eq!(told(&spec), unequal);
-    let (at, message) = proof("if P { P by p } else if Q { Q by Q }\ndone");
-    assert_eq!(at, "if");
-    assert_eq!(message, "Write `else { if .. { .. } }`");
 }
 
 #[test]
@@ -64,12 +61,4 @@ fn a_reserved_word_is_no_name() {
         assert_eq!(told(source), (word.to_owned(), message(word)));
     }
     assert_eq!(told("predicate 3").1, "Expected a name");
-}
-
-// Only for the change of the word, and can go with that message.
-#[test]
-fn the_old_last_word_names_the_new_one() {
-    let source = format!("{HEAD}spec s {{ P }} proof s {{ P by p\nclose }}");
-    let message = "Write `done`. `close` is the old word for it";
-    assert_eq!(told(&source), ("close".to_owned(), message.to_owned()));
 }

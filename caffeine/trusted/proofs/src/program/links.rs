@@ -4,6 +4,7 @@
 //! other are proved together, each at smaller values.
 use super::*;
 use crate::measure::circle;
+use crate::reach::reached;
 use crate::standing::{Names, Standing};
 use std::collections::BTreeSet;
 
@@ -18,7 +19,7 @@ pub struct Links<'a> {
     leads: BTreeMap<&'a str, Names<'a>>,
     // How everything will stand once every proof is checked.
     coming: Standing<'a>,
-    measures: BTreeMap<&'a str, (Option<Measure>, Span)>,
+    measures: BTreeMap<&'a str, (Option<Measure<'a>>, Span)>,
     // Members of a group with more than one proof.
     twice: Names<'a>,
     // Those whose `decreases` line is wrong.
@@ -29,27 +30,9 @@ pub struct Links<'a> {
 pub struct Uses<'a> {
     /// Each statement that it cites, with a message if it may not be used.
     pub cited: BTreeMap<&'a str, Option<String>>,
-    pub group: BTreeMap<&'a str, Measure>,
+    pub group: BTreeMap<&'a str, Measure<'a>>,
     /// For a member of the group, the way there and back.
     pub ways: BTreeMap<&'a str, String>,
-}
-
-// The statements that can be reached from each, and how many were copied
-// to find them.
-fn reached<'a>(links: &[Link<'a>], work: &mut usize) -> BTreeMap<&'a str, Names<'a>> {
-    let mut leads = BTreeMap::<_, Names>::new();
-    for (user, used, _) in links {
-        leads.entry(*user).or_default().insert(*used);
-    }
-    let names: Vec<_> = leads.keys().copied().collect();
-    for middle in &names {
-        let further = leads[middle].clone();
-        for own in leads.values_mut().filter(|own| own.contains(middle)) {
-            own.extend(&further);
-            *work += further.len();
-        }
-    }
-    leads
 }
 
 impl Links<'_> {
@@ -82,6 +65,9 @@ impl<'a> Program<'a> {
             ..Links::default()
         };
         for &place in proofs {
+            if self.needless(p.proof_at(place)) {
+                continue;
+            }
             if let Err(error) = self.head(p, place, &mut found)
                 && self.lacks(p, &error).is_none()
             {
@@ -89,10 +75,9 @@ impl<'a> Program<'a> {
             }
         }
         p.go(end);
-        let mut work = 0;
-        found.leads = reached(&found.links, &mut work);
+        found.leads = self.reached(&found.links, p.through(0))?;
         let users = found.leads.len().saturating_mul(found.coming.work());
-        self.charge(work.saturating_add(users), p.through(0))?;
+        self.charge(users, p.through(0))?;
         // One that stands without the user does not lead back to it.
         let mut without = BTreeMap::new();
         for (user, ..) in &found.links {
@@ -103,9 +88,7 @@ impl<'a> Program<'a> {
         found
             .links
             .retain(|(user, used, _)| !without[user].contains(used));
-        let mut work = 0;
-        let leads = reached(&found.links, &mut work);
-        self.charge(work, p.through(0))?;
+        let leads = self.reached(&found.links, p.through(0))?;
         let mut placed = BTreeSet::new();
         for (&name, own) in &leads {
             let mut group: Names = own.iter().copied().collect();
@@ -122,18 +105,37 @@ impl<'a> Program<'a> {
         Ok(())
     }
 
+    // The statements that can be reached from each.
+    fn reached(&mut self, links: &[Link<'a>], span: Span) -> Result<BTreeMap<&'a str, Names<'a>>> {
+        let before = self.left.unwrap_or(caffeine_propagator::PROOF);
+        let mut left = before;
+        let leads = reached(links.iter().map(|link| (link.0, link.1)), &mut left);
+        self.charge(before - left, span.clone())?;
+        leads.map_or_else(|| self.exhausted(span), Ok)
+    }
+
     fn head(&self, p: &mut Reader<'a>, place: usize, found: &mut Links<'a>) -> Result<()> {
         let start = p.go(place);
         p.expect("proof")?;
-        let name = p.name()?;
+        let name = p.proof_at(place);
+        let of = self.proof_of(p).inspect_err(|_| {
+            if self.book.specs.contains_key(name) {
+                // As below: it is there, and wrong.
+                found.coming.prove(name, Names::new());
+                found.unread.insert(name);
+            }
+        });
+        let (name, of) = of?;
         let head = p.through(start);
-        self.declared(name, &head, p)?;
+        if !of {
+            self.declared(name, &head, p)?;
+        }
         let open = p.expect("{");
         let mut cited = Names::new();
         if open.is_ok() {
             for (used, span) in p.cited() {
-                if self.book.specs.contains_key(used) {
-                    found.links.push((name, used, span));
+                for used in self.book.cites(used) {
+                    found.links.push((name, used, span.clone()));
                     cited.insert(used);
                 }
             }
@@ -156,7 +158,7 @@ impl<'a> Program<'a> {
     }
 
     /// `decreases ..`, if the proof starts with it.
-    pub(super) fn measure(&self, p: &mut Reader<'a>, name: &str) -> Result<Option<Measure>> {
+    pub(super) fn measure(&self, p: &mut Reader<'a>, name: &str) -> Result<Option<Measure<'a>>> {
         let known = p.heads.contains_key(p.current());
         if self.book.defines() && !known && near(p.current()) {
             return fail("invalid", p.here(), crate::measure::HOW);
@@ -164,8 +166,8 @@ impl<'a> Program<'a> {
         if !self.book.defines() || !p.decreases() {
             return Ok(None);
         }
-        let (params, forms) = (&self.book.specs[name].params, &self.book.signature.forms);
-        Measure::read(p, params, &|sort| forms.is_kind(sort)).map(Some)
+        let params = &self.book.specs[name].params;
+        Measure::read(p, params, &self.book.signature).map(Some)
     }
 
     /// What this proof may cite, and with what it is proved together.
@@ -174,7 +176,7 @@ impl<'a> Program<'a> {
         p: &Reader<'a>,
         name: &'a str,
         cited: Names<'a>,
-        own: Option<&Measure>,
+        own: Option<&Measure<'a>>,
     ) -> Result<Uses<'a>> {
         let links = self.links.as_ref().expect("a first reading");
         let coming = &links.coming;

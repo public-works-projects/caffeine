@@ -1,4 +1,10 @@
 sort Thing
 data Nat { Zero, Succ(prev: Nat) }
 data List { Empty, Cons(head: Thing, tail: List) }
-def bad(n: Nat, k: Nat) -> Nat { bad(Zero, k) = k bad(Succ(m), k) = Succ(bad(k, m)) }
+function bad(Nat, Nat) -> Nat
+def spec bad(n: Nat, k: Nat) {
+    match n {
+        Zero { bad(n, k) = k }
+        Succ(m) { bad(n, k) = Succ(bad(k, m)) }
+    }
+}

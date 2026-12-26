@@ -1,5 +1,11 @@
 sort Thing
 data Nat { Zero, Succ(prev: Nat) }
 data List { Empty, Cons(head: Thing, tail: List) }
-def up(n: Nat) -> Nat decreases n { up(n) = Succ(down(n)) }
-def down(n: Nat) -> Nat decreases n { down(n) = Succ(up(n)) }
+function up(n: Nat) -> Nat decreases n
+def spec up(n: Nat) {
+    up(n) = Succ(down(n))
+}
+function down(n: Nat) -> Nat decreases n
+def spec down(n: Nat) {
+    down(n) = Succ(up(n))
+}

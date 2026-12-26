@@ -167,3 +167,51 @@ fn missing_and_mismatched_assumptions_differ_and_replay_stops() {
     assert_eq!(later["specs"].as_array().unwrap().len(), 1);
     assert_eq!(later["specs"][0]["name"], "later");
 }
+
+fn kinds(source: &str) -> (Value, Vec<(String, String)>) {
+    let reply = tokens(source);
+    let all = reply["tokens"].as_array().unwrap().iter().map(|token| {
+        let n = |key: &str| token[key].as_u64().unwrap() as usize;
+        let line = source.lines().nth(n("line")).unwrap();
+        let text = line.chars().skip(n("start")).take(n("length")).collect();
+        (text, token["kind"].as_str().unwrap().to_owned())
+    });
+    let all = all.collect();
+    (reply["resolved"].clone(), all)
+}
+
+#[test]
+fn whole_numbers_are_coloured() {
+    let source = "function low(a: Int, b: Int) -> Int decreases a - b
+def spec ends(a: Int, b: Int) { a >= 0 and a < b implies low(a, b) = -2^3*a }
+proof more {
+    decreases -a
+    let m = a + 10
+    m <= 3 by numbers
+    m <= 3 by multiplying m <= 3 by 2
+    m <= 3 by dividing m <= 3 by 2
+    m <= 3 by squaring m
+}
+spec more(a: Int) { a <= 3 }";
+    let (resolved, all) = kinds(&source.replace("spec more(a: Int) { a <= 3 }", ""));
+    assert_eq!(resolved, false, "`a` is no input of an unknown statement");
+    assert!(all.iter().all(|(_, kind)| kind != "invalid"), "{all:?}");
+    let (head, tail) = source.split_at(source.find("proof").unwrap());
+    let (proof, spec) = tail.split_at(tail.find("spec more").unwrap());
+    let (resolved, all) = kinds(&format!("{head}{spec}\n{proof}"));
+    assert_eq!(resolved, true);
+    for (text, kind) in all {
+        let wanted = match text.as_str() {
+            "Int" => "sort",
+            "low" => "function",
+            "ends" | "more" => "spec",
+            "a" | "b" | "m" => "parameter",
+            "0" | "2" | "3" | "10" => "number",
+            _ => "keyword",
+        };
+        assert_eq!(kind, wanted, "{text}");
+    }
+    // Where `Int` is a sort of the file, a sign is a mistake.
+    let (_, all) = kinds("sort Int spec s(a: Int) { a + a = a }");
+    assert!(all.contains(&("+".to_owned(), "invalid".to_owned())));
+}

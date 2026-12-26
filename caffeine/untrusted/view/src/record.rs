@@ -21,7 +21,7 @@ type Outcome<T> = Result<T, String>;
 impl View<'_, '_> {
     /// The record of a fully checked program.
     pub fn record(&self, source: &str) -> Outcome<String> {
-        if self.book.defines() {
+        if self.book.defines() || self.book.signature.numbers {
             return Err(format!(
                 "This file {}. The second checker does not know that yet, so there is no \
                  record of it.",

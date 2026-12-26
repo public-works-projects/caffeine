@@ -1,0 +1,5 @@
+// #55 law reading
+data N { Z, S(prev: N) }
+predicate Even(N)
+predicate Odd(N)
+def spec never(n: N) { Even(n) implies not Odd(n) }

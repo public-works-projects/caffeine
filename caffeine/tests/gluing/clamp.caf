@@ -1,0 +1,21 @@
+// Three pairs of steps meet, so there are three things to show.
+data N { Z, S(prev: N) }
+predicate Le(N, N)
+postulate spec leBack(a: N, b: N) { Le(a, b) and Le(b, a) implies a = b }
+postulate spec leTrans(a: N, b: N, c: N) { Le(a, b) and Le(b, c) implies Le(a, c) }
+function clamp(x: N, low: N, high: N) -> N
+def spec clampLow(x: N, low: N, high: N) { Le(x, low) and Le(low, high) implies clamp(x, low, high) = low }
+def spec clampHigh(x: N, low: N, high: N) { Le(high, x) and Le(low, high) implies clamp(x, low, high) = high }
+def spec clampThere(x: N, low: N, high: N) { Le(low, x) and Le(x, high) implies clamp(x, low, high) = x }
+def spec clampOpen(x: N, low: N, high: N) {
+    if Le(low, high) { if Le(x, low) { clamp(x, low, high) = low } else { } } else { }
+}
+proof valid clamp(x, low, high) {
+    if Le(x, low) and Le(low, high) and Le(high, x) {
+        Le(high, low) by leTrans(high, x, low)
+        low = high by leBack(low, high)
+    }
+    if Le(x, low) and Le(low, high) and Le(low, x) and Le(x, high) { low = x by leBack(low, x) }
+    if Le(high, x) and Le(low, high) and Le(low, x) and Le(x, high) { high = x by leBack(high, x) }
+    done
+}

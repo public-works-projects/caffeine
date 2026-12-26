@@ -1,0 +1,9 @@
+// #81 three deep, only C tests; def
+data B { Yes, No }
+data W { E, C(x: B, r: W) }
+predicate P(B)
+predicate Q(W)
+function g(W) -> W
+postulate spec okay(b: B) { b = b }
+function f(W) -> B
+def spec f(w: W) { match w { C(_, C(_, C(y, _))) { f(w) = y } else { } } }

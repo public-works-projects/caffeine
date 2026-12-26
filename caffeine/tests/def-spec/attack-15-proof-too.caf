@@ -1,0 +1,5 @@
+data N { Z, S(prev: N) }
+function f(N) -> N
+def spec a(n: N) { f(n) = n }
+proof a { f(n) = n by a(n)
+ done }

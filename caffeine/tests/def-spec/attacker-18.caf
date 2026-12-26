@@ -1,0 +1,4 @@
+// #18 name misspelt form: catches all
+data N { Z, S(prev: N) }
+predicate P(N)
+postulate spec a(n: N) { match n { Zz { P(n) } S(k) { P(k) } } }

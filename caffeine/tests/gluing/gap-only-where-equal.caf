@@ -1,0 +1,5 @@
+// #64 the gap is only a = b
+data N { Z, S(prev: N) }
+function f(a: N, b: N) -> N
+def spec r(a: N, b: N) { not a = b implies f(a, b) = Z }
+def spec z(b: N) { f(Z, b) = Z }

@@ -1,0 +1,4 @@
+// #67 prev used outside in an if without test
+data N { Z, S(prev: N) }
+predicate P(N)
+postulate spec a(n: N) { if n is S { P(prev(n)) } else { P(prev(n)) } }

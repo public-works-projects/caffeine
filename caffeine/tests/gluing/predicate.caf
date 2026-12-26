@@ -1,0 +1,26 @@
+sort T
+predicate A(T)
+predicate B(T)
+predicate C(T)
+postulate spec same(x: T) { A(x) and B(x) implies C(x) }
+postulate spec some(x: T) { A(x) or B(x) }
+predicate P(x: T)
+def spec pa(x: T) { A(x) implies P(x) }
+def spec pb(x: T) { B(x) implies (P(x) iff C(x)) }
+spec s(x: T) { B(x) implies (P(x) iff C(x)) }
+proof s {
+    assume B(x)
+    P(x) iff C(x) by pb(x)
+    done
+}
+
+proof valid P(x) {
+    assume A(x) and B(x)
+    C(x) by same(x)
+    done
+}
+
+proof total P(x) {
+    A(x) or B(x) by some(x)
+    done
+}

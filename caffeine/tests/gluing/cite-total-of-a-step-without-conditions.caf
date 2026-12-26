@@ -1,0 +1,8 @@
+data Nat { Z, S(prev: Nat) }
+function same(a: Nat) -> Nat
+def spec sameIs(a: Nat) { same(a) = a }
+spec forms(x: Nat) { x is Z or x is S }
+proof forms {
+    x is Z or x is S by total same(x)
+    done
+}

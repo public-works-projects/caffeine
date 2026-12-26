@@ -1,0 +1,12 @@
+data N { Z, S(prev: N) }
+predicate P(N)
+function f(a: N) -> N
+def spec r(a: N) { f(a) = Z }
+def spec l(a: N) { P(a) and not P(a) implies f(a) = S(Z) }
+def spec q(a: N) { a = S(a) implies f(a) = a }
+spec k(n: N) { f(n) = Z }
+proof k { f(n) = Z by r(n)
+ done }
+spec agree(n: N) { n = n }
+proof agree { match n { Z { n = n by refl } S(k) { n = n by refl } }
+ done }

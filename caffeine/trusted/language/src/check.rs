@@ -22,6 +22,8 @@ pub struct Signature<'a> {
     pub sorts: BTreeSet<&'a str>,
     pub symbols: BTreeMap<&'a str, Rank<'a>>,
     pub forms: Rc<Forms<'a>>,
+    /// Whether whole numbers stand in the file.
+    pub numbers: bool,
 }
 
 impl<'a> Signature<'a> {
@@ -60,7 +62,32 @@ impl<'a> Signature<'a> {
                 "Rename `refl` to avoid the built-in reflexivity reason.",
             );
         }
+        if name == "numbers" && self.numbers {
+            let message = "Rename `numbers`. After `by` it means that a line is only calculated";
+            return fail("invalid", span.clone(), message);
+        }
         self.fresh(name, span)
+    }
+
+    /// The whole numbers, in a file that does not use the name otherwise.
+    pub fn whole_numbers(&mut self, used: bool) {
+        self.names.insert(crate::WHOLE);
+        self.sorts.insert(crate::WHOLE);
+        self.numbers = used;
+    }
+
+    // The type of a numeral or of a term with a sign, none for a comparison.
+    fn number<'b>(
+        &'b self,
+        term: &Term,
+        args: &[Term],
+        locals: &'b [Parameter],
+        span: &Span,
+    ) -> Result<Option<&'b str>> {
+        for arg in args {
+            self.check(arg, locals, Some(crate::WHOLE), span)?;
+        }
+        Ok((!term.compares()).then_some(crate::WHOLE))
     }
 
     pub fn sort(&mut self, name: &'a str, span: Span) -> Result<()> {
@@ -91,9 +118,15 @@ impl<'a> Signature<'a> {
         Ok(())
     }
 
+    /// The name and the inputs of a statement. What it says is checked line
+    /// by line.
     pub fn statement(&mut self, spec: &Spec<'a>) -> Result<()> {
         self.head(spec.name, &spec.span, spec.params.is_empty())?;
         self.statements.insert(spec.name);
+        self.inputs(spec)
+    }
+
+    pub fn inputs(&mut self, spec: &Spec<'a>) -> Result<()> {
         let mut locals = BTreeSet::new();
         for param in &spec.params {
             let name = param.name;
@@ -107,7 +140,7 @@ impl<'a> Signature<'a> {
             }
         }
         self.parameters.extend(locals);
-        self.formula(&spec.statement, &spec.params, &spec.statement_span)
+        Ok(())
     }
 
     pub fn formula(&self, mut formula: &Formula, locals: &[Parameter], span: &Span) -> Result<()> {
@@ -163,6 +196,13 @@ impl<'a> Signature<'a> {
                     return fail("invalid", span.clone(), message);
                 };
                 Some(param.sort)
+            }
+            Some(args)
+                if !term
+                    .name
+                    .starts_with(|c: char| c.is_alphabetic() || c == '_') =>
+            {
+                return self.number(term, args, locals, span);
             }
             Some(args) => {
                 let Some(rank) = self.symbols.get(term.name) else {

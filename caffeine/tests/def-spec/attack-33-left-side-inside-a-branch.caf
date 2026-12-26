@@ -1,0 +1,4 @@
+data N { Z, S(prev: N) }
+data L { E, C(x: N, r: L) }
+function f(L) -> N
+def spec a(p: L) { match p { E { } C(h, t) { f(t) = h } } }

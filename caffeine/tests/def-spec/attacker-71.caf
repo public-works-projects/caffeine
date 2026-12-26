@@ -1,0 +1,8 @@
+// #71 else if .. else in block of a proof
+data N { Z, S(prev: N) }
+predicate P(N)
+predicate Q(N)
+postulate spec h(n: N) { P(n) }
+spec s(n: N) { P(n) }
+proof s { if Q(n) { P(n) by h(n) } else Q(Z) { P(n) by h(n) } else { P(n) by h(n) }
+ done }

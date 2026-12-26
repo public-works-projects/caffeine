@@ -1,0 +1,11 @@
+// #87 same with P
+data B { Yes, No }
+data W { E, C(x: B, r: W) }
+predicate P(B)
+predicate Q(W)
+function g(W) -> W
+postulate spec okay(b: B) { b = b }
+spec s(b: B) { match b { No { P(b) } Yes { } } implies (b = No implies P(b)) }
+proof s { assume match b { No { P(b) } Yes { } }
+ b = No implies P(b) by match b { No { P(b) } Yes { } }
+ done }

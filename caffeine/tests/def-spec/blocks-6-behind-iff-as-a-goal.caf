@@ -1,0 +1,6 @@
+data N { Z, S(prev: N) }
+predicate Zero(N)
+def spec Zero(n: N) { Zero(n) iff match n { Z { n = Z } S(k) { false } } }
+spec g(n: N) { Zero(n) iff match n { Z { n = Z } S(k) { false } } }
+proof g { match n { Z { Zero(n) by Zero(n) } S(k) { not Zero(n) by Zero(n) } }
+ done }

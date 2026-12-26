@@ -1,0 +1,4 @@
+// #35 `if P(n) {..}` with P defined by itself in branch
+data N { Z, S(prev: N) }
+predicate P(N)
+def spec a(n: N) { if P(n) { P(n) } else { not P(n) } }

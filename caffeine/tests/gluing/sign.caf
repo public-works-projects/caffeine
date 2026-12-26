@@ -1,0 +1,61 @@
+data Side { Left, Center, Right }
+data Out { V, W }
+predicate A(Side)
+predicate B(Side)
+def spec canLeft(s: Side) { A(s) iff not s = Right }
+def spec canRight(s: Side) { B(s) iff not s = Left }
+function leftValue(Side) -> Out
+function rightValue(Side) -> Out
+def spec leftAt(s: Side) { leftValue(s) = V }
+def spec rightAtLeft { rightValue(Left) = V }
+def spec rightAtCenter { rightValue(Center) = V }
+def spec rightAtRight { rightValue(Right) = W }
+
+spec cover(s: Side) { A(s) or B(s) }
+proof cover {
+    match s {
+        Left { A(s) by canLeft(s) }
+        Center { A(s) by canLeft(s) }
+        Right { B(s) by canRight(s) }
+    }
+    done
+}
+
+spec agree(s: Side) { (A(s) and B(s)) implies leftValue(s) = rightValue(s) }
+proof agree {
+    assume A(s) and B(s)
+    match s {
+        Left { false by canRight(s) }
+        Center {
+            leftValue(s) = V by leftAt(s)
+            rightValue(s) = V by rightAtCenter
+            leftValue(s) = rightValue(s) by rightValue(s) = V
+        }
+        Right { false by canLeft(s) }
+    }
+    done
+}
+
+function pick(s: Side) -> Out
+def spec byA(s: Side) { A(s) implies pick(s) = leftValue(s) }
+def spec byB(s: Side) { B(s) implies pick(s) = rightValue(s) }
+
+spec center { pick(Center) = V }
+proof center {
+    B(Center) by canRight(Center)
+    pick(Center) = rightValue(Center) by byB(Center)
+    rightValue(Center) = V by rightAtCenter
+    pick(Center) = V by rightValue(Center) = V
+    done
+}
+
+proof valid pick(s) {
+    assume A(s) and B(s)
+    leftValue(s) = rightValue(s) by agree(s)
+    done
+}
+
+proof total pick(s) {
+    A(s) or B(s) by cover(s)
+    done
+}

@@ -1,0 +1,5 @@
+spec s(n: Int) { n > 5 implies n*n > 5*n }
+proof s {
+assume n > 5
+n*n > 5*n by n > 5
+done }

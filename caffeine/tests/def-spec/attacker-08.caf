@@ -1,0 +1,5 @@
+// #08 iff chain
+data N { Z, S(prev: N) }
+predicate P(N)
+predicate Q(N)
+def spec a(n: N) { P(n) iff Q(n) iff P(n) }

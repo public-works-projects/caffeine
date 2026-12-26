@@ -1,0 +1,9 @@
+sort X
+predicate A(X)
+predicate B(X)
+data C { R, G }
+function f(X) -> C
+def spec a(x: X) { A(x) and B(x) implies f(x) = R }
+def spec b(x: X) { A(x) and not B(x) implies f(x) = G }
+def spec c(x: X) { not A(x) and B(x) implies f(x) = G }
+def spec d(x: X) { not A(x) and not B(x) implies f(x) = R }

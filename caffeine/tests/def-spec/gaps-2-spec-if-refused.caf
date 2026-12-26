@@ -1,0 +1,4 @@
+sort X
+predicate A(X)
+predicate B(X)
+postulate spec g(x: X) { if A(x) { B(x) } }

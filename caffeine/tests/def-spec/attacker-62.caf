@@ -1,0 +1,6 @@
+// #62 single-variable spec names on two functions; def line cond mentions defined predicate negative cycle through spec
+data N { Z, S(prev: N) }
+predicate P(N)
+predicate Q(N)
+def spec a(n: N) { Q(n) implies not P(n) }
+def spec b(n: N) { P(n) implies Q(n) }

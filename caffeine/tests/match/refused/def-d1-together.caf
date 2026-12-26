@@ -2,11 +2,17 @@ sort Thing
 data List { Empty, Cons(head: Thing, tail: List) }
 data Nat { Zero, Succ(prev: Nat) }
 
-def f(p: List, q: List) -> Nat decreases multiset(p, q) {
- f(Empty, q) = Zero
- f(Cons(x, r), q) = Succ(g(r, Cons(x, q)))
+function f(p: List, q: List) -> Nat decreases multiset(p, q)
+def spec f(p: List, q: List) {
+    match p {
+        Empty { f(p, q) = Zero }
+        Cons(x, r) { f(p, q) = Succ(g(r, Cons(x, q))) }
+    }
 }
-def g(p: List, q: List) -> Nat decreases multiset(p, q) {
- g(p, Empty) = Zero
- g(p, Cons(x, r)) = Succ(f(Cons(x, p), r))
+function g(List, List) -> Nat
+def spec g(p: List, q: List) {
+    match q {
+        Empty { g(p, q) = Zero }
+        Cons(x, r) { g(p, q) = Succ(f(Cons(x, p), r)) }
+    }
 }

@@ -1,0 +1,7 @@
+function fib(n: Int) -> Int decreases n
+predicate P(Int)
+def spec fibEnds(n: Int) { n <= 1 implies fib(n) = n }
+def spec fibMore(n: Int) { n >= 2 implies fib(n) = fib(n - 1) + fib(n - 2) }
+postulate spec down(n: Int) { P(n) implies P(n - 1) }
+spec w4() { fib(2) = fib(0) + fib(0) } proof w4 { fib(2) = fib(0) + fib(0) by fibMore(2)
+done }

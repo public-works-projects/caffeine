@@ -166,8 +166,11 @@ proof goal {
 #[test]
 fn a_proof_with_definitions_is_left_alone_and_told_so() {
     let source = "data List { Empty, More(rest: List) }
-def same(p: List) -> List {
+function same(List) -> List
+def spec same(p: List) {
     same(Empty) = Empty
+}
+def spec sameMore(r: List) {
     same(More(r)) = More(same(r))
 }
 spec goal(p: List) { same(p) = p }
@@ -327,4 +330,14 @@ proof goal {
     assert!(reply["proposal"].is_null());
     let told = reply["error"].as_str().unwrap_or_else(|| panic!("{reply}"));
     assert!(told.contains("uses its own statement"), "{told}");
+}
+
+#[test]
+fn numbers_are_left_alone() {
+    let source = "predicate P(Int) spec s(a: Int) { P(a + 1) } proof s {\n    done\n}\n";
+    let reply = suggest_source(source, |_| panic!("nothing to ask"));
+    let reply: Value = serde_json::from_str(&reply).unwrap();
+    assert_eq!(reply["proposal"], Value::Null);
+    let error = reply["error"].as_str().unwrap();
+    assert!(error.starts_with("This file has whole numbers."), "{error}");
 }

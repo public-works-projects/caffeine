@@ -1,0 +1,9 @@
+// N3, plain: each fact is rounded in its own line.
+spec both(x: Int, y: Int) { 2*x <= 5 and 2*y <= 5 implies x + y <= 4 }
+proof both {
+    assume 2*x <= 5 and 2*y <= 5
+    x <= 2 by dividing 2*x <= 5 by 2
+    y <= 2 by dividing 2*y <= 5 by 2
+    x + y <= 4 by x <= 2 and y <= 2
+    done
+}

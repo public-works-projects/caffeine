@@ -1,0 +1,5 @@
+data Number { Zero, Next(before: Number) }
+data Expr { Num(number: Number), Add(left: Expr, right: Expr) }
+function tidy(Expr) -> Expr
+def spec tidyZero(a: Expr) { tidy(Add(a, Num(Zero))) = a }
+def spec tidyRest(e: Expr) { not (e is Add and right(e) = Num(Zero)) implies tidy(e) = e }

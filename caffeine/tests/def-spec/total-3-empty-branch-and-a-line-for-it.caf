@@ -1,0 +1,6 @@
+sort X
+data List { Nil, Cons(head: X, tail: List) }
+function none -> X
+function first(List) -> X
+def spec first(l: List) { match l { Nil { } Cons(x, _) { first(l) = x } } }
+def spec firstNil { first(Nil) = none }
