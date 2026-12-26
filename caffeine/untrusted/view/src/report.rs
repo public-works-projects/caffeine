@@ -98,6 +98,10 @@ impl View<'_, '_> {
             "postulate_forms":self.postulates, "error": error.as_ref().map(diagnostic),
             "offer_error": repair.err().as_ref().map(diagnostic),
         });
+        let missing: Vec<_> = self.not_started().map(|spec| spec.name).collect();
+        if !missing.is_empty() {
+            reply["not_started"] = json!(missing);
+        }
         if let Some(stopped) = &self.stopped {
             reply["stopped"] = diagnostic(stopped);
         }
@@ -131,6 +135,10 @@ impl View<'_, '_> {
             });
             if let Some(total) = total {
                 row["total"] = json!(total);
+            }
+            let open: Vec<_> = waits.totals(name).collect();
+            if !open.is_empty() {
+                row["unfinished"] = json!(open);
             }
             if let Some(covers) = &meaning.covers {
                 let inputs: Vec<_> = covers.params.iter().map(|input| input.name).collect();

@@ -104,7 +104,6 @@ fn one_to_one_uses_the_written_rule_and_equations() {
 #[test]
 fn unconditional_specialization_requires_earlier_admission_and_exact_arguments() {
     for src in [
-        INVERSE.replace("postulate spec", "spec"),
         INVERSE.replace("by undo(a)", "by undo()"),
         INVERSE.replace("by undo(a)", "by undo(a, b)"),
         ID.replace("by refl", "by identity(x)"),
@@ -116,6 +115,9 @@ fn unconditional_specialization_requires_earlier_admission_and_exact_arguments()
     ] {
         assert_eq!(check(&src)["status"], "invalid", "{src}");
     }
+    let open = check(&INVERSE.replace("postulate spec", "spec"));
+    assert_eq!(open["not_started"][0], "undo");
+    assert_eq!(open["checked"], false);
     let wrong = check(&INVERSE.replace("by undo(a)", "by undo(b)"));
     assert_eq!(wrong["status"], "open");
     assert!(

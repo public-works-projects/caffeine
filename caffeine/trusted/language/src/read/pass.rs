@@ -112,6 +112,12 @@ impl<'a> Reader<'a> {
         })
     }
 
+    /// The statements that have a proof somewhere in the text, however wrong.
+    pub fn with_proof(&self) -> impl Iterator<Item = &'a str> {
+        let proofs = self.items().filter(|&at| self.text(at) == "proof");
+        proofs.map(|at| self.proved(at + 1))
+    }
+
     /// Each declaration and proof, but for the types.
     pub fn items_named(&mut self) -> Vec<Item<'a>> {
         let here = self.index;

@@ -36,6 +36,11 @@ pub struct Uses<'a> {
 }
 
 impl Links<'_> {
+    /// Whether some proof of the first leads to the second.
+    pub(super) fn leads(&self, from: &str, to: &str) -> bool {
+        self.leads.get(from).is_some_and(|own| own.contains(to))
+    }
+
     /// The work of asking once what will stand without some statement.
     pub fn work(&self) -> usize {
         self.coming.work()
@@ -75,6 +80,10 @@ impl<'a> Program<'a> {
             }
         }
         p.go(end);
+        // One without a proof leads nowhere.
+        for spec in self.not_started() {
+            found.coming.prove(spec.name, Names::new());
+        }
         found.leads = self.reached(&found.links, p.through(0))?;
         let users = found.leads.len().saturating_mul(found.coming.work());
         self.charge(users, p.through(0))?;
@@ -213,8 +222,6 @@ impl<'a> Program<'a> {
             } else if self.unread.is_some() {
                 // What it lacks may stand where nothing was read.
                 None
-            } else if !(coming.proved(used) || coming.postulated(used)) {
-                Some(format!("`{name}` cites `{used}`, which has no proof"))
             } else if back() {
                 Some(format!(
                     "`{used}` rests on `{name}`. `{name}` cannot be used in a proof of `{name}`"

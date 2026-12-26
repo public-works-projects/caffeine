@@ -111,8 +111,15 @@ fn rule_must_have_a_justification_somewhere() {
     let src = TWICE.replace("postulate spec", "spec");
     let below = check(&format!("{src}\npostulate step"));
     assert_eq!(below["checked"], true, "{below}");
-    rejected(&src, "`twice` cites `step`, which has no proof");
-    rejected(&TWICE.replace("by step(a)", "by twice(a)"), "No earlier");
+    rejected(&src, "Nothing stands behind `step`");
+    let waits = check(&src);
+    assert_eq!(waits["proofs"][0]["waits"], json!(["step"]));
+    assert_eq!(waits["not_started"], json!(["step"]));
+    rejected(
+        &TWICE.replace("by step(a)", "by twice(a)"),
+        "`twice` cannot be used in a proof of `twice`",
+    );
+    rejected(&TWICE.replace("by step(a)", "by steps(a)"), "No earlier");
     rejected(
         &format!("{TWICE}\npostulate twice"),
         "already has a justification",

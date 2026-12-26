@@ -12,6 +12,9 @@ pub struct Waits<'p, 'a> {
     proofs: BTreeMap<&'a str, Vec<&'p Proof<'a>>>,
     // What stands for the proofs of a spec that others lead back to.
     apart: BTreeMap<&'a str, Names<'a>>,
+    // Proofs that a function leaves nothing out and that are not finished, for
+    // whatever uses the function.
+    totals: BTreeMap<&'a str, Names<'a>>,
 }
 
 impl<'p, 'a> Waits<'p, 'a> {
@@ -38,6 +41,7 @@ impl<'p, 'a> Waits<'p, 'a> {
             by_definition: &program.book.by_definition,
             proofs,
             apart: apart.collect(),
+            totals: open_totals(program, &standing),
             standing,
         }
     }
@@ -54,6 +58,12 @@ impl<'p, 'a> Waits<'p, 'a> {
     fn needs<'s>(&'s self, name: &str, proof: &'s Proof<'a>) -> impl Iterator<Item = &'a str> + 's {
         let group = self.all.group(name).into_iter().flatten();
         group.chain(&proof.dependencies).copied()
+    }
+
+    /// The unfinished proofs that this spec or function waits for because it
+    /// uses their functions.
+    pub fn totals(&self, name: &str) -> impl Iterator<Item = &'a str> {
+        self.totals.get(name).into_iter().flatten().copied()
     }
 
     // The proofs that a step of a function rests on, if there are any.
@@ -90,6 +100,7 @@ impl<'p, 'a> Waits<'p, 'a> {
         if !open.iter().all(done) {
             open.retain(|name| !done(name));
         }
+        open.extend(self.totals(proof.name));
         open.into_iter().collect()
     }
 
@@ -99,6 +110,7 @@ impl<'p, 'a> Waits<'p, 'a> {
         let mut open: Names = self.open_in_group(proof.name).collect();
         let mut seen = Names::from([proof.name]);
         let mut next: Vec<_> = self.needs(proof.name, proof).collect();
+        next.extend(self.totals(proof.name));
         while let Some(name) = next.pop() {
             if self.stands_for(proof.name, name) || !seen.insert(name) {
                 continue;
@@ -118,4 +130,29 @@ impl<'p, 'a> Waits<'p, 'a> {
         }
         open
     }
+}
+
+// What the proof itself rests on does not wait for it. Otherwise neither could
+// be finished. Nor does the proof that the steps agree: without it there is no
+// function to use.
+fn open_totals<'a>(
+    program: &Program<'a>,
+    standing: &BTreeMap<&'a str, Names<'a>>,
+) -> BTreeMap<&'a str, Names<'a>> {
+    let mut waiting = BTreeMap::<_, Names>::new();
+    let links = program.links.as_ref();
+    for (function, meaning) in &program.book.meanings {
+        let open = meaning.total.filter(|total| !standing.contains_key(total));
+        let Some(total) = open else {
+            continue;
+        };
+        for &user in program.users.get(total).into_iter().flatten() {
+            let below = links.is_some_and(|links| links.leads(total, user));
+            if user != total && !below && !meaning.valid.contains(user) {
+                waiting.entry(user).or_default().insert(total);
+            }
+        }
+        waiting.entry(*function).or_default().insert(total);
+    }
+    waiting
 }

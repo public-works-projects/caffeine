@@ -129,14 +129,17 @@ impl<'a> Program<'a> {
     }
 
     /// What a proof of this statement may cite: all that stands without it,
-    /// once each statement that has only failed proofs is put right. One that
-    /// failed beside a good one changes nothing.
+    /// once each statement that has no proof or only failed ones is put right.
+    /// One that failed beside a good one changes nothing.
     pub(super) fn usable(&self, name: &str) -> Names<'a> {
         let mut hoped = self.book.standing.clone();
         for failed in &self.book.unfinished {
             if !self.book.standing.proved(failed) {
                 hoped.prove(failed, Names::new());
             }
+        }
+        for spec in self.not_started() {
+            hoped.prove(spec.name, Names::new());
         }
         hoped.without(Some(name))
     }

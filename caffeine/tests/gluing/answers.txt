@@ -23,7 +23,7 @@ predicate.caf: checked
 proof-below.caf: checked
 proof-is-a-step.caf: 59:1: Invalid: That the steps of `max` agree must be proved without `max`, but `valid max` leads to `right`, which leads to `max`
 proof-is-about-the-function.caf: 60:1: Invalid: That the steps of `max` agree must be proved without `max`, but `valid max` leads to `same`, which leads to `max`
-proof-missing.caf: 45:5: Invalid: `valid max` cites `leAgree`, which has no proof
+proof-missing.caf: 29:1: Open: Nothing stands behind `leAgree`. Give it a proof, or write `postulate spec leAgree` if you assume it, or `def spec leAgree` if it only says what a function is
 proof-postulated.caf: checked
 proof-rests-on-a-postulate.caf: checked
 proof-rests-on-it-through-an-older-function.caf: 51:1: Invalid: That the steps of `max` agree must be proved without `max`, but `valid max` leads to `leAgree`, which leads to `less`, which leads to `twice`, which leads to `twiceIs`, which leads to `max`

@@ -137,6 +137,9 @@ fn display(path: &str, source: &str, reply: &Value) {
                 );
             }
         }
+        for name in reply["not_started"].as_array().into_iter().flatten() {
+            eprintln!("{}: not started, it has no proof", name.as_str().unwrap());
+        }
         for meaning in reply["defined"].as_array().into_iter().flatten() {
             eprintln!("{}", defined(meaning));
         }
@@ -207,6 +210,7 @@ fn defined(meaning: &Value) -> String {
         (list("valid"), "Its steps agree by ", ""),
         (list("postulates"), "Assumes ", ""),
         (total, "They leave nothing out by ", ""),
+        (list("unfinished"), "Waits for ", ""),
         (gaps, "Nothing is said about ", ""),
         (unsure, PERHAPS, ""),
         (

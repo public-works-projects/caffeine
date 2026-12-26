@@ -72,22 +72,77 @@ fn the_name_of_a_step_is_right_after_by() {
 
 // An input that nothing answers is allowed, and the definition names it.
 #[test]
-fn a_proof_that_nothing_is_left_out_is_a_service() {
+fn a_proof_that_nothing_is_left_out_is_wanted_once_it_is_begun() {
     let doc = run(&example("compare.caf"));
     assert_eq!(doc["checked"], true);
     let compare = row(&doc["defined"], "name", "compare");
     assert!(compare["total"].is_null());
     assert_eq!(compare["gaps"].as_array().unwrap().len(), 1);
-    // It is open like any other proof, and nothing waits for it.
+    // Whatever uses the function waits for it.
     let max = example("max.caf");
     let start = max.find("proof total").unwrap();
     let broken = format!("{}proof total max(a, b) {{\n    done\n}}\n", &max[..start]);
     let doc = run(&broken);
-    assert_eq!(row(&doc["proofs"], "spec", "tie")["status"], "checked");
+    let tie = row(&doc["proofs"], "spec", "tie");
+    assert_eq!(tie["status"], "waiting");
+    assert_eq!(tie["waits"], json!(["total max"]));
+    assert_eq!(row(&doc["proofs"], "spec", "leAgree")["checked"], true);
     assert_eq!(doc["status"], "open");
     let max = row(&doc["defined"], "name", "max");
     assert!(max["total"].is_null() && max["waits"] == json!([]));
     assert_eq!(max["gaps"].as_array().unwrap().len(), 1);
+    assert_eq!(max["unfinished"], json!(["total max"]));
+}
+
+const THROUGH: &str = "data N { Z, S(prev: N) }
+function down(n: N) -> N
+function next(n: N) -> N
+def spec downZ { down(Z) = Z }
+def spec nextIs(n: N) { next(n) = S(down(n)) }
+spec helper { down(Z) = Z }
+proof helper { down(Z) = Z by downZ
+done }
+proof total down(n) { down(Z) = Z by helper
+}
+spec one(n: N) { next(n) = S(down(n)) }
+proof one { next(n) = S(down(n)) by nextIs(n)
+done }
+spec two(n: N) { next(n) = S(down(n)) or n = Z }
+proof two { next(n) = S(down(n)) by one(n)
+done }
+spec three { down(Z) = Z or Z = Z }
+proof three { down(Z) = Z by helper
+done }
+spec other(n: N) { n = n }
+proof other { n = n by refl
+done }";
+
+// It runs through definitions and proofs. What the proof itself uses does not
+// wait, but whoever else uses that does.
+#[test]
+fn whatever_uses_the_function_waits() {
+    let doc = run(THROUGH);
+    let status = |name: &str| &row(&doc["proofs"], "spec", name)["status"];
+    assert_eq!(status("total down"), "open");
+    for name in ["helper", "other"] {
+        assert_eq!(status(name), "checked", "{name}");
+    }
+    for name in ["one", "two", "three"] {
+        assert_eq!(status(name), "waiting", "{name}");
+        let own = row(&doc["proofs"], "spec", name);
+        assert_eq!(own["unfinished"], json!(["total down"]));
+    }
+    for name in ["down", "next"] {
+        let own = row(&doc["defined"], "name", name);
+        assert_eq!(own["unfinished"], json!(["total down"]));
+    }
+    // Without such a proof the gap has a name, and nobody waits.
+    let start = THROUGH.find("proof total").unwrap();
+    let end = THROUGH.find("spec one").unwrap();
+    let doc = run(&format!("{}{}", &THROUGH[..start], &THROUGH[end..]));
+    assert_eq!(doc["checked"], true, "{}", doc["error"]);
+    let down = row(&doc["defined"], "name", "down");
+    assert_eq!(down["gaps"].as_array().unwrap().len(), 1);
 }
 
 // Nobody rests on what stands behind it.

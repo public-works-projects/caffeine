@@ -58,7 +58,10 @@ fn a_statement_may_stand_further_down() {
     ));
     assert_eq!(assumes(&doc, "a"), json!(["p"]));
     let src = "data N { Z } predicate A spec a { A } proof a { A by b\ndone } spec b { A }";
-    refused(src, "`a` cites `b`, which has no proof");
+    let doc = refused(src, "Nothing stands behind `b`");
+    assert_eq!(doc["proofs"][0]["status"], "waiting");
+    assert_eq!(doc["proofs"][0]["waits"], json!(["b"]));
+    assert_eq!(doc["not_started"], json!(["b"]));
     let open = format!("{a}proof a {{ A by b\ndone }} proof b {{ done }}");
     let doc = refused(&open, "Still need A");
     assert_eq!(assumes(&doc, "a"), Value::Null);

@@ -217,6 +217,10 @@ impl<'a> Program<'a> {
             self.book.meanings.insert(body.name, meaning);
         }
         self.without_circles(p, &bodies, &mut work);
+        let Some(users) = self.who_uses(p, &bodies, &mut work) else {
+            return self.exhausted(bodies[0].entries[0].span.clone());
+        };
+        self.users = users;
         // Each step stands once the proofs behind its functions do.
         for (name, rests) in &self.book.by_definition {
             if self.book.specs.contains_key(name) {

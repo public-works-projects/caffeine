@@ -10,8 +10,9 @@ mod statements;
 mod waits;
 use crate::measure::Measure;
 use crate::replay::{Book, Proof};
+use crate::standing::Names;
 use caffeine_language::read::Reader;
-use caffeine_language::syntax::Parameter;
+use caffeine_language::syntax::{Parameter, Spec};
 use caffeine_language::{Diagnostic, Result, Span, fail};
 use definitions::Stated;
 pub use each::{Broken, Seen};
@@ -31,6 +32,10 @@ pub struct Program<'a> {
     // The proofs that the steps of a function agree, and those that they leave
     // nothing out (`true`).
     glue: BTreeMap<(&'a str, bool), Stated<'a>>,
+    // The statements that have a proof somewhere in the file.
+    written: Names<'a>,
+    // For each proof that a function leaves nothing out, who uses that one.
+    users: BTreeMap<&'a str, Names<'a>>,
     /// Only in a file that is read twice.
     links: Option<Links<'a>>,
     // Where that reading stopped, if not at the end, and the names that may
@@ -71,6 +76,7 @@ impl<'a> Program<'a> {
         if p.whole {
             self.book.signature.whole_numbers(p.has_numbers());
         }
+        self.written = p.with_proof().collect();
         let (below, several) = p.cites_below();
         self.book.twice = below || p.declares_data() || p.counts();
         if self.book.twice || several {
@@ -128,6 +134,13 @@ impl<'a> Program<'a> {
         Ok(())
     }
 
+    /// The statements that nobody has begun to prove. A proof may cite them,
+    /// and waits for them.
+    pub fn not_started(&self) -> impl Iterator<Item = &Spec<'a>> {
+        let specs = self.book.specs.values();
+        specs.filter(|spec| !self.stands(spec.name) && !self.written.contains(spec.name))
+    }
+
     pub fn stands(&self, name: &str) -> bool {
         self.book.standing.postulated(name) || self.book.standing.proved(name)
     }
@@ -182,7 +195,7 @@ impl<'a> Program<'a> {
             self.declared(name, &p.through(start), p)?;
         }
         p.expect("{")?;
-        let work = self.book.standing.work();
+        let work = self.book.standing.work() + self.book.specs.len();
         let links = self.links.as_ref();
         let work = links.map_or(work, |links| work + links.work());
         self.charge(work, p.through(start))?;

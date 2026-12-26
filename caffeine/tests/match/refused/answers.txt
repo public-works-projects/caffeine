@@ -23,7 +23,7 @@ def-plus-agree.caf: 8:19: Invalid: `plus` (line 6) and `plus` (line 8) can both 
 def-rank-circle.caf: 8:5: Invalid: `f(n)` needs something smaller than what it was given, and the forms do not show that. They use each other: g uses f (line 8), f uses g (line 4)
 def-uses-dismiss-each-other.caf: 5:5: Invalid: `P(a)` needs something smaller than what it was given, and the forms do not show that
 group-08-def-mutual.caf: 6:5: Invalid: `down(n)` needs something smaller than what it was given, and the forms do not show that. They use each other: up uses down (line 6), down uses up (line 10)
-group-below-no-proof.caf: 3:11: Invalid: `a` cites `b`, which has no proof
+group-below-no-proof.caf: 5:1: Open: Nothing stands behind `b`. Give it a proof, or write `postulate spec b` if you assume it, or `def spec b` if it only says what a function is
 group-below-open.caf: 8:1: Open: Still need A before `done`
 group-d1-pq.caf: 9:22: Invalid: `g(r, Cons(x, q))` needs something smaller than what it was given, and the forms do not show that. They use each other: f uses g (line 9), g uses f (line 16)
 group-g-circle3.caf: 5:1: Invalid: `a` and `b` use each other: a uses b (line 5), b uses c (line 7), c uses a (line 9). Each needs `decreases`. The proof of `a` has none
@@ -33,7 +33,7 @@ group-g-shape.caf: 9:1: Invalid: `allP` and `allQ` use each other, so what `decr
 group-s1-none.caf: 6:1: Invalid: `A` and `B` use each other: A uses B (line 10), B uses A (line 18). Each needs `decreases`. The proof of `A` has none
 group-s1-shape.caf: 6:1: Invalid: `A` and `B` use each other, so what `decreases` lists must have the same shape in each: the same number of levels, of the same kinds
 group-s1-tie.caf: 20:18: Open: `A(Cons(h, x), r)` needs something smaller than what it was given, and the forms do not show that. They use each other: B uses A (line 20), A uses B (line 11)
-group-second-proof-cites-no-member.caf: 12:1: Invalid: `a` and `b` use each other: a uses b (line 13), b uses a (line 16). `a` has two proofs. Only one can take part
+group-second-proof-cites-no-member.caf: 13:1: Invalid: `b` rests on `a`. `a` cannot be used in a proof of `a`
 own-13-self-same.caf: 5:44: Open: `bang(t)` needs something smaller than what it was given, and the forms do not show that
 own-14-self-part-word.caf: 5:26: Open: `bang(tail(t))` needs something smaller than what it was given, and the forms do not show that
 own-20-base-only.caf: 6:1: Open: Still need t = Empty before `done`. The branch `Cons(x, r)` does not show it

@@ -224,9 +224,7 @@ impl<'a> Proof<'a> {
             }
             return self.instance(book, reason, span, fuel);
         }
-        let known = book.standing.postulated(reason.name.text())
-            || book.standing.proved(reason.name.text())
-            || book.unfinished.contains(reason.name.text());
+        let known = book.specs.contains_key(reason.name.text());
         if known && !book.offered.contains(reason.name.text()) {
             let (own, name) = (self.name, reason.name.text());
             let mut message = format!("`{own}` cannot be used in a proof of `{own}`");

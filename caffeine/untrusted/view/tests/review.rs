@@ -24,8 +24,8 @@ fn refused(src: &str, message: &str) {
 #[test]
 fn a_proof_cannot_rest_on_itself_through_a_later_one() {
     let head = "predicate A\nspec t { A }\nspec u { A }\n";
-    let missing = "No earlier postulate or completed proof";
-    refused(&format!("{head}proof t {{\n A by t\n done\n}}"), missing);
+    let own = "`t` cannot be used in a proof of `t`";
+    refused(&format!("{head}proof t {{\n A by t\n done\n}}"), own);
     refused(
         &format!("{head}proof t {{\n A by u\n done\n}}\nproof u {{\n A by t\n done\n}}"),
         "`t` and `u` use each other",

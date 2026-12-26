@@ -11,9 +11,11 @@
 //! their steps agree. So all of that can be had first, in every model of the
 //! rest, and there the steps give f its values. Where it stands in the file
 //! makes no difference. The second is a service: an input without an answer
-//! has some value that nobody knows. So nothing rests on it, and it may use f.
+//! has some value that nobody knows. So nothing rests on it, and it may use f. But
+//! who begins such a proof wants it, so all that uses f waits for its end.
 use super::frame::put;
 use super::*;
+use crate::standing::Names;
 use caffeine_language::read::{Item, all};
 use std::collections::VecDeque;
 
@@ -186,6 +188,57 @@ impl<'a> Program<'a> {
                 message,
             });
         }
+    }
+
+    /// For each proof that nothing is left out, all that uses its function, by
+    /// however many steps. None if that is too much work.
+    pub(super) fn who_uses(
+        &self,
+        p: &mut Reader<'a>,
+        bodies: &[Body<'a>],
+        work: &mut usize,
+    ) -> Option<BTreeMap<&'a str, Names<'a>>> {
+        let meanings = self.book.meanings.iter();
+        let totals = meanings.filter_map(|(function, meaning)| Some((*function, meaning.total?)));
+        let totals: Vec<_> = totals.collect();
+        if totals.is_empty() {
+            return Some(BTreeMap::new());
+        }
+        let mut items = BTreeMap::<_, Vec<_>>::new();
+        for item in p.items_named() {
+            items.entry(item.name).or_default().push(item);
+        }
+        let behind = Behind {
+            items: &items,
+            program: self,
+            bodies,
+            function: "",
+        };
+        let mut users = BTreeMap::<_, Names>::new();
+        // Whoever uses a function wants what shows that it leaves nothing out.
+        for &(function, total) in &totals {
+            users.entry(total).or_default().insert(function);
+        }
+        for &name in items.keys() {
+            for used in behind.next(name) {
+                *work = work.checked_sub(1)?;
+                users.entry(used).or_default().insert(name);
+            }
+        }
+        let mut all = BTreeMap::new();
+        for (function, total) in totals {
+            let (mut seen, mut next) = (Names::from([function]), vec![function]);
+            while let Some(name) = next.pop() {
+                for &user in users.get(name).into_iter().flatten() {
+                    *work = work.checked_sub(1)?;
+                    if seen.insert(user) {
+                        next.push(user);
+                    }
+                }
+            }
+            all.insert(total, seen);
+        }
+        Some(all)
     }
 }
 
