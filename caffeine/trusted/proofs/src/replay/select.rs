@@ -388,7 +388,10 @@ impl<'a> LineCheck<'_, 'a> {
                 }
             }
             Citation::Local | Citation::Numbers(_) => Origin::Selected {
-                reading,
+                reading: match self.citation {
+                    Citation::Numbers(_) => "calculation",
+                    _ => reading,
+                },
                 citation: self.label(),
                 cited,
                 partners,
