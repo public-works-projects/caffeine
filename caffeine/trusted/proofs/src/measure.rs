@@ -7,10 +7,17 @@
 //! Levels in order: compare [BulwahnKraussNipkow2007] §3.3. Here each
 //! comparison also names the pairs that it rests on, since a proof must show
 //! why they hold.
+//! A whole number, like `n` or `10 - n`, falls from a known floor on. Compare
+//! the old checker, TERM-NUM; there a line named the floor and the fall. A
+//! number and a data type are never compared.
+use caffeine_language::check::Signature;
 use caffeine_language::read::Reader;
-use caffeine_language::syntax::Parameter;
-use caffeine_language::{Result, Span, fail};
+use caffeine_language::syntax::{Parameter, Term};
+use caffeine_language::{Result, Span, WHOLE, fail};
+pub use falls::Falls;
 use std::collections::{BTreeMap, BTreeSet};
+
+mod falls;
 
 pub const HOW: &str = "Write `decreases a` with the input that gets smaller, or \
     `decreases a, b` to compare b where a stays the same. `max(a, b)`, `min(a, b)` and \
@@ -33,13 +40,16 @@ const KINDS: [(&str, Kind); 3] = [
 #[derive(Clone)]
 struct Level {
     kind: Kind,
-    // The places of its inputs.
+    // The places of its inputs. After them come the terms of the measure.
     inputs: Vec<usize>,
 }
 
 #[derive(Clone)]
-pub struct Measure {
+pub struct Measure<'a> {
     levels: Vec<Level>,
+    inputs: usize,
+    /// Whole numbers.
+    pub terms: Vec<Term<'a>>,
     rank: u64,
 }
 
@@ -51,9 +61,11 @@ pub type Table = [Vec<Relation>];
 /// The places in the table that an answer rests on.
 type Used = Vec<(usize, usize)>;
 
-impl Measure {
+impl<'a> Measure<'a> {
     pub fn one(input: usize) -> Self {
         Self {
+            inputs: usize::MAX,
+            terms: vec![],
             levels: vec![Level {
                 kind: Kind::One,
                 inputs: vec![input],
@@ -64,6 +76,8 @@ impl Measure {
 
     pub fn multiset(inputs: Vec<usize>) -> Self {
         Self {
+            inputs: usize::MAX,
+            terms: vec![],
             levels: vec![Level {
                 kind: Kind::Multiset,
                 inputs,
@@ -72,17 +86,32 @@ impl Measure {
         }
     }
 
+    /// The same with other names for the inputs.
+    pub fn with(
+        &self,
+        params: &[Parameter<'a>],
+        values: Vec<Term<'a>>,
+        span: &Span,
+    ) -> Result<Self> {
+        let call = Term::call("", values);
+        Ok(Self {
+            terms: put_in(&self.terms, params, &call, span)?,
+            ..self.clone()
+        })
+    }
+
     /// The words after `decreases`.
     pub fn read(
-        p: &mut Reader,
-        params: &[Parameter],
-        has_forms: &impl Fn(&str) -> bool,
+        p: &mut Reader<'a>,
+        params: &[Parameter<'a>],
+        signature: &Signature<'a>,
     ) -> Result<Self> {
         let mut levels = vec![];
+        let mut terms = vec![];
         loop {
             let kind = KINDS.iter().find(|kind| kind.0 == p.current());
             let kind = kind.filter(|_| p.next() == "(");
-            let one = |p: &mut Reader| Self::input(p, params, has_forms);
+            let mut one = |p: &mut Reader<'a>| Self::input(p, params, signature, &mut terms);
             levels.push(match kind {
                 Some(&(word, kind)) => {
                     let start = p.here().start;
@@ -113,15 +142,38 @@ impl Measure {
         if !p.newline() && (more || matches!(p.current(), "(" | "and" | "or")) {
             return fail("invalid", p.here(), HOW);
         }
-        Ok(Self { levels, rank })
+        Ok(Self {
+            levels,
+            inputs: params.len(),
+            terms,
+            rank,
+        })
     }
 
     fn input(
-        p: &mut Reader,
-        params: &[Parameter],
-        has_forms: &impl Fn(&str) -> bool,
+        p: &mut Reader<'a>,
+        params: &[Parameter<'a>],
+        signature: &Signature<'a>,
+        terms: &mut Vec<Term<'a>>,
     ) -> Result<usize> {
         let span = p.here();
+        if p.whole && starts_number(p, params) {
+            let term = match p.value() {
+                Ok(term) => term,
+                // A limit is no slip in the words.
+                Err(error) if error.status == "unsupported" => return Err(error),
+                Err(_) => return fail("invalid", span, HOW),
+            };
+            let span = p.through(span.start);
+            // An input with forms stands without parentheses.
+            let form = signature.kind(&term, params);
+            if form.is_some_and(|sort| signature.forms.is_kind(sort)) {
+                return fail("invalid", span, HOW);
+            }
+            signature.check(&term, params, Some(WHOLE), &span)?;
+            terms.push(term);
+            return Ok(params.len() + terms.len() - 1);
+        }
         let Ok(name) = p.name() else {
             return fail("invalid", span, HOW);
         };
@@ -129,11 +181,26 @@ impl Measure {
             let message = format!("`decreases` names `{name}`, which is not an input");
             return fail("invalid", span, message);
         };
-        if !has_forms(params[at].sort) {
+        if !signature.forms.is_kind(params[at].sort) {
             let message = format!("`{name}` has no forms, so nothing is known about its size");
             return fail("invalid", span, message);
         }
         Ok(at)
+    }
+
+    /// Why a comparison failed that rests on a whole number: where it stands
+    /// in the table, new and old. The first level that is not the same decides.
+    pub fn failed(&self, used: &Self, table: &Table) -> Option<(usize, usize)> {
+        for (before, after) in self.levels.iter().zip(&used.levels) {
+            let (new, old) = (after.inputs[0], before.inputs[0]);
+            match compare(before, after, table).0 {
+                Same => (),
+                _ if before.kind != Kind::One => return None,
+                _ if new < used.inputs || old < self.inputs => return None,
+                _ => return Some((new - used.inputs, old - self.inputs)),
+            }
+        }
+        None
     }
 
     /// Those that use each other compare their levels one by one.
@@ -159,6 +226,18 @@ impl Measure {
             }
         }
         (used.rank < self.rank).then_some(because)
+    }
+}
+
+// Whether a number begins here, and not an input that has forms.
+fn starts_number(p: &Reader, params: &[Parameter]) -> bool {
+    match params.iter().find(|param| param.name == p.current()) {
+        Some(param) => param.sort == WHOLE,
+        None => {
+            let first = p.current().chars().next();
+            first.is_some_and(|c| c.is_ascii_digit() || matches!(c, '-' | '('))
+                || p.heads.contains_key(p.current()) && p.next() == "("
+        }
     }
 }
 
@@ -288,4 +367,20 @@ pub fn circle(
         said.extend(way.last().map(say));
     }
     said.join(", ")
+}
+
+/// The numbers of a measure at a use of it.
+pub fn put_in<'a>(
+    terms: &[Term<'a>],
+    params: &[Parameter<'a>],
+    call: &Term<'a>,
+    span: &Span,
+) -> Result<Vec<Term<'a>>> {
+    let names = params.iter().map(|param| param.name);
+    let values = names.zip(call.args.iter().flatten()).collect();
+    let mut fuel = 65_536;
+    let terms = terms.iter();
+    terms
+        .map(|term| term.instantiate(&values, &mut fuel, span))
+        .collect()
 }

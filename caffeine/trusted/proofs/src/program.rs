@@ -3,6 +3,7 @@ mod blocks;
 mod data;
 mod definitions;
 mod each;
+mod follows;
 mod links;
 pub mod patterns;
 mod statements;
@@ -26,7 +27,7 @@ pub struct Program<'a> {
     // Kind and name of each declaration, in the order of the source.
     pub declarations: Vec<(&'static str, &'a str)>,
     // The inputs of each function and predicate, and what gets smaller.
-    inputs: BTreeMap<&'a str, (Vec<Parameter<'a>>, Option<Measure>)>,
+    inputs: BTreeMap<&'a str, (Vec<Parameter<'a>>, Option<Measure<'a>>)>,
     // The proofs that the steps of a function agree, and those that they leave
     // nothing out (`true`).
     glue: BTreeMap<(&'a str, bool), Stated<'a>>,
@@ -71,7 +72,7 @@ impl<'a> Program<'a> {
             self.book.signature.whole_numbers(p.has_numbers());
         }
         let (below, several) = p.cites_below();
-        self.book.twice = below || p.declares_data();
+        self.book.twice = below || p.declares_data() || p.counts();
         if self.book.twice || several {
             let proofs = match (self.declarations(&mut p), &self.unread) {
                 // Then the text that could not be read is the mistake.

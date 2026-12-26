@@ -4,6 +4,7 @@
 //! about x means the same outside, with the long name.
 use super::*;
 use crate::replay::Book;
+use caffeine_language::WHOLE;
 use caffeine_language::read::Pattern;
 use caffeine_language::syntax::{Atom, Formula, Parameter, Term};
 use caffeine_propagator::Shape;
@@ -43,11 +44,11 @@ impl<'a> Book<'a> {
     ) -> Result<&'a str> {
         let kind = self.signature.sort_of(value, inputs, span)?;
         let Some(kind) = kind.filter(|kind| self.signature.forms.is_kind(kind)) else {
-            return fail(
-                "invalid",
-                span.clone(),
-                format!("`{value}` has no forms, so it cannot be matched"),
-            );
+            let mut message = format!("`{value}` has no forms, so it cannot be matched");
+            if self.signature.numbers && self.signature.kind(value, inputs) == Some(WHOLE) {
+                message += ". For a number write `if`";
+            }
+            return fail("invalid", span.clone(), message);
         };
         Ok(kind)
     }

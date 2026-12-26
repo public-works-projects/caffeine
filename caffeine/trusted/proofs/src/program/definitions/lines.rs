@@ -87,6 +87,15 @@ pub(super) fn moved<'a>(
     }
 }
 
+// `7` or `-7`.
+fn is_written_number(term: &Term) -> bool {
+    match term.args.as_deref() {
+        Some([]) => term.name.starts_with(|c: char| c.is_ascii_digit()),
+        Some([inner]) => term.name == "-" && inner.name != "-" && is_written_number(inner),
+        _ => false,
+    }
+}
+
 fn mentions(term: &Term, name: &str) -> bool {
     let mut args = term.args.iter().flatten();
     term.args.is_none() && term.name == name || args.any(|arg| mentions(arg, name))
@@ -147,7 +156,7 @@ impl<'a> Program<'a> {
         for (at, arg) in args.iter().enumerate() {
             let value = place(at, inputs);
             let term = self.meet(arg, &value, (&mut meant, &mut tests), &line.span)?;
-            if arg.args.is_some() {
+            if arg.args.is_some() && term != value {
                 tests.push(Formula::Atomic(Atom::Equal(value, term)));
             }
         }
@@ -216,12 +225,20 @@ impl<'a> Program<'a> {
             meant.insert(arg.name, named.clone());
             return Ok(named);
         };
+        if self.book.signature.numbers && is_written_number(arg) {
+            tests.push(Formula::Atomic(Atom::Equal(value.clone(), arg.clone())));
+            return Ok(value.clone());
+        }
         let Some(form) = self.book.signature.forms.of(arg) else {
             let what = match arg.short {
                 Some(_) => "is only a part of the value that its heading takes apart",
                 None => "is neither",
             };
-            let message = format!("On the left stand inputs and forms, and `{arg}` {what}");
+            let mut message = format!("On the left stand inputs and forms, and `{arg}` {what}");
+            if self.book.signature.numbers && matches!(arg.name, "+" | "-" | "*" | "^") {
+                message +=
+                    ". Write an input `n` there, and say in a condition which `n` it is about";
+            }
             return fail("invalid", span.clone(), message);
         };
         let mut parts = vec![];

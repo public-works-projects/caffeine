@@ -9,7 +9,8 @@
 //! place, also outside the branch where the comparison was made.
 use super::judge::LINE;
 use super::*;
-use crate::measure::{Measure, Relation, hint, unshown};
+use crate::measure::{Falls, Measure, Relation, hint, put_in, unshown};
+use caffeine_language::WHOLE;
 use caffeine_propagator::Sizes;
 
 /// A coming use that the author wants to see compared.
@@ -89,9 +90,15 @@ impl<'a> Proof<'a> {
             while let Some(outer) = self.scopes[path[path.len() - 1]].parent {
                 path.push(outer);
             }
+            let mut facts = vec![];
+            if !own.terms.is_empty() {
+                facts = self.comparisons(leaf, span)?;
+                facts.extend(supposed(claim));
+            }
             let mut answer = Err(String::new());
             for &place in path.iter().rev() {
-                answer = self.at_place(book, (call, claim), (&own, &used), place, work)?;
+                answer =
+                    self.at_place(book, (call, claim), (&own, &used), (place, &facts), work)?;
                 if answer.is_ok() {
                     break;
                 }
@@ -105,8 +112,8 @@ impl<'a> Proof<'a> {
         &mut self,
         book: &Book<'a>,
         (call, claim): (&Term<'a>, Option<&Formula<'a>>),
-        (own, used): (&Measure, &Measure),
-        place: usize,
+        (own, used): (&Measure<'a>, &Measure<'a>),
+        (place, facts): (usize, &[Formula<'a>]),
         work: &mut usize,
     ) -> Result<std::result::Result<Vec<Formula<'a>>, String>> {
         let params = &book.specs[self.name].params;
@@ -122,13 +129,26 @@ impl<'a> Proof<'a> {
             let message = Self::limit(&self.core, "Comparison work limit exceeded");
             return fail("unsupported", self.span.clone(), message);
         };
-        let table: Table = sizes
+        let mut table: Table = sizes
             .iter()
             .map(|row| row.iter().map(|cell| cell.relation).collect())
             .collect();
+        let new = put_in(&used.terms, &book.specs[call.name].params, call, &self.span)?;
+        let whole = |term: &Term<'a>| book.signature.kind(term, params) == Some(WHOLE);
+        let old = (new.as_slice(), own.terms.as_slice());
+        let Ok(falls) = Falls::add((&mut table, params.len()), old, facts, &whole, work) else {
+            let message = "Comparison work limit exceeded";
+            return fail("unsupported", self.span.clone(), message);
+        };
         let Some(pairs) = own.decreases(used, &table) else {
             let mut message = unshown(&call.to_string());
-            if call.name == self.name {
+            if let Some((new, old)) = own.failed(used, &table)
+                && let Err(why) = &falls.cells[new][old]
+            {
+                message = format!("`{call}` needs {why}");
+            } else if !own.terms.is_empty() && call.name == self.name {
+                message = format!("`{call}` needs something smaller than what it was given");
+            } else if call.name == self.name {
                 let sized = (0..params.len()).filter(|&at| self.forms.is_kind(params[at].sort));
                 message += &hint(params, &sized.collect::<Vec<_>>(), &table);
             } else if let Some(way) = self.uses.as_ref().and_then(|u| u.ways.get(call.name)) {
@@ -138,7 +158,13 @@ impl<'a> Proof<'a> {
         };
         let mut because = vec![];
         for (row, column) in pairs {
-            for part in std::mem::take(&mut sizes[row][column].because) {
+            let parts = match row.checked_sub(sizes.len()) {
+                Some(row) => falls.cells[row][column - params.len()]
+                    .clone()
+                    .unwrap_or_default(),
+                None => std::mem::take(&mut sizes[row][column].because),
+            };
+            for part in parts {
                 if !because.contains(&part) {
                     because.push(part);
                 }
@@ -179,5 +205,13 @@ impl<'a> Proof<'a> {
         };
         self.awaited.push(Awaited { call, span, answer });
         Ok(())
+    }
+}
+
+// What the line itself supposes, as in `F by s(..)` where F is `A implies B`.
+fn supposed<'a>(claim: Option<&Formula<'a>>) -> Vec<Formula<'a>> {
+    match claim {
+        Some(Formula::Implies(head, _)) => head.parts().into_iter().cloned().collect(),
+        _ => vec![],
     }
 }

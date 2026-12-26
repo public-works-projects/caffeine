@@ -99,10 +99,11 @@ impl<'a> Search<'_, 'a> {
     where
         'a: 't,
     {
-        let (forms, all) = (&self.book.signature.forms, all.collect::<Vec<_>>());
-        let never = ask(&self.body.entries[0].span, work, |work| {
-            Core::follows(forms, &all, &Formula::False, work)
-        });
+        let all: Vec<_> = all.collect();
+        let asked = (&self.body.entries[0].span, work);
+        let never = self
+            .book
+            .follows(&self.body.params, &all, &Formula::False, asked);
         never.unwrap_or(false)
     }
 }

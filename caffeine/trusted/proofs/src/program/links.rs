@@ -19,7 +19,7 @@ pub struct Links<'a> {
     leads: BTreeMap<&'a str, Names<'a>>,
     // How everything will stand once every proof is checked.
     coming: Standing<'a>,
-    measures: BTreeMap<&'a str, (Option<Measure>, Span)>,
+    measures: BTreeMap<&'a str, (Option<Measure<'a>>, Span)>,
     // Members of a group with more than one proof.
     twice: Names<'a>,
     // Those whose `decreases` line is wrong.
@@ -30,7 +30,7 @@ pub struct Links<'a> {
 pub struct Uses<'a> {
     /// Each statement that it cites, with a message if it may not be used.
     pub cited: BTreeMap<&'a str, Option<String>>,
-    pub group: BTreeMap<&'a str, Measure>,
+    pub group: BTreeMap<&'a str, Measure<'a>>,
     /// For a member of the group, the way there and back.
     pub ways: BTreeMap<&'a str, String>,
 }
@@ -158,7 +158,7 @@ impl<'a> Program<'a> {
     }
 
     /// `decreases ..`, if the proof starts with it.
-    pub(super) fn measure(&self, p: &mut Reader<'a>, name: &str) -> Result<Option<Measure>> {
+    pub(super) fn measure(&self, p: &mut Reader<'a>, name: &str) -> Result<Option<Measure<'a>>> {
         let known = p.heads.contains_key(p.current());
         if self.book.defines() && !known && near(p.current()) {
             return fail("invalid", p.here(), crate::measure::HOW);
@@ -166,8 +166,8 @@ impl<'a> Program<'a> {
         if !self.book.defines() || !p.decreases() {
             return Ok(None);
         }
-        let (params, forms) = (&self.book.specs[name].params, &self.book.signature.forms);
-        Measure::read(p, params, &|sort| forms.is_kind(sort)).map(Some)
+        let params = &self.book.specs[name].params;
+        Measure::read(p, params, &self.book.signature).map(Some)
     }
 
     /// What this proof may cite, and with what it is proved together.
@@ -176,7 +176,7 @@ impl<'a> Program<'a> {
         p: &Reader<'a>,
         name: &'a str,
         cited: Names<'a>,
-        own: Option<&Measure>,
+        own: Option<&Measure<'a>>,
     ) -> Result<Uses<'a>> {
         let links = self.links.as_ref().expect("a first reading");
         let coming = &links.coming;

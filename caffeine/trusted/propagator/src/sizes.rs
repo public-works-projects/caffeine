@@ -93,6 +93,15 @@ impl<'a> Core<'a> {
         ask: &Sizes<'_, 'a>,
         work: &mut usize,
     ) -> Result<Vec<Vec<Size<'a>>>, Exhausted> {
+        if self.db.forms.is_empty() {
+            // Only whole numbers get smaller here, and those are not compared here.
+            let cell = |_| Size {
+                relation: Relation::Unknown,
+                because: vec![],
+            };
+            let row = |_| ask.given.iter().map(cell).collect();
+            return Ok(ask.args.iter().map(row).collect());
+        }
         let terms = ask.args.iter().chain(ask.given);
         let nodes: Vec<_> = terms.map(|term| self.db.equality.term(term)).collect();
         let claim = ask.claim.map(|claim| self.db.formula(claim));

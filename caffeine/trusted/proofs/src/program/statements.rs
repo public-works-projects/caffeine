@@ -3,7 +3,7 @@ use super::*;
 use crate::guard::Guard;
 use caffeine_language::read::Text;
 use caffeine_language::syntax::{Formula, Spec};
-use caffeine_propagator::{Core, Exhausted, PROOF};
+use caffeine_propagator::{Exhausted, PROOF};
 
 // Work for one question about a declaration.
 const QUESTION: usize = 262_144;
@@ -52,10 +52,7 @@ impl<'a> Program<'a> {
         };
         let span = p.through(start);
         let measure = match p.decreases() {
-            true => {
-                let forms = &self.book.signature.forms;
-                Some(Measure::read(p, &inputs, &|sort| forms.is_kind(sort))?)
-            }
+            true => Some(Measure::read(p, &inputs, &self.book.signature)?),
             false => None,
         };
         let kind = output.map_or("pred", |_| "fun");
@@ -123,10 +120,10 @@ impl<'a> Program<'a> {
         let mut work = self.left.unwrap_or(PROOF);
         for (open, span) in &text.missing {
             let open: Vec<_> = open.iter().collect();
-            let forms = &self.book.signature.forms;
-            let whole = ask(span, &mut work, |work| {
-                Core::follows(forms, &open, &Formula::False, work)
-            })?;
+            let asked = (span, &mut work);
+            let whole = self
+                .book
+                .follows(&spec.params, &open, &Formula::False, asked)?;
             if !whole {
                 return fail(
                     "invalid",

@@ -13,13 +13,13 @@ mod naming;
 mod smaller;
 mod total;
 
-use super::statements::ask;
 use super::*;
-use crate::measure::{Relation, circle, hint, unshown};
+use crate::measure::{Falls, Relation, circle, hint, put_in, unshown};
 use crate::replay::{Definition, Meaning};
+use caffeine_language::WHOLE;
 use caffeine_language::forms::Forms;
 use caffeine_language::syntax::{Atom, Formula, Spec, Term};
-use caffeine_propagator::{Core, PROOF, Sizes};
+use caffeine_propagator::{PROOF, Sizes};
 pub(super) use glue::Stated;
 use std::collections::BTreeSet;
 
@@ -50,7 +50,7 @@ struct Body<'a> {
     name: &'a str,
     // Named by their places.
     params: Vec<Parameter<'a>>,
-    measure: Option<Measure>,
+    measure: Option<Measure<'a>>,
     entries: Vec<Entry<'a>>,
     // Whether its lines use it, by however many steps.
     leads_back: bool,
@@ -162,21 +162,26 @@ impl<'a> Program<'a> {
         let mut bodies: Vec<Body<'a>> = vec![];
         for line in lines {
             let at = bodies.iter().position(|body| body.name == line.function);
-            let at = at.unwrap_or_else(|| {
+            if at.is_none() {
                 let (inputs, measure) = &self.inputs[line.function];
                 let params = inputs.iter().enumerate().map(|(at, input)| Parameter {
                     name: place(at, inputs).name,
                     ..input.clone()
                 });
+                let places = (0..inputs.len()).map(|at| place(at, inputs)).collect();
+                let measure = match measure {
+                    Some(own) => Some(own.with(inputs, places, &line.entry.span)?),
+                    None => None,
+                };
                 bodies.push(Body {
                     name: line.function,
                     params: params.collect(),
-                    measure: measure.clone(),
+                    measure,
                     entries: vec![],
                     leads_back: false,
                 });
-                bodies.len() - 1
-            });
+            }
+            let at = at.unwrap_or(bodies.len() - 1);
             bodies[at].entries.push(line.entry);
         }
         let mut work = self.left.unwrap_or(PROOF);

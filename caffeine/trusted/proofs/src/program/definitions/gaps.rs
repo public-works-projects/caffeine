@@ -101,9 +101,10 @@ impl<'a> Program<'a> {
         let (mut by, mut idle) = (vec![], vec![]);
         for line in &body.entries {
             let guard: Vec<_> = line.guard.iter().collect();
-            let never = ask(&line.span, work, |work| {
-                Core::follows(&self.book.signature.forms, &guard, &Formula::False, work)
-            })?;
+            let asked = (&line.span, &mut *work);
+            let never = self
+                .book
+                .follows(&body.params, &guard, &Formula::False, asked)?;
             let list = if never { &mut idle } else { &mut by };
             if !list.contains(&line.spec) {
                 list.push(line.spec);
@@ -207,10 +208,10 @@ impl<'s, 'a> Search<'s, 'a> {
         let none = near.iter().filter_map(|line| denied(&line.guard));
         let known = self.known.iter().chain(&self.facts).cloned();
         let none: Vec<_> = known.chain(none).collect();
-        ask(&self.body.entries[0].span, work, |work| {
-            let none: Vec<_> = none.iter().collect();
-            Core::follows(&self.book.signature.forms, &none, &Formula::False, work)
-        })
+        let none: Vec<_> = none.iter().collect();
+        let asked = (&self.body.entries[0].span, work);
+        self.book
+            .follows(&self.body.params, &none, &Formula::False, asked)
     }
 
     // The next cases to tell apart: the forms of the outermost value that some

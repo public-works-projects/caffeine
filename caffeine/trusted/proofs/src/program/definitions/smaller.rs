@@ -1,7 +1,9 @@
 //! Whether a definition that uses itself comes to an end.
 use super::lines::conditions;
 use super::*;
+use crate::program::statements::ask;
 use crate::reach::reached;
+use caffeine_propagator::Core;
 use caffeine_propagator::Size;
 
 // How the inputs of a use compare with those given, one row for each.
@@ -27,6 +29,7 @@ impl<'a> Program<'a> {
             (name(call.from), name(call.to), span)
         });
         let links: Vec<_> = links.collect();
+        settled(bodies, calls, &measures)?;
         for call in calls {
             let (body, line) = (&bodies[call.from], &bodies[call.from].entries[call.entry]);
             let (own, other) = (&measures[&call.from], &measures[&call.to]);
@@ -42,12 +45,21 @@ impl<'a> Program<'a> {
                     ),
                 );
             }
-            let table = self.compared(body, call, work)?;
+            let mut table = self.compared(body, call, work)?;
+            let new = (&other.terms[..], &bodies[call.to].params[..]);
+            let falls = self.numbers(body, call, (new, &own.terms), &mut table, work)?;
             if own.decreases(other, &table).is_some() {
                 continue;
             }
             let mut message = unshown(&call.call.to_string());
-            if call.from == call.to {
+            if let Some((new, old)) = own.failed(other, &table)
+                && let Err(why) = &falls.cells[new][old]
+            {
+                message = format!(
+                    "`{}` needs {why}. Say it in a condition around it",
+                    call.call
+                );
+            } else if call.from == call.to {
                 message += &self.hint(body, &table);
             } else {
                 let way = circle(&links, name(call.from), name(call.to), |at| p.line_of(at));
@@ -74,6 +86,46 @@ impl<'a> Program<'a> {
         })?;
         let row = |row: &Vec<_>| row.iter().map(|cell: &Size| cell.relation).collect();
         Ok(table.iter().map(row).collect())
+    }
+
+    // The same for the numbers that `decreases` lists.
+    fn numbers(
+        &self,
+        body: &Body<'a>,
+        call: &Call<'a>,
+        ((terms, params), old): ((&[Term<'a>], &[Parameter<'a>]), &[Term<'a>]),
+        table: &mut Sized,
+        work: &mut usize,
+    ) -> Result<Falls<'a>> {
+        let line = &body.entries[call.entry];
+        let new = put_in(terms, params, &call.call, &line.span)?;
+        let known: Vec<_> = line.guard.iter().chain(&call.known).collect();
+        let parts = known.iter().flat_map(|fact| fact.parts());
+        let mut facts: Vec<_> = parts.cloned().collect();
+        let signature = &self.book.signature;
+        let whole = |term: &Term<'a>| signature.kind(term, &body.params) == Some(WHOLE);
+        let columns = body.params.len();
+        let old: Vec<_> = old.iter().map(|term| spoken(term, &call.call)).collect();
+        // A definition has no line for what its conditions add up to: `a + b >= 0`
+        // from `a >= 1` and `b >= 1`. The question is asked here instead.
+        let compare = |left: &Term<'a>, sign, right: Term<'a>| {
+            let both = vec![left.clone(), right];
+            Formula::Atomic(Atom::Predicate(Term::call(sign, both)))
+        };
+        for old in &old {
+            let falls = new.iter().map(|new| compare(new, "<", old.clone()));
+            let floor = compare(old, ">=", Term::call("0", vec![]));
+            for claim in falls.chain([floor]) {
+                let asked = (&line.span, &mut *work);
+                if self.book.follows(&body.params, &known, &claim, asked)? {
+                    facts.push(claim);
+                }
+            }
+        }
+        ask(&line.span, work, |work| {
+            Falls::add((table, columns), (&new, &old), &facts, &whole, work)
+                .map_err(|_| caffeine_propagator::Exhausted)
+        })
     }
 
     // The inputs whose sizes can be compared.
@@ -110,7 +162,7 @@ impl<'a> Program<'a> {
         bodies: &[Body<'a>],
         calls: &[Call<'a>],
         work: &mut usize,
-    ) -> Result<BTreeMap<usize, Measure>> {
+    ) -> Result<BTreeMap<usize, Measure<'a>>> {
         let mut measures = BTreeMap::new();
         for call in calls {
             if measures.contains_key(&call.from) {
@@ -150,7 +202,12 @@ impl<'a> Program<'a> {
         Ok(measures)
     }
 
-    fn one_input(&self, body: &Body<'a>, own: &[&Call<'a>], work: &mut usize) -> Option<Measure> {
+    fn one_input(
+        &self,
+        body: &Body<'a>,
+        own: &[&Call<'a>],
+        work: &mut usize,
+    ) -> Option<Measure<'a>> {
         let tables = own.iter().map(|call| self.compared(body, call, work).ok());
         let tables: Vec<_> = tables.collect::<Option<_>>()?;
         let mut each = self.sized(body).into_iter().map(Measure::one);
@@ -161,7 +218,7 @@ impl<'a> Program<'a> {
         })
     }
 
-    fn only_asked(&self, body: &Body<'a>) -> Option<Measure> {
+    fn only_asked(&self, body: &Body<'a>) -> Option<Measure<'a>> {
         let forms = &self.book.signature.forms;
         let guards = body.entries.iter().flat_map(|line| conditions(&line.guard));
         let asked = guards.filter_map(|test| match test {
@@ -177,6 +234,49 @@ impl<'a> Program<'a> {
             _ => None,
         }
     }
+}
+
+// What gets smaller must be settled before the function is. So `decreases` may
+// not name a function that goes back to smaller values itself.
+fn settled<'a>(
+    bodies: &[Body<'a>],
+    calls: &[Call<'a>],
+    measures: &BTreeMap<usize, Measure<'a>>,
+) -> Result<()> {
+    let mut open: Vec<_> = calls.iter().map(|call| bodies[call.from].name).collect();
+    open.sort_unstable();
+    for call in calls {
+        let mut named = vec![];
+        let terms = &measures[&call.from].terms;
+        terms.iter().for_each(|term| term.terms(&mut named));
+        let mut named = named.iter().map(|term| term.name);
+        if let Some(other) = named.find(|name| open.binary_search(name).is_ok()) {
+            let message = format!(
+                "`decreases` of `{}` names `{other}`, which is itself defined by going back to \
+                 smaller values. Name only inputs there",
+                bodies[call.from].name
+            );
+            let span = bodies[call.from].entries[call.entry].span.clone();
+            return fail("invalid", span, message);
+        }
+    }
+    Ok(())
+}
+
+// The same term, for a message: each input has the name that this use gives it,
+// if it stands there.
+fn spoken<'a>(term: &Term<'a>, call: &Term<'a>) -> Term<'a> {
+    fn find<'t, 'a>(input: &Term<'a>, term: &'t Term<'a>) -> Option<&'t Term<'a>> {
+        match &term.args {
+            None => (term == input).then_some(term),
+            Some(args) => args.iter().find_map(|arg| find(input, arg)),
+        }
+    }
+    let Some(args) = &term.args else {
+        return find(term, call).unwrap_or(term).clone();
+    };
+    let args = args.iter().map(|arg| spoken(arg, call)).collect();
+    Term::call(term.name, args)
 }
 
 // The uses that lead back to where they stand.
