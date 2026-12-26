@@ -4,4 +4,4 @@ predicate P(N)
 postulate spec a(n: N) { match n { S(_) { P(n) } S(Z) { not P(n) } Z { P(n) } } }
 spec bad { false }
 proof bad { false by a(S(Z))
- close }
+ done }

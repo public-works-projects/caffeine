@@ -37,10 +37,10 @@ pub(super) fn statement<'a>(
             p.end_line()?;
             proof.await_use(book, call, span)
         }
-        "close" if depth > 0 => fail(
+        "done" if depth > 0 => fail(
             "invalid",
             p.here(),
-            "Write one final close outside all arms",
+            "Write one final `done` outside all arms",
         ),
         _ => {
             let at = p.here().start;

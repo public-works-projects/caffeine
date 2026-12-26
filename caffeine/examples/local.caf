@@ -12,5 +12,5 @@ proof local {
     Q(a) implies R(a) by both(a)
     Q(a) by supply(a)
     R(a) by Q(a) implies R(a)
-    close
+    done
 }

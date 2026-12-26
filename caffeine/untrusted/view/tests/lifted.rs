@@ -9,8 +9,8 @@ const NAMES: &str = "predicate A predicate B predicate Q predicate R\n\
     postulate spec nra { not R implies A }\n";
 
 fn last(goal: &str, proof: &str) -> Value {
-    let src = format!("{NAMES}spec t {{ {goal} }}\nproof t {{\n{proof}\nclose\n}}\n");
-    let doc = check_source(&src, src.rfind("close").unwrap());
+    let src = format!("{NAMES}spec t {{ {goal} }}\nproof t {{\n{proof}\ndone\n}}\n");
+    let doc = check_source(&src, src.rfind("done").unwrap());
     let doc: Value = serde_json::from_str(&doc).unwrap();
     assert_eq!(doc["checked"], true, "{proof}\n{}", doc["error"]);
     let facts = doc["scope"]["tree"]["facts"].as_array().unwrap();

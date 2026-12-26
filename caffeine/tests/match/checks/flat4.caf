@@ -20,4 +20,4 @@ proof s { match a, b {
  A3, B1 { G by g }
  A3, B2 { G by g }
  A3, B3 { G by g }
-} close }
+} done }

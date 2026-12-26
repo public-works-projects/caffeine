@@ -4,4 +4,4 @@ predicate Good(N)
 postulate spec all(n: N) { Good(n) }
 spec g(n: N) { match n { Z { } S(k) { if A(k) { Good(k) } else { match k { Z { } S(j) { Good(j) } } } } } }
 proof g { match n { S(k) { if A(k) { Good(k) by all(k) } else { match k { S(j) { Good(j) by all(j) } } } } }
- close }
+ done }

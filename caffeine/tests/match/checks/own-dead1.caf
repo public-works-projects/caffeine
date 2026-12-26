@@ -7,5 +7,5 @@ proof s {
     decreases n
     if n = S(n) { P(m) by s(m, n) }
     P(n) by all(n)
-    close
+    done
 }

@@ -3,14 +3,14 @@
   "checked": false,
   "status": "open",
   "can_suggest": false,
-  "error": { "message": "Still need R(a) before close", "span": { "start": 160, "end": 165 } },
+  "error": { "message": "Still need R(a) before `done`", "span": { "start": 160, "end": 164 } },
   "postulates": [],
   "postulate_forms": {},
   "specs": [],
   "scope": {
     "spec": "under",
     "parameters": [{ "name": "a", "sort": "A", "span": { "start": 58, "end": 59 } }],
-    "span": { "start": 112, "end": 167 },
+    "span": { "start": 112, "end": 166 },
     "goal": "P(a) implies R(a)",
     "goal_span": { "start": 90, "end": 107 },
     "goals": [{ "formula": "R(a)", "met": false, "witnesses": [] }],
@@ -24,7 +24,7 @@
     "tree": {
       "root": 0,
       "scopes": [
-        { "id": 0, "parent": null, "assumption": null, "span": { "start": 112, "end": 167 }, "folded": false },
+        { "id": 0, "parent": null, "assumption": null, "span": { "start": 112, "end": 166 }, "folded": false },
         { "id": 1, "parent": 0, "assumption": 1, "span": { "start": 130, "end": 154 }, "folded": false }
       ],
       "facts": [

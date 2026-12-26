@@ -74,5 +74,5 @@ proof stillGood {
             Running(m, y) by Running(m, y)
         }
     }
-    close
+    done
 }

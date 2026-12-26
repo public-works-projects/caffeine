@@ -4,7 +4,7 @@ use caffeine_view::check_source;
 use serde_json::{Value, json};
 
 fn check(src: &str) -> Value {
-    serde_json::from_str(&check_source(src, src.rfind("close").unwrap())).unwrap()
+    serde_json::from_str(&check_source(src, src.rfind("done").unwrap())).unwrap()
 }
 
 fn last(doc: &Value) -> &Value {
@@ -24,7 +24,7 @@ fn program(premises: &[&str], goal: &str, proof: &str) -> String {
         src += &format!("postulate spec r{i} {{ {f} }}\n");
         prefix += &format!("{f} by r{i}()\n");
     }
-    src + &format!("spec t {{ {goal} }} proof t {{\n{prefix}{proof}\nclose }}")
+    src + &format!("spec t {{ {goal} }} proof t {{\n{prefix}{proof}\ndone }}")
 }
 
 const REN: [&str; 3] = [

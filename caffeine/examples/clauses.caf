@@ -11,14 +11,14 @@ spec never(a: A) { not (P(a) and Q(a)) }
 proof never {
     allow excl
     not (P(a) and Q(a)) by excl(a)
-    close
+    done
 }
 
 spec backwards(a: A) { not Q(a) implies not P(a) }
 proof backwards {
     assume not Q(a)
     not P(a) by pq(a)
-    close
+    done
 }
 
 spec hidden(a: A) { P(a) implies R(a) }
@@ -26,5 +26,5 @@ proof hidden {
     not P(a) or Q(a) by pq(a)
     assume P(a)
     R(a) by qr(a)
-    close
+    done
 }

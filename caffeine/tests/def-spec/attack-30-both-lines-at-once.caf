@@ -6,7 +6,7 @@ def spec gZ { g(Z) = Z }
 def spec gS(k: N) { g(S(k)) = Z }
 spec one(n: N) { f(n) = Z }
 proof one { f(n) = Z by f(n)
- close }
+ done }
 spec two(n: N) { g(n) = Z }
 proof two { match n { Z { g(n) = Z by gZ } S(k) { g(n) = Z by gS(k) } }
- close }
+ done }

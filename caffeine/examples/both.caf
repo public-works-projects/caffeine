@@ -13,5 +13,5 @@ proof trial {
     Q(a) implies R(a) by both(a)
     Q(a) by supply(a)
     R(a) by both(a)
-    close
+    done
 }

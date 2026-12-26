@@ -35,7 +35,7 @@ fn a_whole_payload_is_a_row_for_each_key() {
         "answer": "unsat",
         "reason_unknown": null,
         "checked": false,
-        "lines": ["use step", "close"],
+        "lines": ["use step", "done"],
         "ranks": [0],
     });
     let rows = trace::fields(&value).unwrap();
@@ -43,7 +43,7 @@ fn a_whole_payload_is_a_row_for_each_key() {
     assert_eq!(row("answer"), "unsat");
     assert_eq!(row("reason_unknown"), "none");
     assert_eq!(row("checked"), "no");
-    assert_eq!(row("lines"), "use step|close");
+    assert_eq!(row("lines"), "use step|done");
     assert_eq!(row("ranks"), "[0]");
     assert!(trace::fields(&serde_json::json!({"omitted_bytes": 9000})).is_none());
     assert!(trace::fields(&serde_json::json!("text")).is_none());
@@ -58,8 +58,8 @@ fn a_proposal_is_laid_out_as_the_text_will_read() {
     let written = |text: &str| json!({ "text": text, "depth": 0 });
     let whole = "proof t {\n}\n";
     let reply = json!({
-        "edit": { "start": 10, "end": 10, "text": "    P by p\n\n    Q by P\n    close\n" },
-        "lines": [written("P by p"), written("Q by P"), written("close")],
+        "edit": { "start": 10, "end": 10, "text": "    P by p\n\n    Q by P\n    done\n" },
+        "lines": [written("P by p"), written("Q by P"), written("done")],
         "explained": true,
     });
     let reply = Suggestion::parse(&reply.to_string()).unwrap();
@@ -72,9 +72,9 @@ fn a_proposal_is_laid_out_as_the_text_will_read() {
 
     // An edit that fills an arm and goes on after the block: it starts
     // after the indentation of the line it replaces.
-    let half = "proof t {\n    if G {\n    } else {\n        R by s\n    }\n    close\n}\n";
+    let half = "proof t {\n    if G {\n    } else {\n        R by s\n    }\n    done\n}\n";
     let start = half.find("} else").unwrap();
-    let end = half.find("close").unwrap();
+    let end = half.find("done").unwrap();
     let reply = json!({
         "edit": { "start": start, "end": end,
             "text": "    S by l\n    } else {\n        R by s\n    }\n    R by not G\n    " },
@@ -93,7 +93,7 @@ fn a_proposal_is_laid_out_as_the_text_will_read() {
         ]
     );
     // An `else` put behind the brace of its `if` stands as far in as it.
-    let open = "proof t {\n    if G {\n        R by s\n    }\n    close\n}\n";
+    let open = "proof t {\n    if G {\n        R by s\n    }\n    done\n}\n";
     let start = open.find("    }\n").unwrap() + 5;
     let reply = json!({
         "edit": { "start": start, "end": start, "text": " else {\n        R by l\n    }" },

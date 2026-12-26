@@ -31,10 +31,10 @@ fn assumption_must_be_exact_and_local() {
         "no implication",
     );
     let leak = format!(
-        "{TWICE}\nspec leak(a: A) {{ P(a) implies P(f(a)) }}\nproof leak {{\nassume P(a)\nclose\n}}"
+        "{TWICE}\nspec leak(a: A) {{ P(a) implies P(f(a)) }}\nproof leak {{\nassume P(a)\ndone\n}}"
     );
     rejected(&leak, "Still need P(f(a))");
-    let identity = "sort A\npredicate P(A)\nspec id(a: A) { P(a) implies P(a) }\nproof id {\nassume P(a)\nclose\n}";
+    let identity = "sort A\npredicate P(A)\nspec id(a: A) { P(a) implies P(a) }\nproof id {\nassume P(a)\ndone\n}";
     assert_eq!(check(identity)["checked"], true);
     let direct = identity.replace("assume P(a)", "P(a) or not P(a) by lem(P(a))");
     assert_eq!(check(&direct)["specs"][0]["postulates"], json!([]));
@@ -93,7 +93,7 @@ spec other(x: A, y: A) { R(y, x) implies R(x, y) }
 proof other {
     assume R(y, x)
     R(x, y) by flip(y, x)
-    close
+    done
 }";
     assert_eq!(check(src)["checked"], true);
     rejected(
@@ -140,7 +140,7 @@ proof four {{
     assume P(y)
     P(f(f(y))) by twice(y)
     P(f(f(f(f(y))))) by twice(f(f(y)))
-    close
+    done
 }}"
     );
     let reply = check(&src);
@@ -151,7 +151,7 @@ proof four {{
 #[test]
 fn nullary_rules_accept_an_implicit_empty_tuple() {
     let src = "predicate A()\npredicate B()\npostulate spec r { A() implies B() }
-spec s { A() implies B() }\nproof s {\nassume A()\nB() by r()\nclose\n}";
+spec s { A() implies B() }\nproof s {\nassume A()\nB() by r()\ndone\n}";
     assert_eq!(check(src)["checked"], true);
     assert_eq!(check(&src.replace("by r()", "by r"))["checked"], true);
 }
@@ -170,7 +170,7 @@ fn bounded_reader_and_instance_limits_fail_without_acceptance() {
         "sort A\nfunction f(A) -> A\npredicate Q(A)\npredicate R({})
 postulate spec repeat(x: A) {{ Q(x) implies R({}) }}
 spec test(a: A) {{ Q(a) implies Q(f(a)) }}
-proof test {{\nassume Q(a)\nQ(a) by repeat({actual})\nclose\n}}",
+proof test {{\nassume Q(a)\nQ(a) by repeat({actual})\ndone\n}}",
         vec!["A"; 1850].join(","),
         vec!["x"; 1850].join(",")
     );

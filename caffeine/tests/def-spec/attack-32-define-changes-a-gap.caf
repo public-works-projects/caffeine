@@ -4,6 +4,6 @@ def spec gZ { g(Z) = Z }
 spec same(n: N) { n = Z implies g(n) = Z }
 proof same { assume n = Z
  g(n) = Z by gZ
- close }
+ done }
 // written later, far below
 def spec gRest(k: N) { g(S(k)) = S(Z) }

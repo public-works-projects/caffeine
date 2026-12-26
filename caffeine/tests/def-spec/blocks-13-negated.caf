@@ -4,4 +4,4 @@ postulate spec bad { not Good(Z) }
 spec g { not match S(Z) { Z { } S(k) { Good(k) } } }
 proof g { if (S(Z) = S(prev(S(Z))) implies Good(prev(S(Z)))) { Good(Z) by S(Z) = S(prev(S(Z))) implies Good(prev(S(Z)))
  false by bad }
- close }
+ done }

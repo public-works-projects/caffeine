@@ -4,5 +4,5 @@ predicate B(X)
 postulate spec all(x: X) { B(x) }
 spec g(x: X) { A(x) implies B(x) }
 proof g { if A(x) { B(x) } by all(x)
- close }
+ done }
 postulate spec later(x: X) { A(x) }

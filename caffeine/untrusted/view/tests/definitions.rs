@@ -31,7 +31,7 @@ fn refused(src: &str, message: &str) {
 }
 
 fn proof(params: &str, says: &str, body: &str) -> String {
-    format!("spec s({params}) {{ {says} }} proof s {{ {body}\nclose }}")
+    format!("spec s({params}) {{ {says} }} proof s {{ {body}\ndone }}")
 }
 
 /// Each line of `answers.txt` names a file with the first line of its answer.
@@ -146,7 +146,7 @@ fn a_definition_must_be_readable() {
          function h(N) -> N def spec h(n: N) { if n is S { h(n) = prev(n) } else { } }",
     );
     // `def` is no reserved word.
-    checks("predicate def(N) spec s(n: N) { def(n) implies def(n) } proof s { close }");
+    checks("predicate def(N) spec s(n: N) { def(n) implies def(n) } proof s { done }");
 }
 
 #[test]
@@ -158,7 +158,7 @@ fn a_definition_needs_no_proof_and_is_no_assumption() {
     ));
     assert_eq!(doc["postulates"], json!([]));
     refused(
-        &format!("{def} proof a {{ close }}"),
+        &format!("{def} proof a {{ done }}"),
         "true by definition. There is nothing to prove",
     );
     refused(&format!("{def} postulate a"), "true by definition");
@@ -353,7 +353,7 @@ fn a_reason_with_a_defined_predicate_counts_its_lines() {
 fn a_file_with_definitions_needs_no_data() {
     let src = "sort T predicate R(T) predicate P(T) def spec P(x: T) { P(x) iff not R(x) }
         spec s(x: T) { P(x) implies not R(x) }
-        proof s { assume P(x)\nnot R(x) by P(x)\nclose }";
+        proof s { assume P(x)\nnot R(x) by P(x)\ndone }";
     let doc: Value = serde_json::from_str(&check_source(src, src.len())).unwrap();
     assert_eq!(doc["checked"], true, "{}", doc["error"]);
     assert_eq!(doc["can_suggest"], false);
@@ -409,4 +409,13 @@ fn a_file_of_definitions_says_so() {
     );
     assert_eq!(doc["definitions"], json!(["c", "f"]));
     assert_eq!(doc["defined"][0]["idle"], json!(["never"]));
+}
+
+// Both messages are for the change only, and can go with the words.
+#[test]
+fn old_words_name_the_new_ones() {
+    refused("def f(n: N) -> N { f(n) = n }", "Write `def spec`");
+    let old = "postulate spec q { Q() } spec s { Q() } proof s { Q() by q()\nclose }";
+    refused(old, "Write `done`");
+    checks(&old.replace("close", "done"));
 }

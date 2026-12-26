@@ -43,7 +43,7 @@ fn additional(twice: &str) {
             "P(a) implies (Q(a) implies R(a)) by both(a)",
             "assume P(a)",
             "R(a) by P(a) and Q(a)",
-            "close"
+            "done"
         ]),
         "{reply}"
     );
@@ -54,7 +54,7 @@ fn additional(twice: &str) {
 
     let multi = "sort A sort B predicate P(A,B) predicate Q(B,A)
         postulate spec swap(x:A,y:B) { P(x,y) implies Q(y,x) }
-        spec trial(a:A,b:B) { P(a,b) implies Q(b,a) } proof trial { allow swap\nclose }";
+        spec trial(a:A,b:B) { P(a,b) implies Q(b,a) } proof trial { allow swap\ndone }";
     let reply = suggest(multi);
     assert_eq!(
         reply["lines"][0]["text"], "P(a, b) implies Q(b, a) by swap(a, b)",

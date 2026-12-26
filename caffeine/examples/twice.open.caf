@@ -8,5 +8,5 @@ spec twice(a: A) { P(a) implies P(f(f(a))) }
 proof twice {
     allow step
     assume P(a)
-    close
+    done
 }

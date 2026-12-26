@@ -4,4 +4,4 @@ spec g(n: N) { (match n { Z { false } S(k) { Good(k) } }) implies n is S }
 proof g {
  assume (n = Z implies false) and (n = S(prev(n)) implies Good(prev(n)))
  n is S by not n = Z
- close }
+ done }

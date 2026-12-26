@@ -19,5 +19,5 @@ proof evenOrOdd {
             Even(n) or Odd(n) by Even(k) or Odd(k)
         }
     }
-    close
+    done
 }

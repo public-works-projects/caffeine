@@ -42,5 +42,5 @@ proof sameKeys {
             keys(turn(t)) = keys(t) by turn(t) = t
         }
     }
-    close
+    done
 }

@@ -5,11 +5,11 @@ spec B(n: N) { false }
 proof A { decreases n
  assume n is S
  match n { S(k) { false by B(k) } }
-close }
+done }
 proof B { decreases n
  match n { S(k) { cases { k is S { false by A(k) } else { false by bad } } } Z { false by bad } }
-close }
+done }
 spec boom { false }
 proof boom { S(Z) is S implies false by A(S(Z)) 
  false by S(Z) is S implies false
-close }
+done }

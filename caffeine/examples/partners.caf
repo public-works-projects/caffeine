@@ -13,5 +13,5 @@ proof example {
     P(b) implies Q(b) by pq(b)
     Q(b) by P(b)
     false by Q(b)
-    close
+    done
 }

@@ -13,5 +13,5 @@ spec transport(a: A) { P(a) implies R(a) }
 proof transport {
     allow link, lift, reach
     assume P(a)
-    close
+    done
 }

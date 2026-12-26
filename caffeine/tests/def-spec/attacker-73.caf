@@ -3,4 +3,4 @@ data N { Z, S(prev: N) }
 predicate P(N)
 spec s(n: N) { n is S or P(n) or n = Z }
 proof s { if not (match n { S(k) { P(k) } }) { n is S or P(n) or n = Z by not (match n { S(k) { P(k) } else { } }) } else { n is S or P(n) or n = Z by n = n }
- close }
+ done }

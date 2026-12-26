@@ -4,4 +4,4 @@ predicate B(X)
 postulate spec all(x: X) { B(x) }
 spec g(x: X) { if A(x) { B(x) } else { } }
 proof g { if A(x) { B(x) by all(x) }
- close }
+ done }

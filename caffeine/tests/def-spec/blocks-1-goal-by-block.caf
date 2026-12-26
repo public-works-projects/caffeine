@@ -6,4 +6,4 @@ spec g(n: N) { match n { Z { Good(n) } S(k) { Good(k)
  Good(n) } } }
 proof g { match n { Z { Good(n) by all(n) } S(k) { Good(k) by all(k)
  Good(n) by all(n) } }
- close }
+ done }

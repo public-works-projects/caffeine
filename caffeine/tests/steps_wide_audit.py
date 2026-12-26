@@ -12,12 +12,12 @@ from steps_wide_audit_cases import alias_profile, cases
 def probe(binary, path, case):
     source = case.source.encode("utf-8")
     path.write_bytes(source)
-    close = source.rindex(b"close")
-    previous_line = source[:close].rstrip().rsplit(b"\n", 1)[-1]
-    end = len(source[:close].rstrip())
+    done = source.rindex(b"done")
+    previous_line = source[:done].rstrip().rsplit(b"\n", 1)[-1]
+    end = len(source[:done].rstrip())
     start = end - len(previous_line.lstrip())
     response = subprocess.run(
-        [str(binary), "--cursor", str(close), str(path)],
+        [str(binary), "--cursor", str(done), str(path)],
         capture_output=True, timeout=20, check=False,
     )
     if response.returncode not in (0, 1):

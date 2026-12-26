@@ -13,11 +13,11 @@ function f(N) -> N
 ";
 
 fn source(params: &str, says: &str, body: &str) -> String {
-    format!("{HEAD}spec s({params}) {{ {says} }}\nproof s {{\n{body}\nclose }}")
+    format!("{HEAD}spec s({params}) {{ {says} }}\nproof s {{\n{body}\ndone }}")
 }
 
 fn run(src: &str) -> Value {
-    serde_json::from_str(&check_source(src, src.rfind("close").unwrap() + 5)).unwrap()
+    serde_json::from_str(&check_source(src, src.rfind("done").unwrap() + 4)).unwrap()
 }
 
 #[track_caller]
@@ -197,7 +197,7 @@ fn decreases_is_read_with_care() {
     }
     let src = "sort X predicate decreases(X) predicate terminates(X)
         spec s(x: X) { decreases(x) implies decreases(x) or terminates(x) }
-        proof s { assume decreases(x)\ndecreases(x) or terminates(x) by decreases(x)\nclose }";
+        proof s { assume decreases(x)\ndecreases(x) or terminates(x) by decreases(x)\ndone }";
     assert_eq!(run(src)["checked"], true);
 }
 

@@ -7,5 +7,5 @@ proof s {
             not c = Node(Node(a, y, a), x, Node(Leaf, x, e)) by e = Node(Node(c, x, b), y, b)
         }
     }
-    close
+    done
 }

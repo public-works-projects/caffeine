@@ -4,4 +4,4 @@ data List { Empty, Cons(head: Thing, tail: List) }
 data Tree { Leaf, Node(head: Thing, left: Tree, right: Tree) }
 predicate P(Thing)
 spec s(t: Tree, l: List) { t is Node and l is Cons and head(t) = head(l) and P(head(l)) implies P(head(t)) }
-proof s { close }
+proof s { done }

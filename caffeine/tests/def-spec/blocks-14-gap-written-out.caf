@@ -4,4 +4,4 @@ spec s(n: N) { (not match n { Z { } S(k) { Good(k) } }) implies n is S }
 proof s { assume not (n = S(prev(n)) implies Good(prev(n)))
  match n { Z { n = S(prev(n)) implies Good(prev(n)) by n = Z
  false by n = S(prev(n)) implies Good(prev(n)) } S(k) { n is S by n = S(k) } }
- close }
+ done }

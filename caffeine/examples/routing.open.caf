@@ -10,5 +10,5 @@ proof route {
     Urgent(x) implies Routed(x) by expedite(x)
     assume Urgent(x)
     Routed(x) by lem(Urgent(x))
-    close
+    done
 }

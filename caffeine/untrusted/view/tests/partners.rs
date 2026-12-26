@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 const FILE: &str = include_str!("../../../examples/partners.caf");
 const DECL: &str = "predicate P() predicate Q() predicate R()";
 fn check(src: &str) -> Value {
-    serde_json::from_str(&check_source(src, src.rfind("close").unwrap())).unwrap()
+    serde_json::from_str(&check_source(src, src.rfind("done").unwrap())).unwrap()
 }
 
 #[test]
@@ -42,7 +42,7 @@ fn no_implicit_instantiation_chaining_or_ignored_citation() {
         FILE.replace("P(a) by seed(a)", ""),
         FILE.replace("Q(b) by P(b)", "Q(b) by P(b), P(a)"),
         FILE.replace("P(b) implies Q(b) by pq(b)", "")
-            .replace("close", "P(b) implies Q(b) by pq(b)\nclose"),
+            .replace("done", "P(b) implies Q(b) by pq(b)\ndone"),
     ] {
         assert_eq!(check(&src)["checked"], false, "{src}");
     }
@@ -68,7 +68,7 @@ fn remaining_slots_must_be_available_without_another_application() {
         assume P() and Q()
         P() and Q() implies R() by both()
         R() by Q()
-        close }}"
+        done }}"
     );
     for reason in ["P()", "Q()", "P() and Q()"] {
         let doc = check(&src.replace("R() by Q()", &format!("R() by {reason}")));
@@ -92,7 +92,7 @@ fn a_child_proof_can_be_applied_but_cannot_supply_its_own_premise() {
        R() by step()
        P() by seed()
        R() by P()
-       close }}"
+       done }}"
     );
     let doc = check(&src);
     assert_eq!(doc["checked"], true, "{doc}");
@@ -115,7 +115,7 @@ fn an_equivalence_acts_on_either_grouping_of_its_input() {
         P() and Q() iff R() by iff_rule()
         assume (P() and Q()) or P()
         R() or P() by (P() and Q()) or P()
-        close }}"
+        done }}"
     );
     let doc = check(&src);
     assert_eq!(doc["checked"], true, "{doc}");
@@ -134,14 +134,14 @@ fn an_inherited_conclusion_cannot_make_its_own_conditional_partner() {
             "{DECL}
           postulate spec license {{ P() implies R() }}
           postulate spec seed {{ P() }}
-          postulate spec done {{ {result} }}
+          postulate spec finish {{ {result} }}
           spec t {{ {result} }} proof t {{
             P() implies R() by license()
             P() by seed()
-            {result} by done()
+            {result} by finish()
             assume P()
             {result} by P()
-            close }}"
+            done }}"
         );
         assert_eq!(check(&src)["checked"], false, "{src}");
     }
@@ -161,7 +161,7 @@ fn signed_clause_partner_views_still_need_every_slot() {
             {partner} by clause()
             assume P() and Q()
             R() by P()
-            close }}"
+            done }}"
         );
         assert_eq!(check(&src)["checked"], true, "{src}");
         let missing = src
@@ -186,7 +186,7 @@ fn a_child_proof_serves_only_while_the_parent_lacks_the_result() {
             assume P()
             Q() by end()
             Q() by P()
-            close }}"
+            done }}"
     );
     let doc = check(&src);
     assert_eq!(doc["status"], "open", "{doc}");
@@ -224,7 +224,7 @@ fn one_line_can_have_different_partners_at_sibling_placements() {
             assume R()
             F(a) by seed(a)
             F(b) by F(a)
-            close }";
+            done }";
     let doc = check(src);
     assert_eq!(doc["checked"], true, "{doc}");
     let rows = &doc["scope"]["tree"]["facts"];

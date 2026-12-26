@@ -85,7 +85,7 @@ pub(super) fn scope(
     let prefix = Prefix::new(proof, offset);
     // The goals come first, so that a long reply cuts rows before them.
     let mut room = Room::new();
-    // `close` leaves nothing open, but its goals still say what met them.
+    // `done` leaves nothing open, but its goals still say what met them.
     let (goals, tree_goals) = goals(proof, &prefix, spec, &mut room);
     let scopes = scopes(proof, &prefix, &mut room);
     let rows = Facts::render(program, proof, &prefix, &mut room);

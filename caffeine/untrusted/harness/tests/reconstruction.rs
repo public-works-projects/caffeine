@@ -37,7 +37,7 @@ fn reverse_needs_a_real_denial_and_an_offered_instance() {
     let source = "sort T predicate P(T) predicate Q(T)
         postulate spec pq(x:T) { P(x) implies Q(x) }
         spec reverse(a:T) { not Q(a) implies not P(a) }
-        proof reverse { allow pq\nclose }";
+        proof reverse { allow pq\ndone }";
     let events = ["requested (r0 v0)"];
     let reply = run(source, &events);
     // The rule turned round is the goal itself.
@@ -59,7 +59,7 @@ fn reverse_needs_a_real_denial_and_an_offered_instance() {
 #[test]
 fn clash_uses_both_rows_even_when_the_negative_is_derived() {
     let src = "predicate P() postulate spec yes { P() } postulate spec no { not P() }
-        spec trial { false } proof trial { allow yes, no\nclose }";
+        spec trial { false } proof trial { allow yes, no\ndone }";
     let r = run(src, &[]);
     assert_eq!(
         r["cases"][0]["lines"],
@@ -76,7 +76,7 @@ fn rewrite_requires_the_equivalence_and_the_unchanged_context() {
     let src = "predicate P() predicate Q() predicate R()
         postulate spec pair { P() iff Q() }
         postulate spec either { P() or R() }
-        spec trial { Q() or R() } proof trial { allow pair, either\nclose }";
+        spec trial { Q() or R() } proof trial { allow pair, either\ndone }";
     let r = run(src, &[]);
     assert_eq!(r["lines"][2]["text"], "Q or R by P iff Q");
     assert!(r["lines"][2]["observed"].is_null());
@@ -103,7 +103,7 @@ fn optional_rewrite_never_displaces_a_forward_proof_with_different_grouping() {
         postulate spec eq { (P() and Q()) iff S() }
         postulate spec seed { D() }
         spec trial { (S() and T()) or R() }
-        proof trial { allow finish, mismatch, grouped, eq, seed\nclose }";
+        proof trial { allow finish, mismatch, grouped, eq, seed\ndone }";
     let r = run(src, &[]);
     assert_eq!(r["lines"].as_array().unwrap().len(), 3, "{r}");
     assert_eq!(r["lines"][1]["reason"], "by finish");
@@ -116,7 +116,7 @@ fn from_scratch(example: &str, offers: &str) -> String {
     let (start, rest) = example.split_once("proof ").unwrap();
     let (name, rest) = rest.split_once('{').unwrap();
     let (_, after) = rest.split_once('}').unwrap();
-    format!("{start}proof {name}{{\n    allow {offers}\n    close\n}}{after}")
+    format!("{start}proof {name}{{\n    allow {offers}\n    done\n}}{after}")
 }
 
 #[test]
@@ -184,7 +184,7 @@ fn a_local_implication_supplies_the_negative_half_of_a_clash_at_close() {
         spec t { P() and Q() implies false }
         proof t { assume P() and Q()
         P() implies not Q() by pq()
-        close }";
+        done }";
     closes(src);
 }
 
@@ -193,7 +193,7 @@ fn openings_merge_when_the_checker_treats_both_heads_as_one() {
     let src = "predicate P() predicate Q() predicate R() predicate F()
         postulate spec finish { P() implies F() }
         spec t { ((P() and Q()) and R() implies F()) and (P() and (Q() and R()) implies F()) }
-        proof t { allow finish\nclose }";
+        proof t { allow finish\ndone }";
     let r = run(src, &[]);
     assert_eq!(
         r["cases"][0]["lines"],
@@ -205,7 +205,7 @@ fn openings_merge_when_the_checker_treats_both_heads_as_one() {
 #[test]
 fn a_repeated_goal_without_an_instance_stays_open() {
     let goals = ["(P() implies Q())"; 17].join(" and ");
-    let src = format!("predicate P() predicate Q() spec t {{ {goals} }} proof t {{ close }}");
+    let src = format!("predicate P() predicate Q() spec t {{ {goals} }} proof t {{ done }}");
     let r = run(&src, &[]);
     assert!(r["proposal"].is_null());
     assert!(r["error"].as_str().unwrap().contains("Still need"), "{r}");
@@ -238,7 +238,7 @@ fn a_shared_alternative_uses_the_observed_disjunction_in_either_order() {
     let src = "predicate A() predicate B() predicate C()
         postulate spec split { A() or B() }
         postulate spec bc { B() implies C() }
-        spec t { A() or C() } proof t { allow split, bc\nclose }";
+        spec t { A() or C() } proof t { allow split, bc\ndone }";
     for split in ["A() or B()", "B() or A()"] {
         let r = run(&src.replace("A() or B()", split), &[]);
         let or = split.replace("()", "");
@@ -318,7 +318,7 @@ fn identity_goals_close_without_a_request() {
         "P() iff (P() and P())",
     ] {
         closes(&format!(
-            "predicate P() spec t {{ {goal} }} proof t {{ close }}"
+            "predicate P() spec t {{ {goal} }} proof t {{ done }}"
         ));
     }
 }

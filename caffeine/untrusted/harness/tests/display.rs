@@ -11,13 +11,13 @@ const CLOSED: &str = include_str!("../../../examples/twice.caf");
 // The finder states the rules it uses, then argues from them. The example
 // file cites the rule at each step.
 fn twice() -> String {
-    let (before, _) = OPEN.split_once("    close").unwrap();
+    let (before, _) = OPEN.split_once("    done").unwrap();
     format!(
         "{before}    P(a) implies P(f(a)) by step(a)
     P(f(a)) implies P(f(f(a))) by step(f(a))
 
     P(f(f(a))) by P(f(a))
-    close
+    done
 }}
 "
     )
@@ -66,19 +66,19 @@ fn slices<'a>(source: &'a str, page: &Value) -> Vec<&'a str> {
 fn eligibility_predicts_dispatch_independently_of_cursor_or_success() {
     for (source, expected) in [
         (OPEN, true),
-        (&OPEN.replace("    close", ""), true),
+        (&OPEN.replace("    done", ""), true),
         (&OPEN.replace("assume P(a)", ""), true),
         (CLOSED, false),
         ("?", false),
         ("spec x { }", false),
         ("predicate P() spec x { P() }", false),
         (
-            &OPEN.replace("close", "P(f(f(a))) by step(f(a))\nclose"),
+            &OPEN.replace("done", "P(f(f(a))) by step(f(a))\ndone"),
             false,
         ),
-        (&OPEN.replace("close", "close // } in a comment"), true),
-        (&OPEN.replace("close", "close\nclose"), false),
-        (&OPEN.replace("close\n}", "close // }"), false),
+        (&OPEN.replace("done", "done // } in a comment"), true),
+        (&OPEN.replace("done", "done\ndone"), false),
+        (&OPEN.replace("done\n}", "done // }"), false),
         (OPEN.trim_end_matches(['\n', '}']), false),
     ] {
         let reply = suggest(source, &[]);
@@ -135,12 +135,12 @@ fn maps_duplicate_facts_and_distinguishes_prior_proofs_from_separate_postulates(
     let source = "predicate assumed() predicate B()
         spec ax { assumed() } postulate ax
         spec lemma { assumed() } proof lemma { assumed() by ax()
-            close }
+            done }
         spec trial { B() } proof trial {
             allow ax, lemma
             assumed() by ax()
             assumed() by lemma()
-            close }";
+            done }";
     let reply = suggest(source, &[]);
     let page = &reply["cases"][0];
     assert_eq!(
@@ -173,7 +173,7 @@ spec trial() { P(home()) }
 proof trial {
   allow finish
   Ready() by seed()
-  close
+  done
 }";
     let bare = legacy.replace("()", "");
     let expected = suggest(&bare, &[]);
@@ -204,7 +204,7 @@ proof trial {
 fn observed_nullary_function_argument_displays_bare() {
     let source = "sort T function home() -> T predicate P(T)
         postulate spec establish(x:T) { P(x) }
-        spec trial { P(home()) } proof trial { allow establish\nclose }";
+        spec trial { P(home()) } proof trial { allow establish\ndone }";
     let reply = suggest(source, &["requested (r0 s1)"]);
     let line = &reply["lines"][0];
     assert_eq!(line["observed"]["arguments"], json!(["home"]));
@@ -221,11 +221,11 @@ fn reason_is_independent_of_observation_and_absent_on_framing() {
         spec trial(x:T) { P(x) implies Q(x) } proof trial { allow rule\n}";
     let reply = suggest(source, &["requested (r0 v0)"]);
     assert_eq!(reply["lines"][0]["reason"], "by rule(x)");
-    assert_eq!(reply["lines"][1]["text"], "close");
+    assert_eq!(reply["lines"][1]["text"], "done");
     assert_eq!(reply["lines"][1]["reason"], Value::Null);
     let local = source.replace(
         "trial { allow rule\n}",
-        "trial { assume P(x)\nP(x) implies Q(x) by rule(x)\nclose }",
+        "trial { assume P(x)\nP(x) implies Q(x) by rule(x)\ndone }",
     );
     let reply = suggest(&local, &[]);
     assert_eq!(reply["checked"], true);
@@ -236,7 +236,7 @@ fn reason_is_independent_of_observation_and_absent_on_framing() {
         "postulate spec p(x:T) { P(x) } spec trial(x:T) { Q(x) } proof trial { P(x) by p(x)",
     );
     let reply = suggest(&local, &[]);
-    // `close` forces the goal from these rows, so nothing is suggested.
+    // `done` forces the goal from these rows, so nothing is suggested.
     assert_eq!(reply["checked"], true);
     assert_eq!(reply["lines"], json!([]));
 }

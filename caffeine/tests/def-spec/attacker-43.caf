@@ -5,4 +5,4 @@ predicate Q(N)
 spec s(n: N) { (if P(n) { Q(n) } else { not Q(n) }) implies (P(n) iff Q(n)) }
 proof s { assume if P(n) { Q(n) } else { not Q(n) }
  P(n) iff Q(n) by if P(n) { Q(n) } else { not Q(n) }
- close }
+ done }

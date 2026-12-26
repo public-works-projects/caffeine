@@ -28,7 +28,7 @@ proof out {
     false by lnc(X(a))
     B(a) by A(a) or B(a)
     C(a) by right(a)
-    close
+    done
 }";
 
 fn at(source: &str, needle: &str) -> Value {
@@ -36,7 +36,7 @@ fn at(source: &str, needle: &str) -> Value {
 }
 
 fn check(source: &str) -> Value {
-    at(source, "close")
+    at(source, "done")
 }
 
 #[test]
@@ -135,7 +135,7 @@ fn a_future_or_missing_clash_is_not_a_refutation_at_this_prefix() {
         .replace(B, "")
         .replace(C, "");
     // The rows above the clash already force the goal.
-    for cursor in [CLASH, "close"] {
+    for cursor in [CLASH, "done"] {
         assert_eq!(at(&goal, cursor)["scope"]["tree"]["goals"][0]["met"], true);
     }
 }
@@ -146,7 +146,7 @@ fn an_identity_goal_closes_with_or_without_a_child() {
         "{DECL}
         spec t {{ (P() implies (P() or R())) and ((P() implies P()) or R()) }}
         proof t {{ assume P()
-        close }}"
+        done }}"
     );
     let doc = check(&src);
     assert_eq!(doc["checked"], true, "{doc}");
@@ -168,7 +168,7 @@ fn nested_discharge_preserves_the_outer_hypothesis() {
         assume Q()
         false by lnc(R())
         S() by use_not_q()
-        close }}"
+        done }}"
     );
     let doc = check(&src);
     assert_eq!(doc["checked"], true, "{doc}");
@@ -200,7 +200,7 @@ fn a_false_in_an_unrelated_scope_does_not_refute_another_opening() {
         assume P()
         assume Q()
         false by lnc(R())
-        close }}"
+        done }}"
     );
     assert_eq!(check(&src)["status"], "open");
     let root = src

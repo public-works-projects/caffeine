@@ -14,5 +14,5 @@ proof rightNil {
             append(p, Nil) = p by appendCons(x, r, Nil)
         }
     }
-    close
+    done
 }

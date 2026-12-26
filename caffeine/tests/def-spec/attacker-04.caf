@@ -6,4 +6,4 @@ postulate spec f(n: N) { f(n) = S(Z) }
 spec bad(n: N) { false }
 proof bad { f(n) = S(Z) by f(n)
  false by f(n)
- close }
+ done }

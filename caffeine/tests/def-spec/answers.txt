@@ -192,7 +192,7 @@ gaps-10-assume-with-a-gap.caf: 4:22: Invalid: In a proof `match` is a block that
 gaps-11-assume-whole-with-empty-branch.caf: 4:18: Invalid: In a proof `match` is a block that stands alone, with a reason on each line inside. Here write its branches out with `implies`
 gaps-12-all-branches-open.caf: checked
 gaps-13-spec-after-a-proof-with-a-gap.caf: 6:21: Invalid: This line has no reason. Write `by` and what gives it
-gaps-14-wrong-branch-still-open.caf: 5:2: Open: Still need n = S(prev(n)) implies Good(prev(n)) before close; try `assume n = S(prev(n))`
+gaps-14-wrong-branch-still-open.caf: 5:2: Open: Still need n = S(prev(n)) implies Good(prev(n)) before `done`; try `assume n = S(prev(n))`
 gaps-2-spec-if-refused.caf: 4:26: Invalid: These branches leave something out. If you mean that, write an empty branch, as in `else { }`
 gaps-3-empty-branch-by-block.caf: checked
 gaps-4-empty-branch-by-line.caf: 5:28: Invalid: This line has no reason. Write `by` and what gives it

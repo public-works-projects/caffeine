@@ -3,4 +3,4 @@ data N { Z, S(prev: N) }
 predicate P(N)
 spec s(n: N) { not P(n) or P(n) }
 proof s { not P(n) or P(n) by match n { S(k) { P(k) } }
- close }
+ done }

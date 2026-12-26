@@ -5,4 +5,4 @@ postulate spec h(n: N) { match n { Z { P(n) } S(k) { P(k) } } }
 spec s(n: N) { n = Z implies P(n) }
 proof s { assume n = Z
  P(n) by h(n)
- close }
+ done }

@@ -14,7 +14,7 @@ const HERE: &str = "sort T function c -> T
     spec inner { A implies A and F }
     proof inner { assume A
         F by af
-        close }
+        done }
     spec t { (A implies (F and G)) and (c = c or A) }
     proof t {
         A or B by ab
@@ -38,7 +38,7 @@ const HERE: &str = "sort T function c -> T
         F by lem(G)
         assume A
         G by A
-        close }";
+        done }";
 
 // A line in the first inner `if` once left what the second one needed.
 const STATE: &str = "sort S function f(S) -> S
@@ -50,7 +50,7 @@ const STATE: &str = "sort S function f(S) -> S
         if B {
             if P { a = f(f(a)) or A by r0(f(a), a) }
             if not P { a = f(f(a)) or A by r0(f(a), a) } }
-        close }";
+        done }";
 
 // A line, a note and a closed branch ask for the form of a value. Later lines
 // have circles of their own.
@@ -66,7 +66,7 @@ const FORMS: &str = "sort Thing
             if u = Cons(x, t) { false by u = Cons(x, t) }
             if u = t { P(u) by u = t } }
         match t, u { Cons(y, r), Empty { G by g } Empty, _ { G by any(tail(t)) } else { G by g } }
-        close }";
+        done }";
 
 fn checked(source: &str) -> bool {
     lifted(source).is_some()
@@ -102,11 +102,11 @@ fn nothing_passes_a_judge_that_refuses() {
         let (all, steps) = deaf::run(None, || lifted(source));
         let judged = steps
             .iter()
-            .filter(|kind| !matches!(**kind, "assume" | "heading" | "close"));
+            .filter(|kind| !matches!(**kind, "assume" | "heading" | "done"));
         assert!(judged.count() > 0, "{steps:?}");
         for (at, kind) in steps.into_iter().enumerate() {
             // An opening supposes. What follows from it is a later line.
-            if matches!(kind, "assume" | "heading" | "close") {
+            if matches!(kind, "assume" | "heading" | "done") {
                 continue;
             }
             let (left, _) = deaf::run(Some(at), || lifted(source));
@@ -166,9 +166,9 @@ fn many_equal_terms_stay_cheap_and_one_limit_holds_for_the_file() {
         postulate spec e(x: S, y: S) {{ x = y }} postulate spec q(x: S, y: S) {{ Q(x, y) }}
         spec t(x0: S, x1: S, x2: S, x3: S, x4: S, x5: S, x6: S) {{ x0 = x0 }}
         proof t {{
-{lines}close }}
+{lines}done }}
         spec u(x: S) {{ f(x) = x }} proof u {{ f(x) = x by e(f(x), x)
-        close }}"
+        done }}"
     );
     let mut program = Program::default();
     let error = program.run(&source).err();

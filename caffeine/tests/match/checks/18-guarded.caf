@@ -19,5 +19,5 @@ proof shown {
         }
         else { Shown(o) by rest(o) }
     }
-    close
+    done
 }

@@ -205,7 +205,7 @@ impl<'a> Program<'a> {
         let proof = self.proofs.last_mut().unwrap();
         while proof.close.is_none() {
             if matches!(p.current(), "}" | "") {
-                return fail("open", p.here(), "Missing final `close`");
+                return fail("open", p.here(), "Missing final `done`");
             }
             blocks::statement(p, &self.book, proof, &mut fuel, 0)?;
         }

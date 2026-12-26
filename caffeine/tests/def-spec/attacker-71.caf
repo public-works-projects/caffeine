@@ -5,4 +5,4 @@ predicate Q(N)
 postulate spec h(n: N) { P(n) }
 spec s(n: N) { P(n) }
 proof s { if Q(n) { P(n) by h(n) } else Q(Z) { P(n) by h(n) } else { P(n) by h(n) }
- close }
+ done }

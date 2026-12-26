@@ -112,7 +112,7 @@ fn nested_congruence_mixed_orientation_and_repeated_arguments() {
     ] {
         let r = run(
             &format!(
-                "{pre} spec trial {{ {goal} }} proof trial {{ allow first, second, input\nclose }}"
+                "{pre} spec trial {{ {goal} }} proof trial {{ allow first, second, input\ndone }}"
             ),
             &[],
         );
@@ -127,7 +127,7 @@ fn repeated_rounds_and_unseeded_cycles() {
         postulate spec eq { a() = b() }
         postulate spec link { P(b()) implies b() = c() }
         postulate spec finish { P(c()) implies Q(c()) }
-        spec trial { Q(a()) } proof trial { allow seed, eq, link, finish\nclose }";
+        spec trial { Q(a()) } proof trial { allow seed, eq, link, finish\ndone }";
     assert!(run(source, &[])["proposal"].is_string());
     let cycle = source.replace(
         "postulate spec eq { a() = b() }",
@@ -142,7 +142,7 @@ fn does_not_confuse_predicates_or_rewrite_an_implication_body() {
         postulate spec eq(x:A,y:A) { x = y }
         spec trial(a:A,b:A) { P(a) implies (Q(b) implies P(b)) }
         proof trial { allow eq\nassume P(a)
-        close }";
+        done }";
     // The planner now opens the inner implication. Substitution must
     // still apply to the atom, never to the unopened implication body.
     let r = run(src, &["requested (r0 v0 v1)"]);
@@ -161,7 +161,7 @@ fn middle_edge_extends_in_both_directions() {
         postulate spec ba { b() = a() }
         postulate spec bc { b() = c() }
         postulate spec dc { d() = c() }
-        spec trial { a() = d() } proof trial { allow ba, bc, dc\nclose }";
+        spec trial { a() = d() } proof trial { allow ba, bc, dc\ndone }";
     let r = run(source, &[]);
     assert_eq!(
         r["cases"][0]["lines"],
@@ -183,7 +183,7 @@ fn stops_at_text_or_specialization_budget_even_on_exact_boundary() {
         let source = format!(
             "sort A function {name}(A) -> A predicate P(A)
             postulate spec known(x:A) {{ P({term}) }}
-            spec trial(a:A) {{ P(a) }} proof trial {{ allow known\nclose }}"
+            spec trial(a:A) {{ P(a) }} proof trial {{ allow known\ndone }}"
         );
         let r = run(&source, &vec![A; 2049]);
         let error = r["error"].as_str().unwrap();
@@ -201,7 +201,7 @@ fn repeated_requests_with_long_arguments_count_once() {
         postulate spec known(x:A) {{ P(x) implies P({term}) }}
         spec trial(x:A) {{ P(x) implies (P(x) implies P({term})) }}
         proof trial {{ allow known\nassume P(x)
-            close }}"
+            done }}"
     );
     let r = run(&source, &vec![A; 600]);
     assert!(r["proposal"].is_string(), "{}", r["error"]);
@@ -231,7 +231,7 @@ fn argued(rules: &[&str], goal: &str) -> Vec<String> {
         source += &format!("postulate spec {name} {{ {rule} }}\n");
     }
     let names = names.join(", ");
-    source += &format!("spec goal {{ {goal} }}\nproof goal {{\nallow {names}\nclose\n}}\n");
+    source += &format!("spec goal {{ {goal} }}\nproof goal {{\nallow {names}\ndone\n}}\n");
     let reply = run(&source, &[]);
     assert_eq!(reply["explained"], true, "{reply}");
     let lines = reply["cases"][0]["lines"].as_array().unwrap();

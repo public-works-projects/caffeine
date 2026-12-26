@@ -3,4 +3,4 @@ data N { Z, S(prev: N) }
 function f(N) -> N
 spec s(n: N) { n = n }
 proof s { n = n by f(n)
- close }
+ done }

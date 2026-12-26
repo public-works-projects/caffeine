@@ -9,8 +9,8 @@ const RULES: &str = "predicate F predicate H predicate G predicate R
     postulate spec r { R }";
 
 fn check(goal: &str, proof: &str) -> Value {
-    let source = format!("{RULES} spec t {{ {goal} }} proof t {{ {proof}\nclose }}");
-    let offset = source.rfind("close").unwrap();
+    let source = format!("{RULES} spec t {{ {goal} }} proof t {{ {proof}\ndone }}");
+    let offset = source.rfind("done").unwrap();
     serde_json::from_str(&check_source(&source, offset)).unwrap()
 }
 

@@ -38,7 +38,7 @@ fn append(size: usize, result: &str, last: &str) -> Value {
         let by = list(i, size, "Nil");
         text += &format!("    {} by append({by}, q)\n", line(i, end));
     }
-    text += &format!("{last}    close\n}}\n");
+    text += &format!("{last}    done\n}}\n");
     serde_json::from_str(&caffeine_view::check_source(&text, text.len())).expect("a reply")
 }
 

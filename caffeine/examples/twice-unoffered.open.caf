@@ -7,5 +7,5 @@ postulate spec step(x: A) { P(x) implies P(f(x)) }
 spec twice(a: A) { P(a) implies P(f(f(a))) }
 proof twice {
     assume P(a)
-    close
+    done
 }

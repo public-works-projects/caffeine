@@ -5,4 +5,4 @@ postulate spec r(x: X) { if A(x) { B(x) } else { } }
 spec g(x: X) { A(x) implies B(x) }
 proof g { assume A(x)
  B(x) by if A(x) { B(x) }
- close }
+ done }

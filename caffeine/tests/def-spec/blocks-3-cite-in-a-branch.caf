@@ -6,4 +6,4 @@ postulate spec r(x: X) { if A(x) { B(x) } else { C(x) } }
 spec g(x: X) { B(x) or C(x) }
 proof g { if A(x) { B(x) by r(x) } else { C(x) by r(x) }
  B(x) or C(x) by B(x) or C(x)
- close }
+ done }

@@ -4,4 +4,4 @@ predicate P(N)
 postulate spec h(n: N) { P(n) }
 spec s(n: N) { match n { Z { P(n) } S(k) { P(k) } } }
 proof s { match n { Z { P(n) by h(n) } S(k) { P(k) by h(k) } }
- close }
+ done }

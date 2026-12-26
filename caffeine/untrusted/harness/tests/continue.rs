@@ -57,7 +57,7 @@ fn an_empty_arm_is_filled_where_it_stands() {
     if B {
     }
     F by A or B
-    close
+    done
 ");
     assert_eq!(
         body(&reply),
@@ -70,7 +70,7 @@ fn an_empty_arm_is_filled_where_it_stands() {
         F by right
     }
     F by A or B
-    close
+    done
 "
     );
     assert_eq!(
@@ -89,7 +89,7 @@ fn one_edit_fills_two_arms_and_the_end() {
     if B {
         C by mid
     }
-    close
+    done
 ");
     assert_eq!(
         body(&reply),
@@ -103,7 +103,7 @@ fn one_edit_fills_two_arms_and_the_end() {
         F by right
     }
     F by A or B
-    close
+    done
 "
     );
     let edit = &reply["edit"];
@@ -122,7 +122,7 @@ fn a_finished_block_is_used_and_not_repeated() {
         C by mid
         F by right
     }
-    close
+    done
 ");
     let new = body(&reply);
     assert_eq!(new.matches("by mid").count(), 1, "{new}");
@@ -136,7 +136,7 @@ fn an_arm_that_cannot_be_filled_leaves_the_page_alone() {
     if C {
     }
     F by C
-    close
+    done
 ");
     assert!(reply["proposal"].is_null());
     assert!(reply["edit"].is_null());
@@ -147,7 +147,7 @@ fn an_arm_that_cannot_be_filled_leaves_the_page_alone() {
 #[test]
 fn a_refused_line_that_follows_no_block_is_the_authors_to_mend() {
     let (_, reply) = run("    F by right
-    close
+    done
 ");
     assert_eq!(reply["can_suggest"], false);
     assert_eq!(reply["cases"], json!([]));

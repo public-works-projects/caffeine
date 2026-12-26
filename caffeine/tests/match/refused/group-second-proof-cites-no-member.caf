@@ -8,10 +8,10 @@ spec b(n: N) { P(n) }
 spec c(n: N) { P(n) }
 proof a { decreases n
 P(n) by c(n)
-close }
+done }
 proof a { decreases n rank 1
 P(n) by b(n)
-close }
+done }
 proof b { decreases n
 match n { S(k) { P(k) by a(k) } else { } }
-close }
+done }

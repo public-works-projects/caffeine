@@ -20,7 +20,7 @@ proof two {
     length(Empty) = Zero by length(Empty)
     length(Cons(b, Empty)) = Succ(length(Empty)) by length(Cons(b, Empty))
     length(Cons(a, Cons(b, Empty))) = Succ(length(Cons(b, Empty))) by length(Cons(a, Cons(b, Empty)))
-    close
+    done
 }
 spec notEmpty(t: List) { not length(t) = Zero implies t is Cons }
 proof notEmpty {
@@ -28,5 +28,5 @@ proof notEmpty {
         Empty { length(t) = Zero or t is Cons by length(t) }
         Cons(x, r) { length(t) = Zero or t is Cons by t = Cons(x, r) }
     }
-    close
+    done
 }

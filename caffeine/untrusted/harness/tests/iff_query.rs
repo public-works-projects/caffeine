@@ -7,7 +7,7 @@ use serde_json::Value;
 #[test]
 fn iff_uses_boolean_equality_and_renders_iff_in_the_source_readout() {
     let source = "predicate P()\npredicate Q()\npostulate spec pair { iff(P(), Q()) }\n\
-        spec trial { P() iff Q() }\nproof trial { allow pair\nclose }";
+        spec trial { P() iff Q() }\nproof trial { allow pair\ndone }";
     let raw = suggest_source(source, |smt| {
         assert!(smt.contains("(assert (= s0 s1))\n"), "{smt}");
         assert!(smt.contains("(assert (not (= s0 s1)))\n"), "{smt}");
@@ -27,7 +27,7 @@ fn iff_uses_boolean_equality_and_renders_iff_in_the_source_readout() {
 fn projection_does_not_duplicate_a_checked_whole_iff_in_the_query() {
     let source = "predicate P() predicate Q() predicate R()
         postulate spec pair { P() iff Q() }
-        spec trial { R() } proof trial { allow pair\nP() iff Q() by pair()\nclose }";
+        spec trial { R() } proof trial { allow pair\nP() iff Q() by pair()\ndone }";
     let raw = suggest_source(source, |smt| {
         assert_eq!(smt.matches("(assert (= s0 s1))").count(), 2, "{smt}");
         assert!(!smt.contains("(=>"));

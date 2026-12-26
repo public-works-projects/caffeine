@@ -13,7 +13,7 @@ proof plusNothing {
             plus(n, Z) = n by plusS(k)
         }
     }
-    close
+    done
 }
 
 // n may grow whenever m gets smaller
@@ -40,5 +40,5 @@ proof countdown {
             finishes(n, m) by turn(k, m)
         }
     }
-    close
+    done
 }

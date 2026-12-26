@@ -4,7 +4,7 @@ use caffeine_view::{check_source, inspection::bare_calls};
 use serde_json::{Value, json};
 
 fn report(src: &str) -> Value {
-    serde_json::from_str(&check_source(src, src.rfind("close").unwrap_or(src.len()))).unwrap()
+    serde_json::from_str(&check_source(src, src.rfind("done").unwrap_or(src.len()))).unwrap()
 }
 
 fn erase_offsets(v: &mut Value) {
@@ -28,7 +28,7 @@ fn empty_tuples_are_one_application_across_the_entire_proof() {
              spec t { A5 implies C } proof t { allow r2
              assume A6
              C by r7
-             close }",
+             done }",
         );
         for i in 0..8 {
             src = src.replace(&i.to_string(), if mask & (1 << i) == 0 { "" } else { "()" });
@@ -48,7 +48,7 @@ fn canonical_terms_keep_local_substitution_and_byte_spans() {
         spec t() { P(f(f(α()))) } proof t() {
         P(f(α())) by seed()
         P(f(f(α))) by  lift(f(α())) // by bogus()
-        close }";
+        done }";
     let doc = report(src);
     assert_eq!(doc["checked"], true, "{doc}");
     for facts in [&doc["scope"]["facts"], &doc["scope"]["tree"]["facts"]] {
@@ -73,7 +73,7 @@ fn reasons_are_normalized_before_alias_expansion_and_grouped_lines_stay_separate
     let src = "predicate A postulate spec seed { A() } spec t { A or not A() }
         proof t { A by seed
         (A or not A) by not (A() and not A)
-        close }";
+        done }";
     let doc = report(src);
     assert_eq!(doc["checked"], true, "{doc}");
     assert_eq!(doc["scope"]["facts"][1]["reason"], "A or not A");
@@ -108,7 +108,7 @@ fn collisions_and_missing_inputs_never_default_to_an_alternative_reading() {
     for src in [
         "sort S predicate P(S) spec t { P }",
         "sort S function f(S) -> S spec t { f = f }",
-        "sort S predicate P postulate spec r(x: S) { P } spec t { P } proof t { P by r\nclose }",
+        "sort S predicate P postulate spec r(x: S) { P } spec t { P } proof t { P by r\ndone }",
     ] {
         let doc = report(src);
         assert_eq!(doc["status"], "invalid", "{doc}");
@@ -122,7 +122,7 @@ fn collisions_and_missing_inputs_never_default_to_an_alternative_reading() {
     }
     for op in ["lem", "lnc", "lnc()", "lem()"] {
         let src =
-            format!("predicate A spec t {{ A or not A }} proof t {{ A or not A by {op}\nclose }}");
+            format!("predicate A spec t {{ A or not A }} proof t {{ A or not A by {op}\ndone }}");
         assert_eq!(report(&src)["status"], "invalid");
     }
 }
@@ -133,7 +133,7 @@ fn removing_empty_parentheses_preserves_token_boundaries() {
     assert_eq!(bare_calls(text), "A and α by seed");
     let src = format!(
         "predicate A predicate α postulate spec seed {{ A and α }}
-        spec t {{ α }} proof t {{ {text}\nclose }}"
+        spec t {{ α }} proof t {{ {text}\ndone }}"
     );
     assert_eq!(report(&src)["checked"], true);
     assert_eq!(report(&bare_calls(&src))["checked"], true);
@@ -147,7 +147,7 @@ fn reflexivity_is_contextual_and_ranked_refl_can_wrap() {
           k = k() by refl
           refl
             (k) by seed
-          close }";
+          done }";
     let doc = report(src);
     assert_eq!(doc["checked"], true, "{doc}");
     assert_eq!(doc["scope"]["facts"][0]["reason_kind"], "reflexivity");
@@ -160,7 +160,7 @@ fn reflexivity_is_contextual_and_ranked_refl_can_wrap() {
         "{bad}"
     );
     let constant = "sort S function refl -> S spec t { refl = refl() }
-        proof t { refl() = refl by refl\nclose }";
+        proof t { refl() = refl by refl\ndone }";
     assert_eq!(report(constant)["checked"], true);
 }
 
@@ -169,7 +169,7 @@ fn token_limit_counts_the_same_calls_with_or_without_parentheses() {
     let terms = (0..2100)
         .map(|i| format!("predicate p{i}()\n"))
         .collect::<String>();
-    let calls = terms + "spec t { p0() or not p0 } proof t { p0 or not p0 by lem(p0())\nclose }";
+    let calls = terms + "spec t { p0() or not p0 } proof t { p0 or not p0 by lem(p0())\ndone }";
     assert_eq!(report(&calls)["checked"], true);
     assert_eq!(report(&bare_calls(&calls))["checked"], true);
 }
@@ -181,7 +181,7 @@ fn a_grouped_claim_after_an_offer_is_a_new_line() {
             "predicate A predicate B postulate spec seed {{ A and B }}
             spec t {{ B }} proof t {{ {setting}
             (A and B) by seed
-            close }}"
+            done }}"
         );
         let doc = report(&src);
         assert_eq!(doc["checked"], true, "{doc}");

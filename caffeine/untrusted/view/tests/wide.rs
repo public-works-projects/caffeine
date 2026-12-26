@@ -11,7 +11,7 @@ fn at(source: &str, cursor: usize) -> Value {
 }
 
 fn check(source: &str) -> Value {
-    at(source, source.rfind("close").unwrap())
+    at(source, source.rfind("done").unwrap())
 }
 
 fn facts(report: &Value) -> &[Value] {
@@ -31,7 +31,7 @@ fn program(rows: &[&str], goal: &str, lines: &str) -> String {
     for (index, row) in rows.iter().enumerate() {
         source += &format!("    {row} by r{index}()\n");
     }
-    source + lines + "\n    close\n}\n"
+    source + lines + "\n    done\n}\n"
 }
 
 #[test]
@@ -102,7 +102,7 @@ fn an_already_in_scope_notice_needs_every_part_from_the_earlier_prefix() {
             X() by x()
             Y() by y()
             X() and Y() by xy()
-            close
+            done
         }}"
     );
     for (input, expected) in [
@@ -134,7 +134,7 @@ fn inherited_results_warn_only_for_a_complete_vacuous_cover() {
             assume A()
             assume not A()
             R() by lem(A())
-            close
+            done
         }}"
     );
     let report = check(&source);
@@ -299,7 +299,7 @@ fn budget_program(groups: usize) -> String {
         proof t {{
             R() by seed()
             {goal} by large()
-            close
+            done
         }}"
         )
 }
@@ -323,7 +323,7 @@ fn cut_program(pairs: usize) -> String {
     format!(
         "{head} postulate spec z {{ not ({all}) }}
         spec t {{ {goal} }} proof t {{ {rows} {goal} by z()
-        close }}"
+        done }}"
     )
 }
 
@@ -372,7 +372,7 @@ proof t {
     R() by right()
     K() implies (not A() and (A() or C()) and (B() implies R())) by more()
     R() by A() or (B() and C())
-    close
+    done
 }
 ";
     let doc = check(src);
@@ -406,7 +406,7 @@ fn oversized_premise_does_not_block_a_complete_independent_proof() {
             {goal} by heavy()
             P() by p()
             R() by r()
-            close }}"
+            done }}"
     );
     let doc = check(&src);
     assert_eq!(doc["checked"], true, "{doc}");
@@ -418,7 +418,7 @@ fn oversized_premise_does_not_block_a_complete_independent_proof() {
             {goal} by heavy()
             assume P()
             {goal} by {goal}
-            close }}"
+            done }}"
     );
     let copied = check(&copy);
     assert_eq!(copied["checked"], true, "{copied}");

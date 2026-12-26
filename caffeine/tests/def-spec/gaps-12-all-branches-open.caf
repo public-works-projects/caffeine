@@ -1,3 +1,3 @@
 data N { Z, S(prev: N) }
 spec s(n: N) { match n { Z { } S(k) { } } }
-proof s { close }
+proof s { done }

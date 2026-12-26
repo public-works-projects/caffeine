@@ -16,8 +16,8 @@ fn check(rows: &str, goal: &str, lines: &[String]) {
     for line in lines {
         writeln!(src, "{line}").unwrap();
     }
-    src.push_str("close\n}");
-    let doc = check_source(&src, src.rfind("close").unwrap());
+    src.push_str("done\n}");
+    let doc = check_source(&src, src.rfind("done").unwrap());
     let doc: Value = serde_json::from_str(&doc).unwrap();
     assert_eq!(doc["checked"], true, "{}", doc["error"]);
 }

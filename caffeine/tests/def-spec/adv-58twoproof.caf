@@ -4,4 +4,4 @@ predicate P(W)
 postulate spec all(w: W) { P(w) }
 spec s(w: W) { P(w) }
 proof s { match w { Wrap(Rde) { P(w) by all(w) } Wrap(Green) { P(w) by all(w) } }
- close }
+ done }

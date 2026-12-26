@@ -22,8 +22,8 @@ fn line(suppose: &[&str], claim: &str, reason: &str) -> Value {
     for (i, row) in suppose.iter().enumerate() {
         writeln!(src, "{row} by r{i}(a, b, c, d)").unwrap();
     }
-    writeln!(src, "{claim} by {reason}\nclose }}").unwrap();
-    serde_json::from_str(&check_source(&src, src.rfind("close").unwrap())).unwrap()
+    writeln!(src, "{claim} by {reason}\ndone }}").unwrap();
+    serde_json::from_str(&check_source(&src, src.rfind("done").unwrap())).unwrap()
 }
 
 fn message(doc: &Value) -> &str {
@@ -91,8 +91,8 @@ fn either_of_two_routes_may_be_cited() {
 #[test]
 fn an_identity_is_cited_only_where_it_is_written() {
     let src = |lines: &str| {
-        let src = format!("{HEAD}spec t(a: T, b: T) {{ a = a }} proof t {{\n{lines}\nclose }}");
-        serde_json::from_str::<Value>(&check_source(&src, src.rfind("close").unwrap())).unwrap()
+        let src = format!("{HEAD}spec t(a: T, b: T) {{ a = a }} proof t {{\n{lines}\ndone }}");
+        serde_json::from_str::<Value>(&check_source(&src, src.rfind("done").unwrap())).unwrap()
     };
     assert_eq!(src("a = a by a = a")["status"], "open");
     let doc = src("a = a by refl\na = a by a = a");
@@ -101,10 +101,10 @@ fn an_identity_is_cited_only_where_it_is_written() {
     // A supposition states its parts too.
     let supposed = format!(
         "{HEAD}spec t(a: T) {{ (a = a and P(a)) implies a = a }}
-proof t {{\nassume a = a and P(a)\na = a by a = a\nclose }}"
+proof t {{\nassume a = a and P(a)\na = a by a = a\ndone }}"
     );
     let doc: Value =
-        serde_json::from_str(&check_source(&supposed, supposed.rfind("close").unwrap())).unwrap();
+        serde_json::from_str(&check_source(&supposed, supposed.rfind("done").unwrap())).unwrap();
     assert_eq!(doc["checked"], true, "{doc}");
 }
 
@@ -118,11 +118,10 @@ proof t {{
     Q(a) by q(a)
     if a = b {{ Q(b) by a = b }}
     Q(b) by Q(a)
-    close
+    done
 }}"
     );
-    let doc: Value =
-        serde_json::from_str(&check_source(&src, src.rfind("close").unwrap())).unwrap();
+    let doc: Value = serde_json::from_str(&check_source(&src, src.rfind("done").unwrap())).unwrap();
     assert_eq!(doc["status"], "open", "{doc}");
     let line = src.rfind("Q(b) by Q(a)").unwrap();
     assert!(doc["error"]["span"]["start"].as_u64().unwrap() as usize >= line);
@@ -165,9 +164,8 @@ fn eighty_swaps_under_one_supposition() {
     for (i, equation) in equations.iter().enumerate() {
         writeln!(src, "P(c{}) by {equation}", i + 1).unwrap();
     }
-    src.push_str("close }");
-    let doc: Value =
-        serde_json::from_str(&check_source(&src, src.rfind("close").unwrap())).unwrap();
+    src.push_str("done }");
+    let doc: Value = serde_json::from_str(&check_source(&src, src.rfind("done").unwrap())).unwrap();
     assert_eq!(doc["checked"], true, "{}", message(&doc));
 }
 

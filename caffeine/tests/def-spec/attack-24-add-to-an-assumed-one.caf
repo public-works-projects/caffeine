@@ -5,4 +5,4 @@ def spec is(n: N) { f(n) = n }
 spec bad(n: N) { false }
 proof bad { f(n) = S(n) by was(n)
  false by is(n)
- close }
+ done }

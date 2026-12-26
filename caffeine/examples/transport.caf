@@ -17,5 +17,5 @@ proof transport {
     Q(f(a)) by lift(a)
     Q(g(a)) by f(a) = g(a)
     R(a) by reach(a)
-    close
+    done
 }

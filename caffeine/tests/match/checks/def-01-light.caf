@@ -22,5 +22,5 @@ proof round {
         Green { next(next(next(l))) = l by l = Green }
         Amber { next(next(next(l))) = l by l = Amber }
     }
-    close
+    done
 }

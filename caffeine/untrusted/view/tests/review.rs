@@ -5,7 +5,7 @@ use caffeine_view::check_source;
 use serde_json::Value;
 
 fn check(src: &str) -> Value {
-    serde_json::from_str(&check_source(src, src.rfind("close").unwrap())).unwrap()
+    serde_json::from_str(&check_source(src, src.rfind("done").unwrap())).unwrap()
 }
 
 fn checked(src: &str) {
@@ -25,9 +25,9 @@ fn refused(src: &str, message: &str) {
 fn a_proof_cannot_rest_on_itself_through_a_later_one() {
     let head = "predicate A\nspec t { A }\nspec u { A }\n";
     let missing = "No earlier postulate or completed proof";
-    refused(&format!("{head}proof t {{\n A by t\n close\n}}"), missing);
+    refused(&format!("{head}proof t {{\n A by t\n done\n}}"), missing);
     refused(
-        &format!("{head}proof t {{\n A by u\n close\n}}\nproof u {{\n A by t\n close\n}}"),
+        &format!("{head}proof t {{\n A by u\n done\n}}\nproof u {{\n A by t\n done\n}}"),
         "`t` and `u` use each other",
     );
     refused(
@@ -37,7 +37,7 @@ fn a_proof_cannot_rest_on_itself_through_a_later_one() {
         postulate spec r { P(a) }
         spec t(a : S) { P(a) }
         proof t { P(a) by r
-        close }",
+        done }",
         "already in use",
     );
 }
@@ -56,7 +56,7 @@ fn a_refused_line_does_not_reach_the_next_block() {
              if A iff not B {{
               B by r
              }}
-             close
+             done
             }}"
         )
     };
@@ -94,7 +94,7 @@ fn irrelevant_alternatives_do_not_use_up_the_cuts() {
                  B or C by r2
                  B or D by r3
                  {goal} by A or C
-                 close
+                 done
                 }}"
             ));
         }
@@ -111,7 +111,7 @@ fn a_chain_of_iff_grows_with_its_length() {
     let names: String = (0..=links).map(|i| format!("predicate A{i}\n")).collect();
     checked(&format!(
         "{names}predicate Z\npostulate spec r {{ {chain} }}\npostulate spec z {{ Z }}
-        spec t {{ Z }}\nproof t {{\n {chain} by r\n Z by z\n close\n}}"
+        spec t {{ Z }}\nproof t {{\n {chain} by r\n Z by z\n done\n}}"
     ));
 }
 
@@ -129,7 +129,7 @@ fn unrestrict_asks_about_each_line() {
               {lines}
               unrestrict F
              }}
-             close
+             done
             }}"
         ));
     }
@@ -148,18 +148,18 @@ fn a_block_may_follow_two_sibling_suppositions() {
           Z by r
          }
          Z by r
-         close
+         done
         }",
     );
 }
 
-// `assume` states a row, and `close` forces each goal over the rows.
+// `assume` states a row, and `done` forces each goal over the rows.
 #[test]
 fn close_needs_no_line_for_a_forced_goal() {
     let head = "predicate P\npredicate Q\npredicate R\npostulate spec p { P implies R }
         postulate spec q { not P implies R }\n";
     let proof = |goal: &str, lines: &str| {
-        format!("{head}spec t {{ {goal} }}\nproof t {{\n{lines}\nclose\n}}")
+        format!("{head}spec t {{ {goal} }}\nproof t {{\n{lines}\ndone\n}}")
     };
     for goal in ["(P and Q) implies (Q and P)", "(P and Q) implies (P and Q)"] {
         checked(&proof(goal, "assume P and Q"));
@@ -172,11 +172,11 @@ fn close_needs_no_line_for_a_forced_goal() {
     assert_eq!(goal["witnesses"], serde_json::json!([4]), "{goal}");
     refused(
         &proof("R", "if P {\n R by p\n}"),
-        "Still need R before close",
+        "Still need R before `done`",
     );
     refused(
         &proof("Q", "if P {\n R by p\n}"),
-        "Still need Q before close",
+        "Still need Q before `done`",
     );
     // A written implication with two like sides is still no licence.
     refused(
@@ -202,9 +202,9 @@ fn the_rule_on_own_parts_and_round_trips_stay_as_documented() {
 ";
     let rows = "A implies B by r0\n B implies A by r1\n A or B by r2\n A implies C by r3
          B implies D by r4\n (C and D) implies E by r5";
-    let own = format!("{head}\nspec t {{ E }}\nproof t {{\n {rows}\n E by A implies B\n close\n}}");
+    let own = format!("{head}\nspec t {{ E }}\nproof t {{\n {rows}\n E by A implies B\n done\n}}");
     refused(&own, "do not establish E by A implies B");
     checked(&format!(
-        "{head}\nspec u {{ C }}\nproof u {{\n A by r6\n A implies C by r3\n A iff B by r7\n C by A iff B\n close\n}}"
+        "{head}\nspec u {{ C }}\nproof u {{\n A by r6\n A implies C by r3\n A iff B by r7\n C by A iff B\n done\n}}"
     ));
 }

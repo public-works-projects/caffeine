@@ -50,7 +50,7 @@ pub fn survey(mut find: impl FnMut(&str) -> String) {
         } else {
             format!("    allow {offers}\n")
         };
-        let src = format!("{before}{header}{settings}    close\n}}{after}");
+        let src = format!("{before}{header}{settings}    done\n}}{after}");
         let r: Value = serde_json::from_str(&find(&src)).unwrap();
         // The checker closes some goals from nothing.
         if r["checked"] == true {

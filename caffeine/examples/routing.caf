@@ -12,5 +12,5 @@ proof route {
     assume Urgent(x)
     assume not Urgent(x)
     Routed(x) by lem(Urgent(x))
-    close
+    done
 }

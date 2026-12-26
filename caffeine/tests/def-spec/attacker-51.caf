@@ -4,4 +4,4 @@ function sub(N, N) -> N
 def spec sub(b: N, a: N) { match b { Z { sub(a, b) = a } S(k) { match a { Z { sub(a, b) = Z } S(j) { sub(a, b) = sub(j, k) } } } } }
 spec one { sub(S(Z), Z) = S(Z) }
 proof one { sub(S(Z), Z) = S(Z) by sub(S(Z), Z)
- close }
+ done }

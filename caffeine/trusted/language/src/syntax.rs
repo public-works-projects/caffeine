@@ -328,7 +328,7 @@ impl Line<'_> {
     pub fn kind(&self) -> &'static str {
         match self {
             Self::Assume(_) => "assume",
-            Self::Close => "close",
+            Self::Close => "done",
             _ => "line",
         }
     }

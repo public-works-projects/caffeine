@@ -14,5 +14,5 @@ proof result {
     assume A()
     assume B()
     F() by A() or B()
-    close
+    done
 }

@@ -12,7 +12,7 @@ proof equivalent {
     Q() by forward()
     assume Q()
     P() by backward()
-    close
+    done
 }
 
 spec rewritten { Q() or R() }
@@ -20,5 +20,5 @@ proof rewritten {
     P() iff Q() by equivalent()
     P() or R() by either()
     Q() or R() by P() iff Q()
-    close
+    done
 }

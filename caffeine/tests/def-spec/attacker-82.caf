@@ -7,4 +7,4 @@ function g(W) -> W
 postulate spec okay(b: B) { b = b }
 spec s(w: W) { w = w }
 proof s { match w { C(_, C(_, C(y, _))) { w = w by okay(y) } else { w = w by okay(Yes) } }
- close }
+ done }

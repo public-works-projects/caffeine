@@ -34,5 +34,5 @@ proof restores {
             Clean(state(finish(o))) by tidied(s)
         }
     }
-    close
+    done
 }

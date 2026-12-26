@@ -8,4 +8,4 @@ postulate spec okay(b: B) { b = b }
 spec s(b: B) { P(b) implies if match b { No { P(b) } Yes { P(b) } } { P(b) } else { P(b) } }
 proof s { assume P(b)
  if match b { No { P(b) } Yes { P(b) } } { P(b) } else { P(b) } by P(b)
- close }
+ done }

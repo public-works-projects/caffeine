@@ -17,7 +17,7 @@ fn source(rules: &[&str], body: &str) -> String {
         names.push(name);
     }
     let names = names.join(", ");
-    text + &format!("spec goal {{ F }}\nproof goal {{\nallow {names}\n{body}close\n}}\n")
+    text + &format!("spec goal {{ F }}\nproof goal {{\nallow {names}\n{body}done\n}}\n")
 }
 
 fn reply(source: &str) -> Value {
@@ -41,7 +41,7 @@ fn proof(rules: &[&str], body: &str) -> String {
     let start = source.find("allow").unwrap();
     let (_, text) = text[start..].split_once('\n').unwrap();
     let words: Vec<_> = text.split_whitespace().collect();
-    words.join(" ").strip_suffix(" close }").unwrap().to_owned()
+    words.join(" ").strip_suffix(" done }").unwrap().to_owned()
 }
 
 const ORDERED: [&str; 3] = [

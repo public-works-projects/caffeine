@@ -6,5 +6,5 @@ proof s {
             not c = Node(Node(a, a), Node(Leaf, e)) by e = Node(c, b)
         }
     }
-    close
+    done
 }

@@ -43,5 +43,5 @@ proof found {
             }
         }
     }
-    close
+    done
 }

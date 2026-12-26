@@ -2,5 +2,5 @@ data N { Z, S(prev: N) }
 spec x(n: N) { n = n }
 spec y(n: N) { n = n }
 proof x { terminates y(n)
- close }
-proof y { close }
+ done }
+proof y { done }

@@ -26,12 +26,12 @@ fn source(proof: &str) -> String {
 }
 
 fn source_for(goal: &str, proof: &str) -> String {
-    format!("{NAMES}spec t {{ {goal} }}\nproof t {{\n{proof}\nclose\n}}\n")
+    format!("{NAMES}spec t {{ {goal} }}\nproof t {{\n{proof}\ndone\n}}\n")
 }
 
 fn reply(proof: &str) -> Value {
     let src = source(proof);
-    let at = src.rfind("close").unwrap();
+    let at = src.rfind("done").unwrap();
     serde_json::from_str(&check_source(&src, at)).unwrap()
 }
 
@@ -169,7 +169,7 @@ fn a_block_that_leaves_a_gap_lifts_nothing_and_says_so() {
 fn a_lifted_row_keeps_what_it_depends_on() {
     let block = "cases { A { X implies F by xaf\nF by X } B { X implies F by xbf\nF by X } }";
     let source = source_for("X implies F", &format!("A or B by ab\nassume X\n{block}"));
-    let at = source.rfind("close").unwrap();
+    let at = source.rfind("done").unwrap();
     let doc: Value = serde_json::from_str(&check_source(&source, at)).unwrap();
     assert_eq!(doc["checked"], true, "{}", doc["error"]);
     let lifted = |formula: &str| {
@@ -192,7 +192,7 @@ fn a_lifted_row_keeps_what_it_depends_on() {
         .replacen("F by X", "F by xaf", 1)
         .replacen("F by X", "F by xbf", 1);
     let doc: Value =
-        serde_json::from_str(&check_source(&direct, direct.rfind("close").unwrap())).unwrap();
+        serde_json::from_str(&check_source(&direct, direct.rfind("done").unwrap())).unwrap();
     let f = rows(&doc).last().unwrap();
     assert_eq!(f["reading"], "lifted");
     assert_eq!((&f["scope"], &f["support"]), (&json!(1), &json!([1])));
@@ -316,7 +316,7 @@ fn a_cover_that_needs_a_question_says_which() {
         let proof = format!("{}{first}\n{cases}", known.concat());
         let new = format!("predicate D\n{}spec t", rules.concat());
         let src = source(&proof).replacen("spec t", &new, 1);
-        let at = src.rfind("close").unwrap();
+        let at = src.rfind("done").unwrap();
         serde_json::from_str::<Value>(&check_source(&src, at)).unwrap()
     };
     let doc = ask("");
@@ -337,7 +337,7 @@ fn a_parcel_that_always_arrives_makes_us_happy() {
         spec t { Happy }\nproof t {\n\
         Snow or Rain by sky\nArrives implies Happy by glad\n\
         cases { Snow { Arrives by sled } Rain { Arrives by van } }\n\
-        Happy by Arrives\nclose\n}";
+        Happy by Arrives\ndone\n}";
     let doc: Value = serde_json::from_str(&check_source(source, source.len())).unwrap();
     assert_eq!(doc["checked"], true, "{}", doc["error"]);
 }
@@ -354,7 +354,7 @@ fn spelling_does_not_decide_what_is_shared() {
         postulate spec p(x: S, y: S) { A implies x = y }\n\
         postulate spec q(x: S, y: S) { B implies y = x }\n\
         spec t(a: S, b: S) { a = b }\nproof t {\nA or B by ab\n\
-        cases { A { a = b by p(a, b) } B { b = a by q(a, b) } }\nclose\n}\n";
+        cases { A { a = b by p(a, b) } B { b = a by q(a, b) } }\ndone\n}\n";
     let doc: Value = serde_json::from_str(&check_source(equal, equal.len())).unwrap();
     assert_eq!(doc["checked"], true, "{}", doc["error"]);
     assert!(record_source(equal).is_ok());
@@ -410,9 +410,9 @@ fn many_shared_facts_and_many_blocks_all_lift() {
     for (proof, wanted) in [(wide, 100), (long.collect(), 50)] {
         let source = format!(
             "predicate A predicate B\npostulate spec ab {{ A or B }}\n{rules}\
-             spec t {{ P49 }}\nproof t {{\nA or B by ab\n{proof}\nclose\n}}\n"
+             spec t {{ P49 }}\nproof t {{\nA or B by ab\n{proof}\ndone\n}}\n"
         );
-        let at = source.rfind("close").unwrap();
+        let at = source.rfind("done").unwrap();
         let doc: Value = serde_json::from_str(&check_source(&source, at)).unwrap();
         assert_eq!(doc["checked"], true, "{}", doc["error"]);
         let lifted = rows(&doc).iter().filter(|row| row["reading"] == "lifted");
@@ -435,9 +435,9 @@ fn a_plain_arrow_is_turned_by_a_line() {
             "predicate P predicate Q predicate R\npostulate spec rp {{ {known} }}\n\
              postulate spec qr {{ Q implies {goal} }}\npostulate spec qp {{ Q or not P }}\n\
              spec t {{ {goal} }}\nproof t {{\nQ or not P by qp\n{known} by rp\n\
-             cases {{ Q {{ {goal} by qr }} not P {{ {line} }} }}\nclose\n}}\n"
+             cases {{ Q {{ {goal} by qr }} not P {{ {line} }} }}\ndone\n}}\n"
         );
-        let at = source.rfind("close").unwrap();
+        let at = source.rfind("done").unwrap();
         let doc: Value = serde_json::from_str(&check_source(&source, at)).unwrap();
         assert_eq!(doc["checked"], true, "{line}\n{}", doc["error"]);
         let lifted: Vec<_> = blocks(&doc)[0].0.iter().map(ToString::to_string).collect();
@@ -473,7 +473,7 @@ fn a_block_opens_as_the_row_it_shows() {
             "predicate A predicate B predicate C predicate G\n\
              postulate spec e {{ B implies G }}\npostulate spec nb {{ not B implies A }}\n\
              spec t {{ not A implies G }}\nproof t {{\nB implies G by e\n{known}\n\
-             if not A {{ {line} }}\nclose\n}}\n"
+             if not A {{ {line} }}\ndone\n}}\n"
         );
         let doc: Value = serde_json::from_str(&check_source(&source, 0)).unwrap();
         doc["checked"] == true
@@ -506,7 +506,7 @@ fn many_lines_after_many_equations() {
         );
     }
     source += &"G or not G by lem(G)\n".repeat(40);
-    source += "close\n}\n";
+    source += "done\n}\n";
     let doc: Value = serde_json::from_str(&check_source(&source, 0)).unwrap();
     assert_eq!(doc["checked"], true, "{}", doc["error"]);
 }

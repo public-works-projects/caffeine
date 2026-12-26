@@ -271,7 +271,7 @@ impl<'a> Names<'a> {
             );
         }
         q.display += &format!(
-            "    // Z3 tests the denial of {}\n    close\n}}\n",
+            "    // Z3 tests the denial of {}\n    done\n}}\n",
             task.goal
         );
         q.assert(

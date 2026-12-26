@@ -4,4 +4,4 @@ def spec gZ { g(Z) = Z }
 def spec gS(k: N) { g(S(k)) = Z }
 spec two(n: N) { g(n) = Z }
 proof two { g(n) = Z by gS(n)
- close }
+ done }

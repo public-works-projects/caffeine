@@ -5,7 +5,7 @@ use serde_json::Value;
 use std::fmt::Write;
 
 fn check(src: &str) -> Value {
-    serde_json::from_str(&check_source(src, src.rfind("close").unwrap())).unwrap()
+    serde_json::from_str(&check_source(src, src.rfind("done").unwrap())).unwrap()
 }
 
 // State the rows from postulates, then `claim by reason`.
@@ -22,7 +22,7 @@ fn lines(rows: &[&str], claim: &str, proof: &str) -> Value {
     for (i, row) in rows.iter().enumerate() {
         writeln!(src, "{row} by r{i}").unwrap();
     }
-    writeln!(src, "{proof}\nclose }}").unwrap();
+    writeln!(src, "{proof}\ndone }}").unwrap();
     check(&src)
 }
 
@@ -126,7 +126,7 @@ fn one_row_with_both_parts_supplies_an_implication_to_them() {
         let doc = check(&format!(
             "predicate A predicate B predicate C predicate R\n\
              postulate spec g {{ {given} }}\npostulate spec r {{ {rule} }}\nspec t {{ {rule} }}\nproof t {{\n\
-             {given} by g\nassume {given}\nC and R by r\nC and R by {rule}\nclose }}"
+             {given} by g\nassume {given}\nC and R by r\nC and R by {rule}\ndone }}"
         ));
         assert_eq!(doc["checked"], true, "{doc}");
     }

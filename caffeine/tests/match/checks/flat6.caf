@@ -40,4 +40,4 @@ proof s { match a, b {
  A5, B3 { G by g }
  A5, B4 { G by g }
  A5, B5 { G by g }
-} close }
+} done }

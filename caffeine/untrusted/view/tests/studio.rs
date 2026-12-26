@@ -30,7 +30,7 @@ fn classify_every_occurrence_in_the_trial_including_both_binders() {
         let name = &line[n("start")..n("start") + n("length")];
         let kind = match name {
             "sort" | "function" | "predicate" | "postulate" | "spec" | "implies" | "proof"
-            | "allow" | "assume" | "by" | "close" => "keyword",
+            | "allow" | "assume" | "by" | "done" => "keyword",
             "P" | "f" => "function",
             "step" | "twice" => "spec",
             "a" | "x" => "parameter",
@@ -87,7 +87,7 @@ spec first(x: A) { P(x) implies P(x) }
 spec second(y: A) { P(y) implies P(y) }
 proof first {
     assume P(x)
-    close
+    done
 }
 proof second {
     assume P(y)
@@ -118,7 +118,7 @@ fn statement_goal_and_binder_ranges_track_the_authored_utf8() {
         .replace("P(α) implies", "P(α) // premise\n    implies")
         .replace('\n', "\r\n");
     let incoming = inspect(&src, "assume");
-    let result = inspect(&src, "close");
+    let result = inspect(&src, "done");
     assert_eq!(result["checked"], true, "{result}");
     let before = &incoming["scope"];
     let after = &result["scope"];
@@ -152,10 +152,10 @@ fn statement_goal_and_binder_ranges_track_the_authored_utf8() {
 #[test]
 fn missing_and_mismatched_assumptions_differ_and_replay_stops() {
     let missing = TWICE.replace("assume P(a)", "");
-    assert_eq!(inspect(&missing, "close")["status"], "open");
+    assert_eq!(inspect(&missing, "done")["status"], "open");
     let wrong = TWICE.replace("assume P(a)", "assume P(f(a))");
     let src = format!(
-        "{wrong}\nspec later(x: A) {{ P(x) implies P(x) }}\nproof later {{\nassume P(x)\nclose\n}}"
+        "{wrong}\nspec later(x: A) {{ P(x) implies P(x) }}\nproof later {{\nassume P(x)\ndone\n}}"
     );
     let earlier = inspect(&src, "assume P(f(a))");
     let later = inspect(&src, "proof later");

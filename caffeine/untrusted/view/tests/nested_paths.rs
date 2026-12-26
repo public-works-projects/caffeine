@@ -37,13 +37,13 @@ fn unrestrict_reaches_the_path_around_the_block() {
         "if D { if E { Z by Y\nunrestrict Z } }\nZ by Z",
         "if D { E implies D by ed\nassume E\nZ by Y\nunrestrict Z }\nZ by Z",
     ] {
-        let reply = run(&format!("{HEAD}{body}\n}}\nclose }}"));
+        let reply = run(&format!("{HEAD}{body}\n}}\ndone }}"));
         assert_eq!(reply["checked"], true, "{body}: {}", reply["error"]);
     }
     // What needs the branch stays in it.
     for body in ["if Y { Z by Y }", "if Z { unrestrict Z }"] {
         let body = body.replace("if Y", "if D");
-        let source = format!("{HEAD}{body}\n}}\nclose }}").replace("Y implies Z by yz\n", "");
+        let source = format!("{HEAD}{body}\n}}\ndone }}").replace("Y implies Z by yz\n", "");
         let reply = run(&source);
         assert_eq!(reply["status"], "open", "{body}");
     }
@@ -105,7 +105,7 @@ fn an_assume_in_a_branch_keeps_its_blocks_on_one_path() {
         for head in heads.chars() {
             source += &format!("assume {head}\n");
         }
-        let reply = run(&(source + body + "\nclose }"));
+        let reply = run(&(source + body + "\ndone }"));
         assert_eq!(reply["checked"], true, "{body}: {}", reply["error"]);
     }
 }

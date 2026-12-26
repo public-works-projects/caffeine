@@ -8,4 +8,4 @@ proof s { match a {
  A1 { match b { B0 { G by g } B1 { G by g } B2 { G by g } B3 { G by g } } }
  A2 { match b { B0 { G by g } B1 { G by g } B2 { G by g } B3 { G by g } } }
  A3 { match b { B0 { G by g } B1 { G by g } B2 { G by g } B3 { G by g } } }
-} close }
+} done }

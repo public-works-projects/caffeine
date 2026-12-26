@@ -8,4 +8,4 @@ postulate spec s(n: N) { if A(n) { B(n) } else if B(n) { C(n) } else { D(n) } { 
 spec t(n: N) { A(n) implies B(n) }
 proof t { assume A(n)
  B(n) by s(n)
- close }
+ done }

@@ -12,7 +12,7 @@ fn at(source: &str, offset: usize) -> Value {
 }
 
 fn closing(source: &str) -> Value {
-    at(source, source.rfind("close").unwrap())
+    at(source, source.rfind("done").unwrap())
 }
 
 fn rows<'a>(node: &'a Value, key: &str) -> &'a [Value] {
@@ -128,7 +128,7 @@ fn the_tree_changes_only_at_half_open_source_boundaries() {
             );
         }
     }
-    let closed = at(&source, source.rfind("close").unwrap() + "close".len());
+    let closed = at(&source, source.rfind("done").unwrap() + "done".len());
     assert_eq!(closed["status"], "checked");
     let goals = closed["scope"]["tree"]["goals"].as_array().unwrap();
     assert!(goals.len() == 2 && goals.iter().all(|goal| goal["met"] == true));
@@ -179,7 +179,7 @@ fn direct_or_late(lines: &str) -> String {
 proof trial {{
 {lines}
     R() by qr()
-    close
+    done
 }}"
     )
 }
@@ -241,7 +241,7 @@ proof trial {{
     P() implies (P() implies R()) by chain()
     assume P()
     assume P()
-    close
+    done
 }}"
     );
     let before_second = at(&source, source.rfind("assume P()").unwrap());
@@ -279,7 +279,7 @@ proof trial {{
     assume Q()
     assume S()
     R() and T() by finish()
-    close
+    done
 }}"
     );
     let reply = closing(&source);
@@ -319,7 +319,7 @@ proof trial {{
     P() implies Q() by pq()
     assume P()
     R() by qr()
-    close
+    done
 }}"
     );
     let reply = at(
@@ -351,7 +351,7 @@ proof trial {{
     R() by pr()
     P() by seed()
     R() by P() implies R()
-    close
+    done
 }}"
     );
     let reply = closing(&source);
@@ -383,7 +383,7 @@ proof trial {{
     S() by supplyS()
     T() by supplyT()
     R() by finish()
-    close
+    done
 }}"
     );
     assert_eq!(closing(&source)["checked"], false);

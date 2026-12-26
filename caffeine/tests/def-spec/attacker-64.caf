@@ -7,4 +7,4 @@ proof s { assume n is S
  match n { Z { false by n is S } S(k) { 
  match m { Z { P(k) } S(k) { P(k) } } by h(k)
  P(prev(n)) by h(k) } }
- close }
+ done }

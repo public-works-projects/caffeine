@@ -3,4 +3,4 @@ predicate P(B)
 spec s(b: B) { P(b) implies if match b { No { P(b) } Yes { P(b) } } { P(b) } else { P(b) } }
 proof s { assume P(b)
  if (b = No implies P(b)) and (b = Yes implies P(b)) { P(b) by P(b) } else { P(b) by P(b) }
- close }
+ done }

@@ -13,5 +13,5 @@ proof parts {
     assume P(a)
     Q(a) and R(a) by pair(a)
     S(a) by finish(a)
-    close
+    done
 }

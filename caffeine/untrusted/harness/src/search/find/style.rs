@@ -89,7 +89,7 @@ pub(super) struct Style {
     pub yes_no_as_if: bool,
     /// A case of one line goes on the line of its heading, up to this width.
     pub one_line_case: usize,
-    /// A goal that `close` reads off the page still gets its own line.
+    /// A goal that `done` reads off the page still gets its own line.
     pub restated_goal: bool,
 }
 

@@ -28,27 +28,27 @@ fn proof(body: &str) -> (String, String) {
 fn a_line_without_a_reason_is_named_itself() {
     let message = "This line has no reason. Write `by` and what gives it";
     for (body, line) in [
-        ("P by p\nP and P\nclose", "P and P"),
-        ("P by p\nx = y\nQ by q\nclose", "x = y"),
-        ("if P { Q }\nclose", "Q"),
+        ("P by p\nP and P\ndone", "P and P"),
+        ("P by p\nx = y\nQ by q\ndone", "x = y"),
+        ("if P { Q }\ndone", "Q"),
         ("P by p\nP", "P"),
     ] {
         assert_eq!(proof(body), (line.to_owned(), message.to_owned()), "{body}");
     }
     // The reason may stand on the next line.
-    assert_eq!(proof("P\nby p\nQ by q\nR(x) by p\nclose").0, "R(x) by p");
-    let (at, message) = proof("P Q\nclose");
+    assert_eq!(proof("P\nby p\nQ by q\nR(x) by p\ndone").0, "R(x) by p");
+    let (at, message) = proof("P Q\ndone");
     assert_eq!((at.as_str(), message.as_str()), ("Q", "Expected `by`"));
 }
 
 #[test]
 fn other_spellings_are_told_the_right_one() {
     let unequal = ("x != y".to_owned(), "Write `not x = y`".to_owned());
-    assert_eq!(proof("x != y by p\nclose"), unequal);
-    assert_eq!(proof("P by x != y\nclose"), unequal);
+    assert_eq!(proof("x != y by p\ndone"), unequal);
+    assert_eq!(proof("P by x != y\ndone"), unequal);
     let spec = format!("{HEAD}spec s(x: T, y: T) {{ x != y }}");
     assert_eq!(told(&spec), unequal);
-    let (at, message) = proof("if P { P by p } else if Q { Q by Q }\nclose");
+    let (at, message) = proof("if P { P by p } else if Q { Q by Q }\ndone");
     assert_eq!(at, "if");
     assert_eq!(message, "Write `else { if .. { .. } }`");
 }

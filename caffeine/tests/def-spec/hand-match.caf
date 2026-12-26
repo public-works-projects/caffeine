@@ -18,5 +18,5 @@ proof rightNil {
             append(p, Nil) = p by append(p, Nil)
         }
     }
-    close
+    done
 }

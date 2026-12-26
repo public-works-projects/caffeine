@@ -4,8 +4,17 @@ use super::*;
 impl<'a> Reader<'a> {
     pub fn line(&mut self) -> Result<Line<'a>> {
         let line = match self.current() {
-            "close" => {
-                self.expect("close")?;
+            // Only for the change from the old word. It can go once nobody
+            // writes that any more.
+            "close" if !self.heads.contains_key("close") => {
+                return fail(
+                    "invalid",
+                    self.here(),
+                    "Write `done`. `close` is the old word for it",
+                );
+            }
+            "done" => {
+                self.expect("done")?;
                 Line::Close
             }
             "unrestrict"
@@ -34,7 +43,7 @@ impl<'a> Reader<'a> {
                 return fail(
                     "unsupported",
                     self.here(),
-                    "Caffeine expects `assume F`, `F by rule(args)`, `F by G`, `t = t by refl` or `close`",
+                    "Caffeine expects `assume F`, `F by rule(args)`, `F by G`, `t = t by refl` or `done`",
                 );
             }
             _ => {

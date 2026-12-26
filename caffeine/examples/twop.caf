@@ -14,5 +14,5 @@ proof both {
     assume Q(a)
     assume P(a)
     R(a) by fin(a)
-    close
+    done
 }

@@ -6,5 +6,5 @@ predicate R(A)
 spec either(a: A) { (P(a) and Q(a)) implies (Q(a) and (R(a) or P(a))) }
 proof either {
     assume P(a) and Q(a)
-    close
+    done
 }

@@ -5,4 +5,4 @@ postulate spec h(n: N) { P(n) }
 spec s(n: N, m: N) { P(n) }
 proof s { match n { Z { P(n) by h(n) } S(k) { P(n) by h(n) } }
  match m { Z { P(m) } S(k) { P(m) } } by h(m)
- close }
+ done }

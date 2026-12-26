@@ -12,7 +12,7 @@ proof sameHead {
     assume Cons(a, p) = Cons(b, q) and Small(a)
     a = b by Cons(a, p) = Cons(b, q)
     Small(b) by a = b
-    close
+    done
 }
 spec logsDiffer(a: Number, b: Number) { not Cons(a, Cons(b, Empty)) = Cons(a, Empty) }
 proof logsDiffer {
@@ -20,5 +20,5 @@ proof logsDiffer {
         Cons(b, Empty) = Empty by Cons(a, Cons(b, Empty)) = Cons(a, Empty)
         false by Cons(b, Empty) = Empty
     }
-    close
+    done
 }

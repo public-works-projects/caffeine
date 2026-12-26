@@ -4,4 +4,4 @@ function f(N) -> N
 postulate spec f(n: N) { f(n) = S(f(n)) }
 spec bad(n: N) { false }
 proof bad { false by f(n)
- close }
+ done }

@@ -3,4 +3,4 @@ data Nat { Zero, Succ(prev: Nat) }
 data List { Empty, Cons(head: Thing, tail: List) }
 spec bang(t: List) { t = Empty }
 proof bang { decreases t match t { Empty { t = Empty by t = Empty } Cons(x, r) { r = Empty by bang(r) } }
-close }
+done }

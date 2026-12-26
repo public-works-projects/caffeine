@@ -10,4 +10,4 @@ proof s { match a {
  A3 { match b { B0 { G by g } B1 { G by g } B2 { G by g } B3 { G by g } B4 { G by g } B5 { G by g } } }
  A4 { match b { B0 { G by g } B1 { G by g } B2 { G by g } B3 { G by g } B4 { G by g } B5 { G by g } } }
  A5 { match b { B0 { G by g } B1 { G by g } B2 { G by g } B3 { G by g } B4 { G by g } B5 { G by g } } }
-} close }
+} done }

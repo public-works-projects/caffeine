@@ -3,6 +3,6 @@ data Outcome { Worked(answer: Number), Failed(code: Number), Cancelled }
 predicate P(Outcome)
 postulate spec c { P(Cancelled) }
 spec s(o: Outcome) { o is Cancelled implies P(o) }
-proof s { if o is Cancelled { P(o) by c } close }
+proof s { if o is Cancelled { P(o) by c } done }
 spec u(o: Outcome) { not o = Cancelled and not o is Failed implies o = Worked(answer(o)) }
-proof u { close }
+proof u { done }

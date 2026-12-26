@@ -235,7 +235,7 @@ impl SuggestionsEditor {
                 div().text_color(theme.muted_foreground).child(said)
             });
             let none = (lines.is_empty() && reply.edit.is_some()).then(|| {
-                let only = "No line is missing but the close.";
+                let only = "No line is missing but `done`.";
                 div().text_color(theme.muted_foreground).child(only)
             });
             (div().flex().flex_col().gap_1().px_2().py_1())

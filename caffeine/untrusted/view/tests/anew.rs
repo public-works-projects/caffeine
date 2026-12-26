@@ -14,7 +14,7 @@ const STATE: &str = "sort S function f(S) -> S
         if B {
             if P { a = f(f(a)) or A by r0(f(a), a) }
             if not P { a = f(f(a)) or A by r0(f(a), a) } }
-        close }";
+        done }";
 
 // A line, a note and a closed branch ask for the form of a value. Later lines
 // have circles of their own.
@@ -30,7 +30,7 @@ const FORMS: &str = "sort Thing
             if u = Cons(x, t) { false by u = Cons(x, t) }
             if u = t { P(u) by u = t } }
         match t, u { Cons(y, r), Empty { G by g } Empty, _ { G by any(tail(t)) } else { G by g } }
-        close }";
+        done }";
 
 fn folder(name: &str) -> impl Iterator<Item = String> {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join(name);
@@ -58,7 +58,7 @@ fn a_reply_does_not_depend_on_earlier_questions() {
         );
     }
     for source in sources {
-        let at = source.rfind("close").unwrap_or(source.len());
+        let at = source.rfind("done").unwrap_or(source.len());
         let kept = check_source(&source, at);
         deaf::ANEW.set(true);
         let anew = check_source(&source, at);

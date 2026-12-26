@@ -7,4 +7,4 @@ def spec safe(x: Item) { Safe(x) }
 spec all(x: Item) { Good(x) }
 proof all { Safe(x) by safe(x)
  Good(x) by goodIsSafe(x)
- close }
+ done }

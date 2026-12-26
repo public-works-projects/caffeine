@@ -3,4 +3,4 @@ predicate Good(N)
 postulate spec all(n: N) { Good(n) }
 spec g(n: N) { match n { Z { } S(k) { Good(k) } } }
 proof g { match n { S(k) { Good(k) by all(k) } }
- close }
+ done }

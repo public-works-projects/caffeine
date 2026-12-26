@@ -68,4 +68,4 @@ proof s { match a, b {
  A7, B5 { G by g }
  A7, B6 { G by g }
  A7, B7 { G by g }
-} close }
+} done }

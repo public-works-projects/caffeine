@@ -3,4 +3,4 @@ predicate Good(N)
 postulate spec g(n: N) { match n { Z { } S(k) { Good(k) } } }
 spec h(n: N) { Good(n) }
 proof h { Good(n) by g(S(n))
- close }
+ done }

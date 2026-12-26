@@ -186,5 +186,5 @@ f(x10) = f(x13) by x10 = x13
 f(x11) = f(x12) by x11 = x12
 f(x11) = f(x13) by x11 = x13
 f(x12) = f(x13) by x12 = x13
-close
+done
 }

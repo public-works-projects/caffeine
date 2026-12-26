@@ -8,4 +8,4 @@ postulate spec okay(b: B) { b = b }
 spec s(b: B) { match b { No { } Yes { } } implies match b { No { } Yes { } } }
 proof s { assume match b { No { } Yes { } }
  match b { No { } Yes { } } by match b { No { } Yes { } }
- close }
+ done }

@@ -199,7 +199,7 @@ impl<'w, 's, 'a> Writer<'w, 's, 'a> {
         forms.all(&kept)
     }
 
-    /// Say the goal, unless the page or `close` already does.
+    /// Say the goal, unless the page or `done` already does.
     pub fn finish(&mut self, state: &State, goal: F, keys: &[Key], page: &mut Page, last: bool) {
         let before = page.rows.len();
         self.facts(state, keys, page);
@@ -272,7 +272,7 @@ impl<'w, 's, 'a> Writer<'w, 's, 'a> {
             || matches!(forms.node(f), Node::Or(sides) if sides.iter().any(side))
     }
 
-    /// `last` is the end of the proof itself, right before `close`.
+    /// `last` is the end of the proof itself, right before `done`.
     pub fn plan(&mut self, plan: &Plan, page: &mut Page, last: bool) {
         let state = &plan.state;
         match &plan.end {

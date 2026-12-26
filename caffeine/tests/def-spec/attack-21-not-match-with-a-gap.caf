@@ -2,4 +2,4 @@ data N { Z, S(prev: N) }
 predicate Good(N)
 spec s(n: N) { n is S or Good(n) }
 proof s { assume not match n { S(k) { Good(k) } }
- close }
+ done }

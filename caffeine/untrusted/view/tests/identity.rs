@@ -7,9 +7,9 @@ fn check(goal: &str, lines: &str) -> Value {
     let src = format!(
         "predicate P() predicate Q() postulate spec pq {{ P() implies Q() }}
          postulate spec id {{ P() implies P() }}
-         spec t {{ {goal} }} proof t {{ {lines}\nclose }}"
+         spec t {{ {goal} }} proof t {{ {lines}\ndone }}"
     );
-    serde_json::from_str(&check_source(&src, src.rfind("close").unwrap())).unwrap()
+    serde_json::from_str(&check_source(&src, src.rfind("done").unwrap())).unwrap()
 }
 
 #[test]

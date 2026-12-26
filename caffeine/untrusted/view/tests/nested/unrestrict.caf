@@ -17,5 +17,5 @@ proof t {
       unrestrict Y
     }
   }
-close
+done
 }

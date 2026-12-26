@@ -4,4 +4,4 @@ spec s(n: N) { (match n { Z { } S(k) { Good(k) } }) implies (n = S(Z) implies Go
 proof s { assume n = S(prev(n)) implies Good(prev(n))
  assume n = S(Z)
  Good(Z) by n = S(prev(n)) implies Good(prev(n))
- close }
+ done }

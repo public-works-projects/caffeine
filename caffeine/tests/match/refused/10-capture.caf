@@ -2,4 +2,4 @@ sort Thing
 data Nat { Zero, Succ(prev: Nat) }
 data List { Empty, Cons(head: Thing, tail: List) }
 spec s(x: Thing, t: List) { t = Cons(x, tail(t)) or t = Empty }
-proof s { match t { Empty { t = Cons(x, tail(t)) or t = Empty by t = Empty } Cons(x, r) { t = Cons(x, tail(t)) or t = Empty by t = Cons(x, r) } } close }
+proof s { match t { Empty { t = Cons(x, tail(t)) or t = Empty by t = Empty } Cons(x, r) { t = Cons(x, tail(t)) or t = Empty by t = Cons(x, r) } } done }

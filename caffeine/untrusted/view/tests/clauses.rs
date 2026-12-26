@@ -6,7 +6,7 @@ const FILE: &str = include_str!("../../../examples/clauses.caf");
 const DECL: &str = "predicate P() predicate Q() predicate R()";
 
 fn check(src: &str) -> Value {
-    serde_json::from_str(&check_source(src, src.rfind("close").unwrap())).unwrap()
+    serde_json::from_str(&check_source(src, src.rfind("done").unwrap())).unwrap()
 }
 
 #[test]
@@ -46,7 +46,7 @@ fn a_local_negative_citation_can_project_without_drawing_both_parts() {
         spec t {{ not P() }} proof t {{
         not (P() or Q()) by none()
         not P() by not (P() or Q())
-        close }}"
+        done }}"
     );
     let doc = check(&src);
     assert_eq!(doc["checked"], true, "{doc}");
@@ -85,7 +85,7 @@ fn wide_cuts_handle_contraction_and_distribution_without_changing_the_target() {
     ] {
         let src = format!(
             "{DECL} postulate spec rule {{ {left} }}
-        spec t {{ {right} }} proof t {{ {right} by rule()\nclose }}"
+        spec t {{ {right} }} proof t {{ {right} by rule()\ndone }}"
         );
         let result = check(&src);
         assert_eq!(result["checked"], valid, "{src}");
@@ -112,14 +112,14 @@ fn a_clash_needs_both_witnesses() {
         Q() by yes()
         not Q() by no()
         false by lnc(Q())
-        close }}"
+        done }}"
     );
     let doc = check(&src);
     assert_eq!(doc["checked"], true, "{doc}");
     for line in ["Q() by yes()", "not Q() by no()"] {
         assert_eq!(check(&src.replace(line, ""))["checked"], false);
     }
-    // `close` needs no line for a goal that its rows force.
+    // `done` needs no line for a goal that its rows force.
     let unwritten = check(&src.replace("false by lnc(Q())", ""));
     assert_eq!(unwritten["checked"], true, "{unwritten}");
     assert_eq!(
@@ -140,14 +140,14 @@ fn atomic_citations_can_change_spelling_only_after_their_proof() {
         spec t {{ not not Q() }} proof t {{
         Q() by yes()
         not not Q() by Q()
-        close }}"
+        done }}"
     );
     assert_eq!(check(&src)["checked"], true);
     assert_eq!(check(&src.replace("Q() by yes()", ""))["status"], "open");
     let eq = "sort A spec t(x: A) { not not (x = x) }
     proof t { x = x by refl
     not not (x = x) by x = x
-    close }";
+    done }";
     assert_eq!(check(eq)["checked"], true);
     assert_eq!(check(&eq.replace("x = x by refl", ""))["status"], "open");
 }
@@ -158,7 +158,7 @@ fn validation_keeps_hidden_directions_and_negative_conjunctions_out_of_the_tree(
         "{DECL} postulate spec k {{ not not (P() iff Q()) }}
         spec t {{ P() iff Q() }} proof t {{
         not not (P() iff Q()) by k()
-        close }}"
+        done }}"
     );
     let doc = check(&iff);
     assert_eq!(doc["checked"], true, "{doc}");
@@ -169,7 +169,7 @@ fn validation_keeps_hidden_directions_and_negative_conjunctions_out_of_the_tree(
         spec t {{ not (P() or Q()) }} proof t {{
         not P() by a()
         not Q() by b()
-        close }}"
+        done }}"
     );
     assert_eq!(check(&neg)["checked"], true);
     assert_eq!(check(&neg.replace("not Q() by b()", ""))["status"], "open");
@@ -182,7 +182,7 @@ fn a_whole_iff_can_be_cited_without_rewriting_an_unrelated_fact() {
         spec t {{ not not (P() iff Q()) }} proof t {{
         P() iff Q() by k()
         not not (P() iff Q()) by P() iff Q()
-        close }}"
+        done }}"
     );
     assert_eq!(check(&src)["checked"], true);
     assert_eq!(
@@ -202,7 +202,7 @@ fn a_clash_cannot_pool_sibling_witnesses() {
         assume P()
         assume Q()
         false by lnc(R())
-        close }}"
+        done }}"
     );
     let doc = check(&src);
     assert_eq!(doc["status"], "open", "{doc}");
@@ -223,7 +223,7 @@ fn hidden_directions_require_a_real_assumption_or_a_checked_explicit_use() {
         not not (P() iff Q()) by k()
         assume P()
         R() by qr()
-        close }}"
+        done }}"
     );
     let doc = check(&src);
     assert_eq!(doc["checked"], true, "{doc}");
@@ -242,7 +242,7 @@ fn projected_alternatives_also_weaken_without_needing_written_groups() {
             "{DECL} predicate S() postulate spec k {{ {fact} }}
         spec t {{ not P() or Q() or S() }} proof t {{
         {fact} by k()
-        close }}"
+        done }}"
         );
         assert_eq!(check(&src)["checked"], true, "{src}");
         assert_eq!(

@@ -212,7 +212,7 @@ impl<'a> Proof<'a> {
                 "open",
                 span.clone(),
                 format!(
-                    "Still need {statement} before close{}",
+                    "Still need {statement} before `done`{}",
                     self.forms.hint(statement)
                 ),
             ),
@@ -247,7 +247,7 @@ impl<'a> Proof<'a> {
     }
 
     fn unmet(&self, goal: &Goal) -> String {
-        let mut msg = format!("Still need {} before close", goal.formula);
+        let mut msg = format!("Still need {} before `done`", goal.formula);
         let mut scope = goal.scope;
         while self.scopes.len() > 2
             && let Some(a) = self.scopes[scope].assumption

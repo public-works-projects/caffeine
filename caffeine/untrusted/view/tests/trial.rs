@@ -22,7 +22,7 @@ fn slice<'a>(source: &'a str, span: &Value) -> &'a str {
 
 #[test]
 fn exact_owner_example_and_first_order_origins() {
-    let doc = at(TWICE, "close");
+    let doc = at(TWICE, "done");
     assert_eq!(doc["checker"], "caffeine");
     assert_eq!(doc["status"], "checked", "{doc}");
     assert_eq!(doc["checked"], true);
@@ -46,7 +46,7 @@ fn exact_owner_example_and_first_order_origins() {
     let long = TWICE
         .replace("postulate spec", "spec")
         .replace("\nspec twice", "postulate step\nspec twice");
-    let separate = at(&long, "close");
+    let separate = at(&long, "done");
     assert_eq!(
         separate["specs"][0]["statement"],
         doc["specs"][0]["statement"]
@@ -78,13 +78,13 @@ fn three_edits_stop_at_the_failing_line_without_publishing_it() {
         ),
         (
             TWICE.replace(LAST, ""),
-            "close",
-            "Still need P(f(f(a))) before close",
+            "done",
+            "Still need P(f(f(a))) before `done`",
             2,
             "open",
         ),
     ] {
-        let doc = at(&source, "close");
+        let doc = at(&source, "done");
         assert_eq!(doc["checked"], false);
         assert_eq!(doc["status"], status, "{doc}");
         assert_eq!(doc["error"]["message"], message);
@@ -119,7 +119,7 @@ fn exact_before_and_after_offsets_include_unicode_and_crlf() {
     assert_eq!(slice(&source, &fact["span"]), first);
     assert_eq!(slice(&source, &fact["inputs"][0]), "assume P(a)");
     assert_eq!(after["scope"]["goal"], "P(f(f(a)))");
-    let done = inspect(&source, source.find("close").unwrap() + 5);
+    let done = inspect(&source, source.find("done").unwrap() + 4);
     assert!(done["scope"]["goal"].is_null());
     let outside = at(&source, "sort");
     assert!(outside["scope"].is_null());
@@ -132,10 +132,10 @@ fn exact_before_and_after_offsets_include_unicode_and_crlf() {
 #[test]
 fn closing_a_prefix_never_publishes_a_malformed_proof() {
     for source in [
-        TWICE.replace("close", "close\n    close"),
+        TWICE.replace("done", "done\n    done"),
         TWICE.trim_end().trim_end_matches('}').to_string(),
     ] {
-        let at_end = inspect(&source, source.rfind("close").unwrap() + 5);
+        let at_end = inspect(&source, source.rfind("done").unwrap() + 4);
         assert_eq!(at_end["checked"], false);
         assert_eq!(at_end["specs"], json!([]));
         assert_eq!(at_end["scope"]["goal"], "P(f(f(a)))");

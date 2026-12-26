@@ -12,5 +12,5 @@ proof lifting {
     P() by seed()
     Q() by P() implies Q()
     R() by finish()
-    close
+    done
 }

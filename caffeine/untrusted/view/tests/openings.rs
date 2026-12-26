@@ -10,7 +10,7 @@ const NAMES: &str = "predicate A predicate B predicate C predicate Q predicate R
     postulate spec ra { R implies B }\npostulate spec a { A }\n";
 
 fn reply(goal: &str, proof: &str) -> Value {
-    let src = format!("{NAMES}spec t {{ {goal} }}\nproof t {{\n{proof}\nclose\n}}\n");
+    let src = format!("{NAMES}spec t {{ {goal} }}\nproof t {{\n{proof}\ndone\n}}\n");
     let doc: Value = serde_json::from_str(&check_source(&src, 0)).unwrap();
     assert_eq!(doc["checked"], record_source(&src).is_ok(), "{proof}");
     doc

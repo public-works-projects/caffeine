@@ -7,12 +7,12 @@ const EITHER: &str = include_str!("../../../examples/either.caf");
 const BASE: &str = "predicate P() predicate Q() predicate R() predicate S()";
 
 fn check(src: &str) -> Value {
-    serde_json::from_str(&check_source(src, src.rfind("close").unwrap())).unwrap()
+    serde_json::from_str(&check_source(src, src.rfind("done").unwrap())).unwrap()
 }
 
 fn entails(f: &str, g: &str) -> Value {
     check(&format!(
-        "{BASE} spec trial {{ {f} implies ({g}) }} proof trial {{ assume {f}\nclose }}"
+        "{BASE} spec trial {{ {f} implies ({g}) }} proof trial {{ assume {f}\ndone }}"
     ))
 }
 
@@ -54,7 +54,7 @@ fn splits_only_after_the_whole_line_and_preserves_origin() {
             .all(|g| g["met"] == false)
     );
     let after: Value =
-        serde_json::from_str(&check_source(PARTS, PARTS.rfind("close").unwrap() + 5)).unwrap();
+        serde_json::from_str(&check_source(PARTS, PARTS.rfind("done").unwrap() + 4)).unwrap();
     let goals = after["scope"]["goals"].as_array().unwrap();
     assert_eq!(
         goals.len(),
@@ -86,7 +86,7 @@ fn disjunction_is_opaque_but_alternatives_can_reorder() {
     }
     let reordered = format!(
         "{BASE} postulate spec either {{ P() or Q() }}
-        spec test {{ Q() or P() }} proof test {{ P() or Q() by either()\nclose }}"
+        spec test {{ Q() or P() }} proof test {{ P() or Q() by either()\ndone }}"
     );
     assert_eq!(check(&reordered)["checked"], true);
     assert_eq!(
@@ -107,7 +107,7 @@ fn every_part_is_required_and_a_projection_is_a_separate_choice() {
     let one = PARTS.replace("Q(a) and R(a) by pair", "Q(a) by pair");
     let r = check(&one);
     assert_eq!(r["status"], "open", "{r}");
-    assert_eq!(r["error"]["message"], "Still need R(a) before close");
+    assert_eq!(r["error"]["message"], "Still need R(a) before `done`");
     assert_eq!(r["scope"]["goals"][1]["met"], false);
     assert_eq!(r["scope"]["goals"][2]["met"], true);
     assert_eq!(
@@ -136,7 +136,7 @@ fn grouped_conditions_can_consume_any_supported_subset() {
         postulate spec rule {{ (P() and (Q() and R())) implies S() }}
         spec trial {{ {h} implies ({result}) }} proof trial {{ assume {h}
         {result} by rule()
-        close }}"
+        done }}"
         ))
     };
     for (h, goal) in [
@@ -161,7 +161,7 @@ fn repeated_conditions_report_shared_actual_witnesses_and_a_restatement_notice()
         spec trial {{ (Q() and P() and S()) implies S() }}
         proof trial {{ assume Q() and P() and S()
         S() by rule()
-        close }}"
+        done }}"
     );
     let reply = check(&src);
     assert_eq!(reply["checked"], true, "{reply}");
@@ -186,7 +186,7 @@ fn local_condition_and_disjunctive_result_respect_scope() {
         proof trial {{ assume Q()
         ((P() and (Q() or S())) implies R()) and P() by rules()
         R() by (P() and (Q() or S())) implies R()
-        close }}"
+        done }}"
     );
     let reply = check(&src);
     assert_eq!(reply["checked"], true, "{reply}");
@@ -202,7 +202,7 @@ fn local_condition_and_disjunctive_result_respect_scope() {
     let stored = format!(
         "{BASE} postulate spec either {{ P() or Q() }}
         spec trial {{ P() }} proof trial {{ P() or Q() by either()
-        close }}"
+        done }}"
     );
     assert_eq!(check(&stored)["status"], "open");
     assert_eq!(
@@ -217,7 +217,7 @@ fn distribution_accepts_each_consequent_and_still_checks_every_child() {
         "{BASE} postulate spec conditional {{ P() implies (Q() and R()) }}
         spec trial {{ S() implies (P() implies Q()) }} proof trial {{ assume S()
         P() implies Q() by conditional()
-        close }}"
+        done }}"
     );
     assert_eq!(check(&src)["status"], "checked");
     assert_eq!(
@@ -252,7 +252,7 @@ fn independently_dividing_two_alternatives_requires_an_explicit_cover() {
     let opening = "spec t { T() } proof t {
         P() or Q() by pq()
         R() or S() by rs()";
-    let goal = "T() by P() or Q()\nclose }";
+    let goal = "T() by P() or Q()\ndone }";
     let grouped = format!(
         "{disjunctions}
         postulate spec bundled {{ ((P() or Q()) and (R() or S())) implies T() }}
@@ -285,10 +285,10 @@ fn independently_dividing_two_alternatives_requires_an_explicit_cover() {
 fn opening_one_goal_preserves_the_root_sibling() {
     let source = format!(
         "{BASE} spec trial {{ (P() implies Q()) and R() }} proof trial {{ assume P()
-        close }}"
+        done }}"
     );
     assert_eq!(
         check(&source)["error"]["message"],
-        "Still need R before close"
+        "Still need R before `done`"
     );
 }
