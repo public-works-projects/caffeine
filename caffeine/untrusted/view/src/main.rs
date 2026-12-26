@@ -101,9 +101,8 @@ fn display(path: &str, source: &str, reply: &Value) {
             if let Some(waits) = proof["waits"].as_array() {
                 let waits: Vec<_> = waits.iter().filter_map(Value::as_str).collect();
                 let name = proof["spec"].as_str().unwrap();
-                let verb = if waits.len() == 1 { "is" } else { "are" };
                 eprintln!(
-                    "{name}: all lines hold; waits for {}, which {verb} not proved",
+                    "{name}: all lines hold; waits for {}: no finished proof of that can be used here",
                     waits.join(", ")
                 );
             }
