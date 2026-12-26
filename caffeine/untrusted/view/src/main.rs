@@ -39,10 +39,7 @@ fn main() -> ExitCode {
     };
     let source = match read(Path::new(path)) {
         Ok(source) => source,
-        Err(e) => {
-            eprintln!("{}: {e}", path.to_string_lossy());
-            return ExitCode::from(2);
-        }
+        Err(e) => return unreadable(Path::new(path), &e),
     };
     let json = caffeine_view::check_source(&source, cursor.unwrap_or(source.len()));
     let reply: Value = serde_json::from_str(&json).expect("a reply");
@@ -59,10 +56,11 @@ fn main() -> ExitCode {
 }
 
 fn record(path: &Path) -> ExitCode {
-    let record = read(path)
-        .map_err(|e| e.to_string())
-        .and_then(|source| caffeine_view::record_source(&source));
-    match record {
+    let source = match read(path) {
+        Ok(source) => source,
+        Err(e) => return unreadable(path, &e),
+    };
+    match caffeine_view::record_source(&source) {
         Ok(record) => {
             print!("{record}");
             ExitCode::SUCCESS
@@ -72,6 +70,11 @@ fn record(path: &Path) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn unreadable(path: &Path, why: &io::Error) -> ExitCode {
+    eprintln!("{}: {why}", path.to_string_lossy());
+    ExitCode::from(2)
 }
 
 fn usage() -> ExitCode {
