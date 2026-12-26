@@ -176,3 +176,44 @@ fn flat_reading_associates_disjunction_without_supplying_missing_premises() {
     assert_eq!(last(&incomplete)["scope"], 1, "{incomplete}");
     assert_eq!(incomplete["checked"], true, "{incomplete}");
 }
+
+// A side can be opened or stated as a row. Only opening it supposes something.
+// One side that uses its case is enough to need the split.
+#[test]
+fn each_side_of_a_split_may_be_opened_or_stated() {
+    let program = |rows: &str, lines: &str| {
+        let src = format!(
+            "predicate A predicate B predicate J predicate F
+            postulate spec either {{ A or B }}
+            postulate spec left {{ A implies F }}
+            postulate spec right {{ B implies F }}
+            postulate spec other {{ A implies J }}
+            postulate spec beside {{ B implies J }}
+            postulate spec known {{ F }}
+            spec t {{ F }} proof t {{
+            A or B by either\nA implies J by other\n{rows}\n{lines}
+            F by A or B
+            done }}"
+        );
+        let doc = check(&src);
+        assert_eq!(doc["checked"], true, "{doc}");
+        last(&doc).clone()
+    };
+    let right = "B implies F by right";
+    for (lines, reading, supposed) in [
+        ("assume A\nA implies F by left", "wide", 0),
+        ("assume A\nF by left\nassume B", "cover", 2),
+    ] {
+        let row = program(right, lines);
+        assert_eq!(row["reading"], reading, "{lines}: {row}");
+        let discharged = row["discharged"].as_array().unwrap();
+        assert_eq!(discharged.len(), supposed, "{lines}: {row}");
+    }
+    let row = program(
+        "F by known\nB implies J by beside",
+        "assume A\nF by left\nassume B",
+    );
+    assert_eq!(row["reading"], "cover", "{row}");
+    let notices = row["notices"].as_array().unwrap();
+    assert!(notices.iter().all(|n| n["severity"] != "warning"), "{row}");
+}
