@@ -100,6 +100,13 @@ fn display(path: &str, source: &str, reply: &Value) {
             }
             if proof["checked"] == true {
                 eprintln!("{}: checked", proof["spec"].as_str().unwrap());
+                let specs = reply["specs"].as_array().unwrap();
+                let spec = specs
+                    .iter()
+                    .find(|spec| spec["proof_span"] == proof["span"]);
+                if let Some(names) = spec.and_then(assumes) {
+                    eprintln!("  Assumes {names}");
+                }
             }
             if let Some(waits) = proof["waits"].as_array() {
                 let waits: Vec<_> = waits.iter().filter_map(Value::as_str).collect();
@@ -124,16 +131,17 @@ fn display(path: &str, source: &str, reply: &Value) {
             spec["name"].as_str().unwrap(),
             spec["statement"].as_str().unwrap()
         );
-        let names = spec["postulates"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|s| s.as_str().unwrap())
-            .collect::<Vec<_>>();
-        if !names.is_empty() {
-            println!("  Assumes {}", names.join(", "));
+        if let Some(names) = assumes(spec) {
+            println!("  Assumes {names}");
         }
     }
+}
+
+// The postulates that a checked proof rests on, if there are any.
+fn assumes(spec: &Value) -> Option<String> {
+    let names = spec["postulates"].as_array().unwrap().iter();
+    let names: Vec<_> = names.map(|name| name.as_str().unwrap()).collect();
+    (!names.is_empty()).then(|| names.join(", "))
 }
 
 fn capital(word: &str) -> String {
