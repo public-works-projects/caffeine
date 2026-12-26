@@ -108,7 +108,7 @@ impl Random {
 
     fn way(&mut self, depth: usize, atoms: &mut Atoms<'static>) -> Way {
         let (one, other) = (self.below(4), self.below(4));
-        let pick = if depth == 0 { 6 } else { self.below(7) };
+        let pick = if depth == 0 { 5 } else { self.below(6) };
         let mut then = || Box::new(self.way(depth.saturating_sub(1), atoms));
         match pick {
             0 => Way::Split(one, Box::new([*then(), *then()])),
@@ -121,10 +121,6 @@ impl Random {
             4 => {
                 let then = then();
                 Way::Scale(one, self.poly(atoms), then)
-            }
-            5 => {
-                let then = then();
-                Way::Square(self.poly(atoms), then)
             }
             _ => {
                 let times = |random: &mut Self| Int::from(random.below(6) as i64 - 2);
