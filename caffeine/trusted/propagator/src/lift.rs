@@ -9,7 +9,7 @@ use super::state::{Level, NEVER, State, spend};
 use super::sweep::{Question, Trial};
 use super::{Approval, Cases, Core, Exhausted, RowId, Usable};
 use caffeine_language::syntax::Formula;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 // What an arm must give, its forced state if one was needed, its row, its
 // place, and whether rows of that place state the claim.
@@ -109,11 +109,22 @@ impl<'a> Core<'a> {
         let mut inner: Vec<_> = places.iter().map(|_| None).collect();
         spend(work, self.posted.len())?;
         let stated = self.posted.iter().filter(|posted| !posted.known.shown);
+        let homes = stated.clone().map(|p| (p.known.row, p.known.place));
+        let homes: BTreeMap<_, _> = homes.collect();
         let stated: BTreeSet<_> = stated.map(|p| (p.known.place, p.part)).collect();
         let mut answers = vec![];
         for (one, (claim, needed)) in shared.iter().zip(claims) {
             #[cfg(any(test, feature = "deaf"))]
             super::deaf::step("lift");
+            // One row for each branch, in their order. An implication that the
+            // caller put together is no line here, and no reason either.
+            let mut own = places.iter().zip(&one.rows);
+            let fits = one.rows.len() == places.len()
+                && own.all(|(&(place, _), row)| homes.get(row).is_none_or(|home| *home == place));
+            if !fits {
+                answers.push(None);
+                continue;
+            }
             let arms = needed.into_iter().zip(&mut inner).zip(&one.rows);
             let arms = arms.zip(&places).map(|(((n, i), &r), p)| (n, i, r, p.0));
             let said = |place| {

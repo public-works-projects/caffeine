@@ -229,3 +229,31 @@ fn large_premises_need_a_large_allowance() {
     assert!(Core::sizes_under(&forms, &premises, &ask, &mut other).is_ok());
     assert!(work.max(other) < (1 << 25) - 1000);
 }
+
+// The caller names a row for each branch. Too few of them, or in another
+// order, and nothing leaves the block.
+#[test]
+fn a_lift_needs_the_rows_of_its_branches_in_order() {
+    let (case, other) = (atom(0), F::Not(Box::new(atom(0))));
+    let whole = F::Or(vec![case.clone(), other.clone()]);
+    let lift = |rows: &[usize]| {
+        let mut core = Core::new(&Rc::default());
+        core.place((None, None), &[]);
+        core.place((Some(0), Some(7)), &[(&case, 0)]);
+        core.post(1, &atom(1), 1);
+        core.place((Some(0), Some(7)), &[(&other, 2)]);
+        core.post(2, &atom(1), 3);
+        let shared = Shared {
+            formula: atom(1),
+            rows: rows.to_vec(),
+        };
+        let (question, mut work) = ((&whole, None), 100_000);
+        let found = core.finish((0, 0, 7), question, &[shared], &|_, _| true, &mut work);
+        match found {
+            Ok(Finish::Covered(answers)) => answers[0].is_some(),
+            _ => panic!("the branches cover everything"),
+        }
+    };
+    assert!(lift(&[1, 3]));
+    assert!(!lift(&[3, 1]) && !lift(&[1]) && !lift(&[1, 3, 3]));
+}
