@@ -20,7 +20,8 @@ impl<'a> Reader<'a> {
 
     // Whether a declaration or a proof begins here, and nothing else can.
     // `data` and `def` are ordinary names, but no line of a proof has two
-    // names side by side, unless it says `by def`, which has its own message.
+    // names side by side, unless it says `by def`, which has its own message, or
+    // it ends a list of `allow` and the next line begins.
     pub(super) fn begins(&self, at: usize) -> bool {
         let [word, name, brace] = [0, 1, 2].map(|more| self.text(at + more));
         let named = || name.starts_with(crate::lex::word) && !reserved(name);
@@ -28,10 +29,25 @@ impl<'a> Reader<'a> {
             .checked_sub(1)
             .is_some_and(|before| matches!(self.text(before), "by" | "("));
         match word {
-            "data" => brace == "{" && named(),
-            "def" => matches!(brace, "(" | "->" | "{" | "decreases") && named() && !cited,
+            "data" => brace == "{" && named() && !self.allowed(at),
+            "def" => {
+                matches!(brace, "(" | "->" | "{" | "decreases")
+                    && named()
+                    && !cited
+                    && !self.allowed(at)
+            }
             word => RESERVED.contains(&word),
         }
+    }
+
+    // Whether this word stands in the list of `allow`.
+    fn allowed(&self, at: usize) -> bool {
+        let mut words = (0..at).rev().map(|before| self.text(before));
+        let mut comma = false;
+        words.find(|word| {
+            comma = !comma;
+            !(comma && *word == "," || !comma && word.starts_with(crate::lex::word))
+        }) == Some("allow")
     }
 
     // The brace that closes the outermost one, from here on with so many open.
