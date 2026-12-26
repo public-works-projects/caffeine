@@ -66,3 +66,13 @@ fn an_unreadable_file_is_no_failed_proof() {
     let open = file("record.caf", "predicate P spec s { P } proof s { done }");
     assert_eq!(ask(&["--record", &open]).0, Some(1));
 }
+
+#[test]
+fn help_is_no_file() {
+    let (code, out, _) = ask(&["--help"]);
+    assert_eq!(code, Some(0));
+    for word in ["--cursor", "--record", "cannot be read"] {
+        assert!(out.contains(word), "{word}");
+    }
+    assert_eq!(ask(&[]).0, Some(2));
+}

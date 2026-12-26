@@ -10,6 +10,18 @@ use std::{
     process::ExitCode,
 };
 
+const HELP: &str = "\
+Usage:
+  caffeine FILE                check the file
+  caffeine --cursor BYTE FILE  the same as JSON, with what is known at this byte
+  caffeine --record FILE       print the replay record of a checked file
+  caffeine --help              print this
+
+It ends with
+  0  if everything is checked, or the record is printed
+  1  if something is not checked, or there is no record
+  2  if the file cannot be read, or the arguments are wrong";
+
 fn read(path: &Path) -> io::Result<String> {
     let mut bytes = Vec::new();
     File::open(path)?
@@ -27,6 +39,10 @@ fn read(path: &Path) -> io::Result<String> {
 fn main() -> ExitCode {
     let args = env::args_os().skip(1).collect::<Vec<_>>();
     let (path, cursor) = match args.as_slice() {
+        [flag] if flag == "--help" || flag == "-h" => {
+            println!("{HELP}");
+            return ExitCode::SUCCESS;
+        }
         [path] => (path, None),
         [flag, path] if flag == "--record" => return record(Path::new(path)),
         [flag, offset, path] if flag == "--cursor" => {
@@ -78,7 +94,7 @@ fn unreadable(path: &Path, why: &io::Error) -> ExitCode {
 }
 
 fn usage() -> ExitCode {
-    eprintln!("Usage: caffeine [--cursor BYTE | --record] FILE");
+    eprintln!("{HELP}");
     ExitCode::from(2)
 }
 
