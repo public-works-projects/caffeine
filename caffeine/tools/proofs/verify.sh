@@ -1,25 +1,28 @@
 #!/usr/bin/env bash
-# Prove the shipping source of this crate: translate it afresh with Charon and
-# Aeneas, check every proof here against the translation with Lean, and
+# Prove the shipping source of a crate: translate it afresh with Charon and
+# Aeneas, check every proof of the crate against the translation with Lean, and
 # compare the assumptions of each statement with the expected ones.
+#   nix develop ./tools/proofs -c bash tools/proofs/verify.sh trusted/limbs
+# The crate keeps its proofs in `proofs`, and names them in `proofs/parts.sh`.
 # AENEAS_BIN: folder with charon and aeneas, nightly-2026.12.22-6aaefc2.
 # LEAN_PATH: the libraries of the matching Aeneas backend. Lean 4.36.0, the
 # Rust nightly of flake.nix, cargo and coreutils must be on PATH.
 set -euo pipefail
-here=$(cd "$(dirname "$0")" && pwd)
+crate=$(cd "${1:?Name the folder of a crate}" && pwd)
 : "${LEAN_PATH:?}" "${AENEAS_BIN:?}"
 "$AENEAS_BIN/aeneas" -version | grep -Fx 'aeneas nightly-2026.12.22-6aaefc2'
 lean --version | grep -F 'version 4.36.0,'
-source "$here/parts.sh"
+source "$crate/proofs/parts.sh"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
-cp -r "$here/../src" .
+cp -r "$crate/src" .
 sed -i "s/caffeine_$old/$name/" src/lib.rs
 printf '[package]\nname = "%s"\nversion = "0.1.0"\nedition = "2024"\n' "$name" >Cargo.toml
-targets=(x86_64-unknown-linux-gnu wasm32-unknown-unknown wasm32-unknown-emscripten)
-for target in "${targets[@]}"; do
-    export CARGO_TARGET_DIR="$work/$target/build" CARGO_NET_OFFLINE=true
+native=x86_64-unknown-linux-gnu
+export CARGO_NET_OFFLINE=true
+for target in "$native" wasm32-unknown-unknown wasm32-unknown-emscripten; do
+    export CARGO_TARGET_DIR="$work/$target/build"
     mkdir -p "$target"
     "$AENEAS_BIN/charon" cargo --preset=aeneas --sysroot=default --targets "$target" \
         --dest-file "$work/$target/${model,,}.llbc" -- --offline
@@ -27,10 +30,10 @@ for target in "${targets[@]}"; do
         -dest "$work/$target/$model" "$work/$target/${model,,}.llbc"
     # A third file would be a primitive without a model.
     test "$(find "$target/$model" -type f -name '*.lean' -printf '%f\n' | LC_ALL=C sort | tr '\n' ' ')" = "Funs.lean Types.lean "
-    diff -r "${targets[0]}/$model" "$target/$model"
+    # The proofs are about the native translation, so Wasm must have the same.
+    [[ $target == "$native" ]] || diff -r "$native/$model" "$target/$model"
 done
-cp -r "${targets[0]}/$model" "$here"/*.lean .
-[[ ! -d $here/Arithmetic ]] || cp -r "$here/Arithmetic" .
+cp -r "$native/$model" "$crate/proofs/." .
 export LEAN_PATH="$PWD:$LEAN_PATH"
 for module in "$model/Types" "$model/Funs" "${modules[@]}"; do
     echo "Checking $module"
