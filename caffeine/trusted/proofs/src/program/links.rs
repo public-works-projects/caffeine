@@ -82,7 +82,9 @@ impl<'a> Program<'a> {
             ..Links::default()
         };
         for &place in proofs {
-            if let Err(error) = self.head(p, place, &mut found) {
+            if let Err(error) = self.head(p, place, &mut found)
+                && self.lacks(p, &error).is_none()
+            {
                 self.fault(error, seen);
             }
         }
@@ -206,7 +208,7 @@ impl<'a> Program<'a> {
                 || group.is_some_and(|group| group.contains(used))
             {
                 None
-            } else if self.book.unread {
+            } else if self.unread.is_some() {
                 // What it lacks may stand where nothing was read.
                 None
             } else if !(coming.proved(used) || coming.postulated(used)) {

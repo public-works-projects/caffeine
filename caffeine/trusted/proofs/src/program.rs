@@ -12,7 +12,7 @@ use caffeine_language::read::Reader;
 use caffeine_language::{Diagnostic, Result, Span, fail};
 pub use each::{Broken, Seen};
 pub use links::{Links, Uses};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 pub use waits::Waits;
 
 #[derive(Default)]
@@ -24,6 +24,9 @@ pub struct Program<'a> {
     pub declarations: Vec<(&'static str, &'a str)>,
     /// Only in a file that is read twice.
     links: Option<Links<'a>>,
+    // Where that reading stopped, if not at the end, and the names that may
+    // be declared from there on.
+    unread: Option<(usize, BTreeSet<&'a str>)>,
     // The work that is left outside the lines of proofs. Each proof has
     // its own.
     left: Option<usize>,
@@ -55,7 +58,14 @@ impl<'a> Program<'a> {
         let (below, several) = p.cites_below();
         self.book.twice = below || p.declares_data();
         if self.book.twice || several {
-            let proofs = self.declarations(&mut p)?;
+            let proofs = match (self.declarations(&mut p), &self.unread) {
+                // Then the text that could not be read is the mistake.
+                (Err(error), Some((place, _))) if self.lacks(&p, &error).is_some() => {
+                    p.go(*place);
+                    vec![]
+                }
+                (proofs, _) => proofs?,
+            };
             self.link(&mut p, &proofs, seen)?;
             for place in proofs {
                 let end = p.place();
@@ -71,7 +81,11 @@ impl<'a> Program<'a> {
                 "spec" | "postulate" => self.statement(&mut p, start)?,
                 "proof" => self.each(&mut p, seen)?,
                 _ => {
-                    return fail("unsupported", p.here(), "Expected a declaration or proof");
+                    return fail(
+                        "unsupported",
+                        p.here(),
+                        "Expected a declaration or proof. Nothing from here on was checked",
+                    );
                 }
             }
         }

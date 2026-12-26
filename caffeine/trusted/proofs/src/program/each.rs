@@ -69,10 +69,19 @@ impl<'a> Program<'a> {
             // Nothing asks this proof any more, and its judge can be large.
             proof.core = Default::default();
         }
-        let Err(error) = result else {
+        let Err(mut error) = result else {
             return Ok(());
         };
-        self.fault(error.clone(), seen);
+        match self.lacks(p, &error) {
+            Some(name) => {
+                error.status = "open";
+                error.message = format!(
+                    "`{name}` may be declared further down, where the file could not be read. \
+                     This proof waits for it"
+                );
+            }
+            None => self.fault(error.clone(), seen),
+        }
         p.go(place + 1);
         let name = p.current();
         let unclear = p.pass_proof(place);
@@ -94,6 +103,23 @@ impl<'a> Program<'a> {
             ),
             None => Ok(()),
         }
+    }
+
+    /// A name that is used up to this mistake and may be declared where the
+    /// file could not be read. Then nobody can say yet that it is a mistake.
+    pub(super) fn lacks(&self, p: &Reader<'a>, error: &Diagnostic) -> Option<&'a str> {
+        let (_, below) = self.unread.as_ref()?;
+        let known = |name| {
+            let named = self
+                .proofs
+                .last()
+                .filter(|proof| proof.span.contains(&error.span.start));
+            let params = named.map(|proof| &self.book.specs[proof.name].params);
+            self.book.signature.taken(name)
+                || params.is_some_and(|all| all.iter().any(|one| one.name == name))
+        };
+        p.words_up_to(error.span.end)
+            .find(|name| below.contains(name) && !known(name))
     }
 
     /// What a proof of this statement may cite: all that stands without it,

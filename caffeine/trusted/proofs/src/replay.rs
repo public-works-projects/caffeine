@@ -46,8 +46,6 @@ pub struct Book<'a> {
     pub unfinished: BTreeSet<&'a str>,
     /// Whether the file is read twice.
     pub twice: bool,
-    /// Whether that reading stopped before the end.
-    pub unread: bool,
 }
 
 /// A checked definition: what its lines say of the inputs, as one rule.
@@ -542,10 +540,7 @@ impl<'a> Proof<'a> {
         }
         if !known {
             let name = reason.name;
-            let message = match book.unread {
-                true => format!("`{name}` is not in the part of the file that could be read"),
-                false => format!("No earlier postulate or completed proof named `{name}`"),
-            };
+            let message = format!("No earlier postulate or completed proof named `{name}`");
             return fail("invalid", span.clone(), message);
         }
         self.instance(book, reason, span, fuel)

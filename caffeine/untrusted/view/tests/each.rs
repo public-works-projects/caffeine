@@ -391,7 +391,7 @@ fn nothing_vanishes_below_a_missing_brace() {
     let late = "} spec five { A } postulate five";
     let reply = run(&format!("{HEAD}{user}{}{late}", proof("four", "five")));
     let message = reply["proofs"][1]["error"]["message"].as_str().unwrap();
-    assert!(message.contains("could be read"), "{message}");
+    assert!(message.contains("could not be read"), "{message}");
 }
 
 // Each proof of a circle says who uses whom, a long circle in short.
@@ -436,4 +436,34 @@ fn a_definition_is_no_part_of_an_open_proof() {
         assert_eq!(doc["stopped"]["span"], doc["error"]["span"]);
         assert_eq!(answers(&doc), [("a", "invalid")]);
     }
+}
+
+// Nobody can say yet that a name is wrong if it may be declared where the
+// file could not be read. That place is the mistake.
+#[test]
+fn what_may_be_declared_in_unread_text_is_waited_for() {
+    let head = "predicate P postulate spec p { P } spec a { P } spec b { P }\n";
+    let below = "oops\npostulate spec q { P }";
+    let src = format!("{head}proof a {{ P by q\nclose }}\nproof b {{ P by p\nclose }}\n{below}");
+    let doc = run(&src);
+    let at = doc["error"]["span"]["start"].as_u64().unwrap() as usize;
+    assert!(src[at..].starts_with("oops"), "{doc}");
+    assert_eq!(answers(&doc), [("a", "open"), ("b", "checked")]);
+    let said = doc["proofs"][0]["error"]["message"].as_str().unwrap();
+    assert!(
+        said.starts_with("`q` may be declared further down"),
+        "{said}"
+    );
+    // A mistake of its own is still one, and so is a name that is nowhere.
+    for wrong in ["P by a", "P by nowhere"] {
+        let src =
+            format!("{head}proof a {{ {wrong}\nclose }}\nproof b {{ P by q\nclose }}\n{below}");
+        let doc = run(&src);
+        assert_eq!(doc["error"], doc["proofs"][0]["error"], "{doc}");
+        assert_eq!(doc["status"], "invalid", "{doc}");
+    }
+    // A declaration above it can lack something too.
+    let src = format!("data N {{ Z }}\nspec c {{ R(Z) }}\n{below}\npredicate R(N)");
+    let at = run(&src)["error"]["span"]["start"].as_u64().unwrap() as usize;
+    assert!(src[at..].starts_with("oops"));
 }

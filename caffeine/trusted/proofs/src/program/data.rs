@@ -17,7 +17,7 @@ impl<'a> Program<'a> {
             let Ok(kind) = p.skip_item() else {
                 // The proofs above it have their answers first.
                 p.go(at);
-                self.book.unread = true;
+                self.unread = Some((at, p.names_below()));
                 break;
             };
             places.entry(kind).or_default().push(at);

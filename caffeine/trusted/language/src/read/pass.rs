@@ -20,13 +20,16 @@ impl<'a> Reader<'a> {
 
     // Whether a declaration or a proof begins here, and nothing else can.
     // `data` and `def` are ordinary names, but no line of a proof has two
-    // names side by side.
+    // names side by side, unless it says `by def`, which has its own message.
     fn begins(&self, at: usize) -> bool {
         let [word, name, brace] = [0, 1, 2].map(|more| self.text(at + more));
         let named = || name.starts_with(crate::lex::word) && !reserved(name);
+        let cited = at
+            .checked_sub(1)
+            .is_some_and(|before| matches!(self.text(before), "by" | "("));
         match word {
             "data" => brace == "{" && named(),
-            "def" => matches!(brace, "(" | "->" | "{" | "decreases") && named(),
+            "def" => matches!(brace, "(" | "->" | "{" | "decreases") && named() && !cited,
             word => RESERVED.contains(&word),
         }
     }
@@ -139,6 +142,32 @@ impl<'a> Reader<'a> {
             }
             depth == 0 && matches!(self.text(at), "data" | "def") && self.begins(at)
         })
+    }
+
+    /// The names that may be declared from here on: each word of the line that
+    /// stands here, and what the declarations below it name.
+    pub fn names_below(&self) -> std::collections::BTreeSet<&'a str> {
+        let mut names = std::collections::BTreeSet::new();
+        let (mut line, mut data) = (true, false);
+        for at in self.index..self.tokens.len() {
+            let begins = self.begins(at);
+            line &= at == self.index || !begins;
+            data = self.text(at) == "data" && begins || data && self.text(at) != "}" && !begins;
+            let after = at.checked_sub(1).is_some_and(|before| self.begins(before));
+            let word = self.text(at);
+            if (line || data || after) && word.starts_with(crate::lex::word) && !reserved(word) {
+                names.insert(word);
+            }
+        }
+        names
+    }
+
+    /// The words of the declaration or proof around this offset, as far as
+    /// there.
+    pub fn words_up_to(&self, offset: usize) -> impl Iterator<Item = &'a str> + '_ {
+        let end = self.tokens.partition_point(|span| span.start < offset);
+        let start = (0..end).rev().find(|&at| self.begins(at)).unwrap_or(0);
+        (start..end).map(|at| self.text(at))
     }
 
     /// The names after `by` from here to the end of this proof. Parentheses
