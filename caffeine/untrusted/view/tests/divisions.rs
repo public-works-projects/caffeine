@@ -28,7 +28,7 @@ impl fmt::Display for Form {
     fn fmt(&self, out: &mut fmt::Formatter) -> fmt::Result {
         match self {
             Atom(at) => write!(out, "{}", ["A", "B", "C"][*at]),
-            Not(body) => write!(out, "not ({body})"),
+            Not(body) => write!(out, "not {body}"),
             Two(op, a, b) => {
                 let word = match op {
                     And => "and",
@@ -36,7 +36,7 @@ impl fmt::Display for Form {
                     Implies => "implies",
                     Iff => "iff",
                 };
-                write!(out, "(({a}) {word} ({b}))")
+                write!(out, "({a} {word} {b})")
             }
         }
     }
@@ -217,6 +217,23 @@ fn the_answer_does_not_depend_on_how_a_row_is_divided() {
             }
         }
     }
-    println!("{seen:?}");
     assert!(seen.0 > 400 && seen.1 > 100, "{seen:?}");
+}
+
+// `A implies (B and C)` can be cited whole when only its two halves stand. An
+// `iff` inside `implies` or `or` would need one more cut and cannot.
+#[test]
+fn a_divided_row_can_still_be_cited_whole() {
+    for root in [shapes(0, 2), shapes(0, 3)].concat() {
+        let deep = matches!(&root, Two(Implies | Or, a, b)
+            if [a, b].iter().any(|side| matches!(***side, Two(Iff, ..))));
+        if !readable(&root, false) {
+            continue;
+        }
+        for (a, b) in cuts(&root, false) {
+            let half = |row: &Form| accepted(std::slice::from_ref(row), &[], &root, &root);
+            assert!(!half(&a) && !half(&b), "{root}");
+            assert_eq!(accepted(&[a, b], &[], &root, &root), !deep, "{root}");
+        }
+    }
 }

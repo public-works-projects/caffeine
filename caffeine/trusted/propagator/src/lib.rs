@@ -512,6 +512,24 @@ impl<'a> Core<'a> {
         Ok(core)
     }
 
+    /// What these headings of a `match` leave out of all that these formulas
+    /// allow. It is empty if they cover everything.
+    pub fn uncovered(
+        forms: &Rc<Forms<'a>>,
+        premises: &[&Formula<'a>],
+        cases: &Cases<'a>,
+        work: &mut usize,
+    ) -> Result<Vec<String>, Exhausted> {
+        let mut core = Self::supposing(forms, premises, work)?;
+        core.ask(0, |core| {
+            core.allowance.0 = *work;
+            let mut state = core.visit(0)?;
+            *work = core.allowance.0;
+            let found = core.cover_forms(&mut state, cases, (0, &|_, _| true), work)?;
+            Ok(found.err().unwrap_or_default())
+        })
+    }
+
     /// Whether the claim follows from these formulas alone.
     pub fn follows(
         forms: &Rc<Forms<'a>>,

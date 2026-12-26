@@ -70,3 +70,5 @@ cite-total-with-a-proof.caf: checked
 cite-valid-in-its-own-proof.caf: 32:1: Invalid: That the steps of `max` agree must be proved without `max`, but `valid max` leads to `max`
 cite-valid-seen-by-the-checker.caf: 8:5: Invalid: The checker sees by itself that the steps of `half` agree. Cite the two steps instead of `valid half`
 cite-valid-with-a-proof.caf: checked
+match-inside-two-forms-one-left-out.caf: 5:5: Invalid: These branches leave something out: `B(S(Z), _)`. If you mean that, write an empty branch, as in `else { }`
+match-inside-two-forms.caf: checked
