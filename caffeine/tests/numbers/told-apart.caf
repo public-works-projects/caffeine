@@ -1,0 +1,15 @@
+// Written numbers are told apart silently, also inside a value.
+data D { Mk(v: Int), Other }
+function f(d: D) -> Int
+spec s { Mk(1) = Mk(2) implies false }
+proof s { assume Mk(1) = Mk(2)
+false by Mk(1) = Mk(2)
+done }
+spec t(d: D) { d = Mk(1 + 1) and d = Mk(3) implies false }
+proof t { assume d = Mk(1 + 1) and d = Mk(3)
+false by d = Mk(1 + 1) and d = Mk(3)
+done }
+spec u { Mk(-1) = Mk(1) implies false }
+proof u { assume Mk(-1) = Mk(1)
+false by Mk(-1) = Mk(1)
+done }

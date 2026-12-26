@@ -1,0 +1,6 @@
+data D { Mk(v: Int) }
+predicate P(d: D)
+spec s(a: Int) { P(Mk(1 + a)) implies P(Mk(a + 1)) }
+proof s { assume P(Mk(1 + a))
+P(Mk(a + 1)) by P(Mk(1 + a))
+done }
