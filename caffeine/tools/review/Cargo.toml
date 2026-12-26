@@ -1,0 +1,16 @@
+# Apart from the workspace, so that nothing of Caffeine depends on a grammar.
+[workspace]
+
+[package]
+name = "caffeine-review"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+tree-sitter = "=0.25.2"
+tree-sitter-bash = "=0.25.1"
+tree-sitter-cpp = "=0.23.4"
+tree-sitter-javascript = "=0.25.0"
+tree-sitter-python = "=0.25.0"
+tree-sitter-rust = "=0.24.2"
