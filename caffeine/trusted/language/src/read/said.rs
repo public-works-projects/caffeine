@@ -22,8 +22,8 @@ pub struct Matched<'a> {
 pub struct Text<'a> {
     /// All that it says, line by line.
     pub lines: Vec<Under<'a>>,
-    /// What is supposed in each empty branch: the cases left open.
-    pub open: Vec<Vec<Formula<'a>>>,
+    /// How many empty branches it has: the cases left open.
+    pub open: usize,
     /// The conditions after `if`.
     pub tests: Vec<(Formula<'a>, Span)>,
     pub matched: Vec<Matched<'a>>,
@@ -65,7 +65,7 @@ fn nothing(says: &Formula) -> bool {
 
 impl<'a> Text<'a> {
     fn mark(&self) -> (usize, usize) {
-        (self.lines.len(), self.open.len())
+        (self.lines.len(), self.open)
     }
 }
 
@@ -103,6 +103,9 @@ impl<'a> Reader<'a> {
         self.expect("{")?;
         let (mut lines, mut first) = (vec![], true);
         while !self.eat("}") {
+            if self.current().is_empty() || self.begins(self.index) {
+                self.expect("}")?;
+            }
             if !first && !self.newline() {
                 return fail("unsupported", self.here(), ALONE);
             }
@@ -111,7 +114,7 @@ impl<'a> Reader<'a> {
         }
         if first {
             let text = self.text_mut();
-            text.open.push(text.known.clone());
+            text.open += 1;
         }
         Ok(all(lines))
     }
@@ -125,7 +128,7 @@ impl<'a> Reader<'a> {
         let says = self.formula(depth)?;
         let span = self.through(start);
         let text = self.text_mut();
-        if text.open.len() > open && nothing(&says) {
+        if text.open > open && nothing(&says) {
             return Ok(None);
         }
         // The lines of a block in it have their own places. They are all of
@@ -169,7 +172,7 @@ impl<'a> Reader<'a> {
     pub(super) fn not_said(&mut self, mark: (usize, usize)) {
         if let Some(text) = &mut self.statement {
             text.lines.truncate(mark.0);
-            text.open.truncate(mark.1);
+            text.open = mark.1;
         }
     }
 

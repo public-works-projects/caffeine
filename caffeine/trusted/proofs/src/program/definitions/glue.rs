@@ -1,134 +1,238 @@
-//! The proofs that an author names on the line of a function: that two of its
-//! steps agree where both apply, or that they leave nothing out. They are
-//! read as facts about its inputs, beside the conditions of its lines.
+//! `proof valid f(a, b)` and `proof total f(a, b)`: that two steps of f agree
+//! where both apply, and that they leave nothing out. The author writes the
+//! proof, and what it has to show is said here, for the inputs of f. It is an
+//! ordinary statement, but no text can cite it.
 //! [KraussFunctionsTutorial] "Avoiding automatic pattern splitting": there
 //! too the author owes one proof that the lines cover every input, and one for
-//! each pair of lines. Local derivation: here these are ordinary statements,
-//! asked for only where the checker cannot tell by itself.
-//! Why that is safe: nothing that they rest on leads back to the function,
-//! by any number of statements, proofs, steps of other functions, and proofs
-//! that these name. So all of that can be had first, in every model of the
-//! rest, and there the steps give the new function its values. Where it stands
-//! in the file makes no difference.
-use super::lines::{Meant, moved};
+//! each pair of lines. Local derivation: here it is one proof for all pairs,
+//! and only for those that the checker does not see by itself.
+//! Why the first is safe: nothing that it rests on leads back to f, by any
+//! number of statements, proofs, steps of other functions, and proofs that
+//! their steps agree. So all of that can be had first, in every model of the
+//! rest, and there the steps give f its values. Where it stands in the file
+//! makes no difference. The second is a service: an input without an answer
+//! has some value that nobody knows. So nothing rests on it, and it may use f.
+use super::frame::put;
 use super::*;
-use crate::program::statements::NO_STEPS;
-use caffeine_language::check::arity;
+use caffeine_language::read::{Item, all};
 use std::collections::VecDeque;
 
-/// What the line of one function names.
-#[derive(Default)]
-pub(super) struct Named<'a> {
-    /// What the proofs say, in terms of its inputs.
-    pub facts: Vec<Formula<'a>>,
-    pub specs: BTreeSet<&'a str>,
-    /// As written.
-    pub text: String,
+/// A proof about the steps of a function, as its first line gives it.
+pub(crate) struct Stated<'a> {
+    name: &'a str,
+    inputs: Vec<Parameter<'a>>,
+    span: Span,
+    /// Why it cannot count, whatever it says.
+    wrong: Option<Diagnostic>,
+}
+
+/// One thing to show: a claim about every input for which the rest holds.
+#[derive(Clone, PartialEq)]
+pub(super) struct Part<'a> {
+    pub guard: Vec<Formula<'a>>,
+    pub claim: Formula<'a>,
+}
+
+impl<'a> Part<'a> {
+    pub fn says(&self) -> Formula<'a> {
+        let claim = self.claim.clone();
+        match all(self.guard.clone()) {
+            Some(guard) => Formula::Implies(Box::new(guard), Box::new(claim)),
+            None => claim,
+        }
+    }
+}
+
+pub(super) fn whole<'a>(parts: &[Part<'a>]) -> Formula<'a> {
+    let nothing = || Formula::Not(Box::new(Formula::False));
+    all(parts.iter().map(Part::says).collect()).unwrap_or_else(nothing)
 }
 
 impl<'a> Program<'a> {
-    /// The named proofs of each function.
-    pub(super) fn glued(
-        &self,
+    /// Read the first line of a proof, if it is one about a function.
+    pub(in crate::program) fn about_a_function(
+        &mut self,
+        p: &mut Reader<'a>,
+        place: usize,
+    ) -> Result<()> {
+        let start = p.go(place);
+        if !p.at_function_proof() {
+            return Ok(());
+        }
+        p.expect("proof")?;
+        let head = p.proof_head()?;
+        let (name, of) = (head.name, head.of.expect("a function"));
+        let span = p.through(start);
+        let Some((&function, (known, _))) = self.inputs.get_key_value(of.function) else {
+            if self.unread.is_some() {
+                return Ok(());
+            }
+            let message = format!("No function or predicate has the name `{}`", of.function);
+            return fail("invalid", span, message);
+        };
+        if of.inputs.len() != known.len() {
+            let (own, given) = (known.len(), of.inputs.len());
+            let message =
+                format!("`{function}` has {own} inputs, and this line gives names to {given}");
+            return fail("invalid", span, message);
+        }
+        if let Some((_, span)) = of.inputs.iter().find(|input| input.0 == "_") {
+            return fail("invalid", span.clone(), "Give this input a name");
+        }
+        let given = of.inputs.into_iter().zip(known);
+        let inputs: Vec<_> = given
+            .map(|((name, span), input)| Parameter {
+                name,
+                span,
+                sort: input.sort,
+            })
+            .collect();
+        let stated = Stated {
+            name,
+            inputs,
+            span,
+            wrong: None,
+        };
+        self.book.signature.inputs(&stated.spec(whole(&[])))?;
+        let span = stated.span.clone();
+        if self.glue.insert((function, of.total), stated).is_some() {
+            return fail("invalid", span, format!("There are two proofs of `{name}`"));
+        }
+        Ok(())
+    }
+
+    /// The name behind `proof`, and whether it is about a function. Then the
+    /// checker has said what it has to show, or there is nothing.
+    pub(in crate::program) fn proof_of(&self, p: &mut Reader<'a>) -> Result<(&'a str, bool)> {
+        let start = p.here().start;
+        let head = p.proof_head()?;
+        let Some(of) = head.of else {
+            return Ok((head.name, false));
+        };
+        let stated = self.glue.get(&(of.function, of.total));
+        if let Some(wrong) = stated.and_then(|stated| stated.wrong.clone()) {
+            return Err(wrong);
+        }
+        if !self.book.specs.contains_key(head.name) {
+            let message = format!(
+                "No `def spec` says what `{}` is, so there is nothing to show about its steps",
+                of.function
+            );
+            return fail("invalid", p.through(start), message);
+        }
+        Ok((head.name, true))
+    }
+
+    /// Whether this is a proof about a function that has nothing to show. It is
+    /// passed over: it may be from before a step was changed.
+    pub(in crate::program) fn needless(&self, name: &str) -> bool {
+        let mut all = self.book.meanings.values();
+        all.any(|meaning| meaning.spare.contains(&name))
+    }
+
+    /// Make the statement of such a proof, if there is one. Nothing to show
+    /// makes none.
+    pub(super) fn state(
+        &mut self,
+        body: &Body<'a>,
+        total: bool,
+        parts: &[Part<'a>],
+    ) -> Option<&'a str> {
+        let stated = self.glue.get(&(body.name, total))?;
+        if parts.is_empty() {
+            return Some(stated.name);
+        }
+        let says = whole(parts).map(&mut |term| put(term, body, &stated.inputs));
+        self.book.specs.insert(stated.name, stated.spec(says));
+        Some(stated.name)
+    }
+
+    /// Nothing is smaller for a function whose steps do not use it. So the
+    /// proof that they agree may not lead back to it at all.
+    pub(super) fn without_circles(
+        &mut self,
         p: &mut Reader<'a>,
         bodies: &[Body<'a>],
         work: &mut usize,
-    ) -> Result<Vec<Named<'a>>> {
-        let mut all: Vec<_> = bodies.iter().map(|_| Named::default()).collect();
+    ) {
         if self.glue.is_empty() {
-            return Ok(all);
+            return;
         }
-        let mut items = BTreeMap::<_, Vec<_>>::new();
-        for (name, words) in p.items_named() {
-            items.entry(name).or_default().push(words);
+        let (mut items, mut found) = (BTreeMap::<_, Vec<_>>::new(), vec![]);
+        for item in p.items_named() {
+            items.entry(item.name).or_default().push(item);
         }
-        for (&function, &place) in &self.glue {
-            p.go(place);
-            p.short.clear();
-            let first = p.here();
-            let named = p.named_proofs()?;
-            let Some(at) = bodies.iter().position(|body| body.name == function) else {
-                if self.unread.is_some() {
-                    continue;
-                }
-                return fail("invalid", first, NO_STEPS);
+        for (&(function, total), stated) in &self.glue {
+            let meaning = self.book.meanings.get(function);
+            if total || meaning.is_none_or(|meaning| meaning.valid.is_empty()) {
+                continue;
+            }
+            let behind = Behind {
+                items: &items,
+                program: self,
+                bodies,
+                function,
             };
-            if bodies[at].leads_back {
-                let message = format!(
-                    "The steps of `{function}` lead back to it. Proofs named after `by` are not \
-                     yet possible for such a function"
-                );
-                return fail("unsupported", first, message);
-            }
-            let mut fuel = 65536;
-            for (proof, span) in &named {
-                let fact = self.fact(function, proof, span, &mut fuel)?;
-                all[at].facts.push(fact);
-                all[at].specs.insert(proof.name);
-                all[at].text += &format!("{proof}, ");
-                let behind = Behind {
-                    items: &items,
-                    bodies,
-                    function,
-                };
-                behind.ask(proof.name, span, work)?;
+            if let Some(message) = behind.circle(stated.name, work) {
+                found.push((function, message));
             }
         }
-        Ok(all)
-    }
-
-    // What this proof says at the values given to it.
-    fn fact(
-        &self,
-        function: &str,
-        proof: &Term<'a>,
-        span: &Span,
-        fuel: &mut usize,
-    ) -> Result<Formula<'a>> {
-        let Some(spec) = self.book.specs.get(proof.name) else {
-            let message = format!("No spec has the name `{}`", proof.name);
-            return fail("invalid", span.clone(), message);
-        };
-        let args = proof.args.as_deref().unwrap_or_default();
-        arity(proof, args.len(), spec.params.len(), span)?;
-        let inputs = &self.inputs[function].0;
-        let mut known = inputs.clone();
-        known.retain(|input| input.name != "_");
-        let named = inputs.iter().enumerate();
-        let meant: Meant = named
-            .map(|(at, input)| (input.name, place(at, inputs)))
-            .collect();
-        let mut values = vec![];
-        for (param, arg) in spec.params.iter().zip(args) {
-            let signature = &self.book.signature;
-            signature.check(arg, &known, Some(param.sort), span)?;
-            values.push(moved(arg, &meant, &mut None));
+        for (function, message) in found {
+            let stated = self.glue.get_mut(&(function, false));
+            let stated = stated.expect("it was just asked");
+            stated.wrong = Some(Diagnostic {
+                status: "invalid",
+                span: stated.span.clone(),
+                message,
+            });
         }
-        let names = spec.params.iter().map(|param| param.name);
-        let values = names.zip(&values).collect();
-        spec.statement.instantiate(&values, fuel, span)
     }
 }
 
-// What a named proof rests on. Every word counts, wherever it stands: that is
-// more than what the proofs use, and so nothing that they use is missed.
+impl<'a> Stated<'a> {
+    fn spec(&self, statement: Formula<'a>) -> Spec<'a> {
+        let [span, head_span, statement_span, conclusion_span] =
+            std::array::from_fn(|_| self.span.clone());
+        Spec {
+            name: self.name,
+            params: self.inputs.clone(),
+            statement,
+            span,
+            head_span,
+            statement_span,
+            conclusion_span,
+        }
+    }
+}
+
+// What a proof rests on. Every function that is named counts, wherever it
+// stands, and every statement behind `by`. That is more than what the proofs
+// use, and so nothing that they use is missed.
 struct Behind<'s, 'a> {
-    // The words of all that has this name.
-    items: &'s BTreeMap<&'a str, Vec<Vec<&'a str>>>,
+    items: &'s BTreeMap<&'a str, Vec<Item<'a>>>,
+    program: &'s Program<'a>,
     bodies: &'s [Body<'a>],
     function: &'a str,
 }
 
 impl<'a> Behind<'_, 'a> {
-    // The specs that say what this function is.
-    fn steps(&self, name: &str) -> impl Iterator<Item = &'a str> {
-        let own = self.bodies.iter().filter(move |body| body.name == name);
-        own.flat_map(|body| &body.entries).map(|line| line.spec)
+    // Where this leads in one step: also from a function to the specs that say
+    // what it is, and to the proof that these agree.
+    fn next(&self, name: &str) -> Vec<&'a str> {
+        let own = self.items.get(name).into_iter().flatten();
+        let words = own.flat_map(|item| {
+            let functions = item.words.iter();
+            let functions = functions.filter(|word| self.program.inputs.contains_key(**word));
+            functions.chain(&item.cited).copied()
+        });
+        let own = self.bodies.iter().filter(|body| body.name == name);
+        let steps = own.flat_map(|body| &body.entries).map(|line| line.spec);
+        let meaning = self.program.book.meanings.get(name);
+        let valid = meaning.into_iter().flat_map(|meaning| &meaning.valid);
+        words.chain(steps).chain(valid.copied()).collect()
     }
 
-    /// Nothing is smaller for a function whose steps do not use it. So its
-    /// proofs may not lead back to it at all.
-    fn ask(&self, proof: &'a str, span: &Span, work: &mut usize) -> Result<()> {
+    fn circle(&self, proof: &'a str, work: &mut usize) -> Option<String> {
         let mut from = BTreeMap::from([(proof, None)]);
         let mut next = VecDeque::from([proof]);
         while let Some(name) = next.pop_front() {
@@ -137,14 +241,11 @@ impl<'a> Behind<'_, 'a> {
                 let way: Vec<_> = way.map(|name| format!("`{name}`")).collect();
                 let chain: Vec<_> = way.into_iter().rev().collect();
                 let chain = chain.join(", which leads to ").replacen(", which", "", 1);
-                let message = format!(
-                    "What shows that the steps of `{name}` fit together must be proved without \
-                     `{name}`, but {chain}"
-                );
-                return fail("invalid", span.clone(), message);
+                return Some(format!(
+                    "That the steps of `{name}` agree must be proved without `{name}`, but {chain}"
+                ));
             }
-            let words = self.items.get(name).into_iter().flatten().flatten();
-            for word in words.copied().chain(self.steps(name)) {
+            for word in self.next(name) {
                 *work = work.saturating_sub(1);
                 if self.items.contains_key(word) && !from.contains_key(word) {
                     from.insert(word, Some(name));
@@ -152,6 +253,6 @@ impl<'a> Behind<'_, 'a> {
                 }
             }
         }
-        Ok(())
+        None
     }
 }

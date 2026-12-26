@@ -1,4 +1,9 @@
 data N { Z, S(prev: N) }
 data List { Nil, Cons(head: N, tail: List) }
 postulate spec zero(m: N) { m = m }
-function f(m: N) -> N by zero(m)
+function f(m: N) -> N
+
+proof valid f(m) {
+    m = m by zero(m)
+    done
+}

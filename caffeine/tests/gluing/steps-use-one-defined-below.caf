@@ -1,9 +1,22 @@
 data N { Z, S(prev: N) }
 predicate A(N)
 predicate B(N)
-postulate spec whole(n: N) { A(n) or B(n) }
-function f(n: N) -> N by whole(n)
+postulate spec whole(n: N) { not (A(n) and B(n)) }
+function f(n: N) -> N
 def spec fa(n: N) { A(n) implies f(n) = g(n) }
-def spec fb(n: N) { B(n) implies f(n) = g(n) }
+def spec fb(n: N) { B(n) implies f(n) = S(g(n)) }
 function g(n: N) -> N
 def spec gIs(n: N) { g(n) = n }
+
+postulate spec either(n: N) { A(n) or B(n) }
+
+proof valid f(n) {
+    assume A(n) and B(n)
+    false by whole(n)
+    done
+}
+
+proof total f(n) {
+    A(n) or B(n) by either(n)
+    done
+}

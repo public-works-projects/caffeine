@@ -1,0 +1,15 @@
+data N { Z, S(prev: N) }
+function g(N) -> N
+predicate Q(N)
+function f(n: N) -> N
+def spec one(k: N) { g(k) is S implies f(S(S(k))) = Z }
+def spec two(n: N) { Q(n) implies f(n) = Z }
+postulate spec fWhole(n: N) { n is Z implies Q(n) }
+postulate spec atOne(k: N) { Q(S(Z)) }
+postulate spec deep(k: N) { g(k) is Z implies Q(S(S(k))) }
+proof total f(n) {
+    if n is Z { Q(n) by fWhole(n) }
+    if n is S and prev(n) is Z { Q(n) by atOne(n) }
+    if n is S and prev(n) is S and g(prev(prev(n))) is Z { Q(n) by deep(prev(prev(n))) }
+    done
+}

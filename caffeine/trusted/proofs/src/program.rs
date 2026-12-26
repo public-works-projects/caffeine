@@ -12,6 +12,7 @@ use crate::replay::{Book, Proof};
 use caffeine_language::read::Reader;
 use caffeine_language::syntax::Parameter;
 use caffeine_language::{Diagnostic, Result, Span, fail};
+use definitions::Stated;
 pub use each::{Broken, Seen};
 pub use links::{Links, Uses};
 use std::collections::{BTreeMap, BTreeSet};
@@ -26,8 +27,9 @@ pub struct Program<'a> {
     pub declarations: Vec<(&'static str, &'a str)>,
     // The inputs of each function and predicate, and what gets smaller.
     inputs: BTreeMap<&'a str, (Vec<Parameter<'a>>, Option<Measure>)>,
-    // Those whose line names proofs, and where these stand.
-    glue: BTreeMap<&'a str, usize>,
+    // The proofs that the steps of a function agree, and those that they leave
+    // nothing out (`true`).
+    glue: BTreeMap<(&'a str, bool), Stated<'a>>,
     /// Only in a file that is read twice.
     links: Option<Links<'a>>,
     // Where that reading stopped, if not at the end, and the names that may
@@ -167,8 +169,10 @@ impl<'a> Program<'a> {
         // Symbols copied into the rules that this proof names.
         let mut fuel = 65536;
         p.expect("proof")?;
-        let name = p.name()?;
-        self.declared(name, &p.through(start), p)?;
+        let (name, of) = self.proof_of(p)?;
+        if !of {
+            self.declared(name, &p.through(start), p)?;
+        }
         p.expect("{")?;
         let work = self.book.standing.work();
         let links = self.links.as_ref();

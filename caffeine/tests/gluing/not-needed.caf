@@ -1,0 +1,18 @@
+// What stands behind a proof that nobody needs does not count, nor does the
+// proof itself.
+data N { Z, S(prev: N) }
+postulate spec odd { Z = S(Z) }
+function f(a: N) -> N
+def spec r(a: N) { f(a) = Z }
+proof valid f(a) {
+    assume a is Z and a is S
+    Z = S(Z) by odd
+    done
+}
+proof total f(a) {
+    Z = S(Z) by odd
+    done
+}
+spec s { f(Z) = Z }
+proof s { f(Z) = Z by r(Z)
+ done }

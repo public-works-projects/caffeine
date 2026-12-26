@@ -10,6 +10,8 @@ struct Names<'a> {
     parameters: BTreeMap<&'a str, BTreeSet<&'a str>>,
     scope: Option<&'a str>,
     header: bool,
+    // Whether it is that of `proof valid f(a, b)`, which gives names alone.
+    names: bool,
     depth: usize,
     // Whether forms or `def spec` are in the file: only then are some words
     // more than names. And whether this is inside a data type.
@@ -39,7 +41,7 @@ impl<'a> Names<'a> {
     fn mark(&mut self, text: &str) {
         match text {
             "{" => {
-                self.measure = false;
+                (self.measure, self.names) = (false, false);
                 self.depth += 1;
                 self.header = false;
             }
@@ -87,6 +89,11 @@ impl<'a> Names<'a> {
             "terminates" if typed && self.globals.contains_key(next) && !named => "keyword",
             "match" if self.data && inside && !named => "keyword",
             "is" if self.data && inside && self.globals.contains_key(next) => "keyword",
+            "valid" | "total" if prev == "proof" && !inside && name => {
+                self.parameters.insert(text, BTreeSet::new());
+                (self.scope, self.header, self.names) = (Some(text), true, true);
+                "keyword"
+            }
             "." => "keyword",
             "true" | "false" => "boolean",
             _ if lex::reserved(text) => "keyword",
@@ -131,7 +138,7 @@ impl<'a> Names<'a> {
             }
             _ => {
                 if let Some(params) = self.scope.and_then(|name| self.parameters.get_mut(name)) {
-                    if self.header && next == ":" {
+                    if self.header && (next == ":" || self.names && matches!(next, "," | ")")) {
                         params.insert(text);
                     }
                     if params.contains(text) && next != "(" && prev != ":" {

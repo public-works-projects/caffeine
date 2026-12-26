@@ -1,6 +1,19 @@
 //! A statement with its name and its inputs.
 use super::*;
 
+/// What a proof is of.
+pub struct Head<'a> {
+    pub name: &'a str,
+    pub of: Option<OfFunction<'a>>,
+}
+
+/// The function whose steps it is about, with names for its inputs.
+pub struct OfFunction<'a> {
+    pub total: bool,
+    pub function: &'a str,
+    pub inputs: Vec<(&'a str, Span)>,
+}
+
 impl<'a> Reader<'a> {
     pub fn parameter(&mut self) -> Result<Parameter<'a>> {
         let span = self.here();
@@ -72,21 +85,62 @@ impl<'a> Reader<'a> {
         Ok((spec, text))
     }
 
-    /// The proofs named on the line of a function or predicate, behind `by`:
-    /// what shows that its steps agree and leave nothing out. This spelling is
-    /// provisional, and is read nowhere else.
-    pub fn named_proofs(&mut self) -> Result<Vec<(Term<'a>, Span)>> {
-        let mut named = vec![];
-        if self.eat("by") {
-            loop {
-                let start = self.here().start;
-                named.push((self.value()?, self.through(start)));
-                if !self.eat(",") {
-                    break;
-                }
-            }
+    // The name of the proof whose first word stands here: that of a spec, or
+    // `valid f` and `total f` as they are written.
+    pub(super) fn proved(&self, at: usize) -> &'a str {
+        match self.of_function(at) {
+            true => &self.source[self.tokens[at].start..self.tokens[at + 1].end],
+            false => self.text(at),
         }
-        Ok(named)
+    }
+
+    // A spec can be called `valid` too. No name comes behind that of a spec.
+    fn of_function(&self, at: usize) -> bool {
+        let next = self.text(at + 1);
+        matches!(self.text(at), "valid" | "total")
+            && next.starts_with(crate::lex::word)
+            && !reserved(next)
+    }
+
+    /// The name of the proof that begins at this place.
+    pub fn proof_at(&self, place: usize) -> &'a str {
+        self.proved(place + 1)
+    }
+
+    /// Whether a proof about the steps of a function stands behind this word.
+    pub fn at_function_proof(&self) -> bool {
+        self.of_function(self.index + 1)
+    }
+
+    /// What stands behind `proof`: the name of a spec, or `valid f(a, b)` for
+    /// what shows that the steps of f agree, or `total f(a, b)` for what shows
+    /// that they leave nothing out.
+    pub fn proof_head(&mut self) -> Result<Head<'a>> {
+        let (at, start) = (self.index, self.here().start);
+        if !self.of_function(at) {
+            let (name, of) = (self.name()?, None);
+            return Ok(Head { name, of });
+        }
+        let (name, word) = (self.proved(at), self.current());
+        self.index += 1;
+        let function = self.name()?;
+        if name != format!("{word} {function}") {
+            let message = format!("Write `proof {word} {function}` with one space between them");
+            return fail("invalid", self.through(start), message);
+        }
+        let inputs = match self.current() {
+            "(" => self.list(|p| {
+                let span = p.here();
+                Ok((p.name()?, span))
+            })?,
+            _ => vec![],
+        };
+        let of = Some(OfFunction {
+            total: word == "total",
+            function,
+            inputs,
+        });
+        Ok(Head { name, of })
     }
 
     /// An input of a function: its type, with or without a name before it.

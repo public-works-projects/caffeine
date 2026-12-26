@@ -82,6 +82,9 @@ impl<'a> Program<'a> {
             ..Links::default()
         };
         for &place in proofs {
+            if self.needless(p.proof_at(place)) {
+                continue;
+            }
             if let Err(error) = self.head(p, place, &mut found)
                 && self.lacks(p, &error).is_none()
             {
@@ -125,9 +128,19 @@ impl<'a> Program<'a> {
     fn head(&self, p: &mut Reader<'a>, place: usize, found: &mut Links<'a>) -> Result<()> {
         let start = p.go(place);
         p.expect("proof")?;
-        let name = p.name()?;
+        let name = p.proof_at(place);
+        let of = self.proof_of(p).inspect_err(|_| {
+            if self.book.specs.contains_key(name) {
+                // As below: it is there, and wrong.
+                found.coming.prove(name, Names::new());
+                found.unread.insert(name);
+            }
+        });
+        let (name, of) = of?;
         let head = p.through(start);
-        self.declared(name, &head, p)?;
+        if !of {
+            self.declared(name, &head, p)?;
+        }
         let open = p.expect("{");
         let mut cited = Names::new();
         if open.is_ok() {

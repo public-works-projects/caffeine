@@ -6,7 +6,7 @@
 //! Compare [Maranget2007] §3.1: it proves the split on forms, for patterns
 //! alone. Conditions, empty branches and the limit are ours.
 use super::agree::apart;
-use super::glue::Named;
+use super::glue::Part;
 use super::lines::denied;
 use super::*;
 
@@ -14,73 +14,54 @@ use super::*;
 const DEEP: usize = 12;
 
 // An input without an answer, and whether everything was told apart.
-struct Gap<'a> {
-    text: String,
-    sure: bool,
+pub(super) struct Gap<'a> {
+    pub text: String,
+    pub sure: bool,
     // What was supposed there, and the lines that may still apply.
-    known: Vec<Formula<'a>>,
-    near: Vec<Vec<Formula<'a>>>,
+    pub known: Vec<Formula<'a>>,
+    pub near: Vec<Vec<Formula<'a>>>,
 }
 
-struct Search<'s, 'a> {
-    book: &'s Book<'a>,
-    body: &'s Body<'a>,
+pub(super) struct Search<'s, 'a> {
+    pub book: &'s Book<'a>,
+    pub body: &'s Body<'a>,
     // The conditions of each line.
-    lines: Vec<&'s [Formula<'a>]>,
-    // What the named proofs say.
-    facts: &'s [Formula<'a>],
+    pub lines: Vec<&'s [Formula<'a>]>,
+    // What is supposed to be shown.
+    pub facts: Vec<Formula<'a>>,
     // The splits on the way here.
     known: Vec<Formula<'a>>,
-    found: Vec<Gap<'a>>,
+    pub found: Vec<Gap<'a>>,
 }
 
 impl<'a> Program<'a> {
-    /// What all lines about a function come to. If they are the whole of it, a
-    /// case that no line answers must be an empty branch.
+    /// What all lines about a function come to. If `proof total` is to show that
+    /// no input lacks an answer, what it has to show comes too.
     pub(super) fn meaning(
         &self,
         body: &Body<'a>,
-        named: &Named<'a>,
-        whole: bool,
         work: &mut usize,
-    ) -> Result<Meaning<'a>> {
+    ) -> Result<(Meaning<'a>, Option<Vec<Part<'a>>>)> {
         let lines = body.entries.iter().map(|line| &line.guard[..]);
         let mut search = Search {
             book: &self.book,
             body,
             lines: lines.collect(),
-            facts: &named.facts,
+            facts: vec![],
             known: vec![],
             found: vec![],
         };
         search.look(work)?;
         let gaps = std::mem::take(&mut search.found);
-        if !gaps.is_empty() {
-            search.lines.extend(body.open.iter().map(|path| &path[..]));
-            search.look(work)?;
-        }
-        // A case that is surely left out is the better one to name.
-        search.found.sort_by_key(|gap| !gap.sure);
-        if let [first, rest @ ..] = &search.found[..]
-            && whole
-        {
-            let (name, mut text) = (body.name, first.text.clone());
-            let more = rest.iter().filter(|gap| gap.sure).count();
-            if more > 0 {
-                text += &format!(" and {more} more");
-            }
-            let show = self.uncovered(body, named, (&first.known, &first.near), work);
-            let message = match first.sure {
-                true => format!(
-                    "`{name}` says nothing about {text}. Every input needs an answer. Add a `def \
-                     spec` for it, or leave it open as an empty branch of a `match` or `if`{show}"
-                ),
-                false => format!(
-                    "Too many conditions to see whether `{name}` says something about {text}. Use \
-                     `if .. else`, or divide the definition{show}"
-                ),
-            };
-            return fail("invalid", body.entries[0].span.clone(), message);
+        let left = !gaps.is_empty();
+        let (gaps, unsure) = search.named(gaps, work);
+        let stated = self.glue.contains_key(&(body.name, true));
+        let mut total = None;
+        if stated {
+            total = Some(match left {
+                true => search.owes(work)?,
+                false => vec![],
+            });
         }
         // A line whose conditions exclude each other says nothing.
         let (mut by, mut idle) = (vec![], vec![]);
@@ -95,20 +76,51 @@ impl<'a> Program<'a> {
             }
         }
         idle.retain(|name| !by.contains(name));
-        let (gaps, unsure): (Vec<_>, Vec<_>) = gaps.into_iter().partition(|gap| gap.sure);
-        let texts = |gaps: Vec<Gap<'a>>| gaps.into_iter().map(|gap| gap.text).collect();
-        Ok(Meaning {
+        let meaning = Meaning {
             by,
             idle,
-            gaps: texts(gaps),
-            unsure: texts(unsure),
-            proofs: named.specs.clone(),
-        })
+            gaps,
+            unsure,
+            valid: BTreeSet::new(),
+            total: None,
+            spare: vec![],
+        };
+        Ok((meaning, total))
     }
 }
 
 impl<'a> Search<'_, 'a> {
-    fn look(&mut self, work: &mut usize) -> Result<()> {
+    // All gaps by name, and then what is perhaps one. A condition goes if the
+    // rest is a gap without it, so that few names say them all.
+    fn named(&mut self, gaps: Vec<Gap<'a>>, work: &mut usize) -> (Vec<String>, Vec<String>) {
+        let (mut sure, mut unsure) = (vec![], vec![]);
+        for gap in gaps {
+            if !gap.sure {
+                unsure.push(gap.text);
+                continue;
+            }
+            self.known = gap.known;
+            for at in (0..self.known.len()).rev() {
+                if matches!(self.known[at], Formula::Atomic(Atom::Equal(..))) {
+                    continue;
+                }
+                let test = self.known.remove(at);
+                let open =
+                    |line: &&[Formula<'a>]| self.exclude(self.known.iter().chain(*line), work);
+                if !self.lines.iter().all(open) {
+                    self.known.insert(at, test);
+                }
+            }
+            let text = self.said();
+            if !sure.contains(&text) {
+                sure.push(text);
+            }
+            self.known.clear();
+        }
+        (sure, unsure)
+    }
+
+    pub fn look(&mut self, work: &mut usize) -> Result<()> {
         let forms = &self.book.signature.forms;
         let mut near = self.lines.clone();
         *work = work.saturating_sub(near.len());
@@ -117,7 +129,7 @@ impl<'a> Search<'_, 'a> {
             return Ok(());
         }
         let none = near.iter().filter_map(|line| denied(line));
-        let known = self.known.iter().chain(self.facts).cloned();
+        let known = self.known.iter().chain(&self.facts).cloned();
         let none: Vec<_> = known.chain(none).collect();
         let answered = ask(&self.body.entries[0].span, work, |work| {
             let none: Vec<_> = none.iter().collect();
@@ -167,14 +179,8 @@ impl<'a> Search<'_, 'a> {
             self.asked(part, &mut values, &mut tests);
         }
         for value in values {
-            // A part is there once its whole has the form that it is a part of.
-            let there = |whole: &Term<'a>| {
-                let form = self.form(whole).and_then(|form| forms.of(form));
-                form.is_some_and(|form| form.parts.iter().any(|part| part.0 == value.name))
-            };
-            let mut whole = value.args.iter().flatten();
             if self.form(&value).is_none()
-                && (!forms.is_part(value.name) || whole.all(there))
+                && self.there(&value)
                 && let Some(kind) = signature.kind(&value, &self.body.params)
                 && forms.is_kind(kind)
             {
@@ -190,6 +196,16 @@ impl<'a> Search<'_, 'a> {
             |test: &&Formula<'a>| !self.known.contains(test) && !self.known.contains(&denial(test));
         let next = tests.into_iter().find(open);
         next.map_or_else(Vec::new, |test| vec![test.clone(), denial(test)])
+    }
+
+    // A part is there once its whole has the form that it is a part of.
+    fn there(&self, value: &Term<'a>) -> bool {
+        let forms = &self.book.signature.forms;
+        value.args.iter().flatten().all(|arg| {
+            let form = self.form(arg).and_then(|form| forms.of(form));
+            let has = form.is_some_and(|form| form.parts.iter().any(|part| part.0 == value.name));
+            (has || !forms.is_part(value.name)) && self.there(arg)
+        })
     }
 
     // The values whose forms a condition asks for, and the other conditions

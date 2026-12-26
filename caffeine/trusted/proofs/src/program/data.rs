@@ -80,6 +80,9 @@ impl<'a> Program<'a> {
                 );
             }
         }
+        for &place in &proofs {
+            self.about_a_function(p, place)?;
+        }
         self.definitions(p, lines)?;
         p.go(end);
         Ok(proofs)

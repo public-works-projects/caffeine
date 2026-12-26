@@ -186,21 +186,34 @@ fn defined(meaning: &Value) -> String {
     if !waits.is_empty() {
         return format!("Not defined {name}: it waits for {waits}");
     }
-    let (by, idle, gaps) = (list("by"), list("idle"), list("gaps"));
+    let (by, idle) = (list("by"), list("idle"));
+    // Each gap on a line of its own, so that a forgotten one is seen.
+    let gaps = meaning["gaps"].as_array().into_iter().flatten();
+    let gaps = gaps
+        .filter_map(Value::as_str)
+        .collect::<Vec<_>>()
+        .join("\n  Nothing is said about ");
     let unsure = list("unsure");
+    let total = meaning["total"].as_str().unwrap_or_default().to_owned();
     if by.is_empty() {
         return format!("Nothing is said about {name}: the conditions of {idle} never hold");
     }
     let mut said = format!("Defined {name} by {by}");
     for (what, before, after) in [
         (idle, "The conditions of ", " never hold"),
-        (list("proofs"), "Its steps fit together by ", ""),
+        (list("valid"), "Its steps agree by ", ""),
         (list("postulates"), "Assumes ", ""),
+        (total, "They leave nothing out by ", ""),
         (gaps, "Nothing is said about ", ""),
         (
             unsure,
             "Too many conditions to tell in every case. Perhaps nothing is said about ",
             "",
+        ),
+        (
+            list("spare"),
+            "Not needed: ",
+            ". The checker sees that by itself",
         ),
     ] {
         if !what.is_empty() {

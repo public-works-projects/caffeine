@@ -1,14 +1,16 @@
 //! `def spec`: a statement that is true because it says what a function is.
 //! Each of its lines is about the function on its left side. All lines about
 //! one function are judged together, whichever specs they stand in: they give
-//! one answer for each input, every input has an answer or is left open on
-//! purpose, and the function comes to an end.
+//! no input two answers, and the function comes to an end. An input without an
+//! answer has some value that nobody knows, and the checker names it.
 mod advice;
 mod agree;
+mod frame;
 mod gaps;
 mod glue;
 mod lines;
 mod smaller;
+mod total;
 
 use super::statements::ask;
 use super::*;
@@ -17,6 +19,7 @@ use crate::replay::{Definition, Meaning};
 use caffeine_language::forms::Forms;
 use caffeine_language::syntax::{Atom, Formula, Spec, Term};
 use caffeine_propagator::{Core, PROOF, Sizes};
+pub(super) use glue::Stated;
 use std::collections::BTreeSet;
 
 // What a line says that `f` is.
@@ -39,8 +42,6 @@ struct Entry<'a> {
 pub(super) struct About<'a> {
     function: &'a str,
     entry: Entry<'a>,
-    // The empty branches of its spec, seen from its left side.
-    open: Vec<Vec<Formula<'a>>>,
 }
 
 /// All that is said about one function.
@@ -50,7 +51,6 @@ struct Body<'a> {
     params: Vec<Parameter<'a>>,
     measure: Option<Measure>,
     entries: Vec<Entry<'a>>,
-    open: Vec<Vec<Formula<'a>>>,
     // Whether its lines use it, by however many steps.
     leads_back: bool,
 }
@@ -172,34 +172,42 @@ impl<'a> Program<'a> {
                     params: params.collect(),
                     measure: measure.clone(),
                     entries: vec![],
-                    open: vec![],
                     leads_back: false,
                 });
                 bodies.len() - 1
             });
             bodies[at].entries.push(line.entry);
-            bodies[at].open.extend(line.open);
         }
         let mut work = self.left.unwrap_or(PROOF);
         let calls = smaller::calls_back(&bodies, &mut work);
         for call in &calls {
             bodies[call.from].leads_back = true;
         }
-        let named = self.glued(p, &bodies, &mut work)?;
-        for (body, named) in bodies.iter().zip(&named) {
-            self.agree(p, body, named, &mut work)?;
+        let mut owed = vec![];
+        for body in &bodies {
+            owed.push(self.agree(p, body, &mut work)?);
         }
         self.shrink(p, &bodies, &calls, &mut work)?;
-        for (body, named) in bodies.iter().zip(&named) {
-            // What is left out may stand where the file could not be read.
-            let whole = self.unread.is_none();
-            let meaning = self.meaning(body, named, whole, &mut work)?;
-            self.book.meanings.insert(body.name, meaning);
+        for (body, parts) in bodies.iter().zip(&owed) {
+            let (mut meaning, total) = self.meaning(body, &mut work)?;
+            for (kind, show) in [(false, Some(&parts[..])), (true, total.as_deref())] {
+                if let Some(show) = show
+                    && let Some(name) = self.state(body, kind, show)
+                {
+                    match (show.is_empty(), kind) {
+                        (true, _) => meaning.spare.push(name),
+                        (_, true) => meaning.total = Some(name),
+                        (_, false) => _ = meaning.valid.insert(name),
+                    }
+                }
+            }
             for line in &body.entries {
                 let rests = self.book.by_definition.get_mut(line.spec);
-                rests.expect("its spec").extend(&named.specs);
+                rests.expect("its spec").extend(&meaning.valid);
             }
+            self.book.meanings.insert(body.name, meaning);
         }
+        self.without_circles(p, &bodies, &mut work);
         // Each step stands once the proofs behind its functions do.
         for (name, rests) in &self.book.by_definition {
             if self.book.specs.contains_key(name) {

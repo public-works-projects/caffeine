@@ -1,30 +1,60 @@
 data N { Z, S(prev: N) }
+predicate A(N)
+predicate B(N)
+postulate spec a(n: N) { A(n) }
+postulate spec b(n: N) { B(n) }
 spec fAgrees(n: N) { Z = S(Z) }
 proof fAgrees {
+    A(n) by a(n)
+    B(n) by b(n)
     g(n) = f(n) by gSame(n)
     g(n) = S(f(n)) by gNext(n)
     f(n) = S(f(n)) by g(n) = f(n)
     Z = S(Z) by f(n) = S(f(n))
     done
 }
-function f(n: N) -> N by fAgrees(n)
-def spec fZero(n: N) { f(n) = Z }
-def spec fOne(n: N) { f(n) = S(Z) }
+function f(n: N) -> N
+def spec fZero(n: N) { A(n) implies f(n) = Z }
+def spec fOne(n: N) { B(n) implies f(n) = S(Z) }
 spec gAgrees(n: N) { f(n) = S(f(n)) }
 proof gAgrees {
+    A(n) by a(n)
+    B(n) by b(n)
     f(n) = Z by fZero(n)
     f(n) = S(Z) by fOne(n)
     Z = S(Z) by f(n) = Z
     f(n) = S(f(n)) by Z = S(Z)
     done
 }
-function g(n: N) -> N by gAgrees(n)
-def spec gSame(n: N) { g(n) = f(n) }
-def spec gNext(n: N) { g(n) = S(f(n)) }
+function g(n: N) -> N
+def spec gSame(n: N) { A(n) implies g(n) = f(n) }
+def spec gNext(n: N) { B(n) implies g(n) = S(f(n)) }
 spec bad { Z = S(Z) }
 proof bad {
+    A(Z) by a(Z)
+    B(Z) by b(Z)
     f(Z) = Z by fZero(Z)
     f(Z) = S(Z) by fOne(Z)
     Z = S(Z) by f(Z) = Z
+    done
+}
+proof valid f(n) {
+    assume A(n) and B(n)
+        Z = S(Z) by fAgrees(n)
+    false by Z = S(Z)
+    done
+}
+proof total f(n) {
+    A(n) or B(n) by a(n)
+    done
+}
+proof valid g(n) {
+    assume A(n) and B(n)
+        f(n) = S(f(n)) by gAgrees(n)
+    false by f(n) = S(f(n))
+    done
+}
+proof total g(n) {
+    A(n) or B(n) by a(n)
     done
 }

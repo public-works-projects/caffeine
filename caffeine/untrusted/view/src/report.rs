@@ -101,24 +101,30 @@ impl View<'_, '_> {
         if let Some(stopped) = &self.stopped {
             reply["stopped"] = diagnostic(stopped);
         }
-        // Without the proofs that it names, a function is not defined.
+        // Until its steps are shown to agree, a function is not defined.
         if !self.book.meanings.is_empty() {
             let meanings = self.book.meanings.iter();
             let said = meanings
                 .clone()
                 .filter(|(_, meaning)| !meaning.by.is_empty())
-                .filter(|(_, meaning)| rests_on(&waits.standing, &meaning.proofs).is_some());
+                .filter(|(_, meaning)| rests_on(&waits.standing, &meaning.valid).is_some());
             reply["definitions"] = said.map(|(name, _)| *name).collect();
             let rows = meanings.map(|(name, meaning)| {
+                let stands = |name: &&str| waits.standing.contains_key(*name);
+                let total = meaning.total.filter(stands);
+                let gaps = |gaps| total.map_or(json!(gaps), |_| json!([]));
                 let mut row = json!({
-                    "name":name, "by":meaning.by, "idle":meaning.idle, "gaps":meaning.gaps,
-                    "unsure":meaning.unsure,
+                    "name":name, "by":meaning.by, "idle":meaning.idle, "gaps":gaps(&meaning.gaps),
+                    "unsure":gaps(&meaning.unsure), "spare":meaning.spare,
                 });
-                if !meaning.proofs.is_empty() {
-                    let open = |name: &&&str| !waits.standing.contains_key(**name);
-                    row["proofs"] = json!(meaning.proofs);
-                    row["waits"] = meaning.proofs.iter().filter(open).copied().collect();
-                    row["postulates"] = json!(rests_on(&waits.standing, &meaning.proofs));
+                if let Some(total) = total {
+                    row["total"] = json!(total);
+                }
+                if !meaning.valid.is_empty() {
+                    row["valid"] = json!(meaning.valid);
+                    let open = meaning.valid.iter().copied().filter(|name| !stands(name));
+                    row["waits"] = open.collect();
+                    row["postulates"] = json!(rests_on(&waits.standing, &meaning.valid));
                 }
                 row
             });

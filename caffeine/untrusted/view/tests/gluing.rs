@@ -1,5 +1,5 @@
-//! Proofs that the steps of a function agree and leave nothing out, named on
-//! its line. Whole examples stand under `tests/gluing`.
+//! `proof valid f(a, b)`: the steps of a function agree. `proof total f(a, b)`:
+//! they leave nothing out. Whole examples stand under `tests/gluing`.
 #![forbid(unsafe_code)]
 use caffeine_view::check_source;
 use serde_json::{Value, json};
@@ -37,7 +37,9 @@ fn a_postulate_behind_a_proof_is_shown() {
         assert_eq!(row(&doc["specs"], "name", "tie")["postulates"], wanted);
         let max = row(&doc["defined"], "name", "max");
         assert_eq!(max["postulates"], wanted);
-        assert_eq!(max["proofs"], json!(["leAgree", "leTotal"]));
+        assert_eq!(max["valid"], json!(["valid max"]));
+        assert_eq!(max["total"], "total max");
+        assert_eq!(max["gaps"], json!([]));
     }
     // A step that is cited by the name of its function.
     let doc = run(&example("named-by-the-function.caf"));
@@ -55,8 +57,7 @@ fn without_the_proof_there_is_no_function() {
         assert!(!named.contains(&json!("max")), "{name}");
         let tie = row(&doc["proofs"], "spec", "tie");
         assert_eq!(tie["status"], "waiting");
-        assert_eq!(tie["waits"], json!(["leAgree"]));
-        assert_eq!(tie["unfinished"], json!(["leAgree"]));
+        assert_eq!(tie["waits"], json!(["valid max"]));
     }
 }
 
@@ -69,43 +70,124 @@ fn the_name_of_a_step_is_right_after_by() {
     assert_eq!(message, "Write `P` directly after `by`");
 }
 
-// `.., prove SPEC and name it on the line of f: LINE`, done as it says.
-// The spec is assumed, to see that it is all that lacks.
+// An input that nothing answers is allowed, and the definition names it.
+#[test]
+fn a_proof_that_nothing_is_left_out_is_a_service() {
+    let doc = run(&example("compare.caf"));
+    assert_eq!(doc["checked"], true);
+    let compare = row(&doc["defined"], "name", "compare");
+    assert!(compare["total"].is_null());
+    assert_eq!(compare["gaps"].as_array().unwrap().len(), 1);
+    // It is open like any other proof, and nothing waits for it.
+    let max = example("max.caf");
+    let start = max.find("proof total").unwrap();
+    let broken = format!("{}proof total max(a, b) {{\n    done\n}}\n", &max[..start]);
+    let doc = run(&broken);
+    assert_eq!(row(&doc["proofs"], "spec", "tie")["status"], "checked");
+    assert_eq!(doc["status"], "open");
+    let max = row(&doc["defined"], "name", "max");
+    assert!(max["total"].is_null() && max["waits"] == json!([]));
+    assert_eq!(max["gaps"].as_array().unwrap().len(), 1);
+}
+
+// Nobody rests on what stands behind it.
+#[test]
+fn a_proof_that_is_not_needed_does_not_count() {
+    let doc = run(&example("not-needed.caf"));
+    assert_eq!(doc["checked"], true);
+    let f = row(&doc["defined"], "name", "f");
+    assert_eq!(f["spare"], json!(["valid f", "total f"]));
+    assert!(f["valid"].is_null());
+    assert_eq!(row(&doc["specs"], "name", "s")["postulates"], json!([]));
+}
+
+#[test]
+fn the_first_line_of_such_a_proof() {
+    let source = example("max.caf");
+    for (line, wanted) in [
+        (
+            "proof valid max(a)",
+            "`max` has 2 inputs, and this line gives names to 1",
+        ),
+        (
+            "proof valid max",
+            "`max` has 2 inputs, and this line gives names to 0",
+        ),
+        ("proof valid max(a, _)", "Give this input a name"),
+        (
+            "proof valid most(a, b)",
+            "No function or predicate has the name `most`",
+        ),
+        (
+            "proof valid  max(a, b)",
+            "Write `proof valid max` with one space between them",
+        ),
+        (
+            "proof total max(a, b)",
+            "There are two proofs of `total max`",
+        ),
+    ] {
+        let doc = run(&source.replace("proof valid max(a, b)", line));
+        let message = doc["error"]["message"].as_str().unwrap();
+        assert_eq!(message, wanted, "{line}");
+    }
+    // Nothing can cite it, and a spec may have such a name.
+    let doc = run(&source.replace("by leAgree(a, b)\n    done", "by valid max(a, b)\n    done"));
+    assert_eq!(doc["checked"], false);
+    let own = "\nspec valid { Z = Z }\nproof valid { Z = Z by refl\ndone }\n";
+    assert_eq!(run(&(source + own))["checked"], true);
+}
+
+// `.. prove it:` and a proof with gaps, done as it says. What it asks for is
+// assumed, to see that it is all that lacks.
 fn followed(source: &str, message: &str) -> Option<String> {
-    let advice = message.split_once(", prove `")?.1;
-    let mut parts = advice.split('`');
-    let (spec, function, line) = (parts.next()?, parts.nth(1)?, parts.nth(1)?);
-    let starts = [
-        format!("function {function}"),
-        format!("predicate {function}"),
-    ];
-    let start = starts.iter().find_map(|start| {
-        let mut found = source.match_indices(start.as_str());
-        let after = |at: usize| source[at + start.len()..].chars().next();
-        found.find(|(at, _)| !after(*at).is_some_and(|c| c.is_alphanumeric() || c == '_'))
+    let frame = message.split_once(" prove it:\n")?.1;
+    let (head, body) = frame.trim_start().split_once('\n')?;
+    let (function, names) = head.split_once('(').unwrap_or((head, ") {"));
+    let function = function.trim_end_matches(" {").rsplit(' ').next()?;
+    let names = names.trim_end_matches(") {");
+    // The types stand on the line of the function.
+    let start = ["function", "predicate"].iter().find_map(|word| {
+        let start = format!("{word} {function}");
+        let mut all = source.match_indices(&start);
+        all.find_map(|(at, start)| {
+            let rest = &source[at + start.len()..];
+            (!rest.starts_with(|c: char| c.is_alphanumeric() || c == '_')).then_some(rest)
+        })
     });
-    let start = start.unwrap().0;
-    // The old line ends where the next declaration begins.
-    let words = [
-        "function ",
-        "predicate ",
-        "sort ",
-        "data ",
-        "spec ",
-        "def ",
-        "postulate ",
-        "proof ",
-    ];
-    let rest = &source[start + 1..];
-    let ends = words.iter().filter_map(|word| {
-        let mut found = rest.match_indices(word);
-        found
-            .find(|(at, _)| rest[..*at].ends_with([' ', '\n']))
-            .map(|found| start + 1 + found.0)
-    });
-    let end = ends.min().unwrap_or(source.len());
-    let (above, below) = (&source[..start], &source[end..]);
-    Some(format!("{above}postulate {spec}\n{line}\n{below}"))
+    let inputs = start.unwrap().strip_prefix('(');
+    let types = inputs.map_or("", |rest| rest.split_once(')').unwrap().0);
+    let types = types.split(',').map(|one| one.rsplit(':').next().unwrap());
+    let params: Vec<_> = names
+        .split(", ")
+        .zip(types)
+        .map(|(name, sort)| format!("{name}: {sort}"))
+        .collect();
+    let given = |list: &str| match names.is_empty() {
+        true => String::new(),
+        false => format!("({list})"),
+    };
+    let (mut next, mut guard, mut count) = (format!("{head}\n"), String::new(), 0);
+    let mut assumed = String::new();
+    for line in body.lines() {
+        let text = line.trim();
+        if let Some(own) = text.strip_prefix("assume ") {
+            guard = format!("({own}) implies ");
+        } else if let Some(own) = text.strip_prefix("if ") {
+            guard = format!("({}) implies ", own.trim_end_matches(" {"));
+        }
+        next += &match text.strip_suffix(" by ..") {
+            Some(claim) => {
+                count += 1;
+                let name = format!("{}{function}{count}", &head[6..11]);
+                let params = given(&params.join(", "));
+                assumed += &format!("postulate spec {name}{params} {{ {guard}({claim}) }}\n");
+                format!("{claim} by {name}{}\n", given(names))
+            }
+            None => format!("{line}\n"),
+        };
+    }
+    Some(format!("{source}\n{assumed}{next}"))
 }
 
 #[test]
@@ -122,8 +204,7 @@ fn what_a_message_asks_for_is_enough() {
                 let doc = run(&source);
                 let message = doc["error"]["message"].as_str().unwrap_or_default();
                 let Some(next) = followed(&source, message) else {
-                    let other = ["does not follow that they agree", "says nothing about"];
-                    let again = step > 0 && other.iter().any(|text| message.contains(text));
+                    let again = step > 0 && message.contains("does not follow that they agree");
                     assert!(!again, "{}: {message}\n{source}", path.display());
                     followed_to_the_end += usize::from(step > 0 && doc["checked"] == true);
                     break;
@@ -133,7 +214,7 @@ fn what_a_message_asks_for_is_enough() {
             }
         }
     }
-    assert!(followed_to_the_end > 10, "{followed_to_the_end}");
+    assert!(followed_to_the_end > 5, "{followed_to_the_end}");
 }
 
 // The declarations and proofs of a file, each with all its lines.

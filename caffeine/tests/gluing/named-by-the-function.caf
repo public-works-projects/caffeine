@@ -2,12 +2,24 @@
 sort T
 predicate A(T)
 predicate B(T)
-postulate spec some(x: T) { A(x) or B(x) }
-predicate P(x: T) by some(x)
-def spec P(x: T) { (A(x) implies P(x)) and (B(x) implies P(x)) }
+postulate spec some(x: T) { not (A(x) and B(x)) }
+postulate spec either(x: T) { A(x) or B(x) }
+predicate P(x: T)
+def spec P(x: T) { (A(x) implies P(x)) and (B(x) implies not P(x)) }
 spec s(x: T) { A(x) implies P(x) }
 proof s {
     assume A(x)
     P(x) by P(x)
+    done
+}
+
+proof total P(x) {
+    A(x) or B(x) by either(x)
+    done
+}
+
+proof valid P(x) {
+    assume A(x) and B(x)
+    false by some(x)
     done
 }

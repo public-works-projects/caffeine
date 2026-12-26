@@ -63,6 +63,15 @@ fn a_misspelt_form_is_shown() {
         "def spec f(x: Light) { match x { Amber(Rde) { f(x) = f(Rde) } else { } } }",
         "def spec f(x: Light) { match x { Amber(_) { f(x) = Z } else { } } }",
         "def spec f(x: Light) { match x { Red { f(x) = Z } else { } } }",
+        "proof s { match x { Amber(y) { } } }",
+        "proof s { match x { Amber(Rde) { L(Rde) by all(Rde) } } }",
+        "proof s { match x { Amber(_) { } } }",
+        "proof s { match x { Red { } } }",
+        // Here `match` is a name.
+        "predicate Q spec match { Q } proof match { if not Q { } if Q { } }",
+        "predicate Q predicate match proof s { if match { if Q { } } }",
+        // A brace is missing above the type.
+        "proof u { data Late { Dusk } spec v(x: Late) { L(Red) } proof v { match x { Dusk { } } }",
         // Its type is still being written.
         "spec s(x: Later) { match x { Rde { } else { } } } data Later",
         "match",

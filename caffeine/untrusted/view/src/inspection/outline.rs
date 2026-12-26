@@ -135,7 +135,7 @@ impl<'a> View<'_, 'a> {
             .heads
             .extend(specs.map(|(&name, spec)| (name, spec.params.len())));
         reader.expect("proof")?;
-        reader.name()?;
+        reader.proof_head()?;
         if reader.eat("(") {
             reader.expect(")")?;
         }

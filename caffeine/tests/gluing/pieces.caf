@@ -102,36 +102,120 @@ proof leZeroAlone {
     done
 }
 
-function max(a: N, b: N) -> N by leTotal(a, b), leBack(a, b)
+function max(a: N, b: N) -> N
 def spec maxRight(a: N, b: N) { Le(a, b) implies max(a, b) = b }
 def spec maxLeft(a: N, b: N) { Le(b, a) implies max(a, b) = a }
+proof valid max(a, b) {
+    assume Le(a, b) and Le(b, a)
+    a = b by leBack(a, b)
+    b = a by a = b
+    done
+}
+proof total max(a, b) {
+    Le(a, b) or Le(b, a) by leTotal(a, b)
+    done
+}
 
-function min(a: N, b: N) -> N by leTotal(a, b), leBack(a, b)
+function min(a: N, b: N) -> N
 def spec minLeft(a: N, b: N) { Le(a, b) implies min(a, b) = a }
 def spec minRight(a: N, b: N) { Le(b, a) implies min(a, b) = b }
+proof valid min(a, b) {
+    assume Le(a, b) and Le(b, a)
+    a = b by leBack(a, b)
+    done
+}
+proof total min(a, b) {
+    Le(a, b) or Le(b, a) by leTotal(a, b)
+    done
+}
 
 function minus(a: N, b: N) -> N decreases a
 def spec minusNone(a: N) { minus(a, Z) = a }
 def spec minusFromNone(b: N) { minus(Z, b) = Z }
 def spec minusBoth(a: N, b: N) { minus(S(a), S(b)) = minus(a, b) }
 
-function distance(a: N, b: N) -> N by leTotal(a, b), leBack(a, b)
+function distance(a: N, b: N) -> N
 def spec distanceUp(a: N, b: N) { Le(a, b) implies distance(a, b) = minus(b, a) }
 def spec distanceDown(a: N, b: N) { Le(b, a) implies distance(a, b) = minus(a, b) }
+proof valid distance(a, b) {
+    assume Le(a, b) and Le(b, a)
+    a = b by leBack(a, b)
+    minus(b, a) = minus(a, b) by a = b
+    done
+}
+proof total distance(a, b) {
+    Le(a, b) or Le(b, a) by leTotal(a, b)
+    done
+}
 
 predicate Less(a: N, b: N)
 def spec less(a: N, b: N) { Less(a, b) iff not Le(b, a) }
 
-function compare(a: N, b: N) -> Order by less(a, b), less(b, a), leTotal(a, b), leBack(a, b)
+function compare(a: N, b: N) -> Order
 def spec compareLower(a: N, b: N) { Less(a, b) implies compare(a, b) = Lower }
 def spec compareSame(a: N) { compare(a, a) = Same }
 def spec compareHigher(a: N, b: N) { Less(b, a) implies compare(a, b) = Higher }
+proof valid compare(a, b) {
+    if Less(a, b) and b = a {
+        not Le(b, a) by less(a, b)
+        Le(b, a) or Le(a, b) by leTotal(b, a)
+        false by b = a
+    }
+    if Less(a, b) and Less(b, a) {
+        not Le(b, a) by less(a, b)
+        not Le(a, b) by less(b, a)
+        false by leTotal(a, b)
+    }
+    if b = a and Less(b, a) {
+        not Le(a, b) by less(b, a)
+        Le(b, a) or Le(a, b) by leTotal(b, a)
+        false by b = a
+    }
+    done
+}
+proof total compare(a, b) {
+    Less(a, b) iff not Le(b, a) by less(a, b)
+    Less(b, a) iff not Le(a, b) by less(b, a)
+    Less(a, b) or b = a or Less(b, a) by leBack(a, b)
+    done
+}
 
 function lift(at: N, wanted: N) -> N 
-    by less(at, wanted), leTotal(at, at), leStep(wanted, prev(at)), leNext(prev(at)), leZeroAlone(wanted)
 def spec liftUp(f: N, w: N) { Less(f, w) implies lift(f, w) = S(f) }
 def spec liftDown(f: N, w: N) { Le(w, f) implies lift(S(f), w) = f }
 def spec liftThere(f: N) { lift(f, f) = f }
+proof valid lift(at, wanted) {
+    if Less(at, wanted) and at is S and Le(wanted, prev(at)) {
+        not Le(wanted, at) by less(at, wanted)
+        Le(wanted, at) by leStep(wanted, prev(at))
+        false by Le(wanted, at)
+    }
+    if Less(at, wanted) and wanted = at {
+        not Le(wanted, at) by less(at, wanted)
+        Le(at, at) by leTotal(at, at)
+        false by wanted = at
+    }
+    if at is S and Le(wanted, prev(at)) and wanted = at {
+        Le(at, prev(at)) by wanted = at
+        false by leNext(prev(at))
+    }
+    done
+}
+
+proof total lift(at, wanted) {
+    Less(at, wanted) iff not Le(wanted, at) by less(at, wanted)
+    if at is Z {
+        if not Less(at, wanted) {
+            Le(wanted, at) by not Less(at, wanted)
+            wanted = at by leZeroAlone(wanted)
+        }
+        Less(at, wanted) or wanted = at by lem(Less(at, wanted))
+    }
+    if at is S {
+        Less(at, wanted) or Le(wanted, prev(at)) or wanted = at by leStep(wanted, prev(at))
+    }
+    done
+}
 
 function add(a: N, b: N) -> N decreases a
 def spec addNone(b: N) { add(Z, b) = b }
@@ -150,12 +234,21 @@ proof addToNone {
     done
 }
 
-function tidySum(a: Expr, b: Expr) -> Expr by addNone(number(b)), addToNone(number(a))
+function tidySum(a: Expr, b: Expr) -> Expr
 def spec tidySumLeft(b: Expr) { tidySum(Num(Z), b) = b }
 def spec tidySumRight(a: Expr) { tidySum(a, Num(Z)) = a }
 def spec tidySumNumbers(m: N, n: N) { tidySum(Num(m), Num(n)) = Num(add(m, n)) }
 def spec tidySumElse(a: Expr, b: Expr) {
     not a = Num(Z) and not b = Num(Z) and not (a is Num and b is Num) implies tidySum(a, b) = Sum(a, b)
+}
+proof valid tidySum(a, b) {
+    if a is Num and number(a) is Z and b is Num {
+        b = Num(add(number(a), number(b))) by addNone(number(b))
+    }
+    if b is Num and number(b) is Z and a is Num {
+        a = Num(add(number(a), number(b))) by addToNone(number(a))
+    }
+    done
 }
 
 predicate Beats(a: Shape, b: Shape)
@@ -216,7 +309,23 @@ proof winnerWhole {
     }
     done
 }
-function winner(a: Shape, b: Shape) -> Winner by oneBeats(a, b), winnerWhole(a, b)
+function winner(a: Shape, b: Shape) -> Winner
 def spec winnerFirst(a: Shape, b: Shape) { Beats(a, b) implies winner(a, b) = First }
 def spec winnerSecond(a: Shape, b: Shape) { Beats(b, a) implies winner(a, b) = Second }
 def spec winnerDraw(a: Shape) { winner(a, a) = Draw }
+proof valid winner(a, b) {
+    if Beats(a, b) and Beats(b, a) { false by oneBeats(a, b) }
+    if Beats(a, b) and b = a {
+        Beats(b, a) by Beats(a, b)
+        false by oneBeats(a, b)
+    }
+    if Beats(b, a) and b = a {
+        Beats(a, b) by Beats(b, a)
+        false by oneBeats(a, b)
+    }
+    done
+}
+proof total winner(a, b) {
+    Beats(a, b) or Beats(b, a) or b = a by winnerWhole(a, b)
+    done
+}

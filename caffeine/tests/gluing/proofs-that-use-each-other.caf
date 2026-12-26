@@ -1,6 +1,6 @@
 // The two proofs are one group, and stand below the function.
 data N { Z, S(prev: N) }
-function half(n: N) -> N by evenOrOdd(n), oddOrEven(n), notBoth(n)
+function half(n: N) -> N
 def spec atEven(n: N) { Even(n) implies half(n) = Z }
 def spec atOdd(n: N) { Odd(n) implies half(n) = S(Z) }
 predicate Even(n: N) decreases n
@@ -49,5 +49,16 @@ proof notBoth {
             not (Even(n) and Odd(n)) by not (Even(k) and Odd(k))
         }
     }
+    done
+}
+
+proof valid half(n) {
+    assume Even(n) and Odd(n)
+    false by notBoth(n)
+    done
+}
+
+proof total half(n) {
+    Even(n) or Odd(n) by evenOrOdd(n)
     done
 }

@@ -1,0 +1,12 @@
+data N { Z, S(prev: N) }
+predicate Le(N, N)
+def spec Le(a: N, b: N) { Le(a, b) iff a = b }
+function max(a: N, b: N) -> N
+def spec r(a: N, b: N) { if Le(a, b) { max(a, b) = b } else { } }
+def spec l(a: N, b: N) { Le(a, b) implies max(a, b) = a }
+proof valid max(a, b) {
+    assume Le(a, b)
+    a = b by Le(a, b)
+    b = a by a = b
+    done
+}

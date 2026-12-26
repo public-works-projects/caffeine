@@ -52,6 +52,17 @@ proof leAgree {
     done
 }
 
-function max(a: Nat, b: Nat) -> Nat by right(a, b)
+function max(a: Nat, b: Nat) -> Nat
 def spec right(a: Nat, b: Nat) { Le(a, b) implies max(a, b) = b }
 def spec left(a: Nat, b: Nat) { Le(b, a) implies max(a, b) = a }
+
+proof valid max(a, b) {
+    assume Le(a, b) and Le(b, a)
+    b = a by right(a, b)
+    done
+}
+
+proof total max(a, b) {
+    Le(a, b) or Le(b, a) by left(a, b)
+    done
+}

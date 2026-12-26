@@ -39,7 +39,7 @@ fn proof(params: &str, says: &str, body: &str) -> String {
 #[test]
 fn whole_examples_are_answered() {
     answered("def-spec", 224);
-    answered("gluing", 44);
+    answered("gluing", 52);
 }
 
 fn answered(folder: &str, count: usize) {
@@ -57,7 +57,9 @@ fn answered(folder: &str, count: usize) {
         }
         let message = doc["error"]["message"].as_str();
         let message = message.unwrap_or_else(|| panic!("{name} is checked"));
-        // The place and the status as the program prints them.
+        // The place and the status as the program prints them. A proof to copy
+        // stands on lines of its own.
+        let message = message.lines().next().unwrap();
         let above = &source[..doc["error"]["span"]["start"].as_u64().unwrap() as usize];
         let line = above.matches('\n').count() + 1;
         let column = above.rsplit('\n').next().unwrap().chars().count() + 1;
@@ -222,16 +224,41 @@ fn lines_that_can_both_apply_must_agree() {
 }
 
 #[test]
-fn every_input_has_an_answer_or_an_empty_branch() {
+fn every_input_without_an_answer_is_named() {
     let f = "function f(N) -> N";
-    refused(
-        &format!("{f} def spec a(k: N) {{ f(S(S(k))) = k }}"),
-        "`f` says nothing about `f(Z)` and 1 more",
+    let gaps = |src: &str| checks(src)["defined"][0]["gaps"].clone();
+    assert_eq!(
+        gaps(&format!("{f} def spec a(k: N) {{ f(S(S(k))) = k }}")),
+        json!(["`f(Z)`", "`f(S(Z))`"])
     );
-    refused(
-        &format!("{f} def spec a(n: N) {{ R(n) implies f(n) = n }}"),
-        "`f` says nothing about `f(_)` if `not R(n)`",
+    assert_eq!(
+        gaps(&format!("{f} def spec a(n: N) {{ R(n) implies f(n) = n }}")),
+        json!(["`f(_)` if `not R(n)`"])
     );
+    // One name for all of a gap, and one for each gap.
+    assert_eq!(
+        gaps(&format!(
+            "{f} def spec a(n: N) {{ R(n) and Q implies f(n) = n }}"
+        )),
+        json!(["`f(_)` if `not Q`", "`f(_)` if `not R(n)`"])
+    );
+    // Citing it there says so.
+    let half = format!("{f} def spec a(n: N) {{ match n {{ Z {{ }} S(k) {{ f(n) = k }} }} }}");
+    for (line, wanted) in [
+        (
+            "f(Z) = Z by a(Z)",
+            "a(Z) says nothing here: it is only for Z is S",
+        ),
+        (
+            "match n { Z { f(n) = Z by a(n) } S(k) { } }",
+            "a(n) says nothing here: it is only for n is S",
+        ),
+    ] {
+        refused(
+            &format!("{half} {}", proof("n: N", "f(n) = f(n)", line)),
+            wanted,
+        );
+    }
     refused(
         &format!("{f} def spec a(n: N) {{ match n {{ S(k) {{ f(n) = k }} }} }}"),
         "These branches leave something out",
@@ -493,8 +520,9 @@ fn parentheses_around_a_block_change_nothing() {
         "Expected the end of a line",
     );
     // Under `not` an empty branch leaves nothing open.
-    refused(
-        &format!("{head} not (match n {{ Z {{ }} S(k) {{ R(k) }} }}) implies f(n) = n\n}}"),
-        "`f` says nothing about",
-    );
+    let doc = checks(&format!(
+        "{head} not (match n {{ Z {{ }} S(k) {{ R(k) }} }}) implies f(n) = n\n}}"
+    ));
+    let gaps = doc["defined"][0]["gaps"].as_array().unwrap();
+    assert_eq!(gaps.len(), 2);
 }

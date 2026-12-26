@@ -1,5 +1,6 @@
 //! Whether the lines of a definition give one answer for each input.
-use super::glue::Named;
+use super::frame::{doubtful, order, plain};
+use super::glue::{Part, whole};
 use super::lines::conditions;
 use super::*;
 
@@ -8,7 +9,8 @@ fn claim<'a>(one: &Answer<'a>, other: &Answer<'a>) -> Option<Formula<'a>> {
     use Answer::{Holds, Same, Value};
     Some(match (one, other) {
         (Value(one), Value(other)) if one != other => {
-            Formula::Atomic(Atom::Equal(one.clone(), other.clone()))
+            let (one, other) = (one.min(other).clone(), one.max(other).clone());
+            Formula::Atomic(Atom::Equal(one, other))
         }
         (Holds(one), Holds(other)) if one != other => Formula::False,
         (Same(formula), Holds(true)) | (Holds(true), Same(formula)) => formula.clone(),
@@ -16,7 +18,10 @@ fn claim<'a>(one: &Answer<'a>, other: &Answer<'a>) -> Option<Formula<'a>> {
             Formula::Not(Box::new(formula.clone()))
         }
         (Same(one), Same(other)) if one != other => {
-            Formula::Iff(Box::new(one.clone()), Box::new(other.clone()))
+            let mut both = [one, other];
+            both.sort_by_cached_key(|side| order(side));
+            let [one, other] = both.map(|side| Box::new(side.clone()));
+            Formula::Iff(one, other)
         }
         _ => return None,
     })
@@ -45,6 +50,12 @@ pub(super) fn apart<'a>(forms: &Forms<'a>, one: &[Formula<'a>], other: &[Formula
     false
 }
 
+/// Two steps that may meet, and whether they differ if they do.
+pub(super) struct Met<'a> {
+    pub part: Part<'a>,
+    pub never: bool,
+}
+
 impl<'a> Program<'a> {
     // [KraussFunctionsTutorial] "Avoiding automatic pattern splitting": two
     // lines may match one input if their answers are equal, one question for
@@ -53,16 +64,17 @@ impl<'a> Program<'a> {
     // then fits all lines is a local derivation, see `shrink`: neither the
     // tutorial nor [CockxEtAl2014] §5, Prop. 2, has such conditions. The latter
     // is about rewriting, and may use the lines themselves.
-    // What the author names proofs for is asked again with what these say.
+    // What the checker does not see is left for `proof valid`.
     pub(super) fn agree(
         &self,
         p: &Reader<'a>,
         body: &Body<'a>,
-        named: &Named<'a>,
         work: &mut usize,
-    ) -> Result<()> {
+    ) -> Result<Vec<Part<'a>>> {
         let forms = &self.book.signature.forms;
-        for (at, later) in body.entries.iter().enumerate() {
+        let stated = self.glue.contains_key(&(body.name, false));
+        let (mut owed, mut first) = (vec![], None);
+        'pairs: for (at, later) in body.entries.iter().enumerate() {
             for earlier in &body.entries[..at] {
                 let Some(claim) = claim(&earlier.answer, &later.answer) else {
                     continue;
@@ -71,35 +83,109 @@ impl<'a> Program<'a> {
                 if apart(forms, &earlier.guard, &later.guard) {
                     continue;
                 }
-                let follows = |known: &[&Formula<'a>], claim: &Formula<'a>, work: &mut usize| {
-                    ask(&later.span, work, |work| {
-                        Core::follows(forms, known, claim, work)
-                    })
-                };
-                let both: Vec<_> = earlier.guard.iter().chain(&later.guard).collect();
-                let mut found = follows(&both, &claim, work)?;
-                if !found && !named.facts.is_empty() {
-                    let known: Vec<_> = both.into_iter().chain(&named.facts).collect();
-                    found = follows(&known, &claim, work)?;
-                }
-                if !found {
-                    let [one, two] = [earlier, later].map(|entry| {
-                        let line = p.line_of(entry.span.start);
-                        format!("`{}` (line {line})", entry.spec)
-                    });
-                    let show = self.overlap(body, named, [earlier, later], claim, work);
-                    return fail(
-                        "invalid",
-                        later.span.clone(),
-                        format!(
-                            "{one} and {two} can both apply to one input, and it does not follow \
-                             that they agree: {} and {}. {show}",
-                            earlier.answer, later.answer
-                        ),
-                    );
+                let pair = [earlier, later];
+                match self.met(pair, claim, work) {
+                    Ok(None) => (),
+                    Ok(Some(met)) => {
+                        let sure = met.never && !doubtful(&met.part.guard);
+                        if sure || body.leads_back {
+                            return self.differ(p, body, (pair, &met), &[]);
+                        }
+                        owed.push((pair, met.part.clone()));
+                        first.get_or_insert((pair, met));
+                    }
+                    // Then the first two are the mistake to show.
+                    Err(_) if !stated && first.is_some() => break 'pairs,
+                    Err(error) => return Err(error),
                 }
             }
         }
-        Ok(())
+        // One order, wherever the steps stand. What the parts before it show
+        // is no part of its own.
+        owed.sort_by_cached_key(|(_, part)| order(&part.says()));
+        let mut parts = vec![];
+        for (pair, part) in owed {
+            if !self.shown(pair, &parts, &part, work)? {
+                parts.push(part);
+            }
+        }
+        match first {
+            Some((pair, met)) if !stated => self.differ(p, body, (pair, &met), &parts),
+            _ => Ok(parts),
+        }
+    }
+
+    // What is to be shown where these two meet, if the checker does not see it.
+    fn met(
+        &self,
+        lines: [&Entry<'a>; 2],
+        claim: Formula<'a>,
+        work: &mut usize,
+    ) -> Result<Option<Met<'a>>> {
+        let forms = &self.book.signature.forms;
+        let span = &lines[1].span;
+        let mut follows = |known: &[&Formula<'a>], claim: &Formula<'a>| {
+            ask(span, work, |work| Core::follows(forms, known, claim, work))
+        };
+        let both: Vec<_> = lines.iter().flat_map(|line| &line.guard).collect();
+        if follows(&both, &claim)? {
+            return Ok(None);
+        }
+        let never = follows(&both, &Formula::Not(Box::new(claim.clone())))?;
+        let part = Part {
+            guard: plain(forms, lines.iter().flat_map(|line| &line.guard)),
+            claim: if never { Formula::False } else { claim.clone() },
+        };
+        // It was put into other words. So see that it is enough.
+        let says = part.says();
+        let known: Vec<_> = both.into_iter().chain([&says]).collect();
+        match follows(&known, &claim)? {
+            true => Ok(Some(Met { part, never })),
+            false => fail(
+                "unsupported",
+                span.clone(),
+                "The checker cannot say what is to be shown here. Divide this line",
+            ),
+        }
+    }
+
+    // Whether the parts so far are enough here too.
+    fn shown(
+        &self,
+        lines: [&Entry<'a>; 2],
+        owed: &[Part<'a>],
+        part: &Part<'a>,
+        work: &mut usize,
+    ) -> Result<bool> {
+        let says = whole(owed);
+        let known = lines.iter().flat_map(|line| &line.guard);
+        let known: Vec<_> = known.chain([&says]).collect();
+        ask(&lines[1].span, work, |work| {
+            Core::follows(&self.book.signature.forms, &known, &part.claim, work)
+        })
+    }
+
+    fn differ<T>(
+        &self,
+        p: &Reader<'a>,
+        body: &Body<'a>,
+        (lines, met): ([&Entry<'a>; 2], &Met<'a>),
+        owed: &[Part<'a>],
+    ) -> Result<T> {
+        let [one, two] = lines.map(|entry| {
+            let line = p.line_of(entry.span.start);
+            format!("`{}` (line {line})", entry.spec)
+        });
+        let [earlier, later] = lines;
+        let advice = self.overlap(body, lines, met, owed);
+        fail(
+            "invalid",
+            later.span.clone(),
+            format!(
+                "{one} and {two} can both apply to one input, and it does not follow that they \
+                 agree: {} and {}. {advice}",
+                earlier.answer, later.answer
+            ),
+        )
     }
 }

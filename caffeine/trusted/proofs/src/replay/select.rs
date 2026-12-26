@@ -361,6 +361,10 @@ impl<'a> LineCheck<'_, 'a> {
             Citation::Own(_, says) => says,
             _ => self.reason,
         };
+        let known: Vec<_> = formulas.iter().flat_map(|f| f.parts()).collect();
+        if let Some(part) = silent(&proof.forms, &known, tail) {
+            return format!("{label} says nothing here: it is only for {part}");
+        }
         let mut missing = None;
         while let Formula::Implies(head, body) = tail {
             for part in head.parts() {
@@ -388,5 +392,51 @@ impl<'a> LineCheck<'_, 'a> {
             self.target,
             proof.forms.hint(self.target).trim_start_matches('.')
         )
+    }
+}
+
+// The condition that surely fails, if what is cited says nothing in this case.
+fn silent<'a>(
+    forms: &Forms<'a>,
+    known: &[&Formula<'a>],
+    says: &Formula<'a>,
+) -> Option<Formula<'a>> {
+    use Formula::{And, Atomic, Implies, Not};
+    let form = |term: &Term<'a>| forms.of(term).map(|form| form.name);
+    let fails = |part: &Formula<'a>| {
+        let denied = |fact: &&Formula<'a>| match (part, fact) {
+            (Not(one), fact) if **one == **fact => true,
+            (one, Not(fact)) => *one == **fact,
+            _ => false,
+        };
+        if known.iter().any(denied) {
+            return Some(part.clone());
+        }
+        // A heading asks for a form too.
+        let Atomic(Atom::Is(value, whole) | Atom::Equal(value, whole)) = part else {
+            return None;
+        };
+        let wanted = form(whole)?;
+        let own = known.iter().filter_map(|fact| match fact {
+            Atomic(Atom::Is(one, whole) | Atom::Equal(one, whole)) if one == value => form(whole),
+            _ => None,
+        });
+        let mut own = own.chain(form(value));
+        let other = own.any(|own| own != wanted);
+        other.then(|| Atomic(Atom::Is(value.clone(), whole.clone())))
+    };
+    match says {
+        Implies(head, body) => {
+            let mut parts = head.parts().into_iter();
+            parts.find_map(fails).or_else(|| silent(forms, known, body))
+        }
+        And(parts) => {
+            let all: Option<Vec<_>> = parts
+                .iter()
+                .map(|part| silent(forms, known, part))
+                .collect();
+            all?.into_iter().next()
+        }
+        _ => None,
     }
 }

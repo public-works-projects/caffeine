@@ -466,3 +466,16 @@ fn what_may_be_declared_in_unread_text_is_waited_for() {
     let at = run(&src)["error"]["span"]["start"].as_u64().unwrap() as usize;
     assert!(src[at..].starts_with("oops"));
 }
+
+#[test]
+fn a_missing_brace_above_a_type_is_the_mistake() {
+    for head in [
+        "predicate P(N)",
+        "postulate spec p(n: N) { P(n) }\npredicate P(N)",
+    ] {
+        let doc = run(&format!("{head}\nspec q(n: N) {{ P(n)\ndata N {{ Z }}"));
+        assert_eq!(doc["error"]["message"], "Expected `}`", "{head}");
+        let at = doc["error"]["span"]["start"].as_u64().unwrap() as usize;
+        assert_eq!(at, head.len() + "\nspec q(n: N) { P(n)\n".len());
+    }
+}

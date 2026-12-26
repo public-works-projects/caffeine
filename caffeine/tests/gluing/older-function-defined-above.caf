@@ -3,13 +3,26 @@ predicate A(N)
 predicate B(N)
 function g(n: N) -> N
 def spec gIs(n: N) { g(n) = n }
-spec whole(n: N) { A(n) or B(n) }
+spec whole(n: N) { not (A(n) and B(n)) }
 proof whole {
     g(n) = g(n) by refl
-    A(n) or B(n) by some(n)
+    not (A(n) and B(n)) by some(n)
     done
 }
-postulate spec some(n: N) { A(n) or B(n) }
-function f(n: N) -> N by whole(n)
+postulate spec some(n: N) { not (A(n) and B(n)) }
+function f(n: N) -> N
 def spec fa(n: N) { A(n) implies f(n) = Z }
-def spec fb(n: N) { B(n) implies f(n) = Z }
+def spec fb(n: N) { B(n) implies f(n) = S(Z) }
+
+postulate spec either(n: N) { A(n) or B(n) }
+
+proof valid f(n) {
+    assume A(n) and B(n)
+    false by whole(n)
+    done
+}
+
+proof total f(n) {
+    A(n) or B(n) by either(n)
+    done
+}

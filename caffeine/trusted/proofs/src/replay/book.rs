@@ -29,8 +29,12 @@ pub struct Meaning<'a> {
     /// A case where the search for gaps had to stop: something may be said
     /// there, and there may be more such cases.
     pub unsure: Vec<String>,
-    /// The proofs that its steps fit together.
-    pub proofs: BTreeSet<&'a str>,
+    /// What shows that its steps agree, where the checker does not see it.
+    pub valid: BTreeSet<&'a str>,
+    /// What shows that they leave nothing out.
+    pub total: Option<&'a str>,
+    /// Such proofs of what the checker sees by itself.
+    pub spare: Vec<&'a str>,
 }
 
 /// A checked definition, to be cited by the name of the function.

@@ -113,12 +113,12 @@ impl<'a> Program<'a> {
             peel(&line.says, line.known.clone(), &line.span, &mut lines);
         }
         for line in lines {
-            out.push(self.line(spec.name, line, &text.open)?);
+            out.push(self.line(spec.name, line)?);
         }
         Ok(())
     }
 
-    fn line(&self, spec: &'a str, line: Bare<'a>, open: &[Vec<Formula<'a>>]) -> Result<About<'a>> {
+    fn line(&self, spec: &'a str, line: Bare<'a>) -> Result<About<'a>> {
         let Some((left, answer)) = sides(&line.says) else {
             return fail(
                 "invalid",
@@ -151,17 +151,6 @@ impl<'a> Program<'a> {
                 tests.push(Formula::Atomic(Atom::Equal(value, term)));
             }
         }
-        // An empty branch counts where the left side has all that it asks.
-        let mut left_open = vec![];
-        for path in open {
-            let mut lost = None;
-            let path = path.iter();
-            let path = path.map(|part| part.map(&mut |term| moved(term, &meant, &mut lost)));
-            let path: Vec<_> = tests.iter().cloned().chain(path).collect();
-            if lost.is_none() {
-                left_open.push(path);
-            }
-        }
         let mut missing = None;
         let mut put = |term: &Term<'a>| moved(term, &meant, &mut missing);
         let guard = line.guard.iter().map(|part| part.map(&mut put));
@@ -180,11 +169,7 @@ impl<'a> Program<'a> {
             guard,
             answer,
         };
-        Ok(About {
-            function,
-            entry,
-            open: left_open,
-        })
+        Ok(About { function, entry })
     }
 
     fn nowhere<T>(&self, name: &str, left: &Term<'a>, line: &Bare<'a>) -> Result<T> {
