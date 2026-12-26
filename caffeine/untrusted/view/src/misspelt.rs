@@ -28,7 +28,13 @@ pub fn hints(source: &str) -> Vec<Hint> {
     let Ok(tokens) = lex::tokens(source, |_| {}) else {
         return vec![];
     };
-    let text = tokens.iter().map(|span| &source[span.clone()]).collect();
+    let text: Vec<_> = tokens.iter().map(|span| &source[span.clone()]).collect();
+    // Something may be called `match`. Then the word alone does not tell.
+    let declares = ["spec", "postulate", "predicate", "function", "def"];
+    let named = |pair: &[&str]| pair[1] == "match" && declares.contains(&pair[0]);
+    if text.windows(2).any(named) {
+        return vec![];
+    }
     let mut words = Words {
         close: vec![tokens.len(); tokens.len()],
         text,

@@ -55,6 +55,9 @@ fn a_misspelt_form_is_shown() {
         "proof s { match x { Amber(Rde) { L(Rde) by all(Rde) } } }",
         "proof s { match x { Amber(_) { } } }",
         "proof s { match x { Red { } } }",
+        // Here `match` is a name.
+        "predicate Q spec match { Q } proof match { if not Q { } if Q { } }",
+        "predicate Q predicate match proof s { if match { if Q { } } }",
         // Its type is still being written.
         "spec u(x: Later) { L(Red) } proof u { match x { Rde { } } } data Later",
         "match",
