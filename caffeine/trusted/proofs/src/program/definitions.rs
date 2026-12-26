@@ -182,7 +182,9 @@ impl<'a> Program<'a> {
         }
         self.shrink(p, &bodies, &mut work)?;
         for body in &bodies {
-            let meaning = self.book.meaning(body, &mut work)?;
+            // What is left out may stand where the file could not be read.
+            let whole = self.unread.is_none();
+            let meaning = self.book.meaning(body, whole, &mut work)?;
             self.book.meanings.insert(body.name, meaning);
         }
         self.left = Some(work);

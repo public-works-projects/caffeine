@@ -26,6 +26,9 @@ pub struct Meaning<'a> {
     pub by: Vec<&'a str>,
     pub idle: Vec<&'a str>,
     pub gaps: Vec<String>,
+    /// A case where the search for gaps had to stop: something may be said
+    /// there, and there may be more such cases.
+    pub unsure: Vec<String>,
 }
 
 /// A checked definition, to be cited by the name of the function.

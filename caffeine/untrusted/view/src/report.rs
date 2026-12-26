@@ -110,6 +110,7 @@ impl View<'_, '_> {
             let rows = meanings.map(|(name, meaning)| {
                 json!({
                     "name":name, "by":meaning.by, "idle":meaning.idle, "gaps":meaning.gaps,
+                    "unsure":meaning.unsure,
                 })
             });
             reply["defined"] = rows.collect();

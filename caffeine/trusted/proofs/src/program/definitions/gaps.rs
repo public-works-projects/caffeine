@@ -28,9 +28,14 @@ struct Search<'s, 'a> {
 }
 
 impl<'a> Book<'a> {
-    /// What all lines about a function come to. A case that no line answers
-    /// must be an empty branch.
-    pub(super) fn meaning(&self, body: &Body<'a>, work: &mut usize) -> Result<Meaning<'a>> {
+    /// What all lines about a function come to. If they are the whole of it, a
+    /// case that no line answers must be an empty branch.
+    pub(super) fn meaning(
+        &self,
+        body: &Body<'a>,
+        whole: bool,
+        work: &mut usize,
+    ) -> Result<Meaning<'a>> {
         let lines = body.entries.iter().map(|line| &line.guard[..]);
         let mut search = Search {
             book: self,
@@ -45,10 +50,15 @@ impl<'a> Book<'a> {
             search.lines.extend(body.open.iter().map(|path| &path[..]));
             search.look(work)?;
         }
-        if let [first, rest @ ..] = &search.found[..] {
+        // A case that is surely left out is the better one to name.
+        search.found.sort_by_key(|gap| !gap.sure);
+        if let [first, rest @ ..] = &search.found[..]
+            && whole
+        {
             let (name, mut text) = (body.name, first.text.clone());
-            if !rest.is_empty() {
-                text += &format!(" and {} more", rest.len());
+            let more = rest.iter().filter(|gap| gap.sure).count();
+            if more > 0 {
+                text += &format!(" and {more} more");
             }
             let message = match first.sure {
                 true => format!(
@@ -75,8 +85,14 @@ impl<'a> Book<'a> {
             }
         }
         idle.retain(|name| !by.contains(name));
-        let gaps = gaps.into_iter().map(|gap| gap.text).collect();
-        Ok(Meaning { by, idle, gaps })
+        let (gaps, unsure): (Vec<_>, Vec<_>) = gaps.into_iter().partition(|gap| gap.sure);
+        let texts = |gaps: Vec<Gap>| gaps.into_iter().map(|gap| gap.text).collect();
+        Ok(Meaning {
+            by,
+            idle,
+            gaps: texts(gaps),
+            unsure: texts(unsure),
+        })
     }
 }
 
@@ -101,7 +117,15 @@ impl<'a> Search<'_, 'a> {
         let splits = self.split(&near);
         if splits.is_empty() || self.known.len() >= DEEP {
             let (text, sure) = (self.said(), splits.is_empty());
-            if self.found.iter().all(|old| old.text != text) {
+            // Of the cases that were not told apart to the end, one is enough.
+            let known = |old: &Gap| {
+                if sure {
+                    old.sure && old.text == text
+                } else {
+                    !old.sure
+                }
+            };
+            if !self.found.iter().any(known) {
                 self.found.push(Gap { text, sure });
             }
             return Ok(());

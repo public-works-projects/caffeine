@@ -149,6 +149,7 @@ fn defined(meaning: &Value) {
     };
     let name = meaning["name"].as_str().unwrap_or_default();
     let (by, idle, gaps) = (list("by"), list("idle"), list("gaps"));
+    let unsure = list("unsure");
     match by.is_empty() {
         true => println!("Nothing is said about {name}: the conditions of {idle} never hold"),
         false => println!("Defined {name} by {by}"),
@@ -158,5 +159,10 @@ fn defined(meaning: &Value) {
     }
     if !by.is_empty() && !gaps.is_empty() {
         println!("  Nothing is said about {gaps}");
+    }
+    if !by.is_empty() && !unsure.is_empty() {
+        println!(
+            "  Too many conditions to tell in every case. Perhaps nothing is said about {unsure}"
+        );
     }
 }

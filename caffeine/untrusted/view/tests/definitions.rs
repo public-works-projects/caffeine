@@ -234,8 +234,27 @@ fn every_input_has_an_answer_or_an_empty_branch() {
     assert_eq!(doc["defined"][0]["gaps"], json!(["`f(Z)`"]));
     // Another spec answers what this one leaves open.
     let doc = checks(&format!("{open} def spec b {{ f(Z) = Z }}"));
-    let whole = json!([{"name": "f", "by": ["a", "b"], "idle": [], "gaps": []}]);
-    assert_eq!(doc["defined"], whole);
+    assert_eq!(doc["defined"][0]["by"], json!(["a", "b"]));
+    assert_eq!(doc["defined"][0]["gaps"], json!([]));
+    // Too many conditions to go through: that is no gap yet.
+    let names: Vec<_> = (0..13).map(|at| format!("A{at}")).collect();
+    let conditions = names.join(" and ");
+    let doc = checks(&format!(
+        "predicate {} {f} def spec a(n: N) {{ if {conditions} {{ f(n) = n }} else {{ }} }}",
+        names.join(" predicate ")
+    ));
+    assert_eq!(doc["defined"][0]["unsure"].as_array().unwrap().len(), 1);
+    let gaps = doc["defined"][0]["gaps"].as_array().unwrap();
+    assert!(
+        gaps.iter()
+            .all(|gap| gap.as_str().unwrap().contains("not A"))
+    );
+    // What is left out may stand where nothing was read.
+    refused(
+        &format!("{f} def spec a {{ f(Z) = Z }}\ndef"),
+        "Expected a declaration",
+    );
+    refused("predicate P(", "Expected");
     // More inputs than anyone has names for.
     let many = vec!["N"; 20].join(", ");
     let names: Vec<_> = (0..20).map(|at| format!("a{at}: N")).collect();
