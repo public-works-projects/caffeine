@@ -44,7 +44,9 @@ impl<'a> Program<'a> {
             })
         };
         for (name, assumed) in &standing {
-            if self.book.by_definition.contains(name) && assumed.is_empty() {
+            if let Some(proofs) = self.book.by_definition.get(name)
+                && crate::standing::rests_on(&standing, proofs).as_ref() == Some(assumed)
+            {
                 continue;
             }
             let mut own = checked().filter(|proof| proof.name == *name).peekable();

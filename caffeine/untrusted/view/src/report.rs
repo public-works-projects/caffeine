@@ -101,18 +101,26 @@ impl View<'_, '_> {
         if let Some(stopped) = &self.stopped {
             reply["stopped"] = diagnostic(stopped);
         }
-        // A definition stands or falls without the proofs.
+        // Without the proofs that it names, a function is not defined.
         if !self.book.meanings.is_empty() {
             let meanings = self.book.meanings.iter();
             let said = meanings
                 .clone()
-                .filter(|(_, meaning)| !meaning.by.is_empty());
+                .filter(|(_, meaning)| !meaning.by.is_empty())
+                .filter(|(_, meaning)| rests_on(&waits.standing, &meaning.proofs).is_some());
             reply["definitions"] = said.map(|(name, _)| *name).collect();
             let rows = meanings.map(|(name, meaning)| {
-                json!({
+                let mut row = json!({
                     "name":name, "by":meaning.by, "idle":meaning.idle, "gaps":meaning.gaps,
                     "unsure":meaning.unsure,
-                })
+                });
+                if !meaning.proofs.is_empty() {
+                    let open = |name: &&&str| !waits.standing.contains_key(**name);
+                    row["proofs"] = json!(meaning.proofs);
+                    row["waits"] = meaning.proofs.iter().filter(open).copied().collect();
+                    row["postulates"] = json!(rests_on(&waits.standing, &meaning.proofs));
+                }
+                row
             });
             reply["defined"] = rows.collect();
         }

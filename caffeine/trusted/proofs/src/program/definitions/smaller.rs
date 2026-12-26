@@ -16,17 +16,17 @@ impl<'a> Program<'a> {
         &self,
         p: &Reader<'a>,
         bodies: &[Body<'a>],
+        calls: &[Call<'a>],
         work: &mut usize,
     ) -> Result<()> {
-        let calls = calls_back(bodies, work);
-        let measures = self.measures(bodies, &calls, work)?;
+        let measures = self.measures(bodies, calls, work)?;
         let name = |at: usize| bodies[at].name;
         let links = calls.iter().map(|call| {
             let span = bodies[call.from].entries[call.entry].span.clone();
             (name(call.from), name(call.to), span)
         });
         let links: Vec<_> = links.collect();
-        for call in &calls {
+        for call in calls {
             let (body, line) = (&bodies[call.from], &bodies[call.from].entries[call.entry]);
             let (own, other) = (&measures[&call.from], &measures[&call.to]);
             if !own.same_shape(other) {
@@ -179,7 +179,7 @@ impl<'a> Program<'a> {
 }
 
 // The uses that lead back to where they stand.
-fn calls_back<'a>(bodies: &[Body<'a>], work: &mut usize) -> Vec<Call<'a>> {
+pub(super) fn calls_back<'a>(bodies: &[Body<'a>], work: &mut usize) -> Vec<Call<'a>> {
     let number = |name: &str| bodies.iter().position(|body| body.name == name);
     let mut leads: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); bodies.len()];
     for (from, body) in bodies.iter().enumerate() {

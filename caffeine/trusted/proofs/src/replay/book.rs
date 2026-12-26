@@ -9,8 +9,8 @@ pub struct Book<'a> {
     pub definitions: BTreeMap<&'a str, Definition<'a>>,
     /// What all of them say about each function together.
     pub meanings: BTreeMap<&'a str, Meaning<'a>>,
-    /// Their names.
-    pub by_definition: BTreeSet<&'a str>,
+    /// Their names, each with the proofs that its functions rest on.
+    pub by_definition: BTreeMap<&'a str, BTreeSet<&'a str>>,
     pub standing: Standing<'a>,
     // The specs that the present proof may cite.
     pub offered: BTreeSet<&'a str>,
@@ -29,6 +29,8 @@ pub struct Meaning<'a> {
     /// A case where the search for gaps had to stop: something may be said
     /// there, and there may be more such cases.
     pub unsure: Vec<String>,
+    /// The proofs that its steps fit together.
+    pub proofs: BTreeSet<&'a str>,
 }
 
 /// A checked definition, to be cited by the name of the function.
@@ -38,7 +40,17 @@ pub struct Definition<'a> {
     pub span: Span,
 }
 
-impl Book<'_> {
+impl<'a> Book<'a> {
+    /// The statements that this word behind `by` leads to: itself, or, for a
+    /// definition with the name of its function, the proofs behind that.
+    pub(crate) fn cites(&self, word: &'a str) -> Vec<&'a str> {
+        if self.specs.contains_key(word) {
+            return vec![word];
+        }
+        let proofs = self.by_definition.get(word);
+        proofs.into_iter().flatten().copied().collect()
+    }
+
     /// Whether the file has data types or definitions, or a proof that cites
     /// something further down. The words that come with them mean nothing
     /// special in any other file.

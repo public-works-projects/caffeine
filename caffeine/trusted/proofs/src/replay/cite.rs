@@ -91,7 +91,7 @@ impl<'a> Proof<'a> {
 
     // The lines of a definition at these values.
     pub(super) fn defined(
-        &self,
+        &mut self,
         book: &Book<'a>,
         call: &Term<'a>,
         span: &Span,
@@ -110,6 +110,18 @@ impl<'a> Proof<'a> {
         };
         let args = call.args.as_deref().unwrap_or_default();
         arity(call, args.len(), definition.params.len(), span)?;
+        // The proofs that it rests on count as cited here.
+        for proof in &book.by_definition[name] {
+            let uses = self.uses.as_ref();
+            let refusal = match uses.and_then(|uses| uses.cited.get(proof)) {
+                Some(refusal) => refusal.clone(),
+                None => Some(format!("Write `{name}` directly after `by`")),
+            };
+            if let Some(message) = refusal {
+                return fail("invalid", span.clone(), message);
+            }
+            self.dependencies.insert(proof);
+        }
         let locals = &book.specs[self.name].params;
         let mut values = BTreeMap::new();
         for (param, arg) in definition.params.iter().zip(args) {

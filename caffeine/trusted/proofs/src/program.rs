@@ -26,6 +26,8 @@ pub struct Program<'a> {
     pub declarations: Vec<(&'static str, &'a str)>,
     // The inputs of each function and predicate, and what gets smaller.
     inputs: BTreeMap<&'a str, (Vec<Parameter<'a>>, Option<Measure>)>,
+    // Those whose line names proofs, and where these stand.
+    glue: BTreeMap<&'a str, usize>,
     /// Only in a file that is read twice.
     links: Option<Links<'a>>,
     // Where that reading stopped, if not at the end, and the names that may
@@ -121,7 +123,7 @@ impl<'a> Program<'a> {
     }
 
     fn declared(&self, name: &str, span: &Span, p: &mut Reader) -> Result<()> {
-        if self.book.by_definition.contains(name) {
+        if self.book.by_definition.contains_key(name) {
             return fail(
                 "invalid",
                 span.clone(),
@@ -180,9 +182,11 @@ impl<'a> Program<'a> {
             &self.book.signature.forms,
         );
         let cited = p.cited().into_iter();
-        let cited: Vec<_> = cited
-            .filter(|one| self.book.specs.contains_key(one.0))
-            .collect();
+        let cited = cited.flat_map(|(used, span)| {
+            let used = self.book.cites(used).into_iter();
+            used.map(move |used| (used, span.clone()))
+        });
+        let cited: Vec<_> = cited.collect();
         for (used, span) in &cited {
             proof.named.entry(used).or_insert_with(|| span.clone());
         }

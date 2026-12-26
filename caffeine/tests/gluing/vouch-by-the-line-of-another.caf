@@ -1,0 +1,23 @@
+// The steps of `h` do not use `f`, but what `h` names does.
+data N { Z, S(prev: N) }
+predicate A(N)
+predicate B(N)
+postulate spec some(n: N) { A(n) or B(n) }
+spec fWhole(n: N) { A(n) or B(n) }
+proof fWhole {
+    h(n) = h(n) by refl
+    A(n) or B(n) by some(n)
+    done
+}
+spec hWhole(n: N) { A(n) or B(n) }
+proof hWhole {
+    f(n) = f(n) by refl
+    A(n) or B(n) by some(n)
+    done
+}
+function f(n: N) -> N by fWhole(n)
+def spec fa(n: N) { A(n) implies f(n) = Z }
+def spec fb(n: N) { B(n) implies f(n) = Z }
+function h(n: N) -> N by hWhole(n)
+def spec ha(n: N) { A(n) implies h(n) = Z }
+def spec hb(n: N) { B(n) implies h(n) = Z }

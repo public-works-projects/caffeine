@@ -5,6 +5,7 @@
 //! purpose, and the function comes to an end.
 mod agree;
 mod gaps;
+mod glue;
 mod lines;
 mod smaller;
 
@@ -49,6 +50,8 @@ struct Body<'a> {
     measure: Option<Measure>,
     entries: Vec<Entry<'a>>,
     open: Vec<Vec<Formula<'a>>>,
+    // Whether its lines use it, by however many steps.
+    leads_back: bool,
 }
 
 // One place where a definition uses one from its own group, or itself.
@@ -120,7 +123,7 @@ impl<'a> Program<'a> {
                 ),
             );
         }
-        self.book.by_definition.insert(name);
+        self.book.by_definition.insert(name, BTreeSet::new());
         let says = spec.statement.long(&|_| false);
         if shared {
             let params = spec.params;
@@ -132,14 +135,13 @@ impl<'a> Program<'a> {
         self.declarations.push(("spec", name));
         let statement = says;
         self.book.specs.insert(name, Spec { statement, ..spec });
-        self.book.standing.prove(name, BTreeSet::new());
         Ok(())
     }
 
     // `by f(..)` gives values to the spec as to the function.
     fn same_name(&mut self, spec: &Spec<'a>) -> Result<()> {
         let (name, span) = (spec.name, spec.span.clone());
-        if self.book.by_definition.contains(name) {
+        if self.book.by_definition.contains_key(name) {
             return fail("invalid", span, format!("Two specs have the name `{name}`"));
         }
         let given = spec.params.iter().map(|param| param.sort);
@@ -154,7 +156,7 @@ impl<'a> Program<'a> {
     }
 
     /// Ask of all `def spec` together whether they can be meant.
-    pub(super) fn definitions(&mut self, p: &Reader<'a>, lines: Vec<About<'a>>) -> Result<()> {
+    pub(super) fn definitions(&mut self, p: &mut Reader<'a>, lines: Vec<About<'a>>) -> Result<()> {
         let mut bodies: Vec<Body<'a>> = vec![];
         for line in lines {
             let at = bodies.iter().position(|body| body.name == line.function);
@@ -170,6 +172,7 @@ impl<'a> Program<'a> {
                     measure: measure.clone(),
                     entries: vec![],
                     open: vec![],
+                    leads_back: false,
                 });
                 bodies.len() - 1
             });
@@ -177,15 +180,30 @@ impl<'a> Program<'a> {
             bodies[at].open.extend(line.open);
         }
         let mut work = self.left.unwrap_or(PROOF);
-        for body in &bodies {
-            self.book.agree(p, body, &mut work)?;
+        let calls = smaller::calls_back(&bodies, &mut work);
+        for call in &calls {
+            bodies[call.from].leads_back = true;
         }
-        self.shrink(p, &bodies, &mut work)?;
-        for body in &bodies {
+        let named = self.glued(p, &bodies, &mut work)?;
+        for (body, named) in bodies.iter().zip(&named) {
+            self.agree(p, body, named, &mut work)?;
+        }
+        self.shrink(p, &bodies, &calls, &mut work)?;
+        for (body, named) in bodies.iter().zip(&named) {
             // What is left out may stand where the file could not be read.
             let whole = self.unread.is_none();
-            let meaning = self.book.meaning(body, whole, &mut work)?;
+            let meaning = self.meaning(body, named, whole, &mut work)?;
             self.book.meanings.insert(body.name, meaning);
+            for line in &body.entries {
+                let rests = self.book.by_definition.get_mut(line.spec);
+                rests.expect("its spec").extend(&named.specs);
+            }
+        }
+        // Each step stands once the proofs behind its functions do.
+        for (name, rests) in &self.book.by_definition {
+            if self.book.specs.contains_key(name) {
+                self.book.standing.prove(name, rests.clone());
+            }
         }
         self.left = Some(work);
         Ok(())

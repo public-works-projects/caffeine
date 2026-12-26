@@ -1,5 +1,6 @@
 //! `def spec`, `match` and `if` in specs, and `by` with the name of a
-//! definition. Whole examples stand under `tests/def-spec` and `tests/match`.
+//! definition. Whole examples stand under `tests/def-spec`,
+//! `tests/gluing` and `tests/match`.
 #![forbid(unsafe_code)]
 use caffeine_view::{check_source, record_source, tokens_json};
 use serde_json::{Value, json};
@@ -37,9 +38,15 @@ fn proof(params: &str, says: &str, body: &str) -> String {
 /// Each line of `answers.txt` names a file with the first line of its answer.
 #[test]
 fn whole_examples_are_answered() {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/def-spec");
+    answered("def-spec", 224);
+    answered("gluing", 41);
+}
+
+fn answered(folder: &str, count: usize) {
+    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests");
+    let folder = tests.join(folder);
     let answers = std::fs::read_to_string(folder.join("answers.txt")).unwrap();
-    assert_eq!(answers.lines().count(), 224);
+    assert_eq!(answers.lines().count(), count);
     for line in answers.lines() {
         let (name, wanted) = line.split_once(": ").unwrap();
         let source = std::fs::read_to_string(folder.join(name)).unwrap();

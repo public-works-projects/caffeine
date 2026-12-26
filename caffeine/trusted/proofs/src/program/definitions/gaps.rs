@@ -6,6 +6,7 @@
 //! Compare [Maranget2007] §3.1: it proves the split on forms, for patterns
 //! alone. Conditions, empty branches and the limit are ours.
 use super::agree::apart;
+use super::glue::Named;
 use super::lines::denied;
 use super::*;
 
@@ -13,9 +14,12 @@ use super::*;
 const DEEP: usize = 12;
 
 // An input without an answer, and whether everything was told apart.
-struct Gap {
+struct Gap<'a> {
     text: String,
     sure: bool,
+    // What was supposed there, and the lines that may still apply.
+    known: Vec<Formula<'a>>,
+    near: Vec<Vec<Formula<'a>>>,
 }
 
 struct Search<'s, 'a> {
@@ -23,25 +27,29 @@ struct Search<'s, 'a> {
     body: &'s Body<'a>,
     // The conditions of each line.
     lines: Vec<&'s [Formula<'a>]>,
+    // What the named proofs say.
+    facts: &'s [Formula<'a>],
     // The splits on the way here.
     known: Vec<Formula<'a>>,
-    found: Vec<Gap>,
+    found: Vec<Gap<'a>>,
 }
 
-impl<'a> Book<'a> {
+impl<'a> Program<'a> {
     /// What all lines about a function come to. If they are the whole of it, a
     /// case that no line answers must be an empty branch.
     pub(super) fn meaning(
         &self,
         body: &Body<'a>,
+        named: &Named<'a>,
         whole: bool,
         work: &mut usize,
     ) -> Result<Meaning<'a>> {
         let lines = body.entries.iter().map(|line| &line.guard[..]);
         let mut search = Search {
-            book: self,
+            book: &self.book,
             body,
             lines: lines.collect(),
+            facts: &named.facts,
             known: vec![],
             found: vec![],
         };
@@ -61,14 +69,15 @@ impl<'a> Book<'a> {
             if more > 0 {
                 text += &format!(" and {more} more");
             }
+            let show = self.uncovered(body, named, (&first.known, &first.near), work);
             let message = match first.sure {
                 true => format!(
                     "`{name}` says nothing about {text}. Every input needs an answer. Add a `def \
-                     spec` for it, or leave it open as an empty branch of a `match` or `if`"
+                     spec` for it, or leave it open as an empty branch of a `match` or `if`{show}"
                 ),
                 false => format!(
                     "Too many conditions to see whether `{name}` says something about {text}. Use \
-                     `if .. else`, or divide the definition"
+                     `if .. else`, or divide the definition{show}"
                 ),
             };
             return fail("invalid", body.entries[0].span.clone(), message);
@@ -78,7 +87,7 @@ impl<'a> Book<'a> {
         for line in &body.entries {
             let guard: Vec<_> = line.guard.iter().collect();
             let never = ask(&line.span, work, |work| {
-                Core::follows(&self.signature.forms, &guard, &Formula::False, work)
+                Core::follows(&self.book.signature.forms, &guard, &Formula::False, work)
             })?;
             let list = if never { &mut idle } else { &mut by };
             if !list.contains(&line.spec) {
@@ -87,12 +96,13 @@ impl<'a> Book<'a> {
         }
         idle.retain(|name| !by.contains(name));
         let (gaps, unsure): (Vec<_>, Vec<_>) = gaps.into_iter().partition(|gap| gap.sure);
-        let texts = |gaps: Vec<Gap>| gaps.into_iter().map(|gap| gap.text).collect();
+        let texts = |gaps: Vec<Gap<'a>>| gaps.into_iter().map(|gap| gap.text).collect();
         Ok(Meaning {
             by,
             idle,
             gaps: texts(gaps),
             unsure: texts(unsure),
+            proofs: named.specs.clone(),
         })
     }
 }
@@ -107,7 +117,8 @@ impl<'a> Search<'_, 'a> {
             return Ok(());
         }
         let none = near.iter().filter_map(|line| denied(line));
-        let none: Vec<_> = self.known.iter().cloned().chain(none).collect();
+        let known = self.known.iter().chain(self.facts).cloned();
+        let none: Vec<_> = known.chain(none).collect();
         let answered = ask(&self.body.entries[0].span, work, |work| {
             let none: Vec<_> = none.iter().collect();
             Core::follows(forms, &none, &Formula::False, work)
@@ -119,7 +130,7 @@ impl<'a> Search<'_, 'a> {
         if splits.is_empty() || self.known.len() >= DEEP {
             let (text, sure) = (self.said(), splits.is_empty());
             // Of the cases that were not told apart to the end, one is enough.
-            let known = |old: &Gap| {
+            let known = |old: &Gap<'a>| {
                 if sure {
                     old.sure && old.text == text
                 } else {
@@ -127,7 +138,14 @@ impl<'a> Search<'_, 'a> {
                 }
             };
             if !self.found.iter().any(known) {
-                self.found.push(Gap { text, sure });
+                let near = near.iter().map(|line| line.to_vec()).collect();
+                let known = self.known.clone();
+                self.found.push(Gap {
+                    text,
+                    sure,
+                    known,
+                    near,
+                });
             }
             return Ok(());
         }

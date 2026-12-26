@@ -132,8 +132,8 @@ impl<'a> Program<'a> {
         let mut cited = Names::new();
         if open.is_ok() {
             for (used, span) in p.cited() {
-                if self.book.specs.contains_key(used) {
-                    found.links.push((name, used, span));
+                for used in self.book.cites(used) {
+                    found.links.push((name, used, span.clone()));
                     cited.insert(used);
                 }
             }

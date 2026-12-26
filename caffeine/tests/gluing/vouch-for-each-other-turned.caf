@@ -1,0 +1,32 @@
+// Each proof that the steps agree is right, given the steps that it cites.
+// Letting both functions in on that would give 0 = 1.
+data N { Z, S(prev: N) }
+def spec gSame(n: N) { g(n) = f(n) }
+def spec gNext(n: N) { g(n) = S(f(n)) }
+def spec fZero(n: N) { f(n) = Z }
+def spec fOne(n: N) { f(n) = S(Z) }
+spec gAgrees(n: N) { f(n) = S(f(n)) }
+proof gAgrees {
+    f(n) = Z by fZero(n)
+    f(n) = S(Z) by fOne(n)
+    Z = S(Z) by f(n) = Z
+    f(n) = S(f(n)) by Z = S(Z)
+    done
+}
+spec fAgrees(n: N) { Z = S(Z) }
+proof fAgrees {
+    g(n) = f(n) by gSame(n)
+    g(n) = S(f(n)) by gNext(n)
+    f(n) = S(f(n)) by g(n) = f(n)
+    Z = S(Z) by f(n) = S(f(n))
+    done
+}
+function g(n: N) -> N by gAgrees(n)
+function f(n: N) -> N by fAgrees(n)
+spec bad { Z = S(Z) }
+proof bad {
+    f(Z) = Z by fZero(Z)
+    f(Z) = S(Z) by fOne(Z)
+    Z = S(Z) by f(Z) = Z
+    done
+}

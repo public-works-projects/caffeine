@@ -182,6 +182,10 @@ fn defined(meaning: &Value) -> String {
             .join(", ")
     };
     let name = meaning["name"].as_str().unwrap_or_default();
+    let waits = list("waits");
+    if !waits.is_empty() {
+        return format!("Not defined {name}: it waits for {waits}");
+    }
     let (by, idle, gaps) = (list("by"), list("idle"), list("gaps"));
     let unsure = list("unsure");
     if by.is_empty() {
@@ -190,6 +194,8 @@ fn defined(meaning: &Value) -> String {
     let mut said = format!("Defined {name} by {by}");
     for (what, before, after) in [
         (idle, "The conditions of ", " never hold"),
+        (list("proofs"), "Its steps fit together by ", ""),
+        (list("postulates"), "Assumes ", ""),
         (gaps, "Nothing is said about ", ""),
         (
             unsure,

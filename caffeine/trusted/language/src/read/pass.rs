@@ -89,6 +89,24 @@ impl<'a> Reader<'a> {
         })
     }
 
+    /// Each declaration and proof, but for the types: the name it is about,
+    /// and all its words.
+    pub fn items_named(&self) -> Vec<(&'a str, Vec<&'a str>)> {
+        let starts: Vec<_> = self.items().map(|item| item.0).collect();
+        let ends = starts.iter().skip(1).copied().chain([self.tokens.len()]);
+        let items = starts.iter().zip(ends);
+        let items = items.filter(|item| !matches!(self.text(*item.0), "sort" | "data"));
+        let items = items.map(|(&at, end)| {
+            let name = match self.text(at + 1) {
+                "spec" => self.text(at + 2),
+                name => name,
+            };
+            let words = (at..end).map(|at| self.text(at));
+            (name, words.collect())
+        });
+        items.collect()
+    }
+
     /// Pass over the proof that begins at this place, however wrong it is. If
     /// something else begins before its last brace, the answer is where.
     pub fn pass_proof(&mut self, place: usize) -> Option<Span> {
@@ -148,6 +166,7 @@ impl<'a> Reader<'a> {
                 if self.decreases() {
                     self.skip_measure()?;
                 }
+                self.named_proofs()?;
             }
             _ => {
                 // A lack of braces is said when it is read.

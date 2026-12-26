@@ -1,4 +1,5 @@
 //! Whether the lines of a definition give one answer for each input.
+use super::glue::Named;
 use super::lines::conditions;
 use super::*;
 
@@ -44,7 +45,7 @@ pub(super) fn apart<'a>(forms: &Forms<'a>, one: &[Formula<'a>], other: &[Formula
     false
 }
 
-impl<'a> Book<'a> {
+impl<'a> Program<'a> {
     // [KraussFunctionsTutorial] "Avoiding automatic pattern splitting": two
     // lines may match one input if their answers are equal, one question for
     // each pair. Adapted: the equality is forced from the forms and the
@@ -52,8 +53,15 @@ impl<'a> Book<'a> {
     // then fits all lines is a local derivation, see `shrink`: neither the
     // tutorial nor [CockxEtAl2014] §5, Prop. 2, has such conditions. The latter
     // is about rewriting, and may use the lines themselves.
-    pub(super) fn agree(&self, p: &Reader<'a>, body: &Body<'a>, work: &mut usize) -> Result<()> {
-        let forms = &self.signature.forms;
+    // What the author names proofs for is asked again with what these say.
+    pub(super) fn agree(
+        &self,
+        p: &Reader<'a>,
+        body: &Body<'a>,
+        named: &Named<'a>,
+        work: &mut usize,
+    ) -> Result<()> {
+        let forms = &self.book.signature.forms;
         for (at, later) in body.entries.iter().enumerate() {
             for earlier in &body.entries[..at] {
                 let Some(claim) = claim(&earlier.answer, &later.answer) else {
@@ -63,21 +71,29 @@ impl<'a> Book<'a> {
                 if apart(forms, &earlier.guard, &later.guard) {
                     continue;
                 }
+                let follows = |known: &[&Formula<'a>], claim: &Formula<'a>, work: &mut usize| {
+                    ask(&later.span, work, |work| {
+                        Core::follows(forms, known, claim, work)
+                    })
+                };
                 let both: Vec<_> = earlier.guard.iter().chain(&later.guard).collect();
-                let found = ask(&later.span, work, |work| {
-                    Core::follows(forms, &both, &claim, work)
-                })?;
+                let mut found = follows(&both, &claim, work)?;
+                if !found && !named.facts.is_empty() {
+                    let known: Vec<_> = both.into_iter().chain(&named.facts).collect();
+                    found = follows(&known, &claim, work)?;
+                }
                 if !found {
                     let [one, two] = [earlier, later].map(|entry| {
                         let line = p.line_of(entry.span.start);
                         format!("`{}` (line {line})", entry.spec)
                     });
+                    let show = self.overlap(body, named, [earlier, later], claim, work);
                     return fail(
                         "invalid",
                         later.span.clone(),
                         format!(
                             "{one} and {two} can both apply to one input, and it does not follow \
-                             that they agree: {} and {}. Say in one of them when it applies",
+                             that they agree: {} and {}. Say in one of them when it applies{show}",
                             earlier.answer, later.answer
                         ),
                     );

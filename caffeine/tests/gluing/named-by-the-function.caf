@@ -1,0 +1,13 @@
+// `by P(x)` rests on the proofs too.
+sort T
+predicate A(T)
+predicate B(T)
+postulate spec some(x: T) { A(x) or B(x) }
+predicate P(x: T) by some(x)
+def spec P(x: T) { (A(x) implies P(x)) and (B(x) implies P(x)) }
+spec s(x: T) { A(x) implies P(x) }
+proof s {
+    assume A(x)
+    P(x) by P(x)
+    done
+}

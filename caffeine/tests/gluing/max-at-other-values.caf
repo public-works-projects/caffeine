@@ -1,0 +1,65 @@
+data Nat { Z, S(prev: Nat) }
+predicate Le(a: Nat, b: Nat) decreases a
+def spec leZero(b: Nat) { Le(Z, b) }
+def spec leAboveZero(a: Nat) { not Le(S(a), Z) }
+def spec leBoth(a: Nat, b: Nat) { Le(S(a), S(b)) iff Le(a, b) }
+
+spec leTotal(a: Nat, b: Nat) { Le(a, b) or Le(b, a) }
+proof leTotal {
+    decreases a
+    match a, b {
+        Z, _ {
+            Le(a, b) by leZero(b)
+            Le(a, b) or Le(b, a) by Le(a, b)
+        }
+        S(k), Z {
+            Le(b, a) by leZero(a)
+            Le(a, b) or Le(b, a) by Le(b, a)
+        }
+        S(k), S(l) {
+            Le(k, l) or Le(l, k) by leTotal(k, l)
+            Le(a, b) iff Le(k, l) by leBoth(k, l)
+            Le(b, a) iff Le(l, k) by leBoth(l, k)
+            Le(a, b) or Le(b, a) by Le(k, l) or Le(l, k)
+        }
+    }
+    done
+}
+
+spec leAgree(a: Nat, b: Nat) { Le(a, b) and Le(b, a) implies a = b }
+proof leAgree {
+    decreases a
+    assume Le(a, b) and Le(b, a)
+    match a, b {
+        Z, Z {
+            a = b by a = Z
+        }
+        Z, S(l) {
+            not Le(b, a) by leAboveZero(l)
+            a = b by not Le(b, a)
+        }
+        S(k), Z {
+            not Le(a, b) by leAboveZero(k)
+            a = b by not Le(a, b)
+        }
+        S(k), S(l) {
+            Le(k, l) by leBoth(k, l)
+            Le(l, k) by leBoth(l, k)
+            k = l by leAgree(k, l)
+            a = b by k = l
+        }
+    }
+    done
+}
+
+function max(a: Nat, b: Nat) -> Nat by leTotal(a, b), leAgree(a, a)
+def spec right(a: Nat, b: Nat) { Le(a, b) implies max(a, b) = b }
+def spec left(a: Nat, b: Nat) { Le(b, a) implies max(a, b) = a }
+
+spec tie(a: Nat, b: Nat) { Le(a, b) and Le(b, a) implies max(a, b) = a and max(a, b) = b }
+proof tie {
+    assume Le(a, b) and Le(b, a)
+    max(a, b) = a by left(a, b)
+    max(a, b) = b by right(a, b)
+    done
+}

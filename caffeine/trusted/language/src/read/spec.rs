@@ -72,6 +72,23 @@ impl<'a> Reader<'a> {
         Ok((spec, text))
     }
 
+    /// The proofs named on the line of a function or predicate, behind `by`:
+    /// what shows that its steps agree and leave nothing out. This spelling is
+    /// provisional, and is read nowhere else.
+    pub fn named_proofs(&mut self) -> Result<Vec<(Term<'a>, Span)>> {
+        let mut named = vec![];
+        if self.eat("by") {
+            loop {
+                let start = self.here().start;
+                named.push((self.value()?, self.through(start)));
+                if !self.eat(",") {
+                    break;
+                }
+            }
+        }
+        Ok(named)
+    }
+
     /// An input of a function: its type, with or without a name before it.
     pub fn input(&mut self) -> Result<Parameter<'a>> {
         if self.next() == ":" {

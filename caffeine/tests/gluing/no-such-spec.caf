@@ -1,0 +1,4 @@
+data N { Z, S(prev: N) }
+data List { Nil, Cons(head: N, tail: List) }
+function f(m: N) -> N by zero(m)
+def spec fIs(n: N) { f(n) = Z }

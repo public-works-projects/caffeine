@@ -1,0 +1,16 @@
+// No input has both, which only a proof can tell. The rest is open.
+data N { Z, S(prev: N) }
+data List { Nil, Cons(head: N, tail: List) }
+data Order { Less, More }
+predicate Lt(N, N)
+postulate spec oneWay(a: N, b: N) { not (Lt(a, b) and Lt(b, a)) }
+function compare(a: N, b: N) -> Order by oneWay(a, b)
+def spec less(a: N, b: N) { Lt(a, b) implies compare(a, b) = Less }
+def spec more(a: N, b: N) { Lt(b, a) implies compare(a, b) = More }
+def spec open(a: N, b: N) { if Lt(a, b) { compare(a, b) = Less } else { if Lt(b, a) { compare(a, b) = More } else { } } }
+spec s(a: N, b: N) { Lt(a, b) implies compare(a, b) = Less }
+proof s {
+    assume Lt(a, b)
+    compare(a, b) = Less by less(a, b)
+    done
+}

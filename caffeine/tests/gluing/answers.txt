@@ -1,0 +1,41 @@
+compare.caf: checked
+leads-back.caf: 3:31: Unsupported: The steps of `add` lead back to it. Proofs named after `by` are not yet possible for such a function
+max-at-other-values.caf: 57:33: Invalid: `right` (line 56) and `left` (line 57) can both apply to one input, and it does not follow that they agree: b and a. Say in one of them when it applies. Or prove `spec rightAndLeft(a: Nat, b: Nat) { Le(a, b) and Le(b, a) implies b = a }` and name it on the line of `max`: `function max(a: Nat, b: Nat) -> Nat by leTotal(a, b), leAgree(a, a), rightAndLeft(a, b)`
+max.caf: checked
+max-inputs-without-names.caf: 55:34: Invalid: Unknown parameter `a`
+max-no-proofs-named.caf: 57:33: Invalid: `right` (line 56) and `left` (line 57) can both apply to one input, and it does not follow that they agree: b and a. Say in one of them when it applies. Or prove `spec rightAndLeft(a: Nat, b: Nat) { Le(a, b) and Le(b, a) implies b = a }` and name it on the line of `max`: `function max(a: Nat, b: Nat) -> Nat by rightAndLeft(a, b)`
+max-only-the-overlap.caf: 56:34: Invalid: `max` says nothing about `max(_, _)` if `not Le(a, b) and not Le(b, a)`. Every input needs an answer. Add a `def spec` for it, or leave it open as an empty branch of a `match` or `if`. Or prove `spec maxWhole(a: Nat, b: Nat) { Le(a, b) or Le(b, a) }` and name it on the line of `max`: `function max(a: Nat, b: Nat) -> Nat by leAgree(a, b), maxWhole(a, b)`
+max-only-the-whole.caf: 57:33: Invalid: `right` (line 56) and `left` (line 57) can both apply to one input, and it does not follow that they agree: b and a. Say in one of them when it applies. Or prove `spec rightAndLeft(a: Nat, b: Nat) { Le(a, b) and Le(b, a) implies b = a }` and name it on the line of `max`: `function max(a: Nat, b: Nat) -> Nat by leTotal(a, b), rightAndLeft(a, b)`
+max-steps-above-the-line.caf: checked
+max-steps-turned.caf: checked
+max-wrong-answer.caf: 57:33: Invalid: `right` (line 56) and `left` (line 57) can both apply to one input, and it does not follow that they agree: b and S(a). Say in one of them when it applies. Or prove `spec rightAndLeft(a: Nat, b: Nat) { Le(a, b) and Le(b, a) implies b = S(a) }` and name it on the line of `max`: `function max(a: Nat, b: Nat) -> Nat by leTotal(a, b), leAgree(a, b), rightAndLeft(a, b)`
+named-by-the-function.caf: checked
+no-such-spec.caf: 3:26: Invalid: No spec has the name `zero`
+nothing-to-fit.caf: 4:23: Invalid: The proofs named after `by` show that the steps of a function fit together. No `def spec` gives it a step
+older-function-defined-above.caf: checked
+older-function-defined-below.caf: checked
+older-function-never-defined.caf: checked
+parts-of-an-input.caf: checked
+predicate.caf: checked
+proof-below.caf: checked
+proof-is-about-the-function.caf: 56:55: Invalid: What shows that the steps of `max` fit together must be proved without `max`, but `same` leads to `max`
+proof-is-a-step.caf: 55:40: Invalid: What shows that the steps of `max` fit together must be proved without `max`, but `right` leads to `max`
+proof-missing.caf: 29:1: Open: Nothing stands behind `leAgree`. Give it a proof, or write `postulate spec leAgree` if you assume it, or `def spec leAgree` if it only says what a function is
+proof-postulated.caf: checked
+proof-rests-on-a-postulate.caf: checked
+proof-rests-on-it-through-an-older-function.caf: 39:55: Invalid: What shows that the steps of `max` fit together must be proved without `max`, but `leAgree` leads to `less`, which leads to `twice`, which leads to `twiceIs`, which leads to `max`
+proof-rests-on-one-below.caf: checked
+proof-rests-on-the-function.caf: 39:55: Invalid: What shows that the steps of `max` fit together must be proved without `max`, but `leAgree` leads to `max`
+proof-rests-on-the-function-through-another.caf: 44:55: Invalid: What shows that the steps of `max` fit together must be proved without `max`, but `leAgree` leads to `other`, which leads to `max`
+proofs-that-use-each-other.caf: checked
+proof-unfinished.caf: 32:5: Open: Still need a = b before `done`
+sign.caf: checked
+steps-use-one-defined-below.caf: checked
+vouch-by-the-line-of-another.caf: 18:26: Invalid: What shows that the steps of `f` fit together must be proved without `f`, but `fWhole` leads to `h`, which leads to `hWhole`, which leads to `f`
+vouch-by-the-name-of-the-function.caf: 22:26: Invalid: What shows that the steps of `f` fit together must be proved without `f`, but `fAgrees` leads to `f`
+vouch-for-each-other.caf: 24:26: Invalid: What shows that the steps of `f` fit together must be proved without `f`, but `fAgrees` leads to `f`
+vouch-for-each-other-turned.caf: 25:26: Invalid: What shows that the steps of `f` fit together must be proved without `f`, but `fAgrees` leads to `f`
+vouch-one-function-at-a-time.caf: 10:26: Invalid: What shows that the steps of `f` fit together must be proved without `f`, but `fAgrees` leads to `f`
+vouch-one-function-at-a-time-turned.caf: 21:26: Invalid: What shows that the steps of `f` fit together must be proved without `f`, but `fAgrees` leads to `f`
+vouch-through-a-third.caf: 29:26: Invalid: What shows that the steps of `f` fit together must be proved without `f`, but `fAgrees` leads to `absurd`, which leads to `f`
+vouch-through-a-third-turned.caf: 30:26: Invalid: What shows that the steps of `f` fit together must be proved without `f`, but `fAgrees` leads to `absurd`, which leads to `f`

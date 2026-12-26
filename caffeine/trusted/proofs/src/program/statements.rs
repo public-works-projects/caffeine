@@ -8,6 +8,9 @@ use caffeine_propagator::{Core, Exhausted, PROOF};
 // Work for one question about a declaration.
 const QUESTION: usize = 262_144;
 
+pub(super) const NO_STEPS: &str = "The proofs named after `by` show that the steps of a function \
+     fit together. No `def spec` gives it a step";
+
 /// One question, paid from what the declarations have left.
 pub(super) fn ask<T>(
     span: &Span,
@@ -58,6 +61,13 @@ impl<'a> Program<'a> {
             }
             false => None,
         };
+        let place = p.place();
+        if let Some((_, first)) = p.named_proofs()?.into_iter().next() {
+            if !self.book.defines() {
+                return fail("invalid", first, NO_STEPS);
+            }
+            self.glue.insert(name, place);
+        }
         let kind = output.map_or("pred", |_| "fun");
         self.declarations.push((kind, name));
         let sorts = inputs.iter().map(|input| input.sort).collect();

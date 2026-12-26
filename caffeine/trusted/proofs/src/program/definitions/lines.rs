@@ -25,7 +25,7 @@ struct Bare<'a> {
 }
 
 // What each input of a spec stands for.
-type Meant<'a> = BTreeMap<&'a str, Term<'a>>;
+pub(super) type Meant<'a> = BTreeMap<&'a str, Term<'a>>;
 
 // `A implies ..` and `.. and ..` on one line.
 fn peel<'a>(
@@ -68,7 +68,11 @@ fn sides<'t, 'a>(formula: &'t Formula<'a>) -> Option<(&'t Term<'a>, Answer<'a>)>
 
 // The same value for the inputs of the function. A name that stands for
 // nothing there is kept in `missing`.
-fn moved<'a>(old: &Term<'a>, meant: &Meant<'a>, missing: &mut Option<&'a str>) -> Term<'a> {
+pub(super) fn moved<'a>(
+    old: &Term<'a>,
+    meant: &Meant<'a>,
+    missing: &mut Option<&'a str>,
+) -> Term<'a> {
     let Some(args) = &old.args else {
         return meant.get(old.name).cloned().unwrap_or_else(|| {
             missing.get_or_insert(old.name);
