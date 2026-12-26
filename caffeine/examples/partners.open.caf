@@ -12,5 +12,5 @@ proof example {
     P(b) by P(a)
     Q(b) by P(b)
     false by Q(b)
-    close
+    done
 }

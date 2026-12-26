@@ -16,12 +16,12 @@ const HEAD: &str = "sort Thing
 ";
 
 fn at_end(src: &str) -> Value {
-    serde_json::from_str(&check_source(src, src.rfind("close").unwrap_or(0))).unwrap()
+    serde_json::from_str(&check_source(src, src.rfind("done").unwrap_or(0))).unwrap()
 }
 
 fn proof(params: &str, says: &str, body: &str) -> Value {
     at_end(&format!(
-        "{HEAD} spec s({params}) {{ {says} }}\nproof s {{\n{body}\nclose }}"
+        "{HEAD} spec s({params}) {{ {says} }}\nproof s {{\n{body}\ndone }}"
     ))
 }
 
@@ -159,7 +159,7 @@ fn the_order_of_the_values_does_not_matter() {
         let src = format!(
             "{HEAD} postulate spec h() {{ H() }}
             spec s(a: Color, b: Color) {{ (a = Green implies false) implies H() }}
-            proof s {{ {rows}\nmatch {values} {{ {} }}\nclose }}",
+            proof s {{ {rows}\nmatch {values} {{ {} }}\ndone }}",
             arms.join("\n")
         );
         let doc = at_end(&src);
@@ -233,7 +233,7 @@ fn declarations_are_refused_that_cannot_be_meant() {
 fn the_words_stay_names_in_a_file_without_data() {
     let doc = at_end(
         "sort T predicate is(T) predicate match(T) spec s(data: T) { is(data) implies is(data) }
-        proof s { assume is(data)\nclose }",
+        proof s { assume is(data)\ndone }",
     );
     assert_eq!(doc["checked"], true, "{}", doc["error"]);
 }
@@ -250,7 +250,7 @@ const TREES: &str = "sort Thing
 
 fn trees(params: &str, says: &str, body: &str) -> Value {
     at_end(&format!(
-        "{TREES} spec goal({params}) {{ {says} }}\nproof goal {{\n{body}\nclose }}"
+        "{TREES} spec goal({params}) {{ {says} }}\nproof goal {{\n{body}\ndone }}"
     ))
 }
 
@@ -310,7 +310,7 @@ fn a_part_of_an_empty_list_may_be_anything() {
         ),
     ] {
         let doc = at_end(&format!(
-            "{TREES} {empty} spec goal(t: List) {{ G() }}\nproof goal {{\n{body}\nclose }}"
+            "{TREES} {empty} spec goal(t: List) {{ G() }}\nproof goal {{\n{body}\ndone }}"
         ));
         assert_eq!(doc["checked"] != true, open, "{body}: {}", doc["error"]);
     }
@@ -355,7 +355,7 @@ fn a_note_changes_nothing_for_the_lines_below() {
         format!(
             "{TREES} postulate spec any(t: List) {{ G() }}
             postulate spec whole(t: List) {{ P(Empty) and P(Cons(head(Cons(x, t)), t)) }}
-            spec goal(t: List) {{ P(t) }} proof goal {{ {line}\nclose }}"
+            spec goal(t: List) {{ P(t) }} proof goal {{ {line}\ndone }}"
         )
         .replace("whole(t: List)", "whole(x: Thing, t: List)")
     };
@@ -373,7 +373,7 @@ const TWO: &str = "sort D data K { A, B(p: D) } predicate P(K)
 
 fn two(params: &str, says: &str, body: &str) -> Value {
     at_end(&format!(
-        "{TWO} spec s({params}) {{ {says} }}\nproof s {{\n{body}\nclose }}"
+        "{TWO} spec s({params}) {{ {says} }}\nproof s {{\n{body}\ndone }}"
     ))
 }
 

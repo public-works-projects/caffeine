@@ -15,7 +15,7 @@ proof lastOfTwo {
         Cons(x, Cons(y, r)) { last(t) = last(tail(t)) by lastMore(x, y, r) }
         else { false by t is Cons and not tail(t) = Empty }
     }
-    close
+    done
 }
 
 spec appendHas(t: List, q: List) { t = Empty or Has(head(t), append(t, q)) }
@@ -27,7 +27,7 @@ proof appendHas {
             Has(x, append(t, q)) by hasHead(x, append(r, q))
         }
     }
-    close
+    done
 }
 
 postulate spec appendCons(x: Thing, r: List, q: List) {

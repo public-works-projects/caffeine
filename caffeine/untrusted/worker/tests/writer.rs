@@ -76,7 +76,7 @@ fn steps_writer_uses_fresh_processes_and_keeps_observed_argument_order() {
         ]),
         "{reply}"
     );
-    let partial = open.replace("    close", "    P(f(a)) by step(a)\n    close");
+    let partial = open.replace("    done", "    P(f(a)) by step(a)\n    done");
     let reply = run(&partial);
     assert_eq!(
         reply["cases"][0]["lines"],
@@ -89,7 +89,7 @@ fn steps_writer_uses_fresh_processes_and_keeps_observed_argument_order() {
 
     let multi = "sort A sort B predicate P(A,B) predicate Q(B,A)
         postulate spec swap(x:A,y:B) { P(x,y) implies Q(y,x) }
-        spec trial(a:A,b:B) { P(a,b) implies Q(b,a) } proof trial { allow swap\nclose }";
+        spec trial(a:A,b:B) { P(a,b) implies Q(b,a) } proof trial { allow swap\ndone }";
     let reply = run(multi);
     assert_eq!(
         reply["lines"][0]["observed"]["arguments"],
@@ -109,7 +109,7 @@ fn steps_writer_uses_fresh_processes_and_keeps_observed_argument_order() {
             "P(a) implies (Q(a) implies R(a)) by both(a)",
             "assume P(a)",
             "R(a) by P(a) and Q(a)",
-            "close"
+            "done"
         ]),
         "{reply}"
     );

@@ -29,4 +29,4 @@ proof s { match a, b {
  A4, B2 { G by g }
  A4, B3 { G by g }
  A4, B4 { G by g }
-} close }
+} done }

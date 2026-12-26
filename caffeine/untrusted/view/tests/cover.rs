@@ -6,7 +6,7 @@ const ROUTE: &str = include_str!("../../../examples/routing.caf");
 const COVER: &str = include_str!("../../../examples/cover.caf");
 const DECL: &str = "predicate A() predicate B() predicate F()";
 fn check(src: &str) -> Value {
-    serde_json::from_str(&check_source(src, src.rfind("close").unwrap())).unwrap()
+    serde_json::from_str(&check_source(src, src.rfind("done").unwrap())).unwrap()
 }
 
 fn last(doc: &Value) -> &Value {
@@ -65,14 +65,14 @@ fn direct_lem_requires_no_opening_and_licenses_none() {
     let src = format!(
         "{DECL} spec t {{ A() or not A() }} proof t {{
         A() or not A() by lem(A())
-        close }}"
+        done }}"
     );
     let doc = check(&src);
     assert_eq!(doc["checked"], true, "{doc}");
     assert_eq!(last(&doc)["reading"], "wide");
     assert_eq!(last(&doc)["sources"], json!([]));
     assert_eq!(
-        check(&src.replace("close", "assume A()\nclose"))["checked"],
+        check(&src.replace("done", "assume A()\ndone"))["checked"],
         false
     );
     assert_eq!(
@@ -138,7 +138,7 @@ fn an_explicit_cover_takes_precedence_over_a_flat_reading() {
             assume A()
             assume B()
             B() by A() or B()
-            close }}"
+            done }}"
     );
     let doc = check(&src);
     assert_eq!(doc["checked"], true, "{doc}");
@@ -172,7 +172,7 @@ fn flat_reading_associates_disjunction_without_supplying_missing_premises() {
     assert_eq!(last(&doc)["reading"], "wide");
     let incomplete = grouped.replace("by A() or (B() or C())", "by A() or B()");
     let incomplete = check(&incomplete);
-    // The line holds under A only. `close` uses the implications instead.
+    // The line holds under A only. `done` uses the implications instead.
     assert_eq!(last(&incomplete)["scope"], 1, "{incomplete}");
     assert_eq!(incomplete["checked"], true, "{incomplete}");
 }

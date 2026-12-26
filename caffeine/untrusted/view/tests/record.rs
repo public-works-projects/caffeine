@@ -14,7 +14,7 @@ fn a_record_states_the_program_and_each_step() {
     let source = "sort S\nfunction f(S) -> S\npredicate P(S)\n\
         spec next(x: S) { P(x) implies P(f(x)) }\npostulate next\n\
         spec t(y: S) { P(y) implies P(f(y)) }\n\
-        proof t {\nassume P(y)\nP(f(y)) by next(y)\nclose\n}\n";
+        proof t {\nassume P(y)\nP(f(y)) by next(y)\ndone\n}\n";
     let expected = "sort S\nfun f S -> S\npred P S\n\
         spec next (x S) : (implies (P x) (P (f x)))\npost next\n\
         spec t (y S) : (implies (P y) (P (f y)))\nproof t\n\
@@ -27,7 +27,7 @@ fn a_record_states_the_program_and_each_step() {
 
 #[test]
 fn only_a_checked_program_has_a_record() {
-    let open = "predicate A\nspec t { A }\nproof t {\nclose\n}\n";
+    let open = "predicate A\nspec t { A }\nproof t {\ndone\n}\n";
     assert!(record_source(open).is_err());
 }
 
@@ -35,7 +35,7 @@ fn only_a_checked_program_has_a_record() {
 fn a_case_split_is_written_as_a_cut() {
     let lines = proof(
         "predicate A predicate B\npostulate spec b { A iff (B iff A) }\n\
-         spec t { B }\nproof t {\nA iff (B iff A) by b\nB by lem(A)\nclose\n}\n",
+         spec t { B }\nproof t {\nA iff (B iff A) by b\nB by lem(A)\ndone\n}\n",
     );
     assert!(
         lines.iter().any(|line| line.starts_with("cut ")),
@@ -49,7 +49,7 @@ fn equality_is_written_step_by_step() {
         "sort S function a -> S function b -> S function c -> S function f(S) -> S\n\
          predicate P(S)\npostulate spec ab { a = b }\npostulate spec bc { b = c }\n\
          postulate spec p { P(f(a)) }\nspec t { P(f(c)) }\nproof t {\n\
-         a = b by ab\nb = c by bc\nP(f(a)) by p\nP(f(c)) by P(f(a))\nclose\n}\n",
+         a = b by ab\nb = c by bc\nP(f(a)) by p\nP(f(c)) by P(f(a))\ndone\n}\n",
     );
     for kind in ["chain ", "cong ", "same "] {
         let found = lines.iter().any(|line| line.starts_with(kind));
@@ -62,7 +62,7 @@ fn a_row_is_recorded_under_the_suppositions_it_needs() {
     // `P` does not need `A`, although it is written inside the arm.
     let lines = proof(
         "predicate A predicate P\npostulate spec p { P }\nspec t { P }\n\
-         proof t {\nif A {\nP by p\nunrestrict P\n}\nclose\n}\n",
+         proof t {\nif A {\nP by p\nunrestrict P\n}\ndone\n}\n",
     );
     let rows: Vec<_> = lines.iter().filter(|l| l.starts_with("row ")).collect();
     assert_eq!(rows[1], "row 0 2");
@@ -74,7 +74,7 @@ fn a_repeated_supposition_does_not_hide_the_outer_one() {
     let lines = proof(
         "predicate A\npredicate C\nspec t { C implies C }\nproof t {\ncases {\n\
          not C {\nif A { } else { }\nnot C by lem(A)\n}\nC { }\nelse {\n\
-         cases { C { } A { } }\nnot A by C implies not A\n}\n}\nclose\n}\n",
+         cases { C { } A { } }\nnot A by C implies not A\n}\n}\ndone\n}\n",
     );
     assert!(!lines.is_empty());
 }
@@ -87,7 +87,7 @@ fn a_supposition_written_the_other_way_is_part_of_the_evidence() {
         spec t(a: S, b: S) { not false }\nproof t {\n\
         if a = b { } else { A by ac(a, b)\nB or A by ba }\n\
         if not b = a { if B { if not A { false by not a = b } else { } } }\n\
-        close\n}\n";
+        done\n}\n";
     let record = record_source(source).unwrap();
     assert!(record.contains("end "), "{record}");
 }

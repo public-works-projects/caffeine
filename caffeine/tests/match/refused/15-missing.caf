@@ -4,4 +4,4 @@ data List { Empty, Cons(head: Thing, tail: List) }
 predicate P(List)
 postulate spec empty { P(Empty) }
 spec s(t: List) { P(t) }
-proof s { match t { Empty { P(t) by empty } } close }
+proof s { match t { Empty { P(t) by empty } } done }

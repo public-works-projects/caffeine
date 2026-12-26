@@ -12,8 +12,8 @@ fn run(rows: &[&str], goal: &str, proof: &str) -> Value {
         source += &format!("postulate spec r{i} {{ {row} }}\n");
         body += &format!("{row} by r{i}()\n");
     }
-    source += &format!("spec t {{ {goal} }} proof t {{\n{body}{proof}\nclose }}");
-    serde_json::from_str(&check_source(&source, source.rfind("close").unwrap())).unwrap()
+    source += &format!("spec t {{ {goal} }} proof t {{\n{body}{proof}\ndone }}");
+    serde_json::from_str(&check_source(&source, source.rfind("done").unwrap())).unwrap()
 }
 
 fn last(doc: &Value) -> &Value {
@@ -178,14 +178,14 @@ fn bulk(n: usize, pair: bool, split: bool) -> Value {
         {row} by bulk()
         {a} by a()
         {}R() by {step}
-        close }}",
+        done }}",
         if split {
             format!("{b} by b()\n")
         } else {
             String::new()
         }
     );
-    serde_json::from_str(&check_source(&source, source.rfind("close").unwrap())).unwrap()
+    serde_json::from_str(&check_source(&source, source.rfind("done").unwrap())).unwrap()
 }
 
 #[test]

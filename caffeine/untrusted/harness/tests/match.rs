@@ -48,13 +48,13 @@ fn proof(source: &str, events: &[&str]) -> String {
     let start = text.rfind("allow").unwrap();
     let (_, text) = text[start..].split_once('\n').unwrap();
     let words: Vec<_> = text.split_whitespace().collect();
-    words.join(" ").strip_suffix(" close }").unwrap().to_owned()
+    words.join(" ").strip_suffix(" done }").unwrap().to_owned()
 }
 
 #[test]
 fn each_form_has_its_case_and_short_names() {
     assert_eq!(
-        proof(&format!("{OUTCOME}    close\n}}\n"), &ASKED),
+        proof(&format!("{OUTCOME}    done\n}}\n"), &ASKED),
         "match o { Worked(a) { Clean(o) by worked(a) } \
          Failed(c) { Known(c) by codes(o) Clean(o) by failed(c) } \
          Cancelled { Clean(o) by cancelled } }"
@@ -69,7 +69,7 @@ fn a_match_of_the_page_keeps_its_names_and_gets_its_missing_forms() {
         }
         Cancelled { }
     }
-    close
+    done
 }
 ";
     assert_eq!(
@@ -89,7 +89,7 @@ postulate spec sat { Open(Sat) }
 spec goal(d: Day) { Open(d) }
 proof goal {
     allow work, sat
-    close
+    done
 }
 ";
     assert_eq!(
@@ -109,7 +109,7 @@ postulate spec failed(s: State) { Fine(Failed(s)) implies Clean(s) }
 spec goal(o: Outcome) { Fine(o) implies Clean(state(o)) }
 proof goal {
     allow worked, failed
-    close
+    done
 }
 ";
     let events = ["requested (r0 (p0 v0))", "requested (r1 (p1 v0))"];
@@ -135,7 +135,7 @@ postulate spec any(n: Int) { Fine }
 spec goal(o: Outcome) { Fine }
 proof goal {
     allow any
-    close
+    done
 }
 ";
     let (reply, _) = asked(source, &["requested (r0 (p0 v0))"]);
@@ -151,7 +151,7 @@ postulate spec more(x: Int, r: List) { back(Cons(x, r)) = Cons(x, back(r)) }
 spec goal(p: List) { back(p) = Empty implies p = Empty }
 proof goal {
     allow more
-    close
+    done
 }
 ";
     let text = proof(source, &["requested (r0 (p0 v0) (p1 v0))"]);
@@ -172,7 +172,7 @@ def same(p: List) -> List {
 }
 spec goal(p: List) { same(p) = p }
 proof goal {
-    close
+    done
 }
 ";
     let raw = suggest_source(source, |_| panic!("asked Z3"));
@@ -192,7 +192,7 @@ postulate spec tue {{ P(Tue) }}
 spec goal(d: Day) {{ {premise} implies P(d) }}
 proof goal {{
     allow tue
-    close
+    done
 }}
 "
         )
@@ -213,7 +213,7 @@ postulate spec step { G(Leaf(Step)) }
 spec goal(t: Tree) { G(t) }
 proof goal {
     allow stop, step
-    close
+    done
 }
 ";
     assert_eq!(
@@ -234,7 +234,7 @@ postulate spec all(p: Path) { K(p) }
 spec goal(t: Tree) { G(t) }
 proof goal {
     allow leaf, all
-    close
+    done
 }
 ";
     let events = ["requested (r0 (p0 v0) (p1 v0))", "requested (r1 (p1 v0))"];
@@ -257,7 +257,7 @@ postulate spec off { H(Off) }
 spec goal(u: Box, w: Bit) { G(u) and H(w) }
 proof goal {
     allow full, on, off
-    close
+    done
 }
 ";
     assert_eq!(
@@ -277,7 +277,7 @@ postulate spec cb { C implies B }
 spec goal { (A and C and A) implies B }
 proof goal {
     allow ac, cb
-    close
+    done
 }
 ";
     let found = proof(source, &[]);
@@ -319,7 +319,7 @@ spec goal(p: List) { Fine(p) }
 proof goal {
     decreases p
     allow more, none
-    close
+    done
 }
 ";
     let raw = suggest_source(source, |_| panic!("asked Z3"));

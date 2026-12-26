@@ -228,7 +228,7 @@ mod tests {
             describe("der (|h| x v)").unwrap(),
             "Equality elimination · h · x ↦ v"
         );
-        assert!(describe("requested (step a)\nclose").is_none());
+        assert!(describe("requested (step a)\ndone").is_none());
         assert!(describe("skolem (ih x |invalid name|)").is_none());
         assert_eq!(
             describe("queued (|α| (+ x (* (- 1) y)))").unwrap(),

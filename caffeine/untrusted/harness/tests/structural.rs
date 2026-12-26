@@ -8,7 +8,7 @@ const PARTS: &str = "    P(a) implies (Q(a) and R(a)) by pair(a)
     (P(a) and Q(a)) implies S(a) by finish(a)
 
     S(a) by P(a) and Q(a)
-    close
+    done
 }
 ";
 
@@ -38,14 +38,14 @@ fn run(src: &str, events: &[&str]) -> Value {
 #[test]
 fn one_observed_pair_can_supply_multiple_goals_and_an_alternative() {
     let r = run(OPEN, &["requested (r1 v0)", "requested (r0 v0)"]);
-    let (before, _) = OPEN.split_once("    close").unwrap();
+    let (before, _) = OPEN.split_once("    done").unwrap();
     assert_eq!(r["proposal"], format!("{before}{PARTS}"), "{r}");
     assert_eq!(r["lines"][0]["observed"]["event"], 1);
     assert_eq!(r["lines"][1]["observed"]["event"], 0);
     let smt = r["cases"][0]["smt"].as_str().unwrap();
     assert!(smt.contains("(not (and ") && smt.contains("(or "));
     let pair = "    Q(a) and R(a) by pair(a)\n";
-    let partial = OPEN.replace("    close", &format!("{pair}    close"));
+    let partial = OPEN.replace("    done", &format!("{pair}    done"));
     let r = run(&partial, &["requested (r1 v0)"]);
     let page = &r["cases"][0];
     let (_, rest) = PARTS.split_once('\n').unwrap();
@@ -67,12 +67,12 @@ fn uses_the_opening_and_closes_without_constructing_connective_lines() {
     let example = include_str!("../../../examples/either.caf");
     let open = example
         .replace("    assume P(a) and Q(a)\n", "")
-        .replace("    close\n", "");
+        .replace("    done\n", "");
     let r = run(&open, &[]);
     assert_eq!(r["proposal"], example, "{r}");
     assert_eq!(
         r["cases"][0]["lines"],
-        json!(["assume P(a) and Q(a)", "close"])
+        json!(["assume P(a) and Q(a)", "done"])
     );
     assert_eq!(r["cases"][0]["facts"], json!(["P(a)", "Q(a)"]));
 }
@@ -81,7 +81,7 @@ fn uses_the_opening_and_closes_without_constructing_connective_lines() {
 fn no_distribution_or_disjunction_elimination_even_with_unsat() {
     let src = "predicate P() predicate Q() predicate R()
         postulate spec given { P() or Q() }
-        spec trial { R() and P() } proof trial { allow given\nclose }";
+        spec trial { R() and P() } proof trial { allow given\ndone }";
     for goal in ["P()", "R() or P()", "P() and Q()", "R() and P()"] {
         assert!(run(&src.replace("R() and P()", goal), &[])["proposal"].is_null());
     }
@@ -95,7 +95,7 @@ fn no_distribution_or_disjunction_elimination_even_with_unsat() {
 fn facts_from_a_pair_can_be_used_for_equality_and_local_implication() {
     let src = "sort A function a() -> A function b() -> A predicate P(A) predicate R()
         postulate spec bundle { (a() = b() and P(a())) and (P(b()) implies R()) }
-        spec trial { R() and P(b()) } proof trial { allow bundle\nclose }";
+        spec trial { R() and P(b()) } proof trial { allow bundle\ndone }";
     let r = run(src, &[]);
     assert_eq!(r["lines"][1]["text"], "P(b) by a = b", "{r}");
     assert_eq!(r["lines"][2]["text"], "R by P(b)");
@@ -107,7 +107,7 @@ fn a_residual_target_consumes_the_first_conjunct_only() {
         postulate spec rule { P() and Q() and R() implies S() }
         spec trial { P() implies (Q() and R() implies S()) }
         proof trial { allow rule\nassume P()
-        close }";
+        done }";
     assert_eq!(
         run(src, &[])["lines"][0]["text"],
         "(P and Q and R) implies S by rule"
@@ -118,7 +118,7 @@ fn a_residual_target_consumes_the_first_conjunct_only() {
 fn grouped_statement_spans_keep_only_the_relevant_side() {
     let src = "predicate P() predicate Q() predicate R()
         spec trial { (( (P() and Q()) implies (Q() and R()) )) }
-        proof trial { close }";
+        proof trial { done }";
     let r = run(src, &[]);
     let ranges = &r["cases"][0]["origin_spans"];
     let text = |i: usize| {
@@ -143,7 +143,7 @@ fn implication_parts_keep_whole_and_partially_applied_instances() {
     ] {
         let r = run(
             &format!(
-                "{base} spec trial {{ {goal} }} proof trial {{ allow prior, ready, grouped\nclose }}"
+                "{base} spec trial {{ {goal} }} proof trial {{ allow prior, ready, grouped\ndone }}"
             ),
             &[],
         );

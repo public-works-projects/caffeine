@@ -10,7 +10,7 @@ const USE: &str = "R(a) by Q(a) implies R(a)";
 const WHOLE: &str = "P(a) implies (Q(a) implies R(a))";
 
 fn check(src: &str) -> Value {
-    serde_json::from_str(&check_source(src, src.rfind("close").unwrap())).unwrap()
+    serde_json::from_str(&check_source(src, src.rfind("done").unwrap())).unwrap()
 }
 
 fn input(src: &str, line: &str, kind: &str) -> Value {
@@ -82,7 +82,7 @@ fn late_checked_facts_open_but_unwritten_and_future_facts_are_unavailable() {
             .replace(PART, "")
             .replace(USE, &format!("{USE}\n    {PART}")),
         format!(
-            "{LOCAL}\nspec other(a: A) {{ P(a) implies R(a) }}\nproof other {{\nassume P(a)\n{SUPPLY}\n{USE}\nclose\n}}"
+            "{LOCAL}\nspec other(a: A) {{ P(a) implies R(a) }}\nproof other {{\nassume P(a)\n{SUPPLY}\n{USE}\ndone\n}}"
         ),
     ] {
         let doc = check(&src);
@@ -150,7 +150,7 @@ proof trial {
     a = a implies P(a) by r(a)
     a = a by refl
     P(a) by a = a implies P(a)
-    close
+    done
 }";
     assert_eq!(check(src)["status"], "checked");
     // `a = a` is true by form, so the implication already says P(a).

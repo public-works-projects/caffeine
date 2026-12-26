@@ -12,5 +12,5 @@ proof replace {
     x = y by equal(x, y)
     R(y, y) by x = y
     R(y, x) by x = y
-    close
+    done
 }

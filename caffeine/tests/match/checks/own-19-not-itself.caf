@@ -18,5 +18,5 @@ proof notItself {
             not t = Cons(x, t) by t = Cons(x, t) implies false
         }
     }
-    close
+    done
 }

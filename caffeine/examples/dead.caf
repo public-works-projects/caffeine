@@ -18,5 +18,5 @@ proof out {
     false by lnc(X(a))
     B(a) by A(a) or B(a)
     C(a) by right(a)
-    close
+    done
 }

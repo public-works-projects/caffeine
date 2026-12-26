@@ -11,11 +11,11 @@ postulate spec chain {{ {goal} }}
 spec test {{ {goal} }}
 proof test {{
 {} {goal} by chain()
-close }}",
+done }}",
         " assume P()\n".repeat(20)
     );
     let doc: Value =
-        serde_json::from_str(&check_source(&source, source.find("close").unwrap())).unwrap();
+        serde_json::from_str(&check_source(&source, source.find("done").unwrap())).unwrap();
     assert_eq!(doc["checked"], true, "{}", doc["error"]);
     assert_eq!(doc["scope"]["tree"]["facts"].as_array().unwrap().len(), 41);
 }
@@ -28,13 +28,13 @@ fn fold_direct_opening_only_at_the_opening_prefix() {
     proof trial {
         P() implies Q() by pq()
         assume P()
-        close
+        done
     }";
     let inspect = |word: &str| {
         serde_json::from_str::<Value>(&check_source(source, source.find(word).unwrap())).unwrap()
     };
     let before = inspect("assume");
-    let after = inspect("close");
+    let after = inspect("done");
     assert_eq!(after["checked"], true);
     assert!(before["scope"]["tree"]["facts"][0]["folded_into"].is_null());
     let facts = &after["scope"]["tree"]["facts"];
@@ -81,10 +81,10 @@ spec t {{ A or B }}
 proof t {{
 A or B by ab
 A implies ({long}) by al
-{}close }}",
+{}done }}",
             "cases { A { } B { } }\n".repeat(blocks)
         );
-        let at = source.rfind("close").unwrap();
+        let at = source.rfind("done").unwrap();
         serde_json::from_str(&check_source(&source, at)).unwrap()
     };
     let (short, long) = (reply(2), reply(300));

@@ -10,13 +10,13 @@ spec t { P iff Q }
 proof t {
     P iff Q by link
     unpack P iff Q
-    close
+    done
 }
 "#;
 
 fn check(source: &str, status: &str) -> Value {
     let r: Value =
-        serde_json::from_str(&check_source(source, source.rfind("close").unwrap())).unwrap();
+        serde_json::from_str(&check_source(source, source.rfind("done").unwrap())).unwrap();
     assert_eq!(r["status"], status, "{source}\n{r}");
     r
 }
@@ -107,7 +107,7 @@ proof island {
     unpack Ada iff (not Ada or not Bo)
     Ada by not Ada implies not (not Ada or not Bo)
     not Bo by Ada implies (not Ada or not Bo)
-    close
+    done
 }
 "#;
     check(src, "checked");
@@ -129,7 +129,7 @@ proof t {
     if A {
         unpack not P iff (P iff Q)
     }
-    close
+    done
 }
 "#;
     let r = check(src, "checked");
@@ -145,7 +145,7 @@ proof t {
 fn explicit_pair_can_open_on_both_signs_in_arms_and_flat_paths() {
     for lines in ["if P {} else {}", "assume P\n    assume not P"] {
         let r = check(
-            &BASE.replace("    close", &format!("    {lines}\n    close")),
+            &BASE.replace("    done", &format!("    {lines}\n    done")),
             "checked",
         );
         for (source, output) in [(1, "Q"), (2, "not Q")] {

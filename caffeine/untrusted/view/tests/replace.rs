@@ -10,7 +10,7 @@ const BOTH: &str = "R(y, y) by x = y";
 const FIRST: &str = "R(y, x) by x = y";
 
 fn check(src: &str) -> Value {
-    serde_json::from_str(&check_source(src, src.find("close").unwrap())).unwrap()
+    serde_json::from_str(&check_source(src, src.find("done").unwrap())).unwrap()
 }
 
 fn span(src: &str, text: &str, kind: &str) -> Value {
@@ -94,7 +94,7 @@ proof test {{
     assume {eq}
     {before} by prior(x, y)
     {after} by {eq}
-    close
+    done
 }}"
     )
 }

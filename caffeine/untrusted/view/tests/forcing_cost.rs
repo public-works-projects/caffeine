@@ -18,7 +18,7 @@ fn a_large_shared_guard_does_not_require_distributing_its_negation() {
     let links: String = (0..n).map(|i| format!("P{} by P{i}\n", i + 1)).collect();
     let src = format!(
         "{declarations} spec t {{ ({guard}) implies (P0 implies P{n}) }}
-        proof t {{ assume {guard}\nassume P0\n{links}close }}"
+        proof t {{ assume {guard}\nassume P0\n{links}done }}"
     );
     assert_eq!(check(&src)["status"], "checked");
     let missing = src.replace("P40 by P39\n", "");
@@ -36,7 +36,7 @@ fn the_unit_of_a_negated_iff_can_be_cited_without_copying_it() {
             not (A iff false) by unit
             A implies B by link
             B by A
-            close
+            done
         }";
     assert_eq!(check(src)["status"], "checked");
     assert_eq!(
@@ -73,7 +73,7 @@ fn written_ordered_paths_cover_without_distributing_the_whole_split() {
     let reason = paths.join(" or ");
     let src = format!(
         "{tests} predicate P\n{rules} spec t {{ P }}\n
-         proof t {{ cases {{ {arms} }}\nP by {reason}\nclose }}"
+         proof t {{ cases {{ {arms} }}\nP by {reason}\ndone }}"
     );
     assert_eq!(check(&src)["status"], "checked");
     assert_eq!(check(&src.replace("P by r12", ""))["checked"], false);
@@ -96,7 +96,7 @@ fn a_direct_step_preserves_the_earlier_witness_needed_for_export() {
                     R by P
                     unrestrict R
                 }}
-                close
+                done
              }}"
         );
         assert_eq!(check(&src)["status"], "checked", "{src}");
@@ -126,7 +126,7 @@ fn early_propagation_keeps_the_folded_evidence_when_the_cause_could_change() {
                 R by T
                 unrestrict R
             }
-            close
+            done
         }";
     let doc: Value =
         serde_json::from_str(&check_source(src, src.find("unrestrict").unwrap())).unwrap();
@@ -151,7 +151,7 @@ fn disjunctive_links_reuse_originals_across_coverage_attempts() {
     let src = format!(
         "{decls} predicate Q
          spec t {{ ({guard}) implies ((P0 or Q) implies (P{n} or Q)) }}
-         proof t {{ assume {guard}\n assume P0 or Q\n{steps}close }}"
+         proof t {{ assume {guard}\n assume P0 or Q\n{steps}done }}"
     );
     assert_eq!(check(&src)["status"], "checked");
     assert_eq!(

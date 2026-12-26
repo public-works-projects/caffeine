@@ -19,5 +19,5 @@ proof left {
         Failed(c, s) { Clean(s) by failed(c, s) }
         Cancelled(s) { Clean(s) by cancelled(s) }
     }
-    close
+    done
 }

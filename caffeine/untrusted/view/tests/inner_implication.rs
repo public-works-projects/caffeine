@@ -5,7 +5,7 @@ use serde_json::Value;
 
 fn status(rules: &str, goal: &str, proof: &str) -> String {
     let source = format!(
-        "predicate P\npredicate Q\npredicate R\n{rules}\nspec t {{ {goal} }}\nproof t {{\n{proof}\nclose\n}}"
+        "predicate P\npredicate Q\npredicate R\n{rules}\nspec t {{ {goal} }}\nproof t {{\n{proof}\ndone\n}}"
     );
     let reply: Value = serde_json::from_str(&check_source(&source, 0)).unwrap();
     reply["status"].as_str().unwrap().to_owned()

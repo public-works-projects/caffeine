@@ -28,7 +28,7 @@ fn refused(src: &str, message: &str) {
 }
 
 fn proof(params: &str, says: &str, body: &str) -> String {
-    format!("spec s({params}) {{ {says} }} proof s {{ {body}\nclose }}")
+    format!("spec s({params}) {{ {says} }} proof s {{ {body}\ndone }}")
 }
 
 #[test]
@@ -240,7 +240,7 @@ fn a_reason_with_a_defined_predicate_counts_its_lines() {
 fn a_file_with_definitions_needs_no_data() {
     let src = "sort T predicate R(T) def P(x: T) { P(x) iff not R(x) }
         spec s(x: T) { P(x) implies not R(x) }
-        proof s { assume P(x)\nnot R(x) by P(x)\nclose }";
+        proof s { assume P(x)\nnot R(x) by P(x)\ndone }";
     let doc: Value = serde_json::from_str(&check_source(src, src.len())).unwrap();
     assert_eq!(doc["checked"], true, "{}", doc["error"]);
     assert_eq!(doc["can_suggest"], false);

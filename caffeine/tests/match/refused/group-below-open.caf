@@ -2,8 +2,8 @@ predicate A
 predicate B
 spec a { A }
 proof a { A by b
-close }
+done }
 spec b { A }
 proof b { B by p
-close }
+done }
 postulate spec p { B }

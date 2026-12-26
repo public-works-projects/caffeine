@@ -124,7 +124,7 @@ impl FactsEditor {
         let drawn: Vec<_> = drawn.collect();
         // The tree is the proof as far as the cursor, not the whole of it:
         // a proof Caffeine has checked still has its goal outstanding before
-        // its `close`.
+        // its `done`.
         let heading =
             format!("Facts and goals at the cursor ({facts} facts · {unmet} goals outstanding)");
         self.section(heading, drawn, cx)

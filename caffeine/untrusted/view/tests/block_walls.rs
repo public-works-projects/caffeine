@@ -11,7 +11,7 @@ proof trial {
     if A {
         P by seed
     }
-    close
+    done
 }
 "#;
 
@@ -20,7 +20,7 @@ fn at(source: &str, offset: usize) -> Value {
 }
 
 fn finish(source: &str) -> Value {
-    at(source, source.rfind("close").unwrap())
+    at(source, source.rfind("done").unwrap())
 }
 
 fn expect(source: &str, status: &str) -> Value {
@@ -73,7 +73,7 @@ fn close_uses_the_implicit_conditional_without_writing_it() {
     let src = INDEPENDENT.replace("spec trial { P }", "spec trial { A implies P }");
     let r = expect(&src, "checked");
     assert!(placements_of(&r, "A implies P").is_empty());
-    let explicit = src.replace("    close", "    A implies P by A implies P\n    close");
+    let explicit = src.replace("    done", "    A implies P by A implies P\n    done");
     expect(&explicit, "checked");
     let lost = explicit.replace("        P by seed\n", "");
     expect(&lost, "open");
@@ -95,7 +95,7 @@ proof trial {
         Q by finish
     }
     Q by finish
-    close
+    done
 }
 "#;
     expect(src, "checked");
@@ -152,7 +152,7 @@ proof trial {
         Q by finish
     }
     A implies Q by A implies Q
-    close
+    done
 }
 "#;
     let reply = expect(src, "checked");
@@ -180,7 +180,7 @@ proof trial {
         Q by finish
         unrestrict Q
     }
-    close
+    done
 }
 "#;
     let reply = finish(src);
@@ -215,7 +215,7 @@ proof trial {
         }
         else {}
     }
-    close
+    done
 }
 "#;
     let reply = finish(prior_failed_test);
@@ -249,7 +249,7 @@ proof t {
         unrestrict P
         unrestrict Q
     }
-    close
+    done
 }
 "#;
     let reply = expect(src, "checked");
@@ -276,7 +276,7 @@ spec t { (not A and B) implies F }
 proof t {
     cases { A {} else B { F by step } }
     (not A and B) implies F by F
-    close
+    done
 }
 "#;
     let reply = expect(src, "checked");
@@ -303,7 +303,7 @@ proof t {
     if P {} else {}
     P iff Q by law
     Q by lem(P)
-    close
+    done
 }
 "#;
     let reply = expect(source, "open");
@@ -325,7 +325,7 @@ proof t {
     R implies P by arrow
     if P { if P {} } else {}
     P or not P by lem(P)
-    close
+    done
 }
 "#;
     let reply = expect(source, "checked");
@@ -346,7 +346,7 @@ proof t {
     assume A
     if B { F by step } else { F by step }
     F by lem(B)
-    close
+    done
 }
 "#;
     let reply = expect(src, "checked");
@@ -365,7 +365,7 @@ spec t(unrestrict: A) { unrestrict = unrestrict }
 proof t {
     cases by seed
     unrestrict = unrestrict by refl
-    close
+    done
 }
 "#;
     expect(src, "checked");

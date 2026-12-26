@@ -29,5 +29,5 @@ proof settled {
             Picnic by bc
         }
     }
-    close
+    done
 }

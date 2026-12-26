@@ -24,7 +24,7 @@ def program(goal, rows, lines, *, symbols="A B C D F J P Q R S X"):
     book = [f"postulate spec r{i} {{ {form} }}" for i, form in enumerate(rows)]
     prefix = [f"{form} by r{i}()" for i, form in enumerate(rows)]
     proof = [f"    {line}" for line in (*prefix, *lines)]
-    return "\n".join([*declarations, *book, f"spec t {{ {goal} }}", "proof t {", *proof, "    close", "}", ""])
+    return "\n".join([*declarations, *book, f"spec t {{ {goal} }}", "proof t {", *proof, "    done", "}", ""])
 
 
 def excluded_middle():
@@ -114,7 +114,7 @@ def retained():
 spec t(x: T) { x = x }
 proof t {
     x = x by refl
-    close
+    done
 }
 """
     yield Case("equality", "refl", refl, "checked", "checked", "reflexivity")
@@ -128,7 +128,7 @@ proof t {
     x = y by equal(x, y)
     P(x) by seed(x)
     P(y) by x = y
-    close
+    done
 }
 """
     yield Case("equality", "substitution", subst, "checked", "checked", "substitution")

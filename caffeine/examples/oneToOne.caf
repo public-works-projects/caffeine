@@ -14,5 +14,5 @@ proof oneToOne {
     g(f(b)) = b by undo(b)
     a = g(f(b)) by g(f(a)) = a
     a = b by g(f(b)) = b
-    close
+    done
 }

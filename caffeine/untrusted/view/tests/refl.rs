@@ -9,11 +9,11 @@ const ID: &str = "sort A
 spec identity(x: A) { x = x }
 proof identity {
     x = x by refl
-    close
+    done
 }";
 
 fn check(source: &str) -> Value {
-    serde_json::from_str(&check_source(source, source.rfind("close").unwrap())).unwrap()
+    serde_json::from_str(&check_source(source, source.rfind("done").unwrap())).unwrap()
 }
 
 fn slice<'a>(source: &'a str, range: &Value) -> &'a str {
@@ -44,7 +44,7 @@ fn explicit_reflexivity_supports_both_derived_rules() {
 #[test]
 fn only_identical_sorted_terms() {
     assert_eq!(check(ID)["checked"], true);
-    // `close` forces its goals, and this one is true by form.
+    // `done` forces its goals, and this one is true by form.
     assert_eq!(check(&ID.replace("x = x by refl", ""))["checked"], true);
     for src in [
         REFL.replace("x = x by refl", "x = y by refl"),
@@ -141,12 +141,12 @@ postulate spec pair(x: A, y: A) { R(x, y) }
 spec swap(x: A, y: A) { R(y, x) }
 proof swap {
     R(y, x) by pair(y, x)
-    close
+    done
 }
 spec again(x: A, y: A) { R(x, y) }
 proof again {
     R(x, y) by swap(y, x)
-    close
+    done
 }";
     let doc = check(src);
     assert_eq!(doc["checked"], true, "{doc}");
@@ -164,12 +164,12 @@ function k() -> A
 spec refl(x: A) { x = x }
 proof refl {
     x = x by refl
-    close
+    done
 }
 spec another { k() = k() }
 proof another {
     k() = k() by refl(k())
-    close
+    done
 }";
     let doc = check(src);
     assert_eq!(doc["checked"], true, "{doc}");

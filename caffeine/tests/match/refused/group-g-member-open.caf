@@ -15,7 +15,7 @@ proof allP {
    P(n) by pq(k)
   }
  }
- close
+ done
 }
 proof allQ {
  decreases n
@@ -25,5 +25,5 @@ proof allQ {
    P(k) by allP(k)
   }
  }
- close
+ done
 }

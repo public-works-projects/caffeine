@@ -1,5 +1,5 @@
 predicate A
 spec a { A }
 proof a { A by b
-close }
+done }
 spec b { A }

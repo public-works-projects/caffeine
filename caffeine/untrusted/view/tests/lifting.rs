@@ -7,7 +7,7 @@ fn at(source: &str, needle: &str) -> Value {
     serde_json::from_str(&check_source(source, source.rfind(needle).unwrap())).unwrap()
 }
 fn check(source: &str) -> Value {
-    at(source, "close")
+    at(source, "done")
 }
 
 const APPLY: &str = "Q() by P() implies Q()";
@@ -30,14 +30,14 @@ fn a_named_line_can_reuse_parent_rows_without_folding_the_child() {
     let goal = implicit
         .replace("lifting { R()", "lifting { Q()")
         .replace("R() by finish()", "");
-    // Q is stated only under P. The seed row lets `close` use it.
-    for (cursor, met) in [(SEED, false), ("close", true)] {
+    // Q is stated only under P. The seed row lets `done` use it.
+    for (cursor, met) in [(SEED, false), ("done", true)] {
         assert_eq!(at(&goal, cursor)["scope"]["tree"]["goals"][0]["met"], met);
     }
     let late = implicit
         .replace(SEED, "")
-        .replace("close", "P() by seed()\n    close");
-    // R is stated only under P, and the later P meets that at `close`.
+        .replace("done", "P() by seed()\n    done");
+    // R is stated only under P, and the later P meets that at `done`.
     assert_eq!(check(&late)["status"], "checked");
     let early = implicit
         .replace(SEED, "")
@@ -75,7 +75,7 @@ fn cycles_without_a_seed_stay_open() {
       Q() implies P() by qp()
       assume P()
       assume Q()
-      close }";
+      done }";
     assert_eq!(check(source)["status"], "open");
 }
 
@@ -93,7 +93,7 @@ fn one_written_line_can_use_a_chain_of_earlier_implications() {
       P() by seed()
       Q() by P() implies Q()
       R() by Q() implies R()
-      close }";
+      done }";
     assert_eq!(check(source)["checked"], true);
     let flat = source.replace(APPLY, "");
     let doc = check(&flat);
@@ -125,7 +125,7 @@ fn an_equation_under_a_known_supposition_still_needs_an_application() {
       P(x) by seed(x)
       f(x) = x by P(x) implies f(x) = x
       Q(f(x)) by f(x) = x
-      close }";
+      done }";
     let reply = check(source);
     assert_eq!(reply["checked"], true, "{reply}");
     let row = reply["scope"]["tree"]["facts"]
@@ -158,7 +158,7 @@ fn a_local_implication_gives_no_parent_row_by_itself() {
         A() by a()
         A() implies B() by P() implies (A() implies B())
         B() by A() implies B()
-        close }";
+        done }";
     let reply = check(source);
     assert_eq!(reply["checked"], true, "{reply}");
     let row = reply["scope"]["tree"]["facts"]

@@ -11,7 +11,7 @@ fn at(source: &str, needle: &str) -> Value {
 }
 
 fn show(source: &str) -> Value {
-    serde_json::from_str(&check_source(source, source.rfind("close").unwrap())).unwrap()
+    serde_json::from_str(&check_source(source, source.rfind("done").unwrap())).unwrap()
 }
 
 #[test]
@@ -23,7 +23,7 @@ fn two_exact_direction_goals_close_together_but_have_separate_openings() {
     assert_eq!(goals.len(), 2);
     assert_eq!(goals[0]["formula"], "P implies Q");
     assert_eq!(goals[1]["formula"], "Q implies P");
-    let before_close = at(FILE, "close");
+    let before_close = at(FILE, "done");
     let tree = &before_close["scope"]["tree"];
     assert_eq!(tree["goals"][0]["scope"], 1);
     assert_eq!(tree["goals"][1]["scope"], 2);
@@ -50,7 +50,7 @@ spec trial {{ P() and Q() }} proof trial {{
    P() by seed()
    Q() by P() implies Q()
    P() by Q() implies P()
-   close }}"
+   done }}"
     );
     let reply = show(&source);
     assert_eq!(reply["status"], "checked", "{reply}");
@@ -82,9 +82,9 @@ postulate spec pair {{ P() iff Q() }}
 spec trial {{ S }} proof trial {{
    P() iff Q() by pair()
    assume {head}
-   close }}"
+   done }}"
         );
-        // A separate goal must be established before close. The premise
+        // A separate goal must be established before `done`. The premise
         // is licensed by the actual iff, and neither direction is a row.
         let reply = show(&source);
         assert_eq!(reply["status"], "open", "{reply}");
@@ -109,7 +109,7 @@ fn opening_a_signed_iff_cancels_the_other_sides_negation() {
         spec trial {{ not P implies Q }} proof trial {{
            P iff not Q by pair
            assume not P
-           close }}"
+           done }}"
     );
     let checked = show(&source);
     assert_eq!(checked["status"], "checked", "{checked}");
@@ -130,7 +130,7 @@ fn nested_equivalence_keeps_the_flat_conditional_detour() {
            (B iff C) iff ((A and not A) iff (B or not C)) by nested
            (B or A) implies A by addA
            A and B by (B or A) implies A
-           close }";
+           done }";
     let result = show(source);
     assert_eq!(result["status"], "checked", "{result}");
     let facts = result["scope"]["tree"]["facts"].as_array().unwrap();
@@ -166,7 +166,7 @@ spec trial {{ (R() implies Q()) and (S() implies Q()) }} proof trial {{
    P() iff Q() by relation()
    P() by seed()
    Q() by P() iff Q()
-   close }}"
+   done }}"
     );
     let broken = show(&source);
     assert_eq!(broken["status"], "open", "{broken}");
@@ -196,7 +196,7 @@ postulate spec wrapped {{ {fact} }}
 spec trial {{ Q() }} proof trial {{
    {fact} by wrapped()
    {cite}
-   close }}"
+   done }}"
         );
         let reply = show(&source);
         assert_eq!(reply["status"], "open", "{reply}");
@@ -216,7 +216,7 @@ fn a_direction_goal_cannot_itself_be_cited_as_a_fact() {
 spec trial {{ P() iff Q() }} proof trial {{
    assume P()
    Q() by P() implies Q()
-   close }}"
+   done }}"
     );
     let reply = show(&source);
     assert_eq!(reply["status"], "open", "{reply}");
@@ -235,7 +235,7 @@ postulate spec late {{ R() implies (R() iff Q()) }}
 spec trial {{ R() implies Q() }} proof trial {{
     R() implies (R() iff Q()) by late()
     assume R()
-    close }}"
+    done }}"
     );
     let before = show(&source);
     assert_eq!(before["status"], "checked", "{before}");
@@ -243,7 +243,7 @@ spec trial {{ R() implies Q() }} proof trial {{
     assert!(facts.iter().any(|fact| fact["formula"] == "R iff Q"));
     assert!(!facts.iter().any(|fact| fact["formula"] == "Q"));
     assert_eq!(
-        show(&source.replace("close", "Q() by R() implies Q()\nclose"))["status"],
+        show(&source.replace("done", "Q() by R() implies Q()\ndone"))["status"],
         "checked"
     );
 }
@@ -254,7 +254,7 @@ fn nested_iff_projection_is_constant_per_whole_fact() {
     let source = format!(
         "{ATOMS}
 postulate spec seed {{ {nested} }}
-spec trial {{ {nested} }} proof trial {{ {nested} by seed()\nclose }}"
+spec trial {{ {nested} }} proof trial {{ {nested} by seed()\ndone }}"
     );
     let report = show(&source);
     assert_eq!(report["status"], "checked", "{report}");
@@ -275,7 +275,7 @@ fn the_grouping_of_an_input_does_not_matter() {
            (P() and Q()) iff S() by eq()
            (P() and Q()) and R() by seed()
            S() and R() by (P() and Q()) iff S()
-           close }}"
+           done }}"
     );
     let changed = source.replace("(P() and Q()) and R()", "P() and (Q() and R())");
     for file in [&source, &changed] {
@@ -309,7 +309,7 @@ fn equivalence_and_input_require_independent_parent_evidence() {
         P() iff Q() by R() implies (P() iff Q())
         P() by S() implies P()
         Q() by P() iff Q()
-        close }}"
+        done }}"
     );
     let doc = show(&source);
     assert_eq!(doc["checked"], true, "{}", doc["error"]);
@@ -325,7 +325,7 @@ fn equivalence_and_input_require_independent_parent_evidence() {
         assert_eq!(show(&source.replace(seed, ""))["status"], "open");
     }
     let skipped = "P() iff Q() by R() implies (P() iff Q())";
-    // Then Q is shown under R only, and `close` supplies R itself.
+    // Then Q is shown under R only, and `done` supplies R itself.
     let skipped = show(&source.replace(skipped, ""));
     assert_eq!(skipped["checked"], true, "{skipped}");
     let rows = skipped["scope"]["tree"]["facts"].as_array().unwrap();
@@ -350,7 +350,7 @@ fn an_iff_reads_with_the_row_around_it() {
         let source = format!(
             "predicate B predicate D predicate E\npostulate spec r {{ {first} }}\n\
              postulate spec s {{ {second} }}\nspec t {{ B }}\nproof t {{\n\
-             {first} by r\n{second} by s\nB by {first}\nclose\n}}\n"
+             {first} by r\n{second} by s\nB by {first}\ndone\n}}\n"
         );
         let reply: serde_json::Value =
             serde_json::from_str(&caffeine_view::check_source(&source, 0)).unwrap();

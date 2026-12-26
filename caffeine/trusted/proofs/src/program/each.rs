@@ -209,7 +209,7 @@ mod tests {
         let mut source = String::from("predicate P postulate spec t0 { P }\n");
         for at in 1..=400 {
             source += &format!(
-                "spec t{at} {{ P }}\nproof t{at} {{ P by t{}\nclose }}\n",
+                "spec t{at} {{ P }}\nproof t{at} {{ P by t{}\ndone }}\n",
                 at - 1
             );
         }

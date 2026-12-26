@@ -11,7 +11,7 @@ fn at(src: &str, offset: usize) -> Value {
     serde_json::from_str(&check_source(src, offset)).unwrap()
 }
 fn check(src: &str) -> Value {
-    at(src, src.rfind("close").unwrap())
+    at(src, src.rfind("done").unwrap())
 }
 fn once() -> String {
     BOTH.replace("    assume Q(a)\n    assume P(a)", "    assume Q(a)")
@@ -98,7 +98,7 @@ fn a_shared_input_is_rebound_before_another_step_or_discharge() {
             assume S()
             assume P()
             Y() by join()
-            close }";
+            done }";
     let doc = check(src);
     assert_eq!(doc["checked"], true, "{doc}");
     let row = &doc["scope"]["tree"]["facts"][4];
@@ -135,8 +135,8 @@ fn keys_match_typed_assumptions_without_using_a_proved_fact_as_an_opening() {
     assert_eq!(check(&wrong)["status"], "open");
     let seed = OPEN
         .replace("spec both", "postulate spec seed(x:T) { P(x) }\nspec both")
-        .replace("close", "P(a) by seed(a)\n    close");
-    // The proved P(a) opens nothing, but `close` can use it.
+        .replace("done", "P(a) by seed(a)\n    done");
+    // The proved P(a) opens nothing, but `done` can use it.
     let seed = check(&seed);
     assert_eq!(seed["checked"], true, "{seed}");
     assert_eq!(seed["scope"]["tree"]["scopes"].as_array().unwrap().len(), 4);
@@ -145,22 +145,22 @@ fn keys_match_typed_assumptions_without_using_a_proved_fact_as_an_opening() {
 #[test]
 fn unrelated_branch_numbers_do_not_advance_an_opened_chain() {
     let src = "predicate A() predicate B() predicate R() predicate T()
-        postulate spec done { T() }
+        postulate spec finish { T() }
         postulate spec chain { A() implies (B() implies R()) }
         spec t { (A() implies T()) and (B() implies (A() implies R())) }
         proof t {
-            T() by done()
+            T() by finish()
             assume A()
             assume B()
             assume A()
             A() implies (B() implies R()) by chain()
-            close }";
-    // The third opening leaves no row R. `close` finds it all the same.
+            done }";
+    // The third opening leaves no row R. `done` finds it all the same.
     let reply = check(src);
     assert_eq!(reply["checked"], true, "{reply}");
     let rows = reply["scope"]["tree"]["facts"].as_array().unwrap();
     assert!(!rows.iter().any(|f| f["formula"] == "R"));
-    let explicit = src.replace("close", "R() by B() implies R()\nclose");
+    let explicit = src.replace("done", "R() by B() implies R()\ndone");
     assert_eq!(check(&explicit)["checked"], true);
 }
 
@@ -177,7 +177,7 @@ fn reverse_application_checks_dependency_after_binding_to_the_child() {
             R() by step()
             P() by seed()
             R() by P()
-            close }";
+            done }";
     let doc = check(src);
     assert_eq!(doc["checked"], true, "{doc}");
     let row = &doc["scope"]["tree"]["facts"][6];
@@ -210,7 +210,7 @@ fn each_case_discharges_its_own_opening_even_when_the_key_is_repeated() {
             A() implies F() by body()
             assume A()
             F() by A() or not not A()
-            close }";
+            done }";
     let doc = check(src);
     assert_eq!(doc["checked"], true, "{doc}");
     let row = &doc["scope"]["tree"]["facts"][4];
@@ -233,7 +233,7 @@ fn separate_premises_retain_distinct_discharges_of_one_label() {
             R() by left()
             S() by right()
             T() by join()
-            close }";
+            done }";
     let doc = check(src);
     assert_eq!(doc["checked"], true, "{doc}");
     let rows = doc["scope"]["tree"]["facts"].as_array().unwrap();

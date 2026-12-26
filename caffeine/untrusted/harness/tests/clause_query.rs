@@ -12,7 +12,7 @@ postulate spec excl(x: A) { P(x) implies (Q(x) implies false) }
 spec never(a: A) { not (P(a) and Q(a)) }
 proof never {
     allow excl
-    close
+    done
 }";
 
 fn observed_exclusion() -> Observation {
@@ -45,7 +45,7 @@ fn whole_exclusion_citation_keeps_the_authored_denial() {
     assert_eq!(reply["lines"][0]["constructed"]["premises"], json!([]));
     let proposal = reply["proposal"].as_str().expect("checked whole citation");
     let checked: Value =
-        serde_json::from_str(&check_source(proposal, proposal.rfind("close").unwrap())).unwrap();
+        serde_json::from_str(&check_source(proposal, proposal.rfind("done").unwrap())).unwrap();
     assert_eq!(checked["checked"], true, "{checked}");
     let facts = checked["scope"]["tree"]["facts"].as_array().unwrap();
     assert_eq!(facts.len(), 1);

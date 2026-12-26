@@ -99,5 +99,5 @@ f(f(f(x44))) = f(f(f(x45))) by x44 = x45
 f(f(f(x45))) = f(f(f(x46))) by x45 = x46
 f(f(f(x46))) = f(f(f(x47))) by x46 = x47
 f(f(f(x47))) = f(f(f(x0))) by x47 = x0
-close
+done
 }

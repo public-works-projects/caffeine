@@ -3,8 +3,8 @@ spec a { A }
 spec b { A }
 spec c { A }
 proof a { A by b
-close }
+done }
 proof b { A by c
-close }
+done }
 proof c { A by a
-close }
+done }

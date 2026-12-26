@@ -265,7 +265,7 @@ fn blamed(proposal: &str, edit: &Edit, error: &Value) -> Option<String> {
     let new = lines.any(|placed| placed.span.contains(&at));
     let line = proposal[at..].lines().next()?.trim();
     let told = error["message"].as_str()?.trim_end_matches('.');
-    let own = !new && !line.is_empty() && !line.starts_with(['}', '{']) && line != "close";
+    let own = !new && !line.is_empty() && !line.starts_with(['}', '{']) && line != "done";
     own.then(|| format!("Your line `{line}` still lacks something. {told}."))
 }
 
@@ -349,7 +349,7 @@ fn report(printer: &Printer, placed: &Placed, row: Option<&Row>, goal: &str) -> 
             constructed(printer.forms, line)
         }
         Some(Row::Assume { form, .. }) => framing("assume", &printer.forms.show_premise(*form)),
-        _ if placed.line.text == "close" => framing("close", goal),
+        _ if placed.line.text == "done" => framing("done", goal),
         _ => Value::Null,
     };
     json!({"text":placed.line.text,"depth":placed.line.depth,"observed":observed,

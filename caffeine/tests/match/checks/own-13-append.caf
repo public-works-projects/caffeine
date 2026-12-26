@@ -19,5 +19,5 @@ proof appendEmpty {
             append(t, Empty) = t by append(t, Empty)
         }
     }
-    close
+    done
 }

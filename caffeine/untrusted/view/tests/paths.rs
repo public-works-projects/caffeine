@@ -25,8 +25,8 @@ postulate spec down(n: N) { R(S(n)) implies R(n) }
 ";
 
 fn run(params: &str, says: &str, body: &str) -> Value {
-    let source = format!("{HEAD}spec s({params}) {{ {says} }}\nproof s {{\n{body}\nclose }}");
-    let at = source.rfind("close").unwrap() + 5;
+    let source = format!("{HEAD}spec s({params}) {{ {says} }}\nproof s {{\n{body}\ndone }}");
+    let at = source.rfind("done").unwrap() + 4;
     serde_json::from_str(&check_source(&source, at)).unwrap()
 }
 
@@ -198,11 +198,11 @@ fn lines_that_need_no_path_cost_nothing_more() {
         let blocks = format!("if E {{\n{line}\nE by E\n}}\n").repeat(60);
         let says = says.join(" and ");
         format!(
-            "{HEAD}{heads}postulate spec all {{ B }}\nspec s {{ {says} }}\nproof s {{\n{opened}{blocks}B by all\nclose }}"
+            "{HEAD}{heads}postulate spec all {{ B }}\nspec s {{ {says} }}\nproof s {{\n{opened}{blocks}B by all\ndone }}"
         )
     };
     let source = many("E by E");
-    let at = source.rfind("close").unwrap();
+    let at = source.rfind("done").unwrap();
     let doc: Value = serde_json::from_str(&check_source(&source, at)).unwrap();
     assert_eq!(doc["checked"], true, "{}", doc["error"]);
     // One for each path and one for each branch, beside the root.

@@ -17,5 +17,5 @@ proof threeWays {
         Same { Lt(a, b) or a = b or Lt(b, a) by same(a, b) }
         More { Lt(a, b) or a = b or Lt(b, a) by more(a, b) }
     }
-    close
+    done
 }

@@ -7,7 +7,7 @@ const FILE: &str = include_str!("../../../examples/orIntro.caf");
 const BAD: &str = include_str!("../../../examples/orIntro.open.caf");
 
 fn check(source: &str) -> Value {
-    serde_json::from_str(&check_source(source, source.rfind("close").unwrap())).unwrap()
+    serde_json::from_str(&check_source(source, source.rfind("done").unwrap())).unwrap()
 }
 
 #[test]
@@ -74,7 +74,7 @@ fn no_unrelated_child_or_future_fact_can_help_the_citation() {
         check(
             &FILE
                 .replace("    assume P() and R()\n", "")
-                .replace("close", "assume P() and R()\n    close")
+                .replace("done", "assume P() and R()\n    done")
         )["checked"],
         false
     );
@@ -84,7 +84,7 @@ fn no_unrelated_child_or_future_fact_can_help_the_citation() {
         proof t { assume false
         R() by r()
         false or Q() by false
-        close }";
+        done }";
     assert_eq!(check(explicit_false)["checked"], true);
     // The goal is true by form. A line that cites R for it is still idle.
     let unwritten = explicit_false.replace("false or Q() by false", "");
@@ -101,7 +101,7 @@ fn a_written_disjunction_stays_under_its_support() {
             assume P()
             assume R()
             P() or Q() by P()
-            close }";
+            done }";
     let r = check(source);
     assert_eq!(r["status"], "open", "{r}");
     let facts = r["scope"]["tree"]["facts"].as_array().unwrap();

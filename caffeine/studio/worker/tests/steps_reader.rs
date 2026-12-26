@@ -48,7 +48,7 @@ fn the_facts_grow_line_by_line() {
         "assume P(a)",
         "P(f(a)) by step(a)",
         "P(f(f(a))) by step(f(a))",
-        "close",
+        "done",
     ];
     let facts = |reply: Reply| -> Vec<String> {
         let scope = reply.scope.unwrap();
@@ -129,8 +129,8 @@ fn a_broken_proof_says_what_is_wrong_and_where() {
     let short = TWICE.replace(SECOND, "");
     let reply = read(&short, 0);
     let error = reply.error.clone().unwrap();
-    assert_eq!(error.message, "Still need P(f(f(a))) before close");
-    assert_eq!(text(&short, error.span), "close");
+    assert_eq!(error.message, "Still need P(f(f(a))) before `done`");
+    assert_eq!(text(&short, error.span), "done");
 }
 
 #[test]
@@ -213,7 +213,7 @@ fn a_tree_is_read_leniently() {
 #[test]
 fn one_line_is_a_row_under_each_supposition_it_serves() {
     let source = include_str!("../../../examples/branches.caf");
-    let scope = read(source, source.find("close").unwrap()).scope.unwrap();
+    let scope = read(source, source.find("done").unwrap()).scope.unwrap();
     let at = |text: &str| {
         let start = source.find(text).unwrap();
         Span {
@@ -263,12 +263,12 @@ fn tree(source: &str, offset: usize) -> Vec<String> {
 #[test]
 fn the_tree_has_only_what_was_written() {
     let clauses = include_str!("../../../examples/clauses.caf");
-    let never = clauses.find("close").unwrap();
+    let never = clauses.find("done").unwrap();
     assert_eq!(tree(clauses, never), ["0 fact not (P(a) and Q(a))"]);
-    let hidden = clauses.rfind("close").unwrap();
+    let hidden = clauses.rfind("done").unwrap();
     let hidden = tree(clauses, hidden);
     let lifting = include_str!("../../../examples/lifting.caf");
-    let lifting = tree(lifting, lifting.find("close").unwrap());
+    let lifting = tree(lifting, lifting.find("done").unwrap());
     // The checked use of Q(a) is no row, and the goal is met under P(a).
     assert_eq!(
         hidden,
@@ -285,11 +285,11 @@ fn the_tree_has_only_what_was_written() {
     ];
     assert_eq!(lifting, drawn);
     let open = include_str!("../../../examples/lifting.open.caf");
-    let open = tree(open, open.find("close").unwrap());
+    let open = tree(open, open.find("done").unwrap());
     // The rows are in the order of the text, a supposition where its
     // `assume` is and the facts written after it at the root below it.
     let dead = include_str!("../../../examples/dead.caf");
-    let dead = tree(dead, dead.find("    close").unwrap() + 4);
+    let dead = tree(dead, dead.find("    done").unwrap() + 4);
     let drawn = ["0 goal R met false", "0 suppose P", "1 fact Q", "1 fact R"];
     assert_eq!(open, drawn);
     let drawn = [
@@ -310,9 +310,9 @@ fn the_tree_has_only_what_was_written() {
 #[test]
 fn partner_and_cover_lines_are_plain_rows() {
     let partners = include_str!("../../../examples/partners.caf");
-    let partners = tree(partners, partners.find("    close").unwrap() + 4);
+    let partners = tree(partners, partners.find("    done").unwrap() + 4);
     let routing = include_str!("../../../examples/routing.caf");
-    let routing = tree(routing, routing.find("    close").unwrap() + 4);
+    let routing = tree(routing, routing.find("    done").unwrap() + 4);
     let drawn = [
         "0 suppose a = b and not Q(b)",
         "1 fact a = b",
@@ -339,9 +339,9 @@ fn partner_and_cover_lines_are_plain_rows() {
 #[test]
 fn nested_suppositions_are_set_in_by_their_depth() {
     let twop = include_str!("../../../examples/twop.caf");
-    let twop = tree(twop, twop.find("    close").unwrap() + 4);
+    let twop = tree(twop, twop.find("    done").unwrap() + 4);
     let chains = include_str!("../../../examples/chains.caf");
-    let chains = tree(chains, chains.find("    close").unwrap() + 4);
+    let chains = tree(chains, chains.find("    done").unwrap() + 4);
     // The goal under Q(a) and P(a) is met by the R(a) written on the
     // other path: no fact beside it is its row, so it is drawn, as met.
     let drawn = [
@@ -375,7 +375,7 @@ fn an_allow_is_listed_where_it_is_in_force() {
     let line = source.find("allow step").unwrap();
     let before = read(source, line).scope.unwrap();
     assert!(before.allows.is_empty());
-    let reply = read(source, source.find("close").unwrap());
+    let reply = read(source, source.find("done").unwrap());
     assert!(reply.offer_error.is_none() && reply.ask_finder());
     let allows = reply.scope.unwrap().allows;
     assert_eq!(allows.len(), 1);
@@ -385,7 +385,7 @@ fn an_allow_is_listed_where_it_is_in_force() {
     };
     assert_eq!((allows[0].name.as_str(), allows[0].span), ("step", span));
     let wrong = source.replace("allow step", "allow stop");
-    let reply = read(&wrong, wrong.find("close").unwrap());
+    let reply = read(&wrong, wrong.find("done").unwrap());
     let offer = reply.offer_error.as_ref().unwrap();
     assert!(!reply.ask_finder() && !offer.message.is_empty());
     assert_eq!(offer.span.start, line);
@@ -418,7 +418,7 @@ fn the_words_of_a_proof_are_keywords_in_its_own_tokens() {
         "proof",
         "allow",
         "assume",
-        "close",
+        "done",
         "implies",
     ] {
         assert!(
@@ -433,9 +433,9 @@ fn the_words_of_a_proof_are_keywords_in_its_own_tokens() {
         "{found:?}"
     );
     // The words Caffeine keeps for itself though no example has them yet.
-    let kept = open.replace("    close\n", "    if else\n    close\n");
+    let kept = open.replace("    done\n", "    if else\n    done\n");
     let found = keywords(&kept);
-    for word in ["if", "else", "close"] {
+    for word in ["if", "else", "done"] {
         assert!(
             found.iter().any(|found| found == word),
             "{word} in {found:?}"
@@ -459,7 +459,7 @@ proof t {
   W() by r4()
   not S() by not (X() and Y())
   W() by W()
-  close
+  done
 }
 ";
 
@@ -469,7 +469,7 @@ proof t {
 /// row of its line, with the place of what it is about.
 #[test]
 fn a_fact_says_what_it_follows_from_and_carries_its_remarks() {
-    let scope = read(WIDE, WIDE.rfind("close").unwrap()).scope.unwrap();
+    let scope = read(WIDE, WIDE.rfind("done").unwrap()).scope.unwrap();
     let rows = scope.tree.as_ref().unwrap().detailed(WIDE);
     let of = |formula: &str, nth: usize| {
         let found = rows
@@ -516,7 +516,7 @@ fn a_fact_says_what_it_follows_from_and_carries_its_remarks() {
 #[test]
 fn a_line_by_cases_says_its_cases_and_the_rows_it_used() {
     let how = |source: &str, formula: &str| {
-        let scope = read(source, source.rfind("close").unwrap()).scope.unwrap();
+        let scope = read(source, source.rfind("done").unwrap()).scope.unwrap();
         let rows = scope.tree.as_ref().unwrap().detailed(source);
         let found = rows.iter().rev();
         let mut found = found.filter(|row| matches!(row.0, Row::Fact(_, f, _) if f == formula));
@@ -530,7 +530,7 @@ fn a_line_by_cases_says_its_cases_and_the_rows_it_used() {
     let cases = format!(
         "{head}  A() implies C() by r0()\n  (not A() and B()) implies C() by r1()\n  \
          (not A() and not B()) implies C() by r2()\n  \
-         C() by A() or (not A() and B()) or (not A() and not B())\n  close\n}}\n"
+         C() by A() or (not A() and B()) or (not A() and not B())\n  done\n}}\n"
     );
     assert_eq!(
         how(&cases, "C"),
@@ -544,7 +544,7 @@ fn a_line_by_cases_says_its_cases_and_the_rows_it_used() {
     );
     let lem = format!(
         "{head}  A() implies C() by r0()\n  not A() implies C() by q()\n  \
-         C() by lem(A())\n  close\n}}\n"
+         C() by lem(A())\n  done\n}}\n"
     );
     assert_eq!(
         how(&lem, "C"),
@@ -553,7 +553,7 @@ fn a_line_by_cases_says_its_cases_and_the_rows_it_used() {
     let lnc = "predicate B()\npredicate X()\npostulate spec r1() { B() implies X() }\n\
                postulate spec r2() { B() implies not X() }\nspec t { not B() }\nproof t {\n  \
                B() implies X() by r1()\n  B() implies not X() by r2()\n  \
-               not B() by lnc(  X() )\n  close\n}\n";
+               not B() by lnc(  X() )\n  done\n}\n";
     assert_eq!(
         how(lnc, "not B"),
         "follows from B implies X, B implies not X (written: by lnc( X() ))"
@@ -565,7 +565,7 @@ fn a_line_by_cases_says_its_cases_and_the_rows_it_used() {
 #[test]
 fn a_fact_opened_by_a_supposition_says_what_it_holds_under() {
     let source = include_str!("../../../examples/dead.caf");
-    let scope = read(source, source.rfind("close").unwrap()).scope.unwrap();
+    let scope = read(source, source.rfind("done").unwrap()).scope.unwrap();
     let rows = scope.tree.as_ref().unwrap().detailed(source);
     let mut found = rows.iter();
     let found = found.find(|row| matches!(row.0, Row::Fact(_, "X(a)", _)));
@@ -582,7 +582,7 @@ fn a_fact_opened_by_a_supposition_says_what_it_holds_under() {
 fn a_bare_name_is_coloured_and_cited_as_its_other_spelling_is() {
     let source = "predicate P\npredicate Q()\npostulate spec seed { P }\n\
                   postulate spec pq { P() implies Q }\nspec t { Q() }\nproof t {\n \
-                  P by seed\n P implies Q() by pq()\n Q by P()\n close\n}\n";
+                  P by seed\n P implies Q() by pq()\n Q by P()\n done\n}\n";
     let reply: serde_json::Value =
         serde_json::from_str(&caffeine_view::tokens_json(source)).unwrap();
     assert_eq!(reply["resolved"], true);
@@ -603,7 +603,7 @@ fn a_bare_name_is_coloured_and_cited_as_its_other_spelling_is() {
     assert_eq!(kinds("seed"), ["spec"; 2]);
     assert_eq!(kinds("pq"), ["spec"; 2]);
 
-    let reply = read(source, source.rfind("close").unwrap());
+    let reply = read(source, source.rfind("done").unwrap());
     assert_eq!(reply.status(), Status::Checked);
     assert_eq!(reply.specs[0].heading(), "t");
     let scope = reply.scope.unwrap();
@@ -639,7 +639,7 @@ proof t {
   else { R by not Q }
  }
  R by P or (not P and Q) or (not P and not Q)
- close
+ done
 }
 ";
 
@@ -648,7 +648,7 @@ proof t {
 /// The cursor between an arm's braces is in that arm.
 #[test]
 fn an_arm_is_a_supposition_with_all_it_supposes() {
-    let close = THREE.rfind("close").unwrap();
+    let close = THREE.rfind("done").unwrap();
     // The first arm opens `P implies R`, which is then its R and no row
     // of its own, as under an `assume`.
     let drawn = [
@@ -699,7 +699,7 @@ fn an_arm_is_a_supposition_with_all_it_supposes() {
 #[test]
 fn a_fact_in_an_arm_is_held_and_an_arm_that_adds_nothing_is_gray() {
     let source = "predicate P\npredicate Q\npostulate spec q { Q }\nspec t { Q }\n\
-                  proof t {\n if P {\n  Q by q\n  unrestrict Q\n } else {\n }\n close\n}\n";
+                  proof t {\n if P {\n  Q by q\n  unrestrict Q\n } else {\n }\n done\n}\n";
     let at = |offset: usize| {
         let scope = read(source, offset).scope.unwrap();
         let rows = scope.tree.as_ref().unwrap().detailed(source);
@@ -716,7 +716,7 @@ fn a_fact_in_an_arm_is_held_and_an_arm_that_adds_nothing_is_gray() {
     };
     let before = at(source.find("unrestrict").unwrap());
     assert!(before.contains(&("Q".to_owned(), true, false, "got by the rule q".to_owned())));
-    let after = at(source.rfind("close").unwrap());
+    let after = at(source.rfind("done").unwrap());
     let lifted = "lifted out of its braces by unrestrict".to_owned();
     assert!(after.contains(&("Q".to_owned(), false, false, lifted)));
     let other = "the branch else: not P".to_owned();
@@ -751,7 +751,7 @@ fn a_fact_in_an_arm_is_held_and_an_arm_that_adds_nothing_is_gray() {
 #[test]
 fn unpacked_rows_and_closed_suppositions_say_where_they_came_from() {
     let hows = |source: &str| {
-        let scope = read(source, source.rfind("close").unwrap()).scope.unwrap();
+        let scope = read(source, source.rfind("done").unwrap()).scope.unwrap();
         let rows = scope.tree.as_ref().unwrap().detailed(source);
         let said = rows.into_iter().map(|(row, detail)| {
             let detail = detail.unwrap_or_default();
@@ -769,7 +769,7 @@ fn unpacked_rows_and_closed_suppositions_say_where_they_came_from() {
     let unpack = "predicate P\npredicate Q\npostulate spec i { P iff (P or Q) }\n\
                   spec t { not P implies not Q }\nproof t {\n P iff (P or Q) by i\n \
                   unpack P iff (P or Q)\n \
-                  not P implies not Q by not P implies not (P or Q)\n close\n}\n";
+                  not P implies not Q by not P implies not (P or Q)\n done\n}\n";
     let said = hows(unpack);
     let always = "unpacked from P iff P or Q · always true, whatever the iff says";
     assert_eq!(said[1], row("P implies (P or Q)", true, always));
@@ -782,7 +782,7 @@ fn unpacked_rows_and_closed_suppositions_say_where_they_came_from() {
 
     // Both rows are drawn though a later supposition opens one of them.
     let opened = "predicate P\npredicate Q\npostulate spec i { P iff Q }\nspec t { P implies Q }\n\
-                  proof t {\n P iff Q by i\n unpack P iff Q\n assume P\n close\n}\n";
+                  proof t {\n P iff Q by i\n unpack P iff Q\n assume P\n done\n}\n";
     let said = hows(opened);
     assert_eq!(said[1], row("P implies Q", false, "unpacked from P iff Q"));
     assert_eq!(
@@ -794,7 +794,7 @@ fn unpacked_rows_and_closed_suppositions_say_where_they_came_from() {
                   proof t {\n if P {\n  if Q {\n   P and Q by P\n  }\n  \
                   Q implies (P and Q) by Q implies (P and Q)\n }\n \
                   P implies (Q implies (P and Q)) by P implies (Q implies (P and Q))\n \
-                  close\n}\n";
+                  done\n}\n";
     let said = hows(nested);
     let inner = "follows from Q implies (P and Q) (from the block)";
     assert!(
@@ -806,7 +806,7 @@ fn unpacked_rows_and_closed_suppositions_say_where_they_came_from() {
 
     let arms = "predicate P\npredicate Q\npredicate R\npostulate spec i { P iff R }\n\
                 spec t { R or not R }\nproof t {\n P iff R by i\n cases {\n  P or Q { }\n  \
-                R or Q { }\n  else { }\n }\n R or not R by lem(R)\n close\n}\n";
+                R or Q { }\n  else { }\n }\n R or not R by lem(R)\n done\n}\n";
     let said = hows(arms);
     let supposed: Vec<&str> = said.iter().map(|row| row.0.as_str()).collect();
     assert!(
@@ -821,7 +821,7 @@ fn unpacked_rows_and_closed_suppositions_say_where_they_came_from() {
 #[test]
 fn a_block_used_as_an_implication_is_said_as_one() {
     let said = |source: &str, formula: &str| {
-        let scope = read(source, source.rfind("close").unwrap()).scope.unwrap();
+        let scope = read(source, source.rfind("done").unwrap()).scope.unwrap();
         let rows = scope.tree.as_ref().unwrap().detailed(source);
         let mut rows = rows.into_iter().rev();
         let found = rows.find(|(row, _)| match row {
@@ -842,7 +842,7 @@ fn a_block_used_as_an_implication_is_said_as_one() {
                 postulate spec lic { P implies T }\n";
     let block = format!(
         "{head}spec t {{ R }}\nproof t {{\n P by p\n if P {{\n  Q by pq\n  R by qr\n }}\n \
-         R by P implies R\n close\n}}\n"
+         R by P implies R\n done\n}}\n"
     );
     let (how, from) = said(&block, "R");
     assert_eq!(how, "follows from P implies R (from the block) · with P");
@@ -850,7 +850,7 @@ fn a_block_used_as_an_implication_is_said_as_one() {
 
     let flat = format!(
         "{head}spec t {{ not P }}\nproof t {{\n P implies T by lic\n not R by nr\n assume P\n Q by pq\n R by qr\n \
-         not P by not R\n close\n}}\n"
+         not P by not R\n done\n}}\n"
     );
     let (how, from) = said(&flat, "not P");
     assert_eq!(how, "follows from not R · with P implies R (shown under P)");
@@ -858,7 +858,7 @@ fn a_block_used_as_an_implication_is_said_as_one() {
 
     let goal = format!(
         "{head}spec t {{ P implies R }}\nproof t {{\n if P {{\n  Q by pq\n  R by qr\n }}\n \
-         close\n}}\n"
+         done\n}}\n"
     );
     let (how, from) = said(&goal, "P implies R");
     assert_eq!(how, "follows from P implies R (from the block)");
@@ -874,8 +874,8 @@ fn a_cited_formula_that_is_no_row_is_not_said_to_be_one() {
                   spec island { Ada() and not Bo() }\nproof island {\n  \
                   Ada() iff (not Ada() or not Bo()) by adaSays\n  \
                   if Ada() {\n    not Bo() by Ada()\n  } else {\n    false by Ada() and Bo()\n  }\n  \
-                  Ada() and not Bo() by Ada()\n  close\n}\n";
-    let scope = read(source, source.rfind("close").unwrap()).scope.unwrap();
+                  Ada() and not Bo() by Ada()\n  done\n}\n";
+    let scope = read(source, source.rfind("done").unwrap()).scope.unwrap();
     let rows = scope.tree.as_ref().unwrap().detailed(source);
     let how = |formula: &str| {
         let found = rows
@@ -891,8 +891,8 @@ fn a_cited_formula_that_is_no_row_is_not_said_to_be_one() {
 #[test]
 fn a_proof_is_named_by_its_place() {
     let two = "predicate P\npostulate spec p { P }\nspec t { P }\n\
-               proof t {\n P by p\n close\n}\nproof t {\n P by p\n close\n}\n";
-    let reply = read(two, two.rfind("close").unwrap());
+               proof t {\n P by p\n done\n}\nproof t {\n P by p\n done\n}\n";
+    let reply = read(two, two.rfind("done").unwrap());
     assert_eq!(reply.status(), Status::Checked);
     let scope = reply.scope.as_ref().unwrap();
     assert_eq!(
@@ -910,7 +910,7 @@ fn a_proof_is_named_by_its_place() {
     assert_eq!(proved[1].2.heading_as(&proved[1].0), "t (2 of 2)");
 
     let postulated = "predicate P\npostulate spec p { P }\npostulate spec t { P }\n\
-                      proof t {\n P by p\n close\n}\n";
+                      proof t {\n P by p\n done\n}\n";
     let reply = read(postulated, 0);
     assert_eq!(reply.status(), Status::Checked);
     assert_eq!(reply.proved()[0].0, "t");
@@ -920,12 +920,12 @@ fn a_proof_is_named_by_its_place() {
     );
 }
 
-/// A goal that `close` got from rows that do not say it is drawn as met,
+/// A goal that `done` got from rows that do not say it is drawn as met,
 /// and says the rows; one a row says already is that row.
 #[test]
 fn a_goal_met_without_a_line_says_what_it_follows_from() {
     let said = |source: &str| -> Vec<(String, bool, String)> {
-        let scope = read(source, source.rfind("close").unwrap()).scope.unwrap();
+        let scope = read(source, source.rfind("done").unwrap()).scope.unwrap();
         let rows = scope.tree.as_ref().unwrap().detailed(source).into_iter();
         let goals = rows.filter_map(|(row, detail)| match row {
             Row::Goal(_, formula, met, _) => Some((
@@ -962,8 +962,8 @@ fn a_lifted_row_names_its_rule_and_an_idle_block_is_remarked() {
                  postulate spec ar { A implies R }\npostulate spec nra { not R implies A }\n\
                  spec t { R }\nproof t {\n";
     let last = |proof: &str| -> (String, Vec<(bool, String)>) {
-        let source = format!("{names}{proof}\n close\n}}\n");
-        let reply = read(&source, source.rfind("close").unwrap());
+        let source = format!("{names}{proof}\n done\n}}\n");
+        let reply = read(&source, source.rfind("done").unwrap());
         assert_eq!(reply.status(), Status::Checked, "{:?}", reply.error);
         let scope = reply.scope.unwrap();
         let rows = scope.tree.as_ref().unwrap().detailed(&source);
@@ -996,9 +996,9 @@ fn a_block_lifts_what_its_branches_share() {
                 postulate spec w { (not S and W) implies A }\n\
                 postulate spec b { (not S and not W) implies A }\nspec t { A }\nproof t {\n";
     let whole = format!(
-        "{head} cases {{\n  S {{ A by s }}\n  W {{ A by w }}\n  else {{ A by b }}\n }}\n close\n}}\n"
+        "{head} cases {{\n  S {{ A by s }}\n  W {{ A by w }}\n  else {{ A by b }}\n }}\n done\n}}\n"
     );
-    let reply = read(&whole, whole.rfind("close").unwrap());
+    let reply = read(&whole, whole.rfind("done").unwrap());
     assert_eq!(reply.status(), Status::Checked, "{:?}", reply.error);
     let scope = reply.scope.unwrap();
     let rows = scope.tree.as_ref().unwrap().detailed(&whole);
@@ -1034,8 +1034,8 @@ fn a_block_lifts_what_its_branches_share() {
         assert!(from.contains(&line), "{from:?}");
     }
 
-    let short = format!("{head} cases {{\n  S {{ A by s }}\n  W {{ A by w }}\n }}\n close\n}}\n");
-    let scope = read(&short, short.rfind("close").unwrap()).scope.unwrap();
+    let short = format!("{head} cases {{\n  S {{ A by s }}\n  W {{ A by w }}\n }}\n done\n}}\n");
+    let scope = read(&short, short.rfind("done").unwrap()).scope.unwrap();
     let rows = scope.tree.as_ref().unwrap().detailed(&short);
     let said: Vec<&str> = (rows.iter())
         .filter_map(|(_, detail)| detail.as_ref())
@@ -1052,8 +1052,8 @@ fn what_terminates_asks_is_no_goal() {
                   postulate spec ps(n: N) { P(n) implies P(S(n)) }\nspec s(n: N) { P(n) }\n\
                   proof s {\n decreases n\n match n {\n Z { P(n) by pz }\n S(k) {\n \
                   terminates s(k)\n terminates s(n)\n P(k) by s(k)\n P(n) by ps(k)\n }\n }\n \
-                  close\n}\n";
-    let reply = read(source, source.rfind("close").unwrap());
+                  done\n}\n";
+    let reply = read(source, source.rfind("done").unwrap());
     assert!(reply.status() == Status::Checked);
     let tree = reply.scope.unwrap().tree.unwrap();
     let asked: Vec<_> = (tree.terminates.iter())
@@ -1074,8 +1074,8 @@ fn a_match_reads_by_its_headings_and_names_the_missing_form() {
                   postulate spec worked(a: Int) { Clean(Worked(a)) }\n\
                   spec clean(o: Outcome) { (Known(o) and Late(o)) implies Clean(o) }\n\
                   proof clean {\n    assume Known(o) and Late(o)\n    match o {\n        \
-                  Worked(a) { Clean(o) by worked(a) }\n    }\n    close\n}\n";
-    let reply = read(source, source.rfind("close").unwrap());
+                  Worked(a) { Clean(o) by worked(a) }\n    }\n    done\n}\n";
+    let reply = read(source, source.rfind("done").unwrap());
     assert!(reply.ask_finder());
     let scope = reply.scope.unwrap();
     let rows = scope.tree.as_ref().unwrap().detailed(source);
@@ -1103,8 +1103,8 @@ fn a_proof_says_when_it_uses_itself_and_what_it_waits_for() {
     let source = "data N { Z, S(prev: N) }\npredicate P(N)\npostulate spec pz { P(Z) }\n\
                   postulate spec ps(n: N) { P(n) implies P(S(n)) }\nspec s(n: N) { P(n) }\n\
                   proof s {\n decreases n\n match n {\n Z { P(n) by pz }\n S(k) {\n \
-                  P(k) by s(k)\n P(n) by ps(k)\n }\n }\n close\n}\n";
-    let scope = read(source, source.rfind("close").unwrap()).scope.unwrap();
+                  P(k) by s(k)\n P(n) by ps(k)\n }\n }\n done\n}\n";
+    let scope = read(source, source.rfind("done").unwrap()).scope.unwrap();
     assert_eq!(scope.cut, 0);
     let rows = scope.tree.as_ref().unwrap().detailed(source);
     let how = |wanted: &str| {
@@ -1117,7 +1117,7 @@ fn a_proof_says_when_it_uses_itself_and_what_it_waits_for() {
     assert!(how("P(n)").starts_with("got by the rule "));
 
     let source = "data N { Z }\npredicate A\nspec a { A }\nspec b { A }\n\
-                  proof a { A by b\nclose }\nproof b { close }\n";
+                  proof a { A by b\ndone }\nproof b { done }\n";
     let reply = read(source, 0);
     assert_eq!(reply.proofs[0].waits, ["b"]);
     assert!(reply.proofs[1].waits.is_empty());

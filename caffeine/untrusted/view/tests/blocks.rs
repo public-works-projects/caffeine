@@ -18,7 +18,7 @@ proof island {
     }
     Ada by lem(Ada)
     not Bo by Ada
-    close
+    done
 }
 "#;
 
@@ -35,7 +35,7 @@ proof noBarber {
         false by Shaves(b, b) iff not Shaves(b, b)
     }
     not Barber(b) by Barber(b) implies false
-    close
+    done
 }
 "#;
 
@@ -65,7 +65,7 @@ proof route {
         }
     }
     F by A or (not A and B) or (not A and not B)
-    close
+    done
 }
 "#;
 
@@ -74,7 +74,7 @@ fn inspect(source: &str, offset: usize) -> Value {
 }
 
 fn before_close(source: &str) -> Value {
-    inspect(source, source.rfind("close").unwrap())
+    inspect(source, source.rfind("done").unwrap())
 }
 
 fn expect(source: &str, status: &str) -> Value {
@@ -216,7 +216,7 @@ proof t {
         }
     }
     R or not R by lem(R)
-    close
+    done
 }
 "#;
     let reply = expect(src, "checked");
@@ -239,7 +239,7 @@ proof t {
     if A { F by yes } else {}
     if A {} else { F by no }
     F by lem(A)
-    close
+    done
 }
 "#;
     let r = expect(src, "checked");
@@ -268,7 +268,7 @@ proof t {
         else {}
     }
     F by seed
-    close
+    done
 }
 "#;
     expect(src, "checked");
@@ -283,7 +283,7 @@ proof t {
     for broken in [
         src.replace("        else {}\n", "        else {}\n        else {}\n"),
         src.replace("        else {}\n", "        else {}\n        A {}\n"),
-        src.replace("A {}", "A { close }"),
+        src.replace("A {}", "A { done }"),
     ] {
         reject(&broken);
     }
@@ -298,7 +298,7 @@ fn lexical_cursor_keeps_future_facts_private_and_does_not_change_verdict() {
     let before = src.find(line).unwrap();
     let after = before + line.len();
     let else_before = src.find("F by fallback").unwrap();
-    let root_after = src.rfind("    close").unwrap();
+    let root_after = src.rfind("    done").unwrap();
     let previous = inspect(&src, before);
     let written = inspect(&src, after);
     let sibling = inspect(&src, else_before);
@@ -374,7 +374,7 @@ proof t {
         Useful by seed
     }
     P or not P by lem(P)
-    close
+    done
 }
 "#;
     let pos = source.find("Useful by seed").unwrap();
@@ -417,7 +417,7 @@ proof island {
     }
 
     Ada() and not Bo() by Ada()
-    close
+    done
 }
 "#;
     let reply = expect(src, "checked");

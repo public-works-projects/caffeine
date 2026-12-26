@@ -9,5 +9,5 @@ spec s(m: M) { R(m) implies Held(B(m)) }
 proof s {
  assume R(m)
  Held(B(m)) by R(m) and Held(B(m))
- close
+ done
 }

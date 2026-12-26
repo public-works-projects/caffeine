@@ -52,7 +52,7 @@ impl Layout<'_, '_> {
             let mut lines = printer.lines;
             self.forms.short.borrow_mut().clear();
             if self.needs_close && i + 1 == gaps.len() {
-                lines.push(Text::frame(0, "close"));
+                lines.push(Text::frame(0, "done"));
             }
             if lines.is_empty() {
                 continue;

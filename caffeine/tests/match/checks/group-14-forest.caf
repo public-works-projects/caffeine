@@ -26,7 +26,7 @@ proof copySame {
             copy(t) = t by copy(t)
         }
     }
-    close
+    done
 }
 proof copyAllSame {
     decreases f
@@ -38,5 +38,5 @@ proof copyAllSame {
             copyAll(f) = f by copyAll(f)
         }
     }
-    close
+    done
 }

@@ -4,4 +4,4 @@ data List { Empty, Cons(head: Thing, tail: List) }
 spec s(p: List, q: List) { not p = Empty implies p is Cons }
 proof s { assume not p = Empty
  match p { Empty { false by p = Empty } Cons(head, tail) { match tail { Empty { p is Cons by p = Cons(head, tail) } Cons(second, rest) { p is Cons by p = Cons(head, tail) } } } }
- close }
+ done }

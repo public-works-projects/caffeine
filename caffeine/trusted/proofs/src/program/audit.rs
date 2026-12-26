@@ -65,10 +65,10 @@ mod tests {
 
     const SOURCE: &str = "data N { Z, S(prev: N) } postulate spec bad { false }
         spec a(n: N) { false } spec b(n: N) { false } spec c { false }
-        proof a { decreases n rank 1\nfalse by b(n)\nclose }
+        proof a { decreases n rank 1\nfalse by b(n)\ndone }
         proof b { decreases n
-        match n { S(k) { false by a(k) } Z { false by bad() } }\nclose }
-        proof c { false by a(Z)\nclose }";
+        match n { S(k) { false by a(k) } Z { false by bad() } }\ndone }
+        proof c { false by a(Z)\ndone }";
 
     // Each citation in turn is left out of the record.
     #[test]

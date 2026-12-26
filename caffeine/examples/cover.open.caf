@@ -13,5 +13,5 @@ proof result {
     B() implies F() by right()
     assume A()
     assume B()
-    close
+    done
 }

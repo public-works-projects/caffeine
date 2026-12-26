@@ -5,4 +5,4 @@ predicate Q
 spec s(m: M) { Held(m) implies Q }
 proof s { assume Held(m)
  Q by Held(m)
- close }
+ done }

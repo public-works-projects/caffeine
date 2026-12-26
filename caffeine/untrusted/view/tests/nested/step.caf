@@ -55,5 +55,5 @@ proof t {
     }
    }
   }
-close
+done
 }

@@ -10,13 +10,13 @@ const BOTH: &str = include_str!("../../../examples/both.caf");
 // The finder states the rules it uses, then argues from them. The example
 // file cites the rule at each step.
 fn twice() -> String {
-    let (before, _) = OPEN.split_once("    close").unwrap();
+    let (before, _) = OPEN.split_once("    done").unwrap();
     format!(
         "{before}    P(a) implies P(f(a)) by step(a)
     P(f(a)) implies P(f(f(a))) by step(f(a))
 
     P(f(f(a))) by P(f(a))
-    close
+    done
 }}
 "
     )
@@ -62,7 +62,7 @@ fn orders_and_slices_instances_without_moving_the_observations() {
     assert_eq!(reply["status"], "open");
     assert_eq!(
         reply["diagnostic"]["span"]["start"],
-        OPEN.find("close").unwrap()
+        OPEN.find("done").unwrap()
     );
     let case = &reply["cases"][0];
     assert_eq!(case["events"][0], NEXT);
@@ -99,7 +99,7 @@ fn insufficient_or_malformed_events_never_supply_a_proposal_even_with_unsat() {
         "requested (r1 v0)",
         "requested (r0 (s1))",
         "requested (r0 (s1 s0))",
-        "requested (r0 v0) close",
+        "requested (r0 v0) done",
         "requested (r0 (s0 v0))",
     ] {
         let reply = run(OPEN, &[NEXT, fake]);
@@ -142,7 +142,7 @@ fn solver_failure_is_separate_and_invalid_or_complete_text_skips_discovery() {
     for source in [
         TWICE,
         "?",
-        &OPEN.replace("close", "P(f(f(a))) by step(f(a))\nclose"),
+        &OPEN.replace("done", "P(f(f(a))) by step(f(a))\ndone"),
     ] {
         let reply: Value = serde_json::from_str(&suggest_source(source, |_| {
             panic!("unexpected solver call")
@@ -156,7 +156,7 @@ fn solver_failure_is_separate_and_invalid_or_complete_text_skips_discovery() {
 #[test]
 fn keeps_unicode_crlf_comments_and_completes_a_partial_proof() {
     let prefix = OPEN
-        .replace("close", "P(f(a)) by step(a) // café\n    close")
+        .replace("done", "P(f(a)) by step(a) // café\n    done")
         .replace("step", "β")
         .replace('\n', "\r\n");
     let reply = run(&prefix, &[NEXT]);
@@ -164,7 +164,7 @@ fn keeps_unicode_crlf_comments_and_completes_a_partial_proof() {
         reply["edit"]["text"],
         "P(f(a)) implies P(f(f(a))) by β(f(a))\r\n\r\n    P(f(f(a))) by P(f(a))\r\n    "
     );
-    assert_eq!(reply["edit"]["start"], prefix.find("close").unwrap());
+    assert_eq!(reply["edit"]["start"], prefix.find("done").unwrap());
     assert_eq!(reply["diagnostic"]["column"], 5);
 }
 
@@ -173,7 +173,7 @@ fn supplies_missing_framing_without_attributing_it_to_solver() {
     let (pre, _) = OPEN.split_once("proof twice").unwrap();
     for body in [
         "{}",
-        "{ close }",
+        "{ done }",
         "{ assume P(a) }",
         "{ assume P(a)}",
         "{\n}",
@@ -193,7 +193,7 @@ fn supplies_missing_framing_without_attributing_it_to_solver() {
 #[test]
 fn multi_condition_schedules_supply_first_and_can_keep_a_suffix() {
     let (pre, _) = BOTH.split_once("proof trial").unwrap();
-    let source = format!("{pre}proof trial {{ allow both, supply\nassume P(a)\nclose }}");
+    let source = format!("{pre}proof trial {{ allow both, supply\nassume P(a)\ndone }}");
     let reply = run(&source, &[FIRST, "requested (r1 v0)"]);
     assert_eq!(
         reply["cases"][0]["lines"],
@@ -219,7 +219,7 @@ fn multi_condition_schedules_supply_first_and_can_keep_a_suffix() {
 fn local_implication_and_parameterless_rules_need_no_invented_request() {
     let source = "sort T predicate A() predicate B(T) postulate spec a { A() }
         postulate spec ab(x:T) { A() implies B(x) }
-        spec b(t:T) { B(t) } proof b { allow a\nA() implies B(t) by ab(t)\nclose }";
+        spec b(t:T) { B(t) } proof b { allow a\nA() implies B(t) by ab(t)\ndone }";
     let reply = run(source, &[]);
     assert_eq!(reply["cases"][0]["lines"], json!(["A by a", "B(t) by A"]));
     assert_eq!(reply["lines"][0]["constructed"]["kind"], "ground_rule");
@@ -234,9 +234,9 @@ fn only_earlier_admissions_are_available_and_cyclic_requests_stall() {
       spec lemma(x:T) { A(x) implies B(x) }
       proof lemma { assume A(x)
         B(x) by first(x)
-        close }
+        done }
       spec trial(t:T) { A(t) implies B(t) }
-      proof trial { allow first, lemma\nclose }
+      proof trial { allow first, lemma\ndone }
       postulate spec late(x:T) { B(x) }";
     let reply = run(source, &["requested (r1 v0)"]);
     assert_eq!(
@@ -247,7 +247,7 @@ fn only_earlier_admissions_are_available_and_cyclic_requests_stall() {
     let cycle = "sort T predicate A(T) predicate B(T)
       postulate spec ab(x:T) { A(x) implies B(x) }
       postulate spec ba(x:T) { B(x) implies A(x) }
-      spec trial(t:T) { A(t) } proof trial { allow ab, ba\nclose }";
+      spec trial(t:T) { A(t) } proof trial { allow ab, ba\ndone }";
     assert!(run(cycle, &[FIRST, "requested (r1 v0)"])["proposal"].is_null());
 }
 
@@ -269,7 +269,7 @@ fn grouped_conjunctions_keep_projections_and_whole_citations() {
         ),
     ] {
         let source =
-            format!("{decl} {rules} spec t {{ {goal} }} proof t {{ allow {offers}\nclose }}");
+            format!("{decl} {rules} spec t {{ {goal} }} proof t {{ allow {offers}\ndone }}");
         let reply = run(&source, &[]);
         assert!(
             reply["proposal"]

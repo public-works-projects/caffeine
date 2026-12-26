@@ -9,5 +9,5 @@ proof s {
         not Q { P(c) by P(Red) and P(Green) }
         Q { if c = Red { P(c) by P(Red) and c = Red } else { } }
     }
-    close
+    done
 }

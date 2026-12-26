@@ -10,5 +10,5 @@ proof lifting {
     P() implies Q() by pq()
     assume P()
     R() by finish()
-    close
+    done
 }

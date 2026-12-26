@@ -72,7 +72,7 @@ def header(book, goal, cite, grouped):
 
 def trial(rows, names, goal, cite, prelude, grouped=False):
     working = "".join(f"  {top(row, grouped)} by {name}()\n" for row, name in zip(rows, names))
-    tail = f"  {top(goal, grouped)} by {top(cite, grouped)}\n  close\n}}\n"
+    tail = f"  {top(goal, grouped)} by {top(cite, grouped)}\n  done\n}}\n"
     return Trial(prelude + working, tail)
 
 

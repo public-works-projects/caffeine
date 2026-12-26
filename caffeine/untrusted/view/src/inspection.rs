@@ -26,7 +26,7 @@ pub struct Prefix<'a> {
 }
 
 /// Return the ordinary submitted report and, only at a missing or open
-/// close, the target and its proof as written. A file that the finder does
+/// `done`, the target and its proof as written. A file that the finder does
 /// not know yet has the reason as `beyond` in its report, and no target.
 pub fn inspect(source: &str) -> (Value, Option<Prefix<'_>>) {
     let mut program = Program::default();
@@ -92,7 +92,7 @@ impl View<'_, '_> {
     /// A proof can be continued when every written line checks and only the
     /// goals are left, or when
     /// the first refused line stands below a block, whose arms may still lack
-    /// what the line rests on. The bool tells the writer to supply close.
+    /// what the line rests on. The bool tells the writer to supply `done`.
     fn insertion(&self, source: &str, error: &caffeine_language::Diagnostic) -> Option<bool> {
         let proof = self.proofs.last()?;
         if error.status != "open"
@@ -105,7 +105,7 @@ impl View<'_, '_> {
         // A missing brace or an unreadable later line has no outline.
         let body = self.outline(source, proof).ok()?;
         (body.rests_on_arms(error.span.start) || error.span.start == body.end)
-            .then(|| !source[body.end..].starts_with("close"))
+            .then(|| !source[body.end..].starts_with("done"))
     }
 }
 

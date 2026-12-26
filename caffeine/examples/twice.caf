@@ -10,5 +10,5 @@ proof twice {
     assume P(a)
     P(f(a)) by step(a)
     P(f(f(a))) by step(f(a))
-    close
+    done
 }

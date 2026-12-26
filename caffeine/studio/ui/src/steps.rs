@@ -611,7 +611,7 @@ impl Tree {
         }
         // A goal met by a fact under the same supposition that says the
         // same is that fact's row already: it is not drawn a second time.
-        // A goal that `close` got from other rows is drawn, and says them. One the checker
+        // A goal that `done` got from other rows is drawn, and says them. One the checker
         // gives no place in the text comes last.
         let goals = self.goals.iter().filter(|goal| goal.scope == scope);
         let drawn = |goal: &&Sought| {

@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub struct Body<'a> {
     pub items: Vec<Item<'a>>,
-    /// Where another line can go: the closing brace, or the final `close`.
+    /// Where another line can go: the closing brace, or the final `done`.
     pub end: usize,
 }
 
@@ -141,7 +141,7 @@ impl<'a> View<'_, 'a> {
         }
         reader.expect("{")?;
         let body = self.body(&mut reader, 0)?;
-        reader.eat("close");
+        reader.eat("done");
         reader.expect("}")?;
         Ok(body)
     }
@@ -160,7 +160,7 @@ impl<'a> View<'_, 'a> {
         loop {
             let start = p.here().start;
             match p.current() {
-                "}" | "" | "close" => return Ok(Body { items, end: start }),
+                "}" | "" | "done" => return Ok(Body { items, end: start }),
                 "allow" | "." => Offers::default().read(p)?,
                 _ if p.at_block() => items.push(self.block(p, depth)?),
                 _ => {

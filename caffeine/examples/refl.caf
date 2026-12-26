@@ -6,7 +6,7 @@ proof sameResult {
     assume x = y
     f(f(x)) = f(f(x)) by refl
     f(f(x)) = f(f(y)) by x = y
-    close
+    done
 }
 
 spec symmetry(x: A, y: A) { x = y implies y = x }
@@ -14,5 +14,5 @@ proof symmetry {
     assume x = y
     x = x by refl
     y = x by x = y
-    close
+    done
 }

@@ -198,7 +198,7 @@ impl<'a> Proof<'a> {
         path
     }
 
-    /// What meets a goal. `close` needs no citation: a goal is denied and
+    /// What meets a goal. `done` needs no citation: a goal is denied and
     /// forced over the rows.
     pub fn goal_support(
         &self,
@@ -288,7 +288,7 @@ impl<'a> Proof<'a> {
         }
     }
 
-    /// Every goal that `close` met, with the rows that meet it.
+    /// Every goal that `done` met, with the rows that meet it.
     pub fn met_goals(&self) -> std::result::Result<Vec<MetGoal<'_, 'a>>, String> {
         let end = self.facts.len();
         let mut core = self.core_at(end);

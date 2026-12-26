@@ -15,5 +15,5 @@ proof twice {
     allow step
     use step(a)
     use step(f(a))
-    close
+    done
 }

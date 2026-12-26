@@ -39,5 +39,5 @@ proof same {
             eval(tidy(e), s) = eval(e, s) by tidy(e) = e
         }
     }
-    close
+    done
 }

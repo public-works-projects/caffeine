@@ -124,7 +124,7 @@ proof s0 {
         H(Leaf) by (P(y)) and (P(y))
     }
     }
-    close
+    done
 }
 spec s1(t: L, u: L, a: T, b: T, x: D, y: D, o: O) { (H(b)) implies (((P(y)) or (P(x))) or not ((P(y)) or (P(x)))) }
 proof s1 {
@@ -133,10 +133,10 @@ proof s1 {
     Empty {
     }
     }
-    close
+    done
 }
 spec s2(t: L, u: L, a: T, b: T, x: D, y: D, o: O) { (not (P(x))) implies (((not (t is Empty)) and (t = u)) or not ((not (t is Empty)) and (t = u))) }
 proof s2 {
     assume not (P(x))
-    close
+    done
 }

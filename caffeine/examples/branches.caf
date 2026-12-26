@@ -10,5 +10,5 @@ proof branches {
     assume P(a)
     assume Q(a)
     R(a) by finish(a)
-    close
+    done
 }

@@ -9,5 +9,5 @@ proof s {
             }
         }
     }
-    close
+    done
 }

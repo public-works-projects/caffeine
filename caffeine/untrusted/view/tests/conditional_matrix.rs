@@ -28,7 +28,7 @@ const CONDITIONALS: [(&str, &str); 3] = [
 ];
 
 fn report(source: &str) -> Value {
-    let offset = source.rfind("close").unwrap();
+    let offset = source.rfind("done").unwrap();
     serde_json::from_str(&check_source(source, offset)).unwrap()
 }
 
@@ -43,7 +43,7 @@ fn rows(result: &Value) -> &[Value] {
 }
 
 fn document(decls: &str, goal: &str, proof: &str) -> String {
-    format!("{decls}\nspec trial {{ {goal} }}\nproof trial {{\n{proof}\n    close\n}}")
+    format!("{decls}\nspec trial {{ {goal} }}\nproof trial {{\n{proof}\n    done\n}}")
 }
 
 // Each entry supplies the goal, any additional prefix, and a written use.
@@ -297,7 +297,7 @@ fn a_closed_conditional_licenses_a_later_flat_opening() {
         let result = check(&source, "open");
         assert_eq!(
             result["error"]["span"]["start"],
-            source.rfind("close").unwrap(),
+            source.rfind("done").unwrap(),
             "{result}"
         );
         let tree = &result["scope"]["tree"];
@@ -327,7 +327,7 @@ fn a_conjunction_proof_meets_the_goal_before_and_after_its_brace() {
         "P implies (P and Q)",
         "    if P { P and Q by pq }",
     );
-    let brace = src.find("}\n    close").unwrap();
+    let brace = src.find("}\n    done").unwrap();
     let before: Value = serde_json::from_str(&check_source(&src, brace)).unwrap();
     let after: Value = serde_json::from_str(&check_source(&src, brace + 1)).unwrap();
     assert_eq!(after["status"], "checked");
@@ -368,7 +368,7 @@ proof t {
   (((E() iff A()) iff (not E() and C())) iff (C() or not ((B() iff E())))) implies (not (((A() and (not A() and B())) or ((A() iff not D()) or (E() or E())))) and D()) by r0()
   assume ((E() iff A()) iff (not E() and C())) iff (C() or not ((B() iff E())))
   D() by (((E() iff A()) iff (not E() and C())) iff (C() or not ((B() iff E())))) implies (not (((A() and (not A() and B())) or ((A() iff not D()) or (E() or E())))) and D())
-  close
+  done
 }
 "#;
     check(src, "checked");

@@ -13,5 +13,5 @@ proof both {
     X(a) by px(a)
     assume Q(a)
     R(a) by fin(a)
-    close
+    done
 }

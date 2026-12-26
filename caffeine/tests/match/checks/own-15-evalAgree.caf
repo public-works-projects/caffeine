@@ -42,5 +42,5 @@ proof evalAgree {
             eval(e, s) = eval(e, t) by eval(e, t)
         }
     }
-    close
+    done
 }

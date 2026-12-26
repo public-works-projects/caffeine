@@ -7,5 +7,5 @@ proof s {
     decreases n
     P(n) implies P(n) or n = S(p(n)) by s(n)
     match n { Z { P(n) by z } S(k) { P(n) by up(k) } }
-    close
+    done
 }

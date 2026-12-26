@@ -5,4 +5,4 @@ postulate spec l(x: Thing) { P(first(Left(x))) }
 postulate spec left(t: Two) { t is Left implies P(first(t)) }
 postulate spec right(t: Two) { t is Right implies P(second(t)) }
 spec s(t: Two) { P(first(t)) }
-proof s { match t { Left(x) { P(x) by left(t) } Right(x) { P(x) by right(t) } } close }
+proof s { match t { Left(x) { P(x) by left(t) } Right(x) { P(x) by right(t) } } done }

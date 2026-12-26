@@ -10,7 +10,7 @@ const SUPPLY: &str = "Q(a) by supply(a)";
 const FULL: &str = "    R(a) by both(a)";
 
 fn check(src: &str) -> Value {
-    serde_json::from_str(&check_source(src, src.rfind("close").unwrap())).unwrap()
+    serde_json::from_str(&check_source(src, src.rfind("done").unwrap())).unwrap()
 }
 
 fn text<'a>(src: &'a str, range: &Value) -> &'a str {

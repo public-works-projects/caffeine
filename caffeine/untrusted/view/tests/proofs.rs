@@ -38,9 +38,9 @@ const A: &str = "predicate A predicate B\n\
 #[test]
 fn a_spec_can_have_several_proofs() {
     let src = format!(
-        "{A}spec t {{ B }}\nproof t {{\nB by b\nclose\n}}\n\
-         proof t {{\nA by a\nB by ab\nclose\n}}\n\
-         spec u {{ B }}\nproof u {{\nB by t\nclose\n}}\n"
+        "{A}spec t {{ B }}\nproof t {{\nB by b\ndone\n}}\n\
+         proof t {{\nA by a\nB by ab\ndone\n}}\n\
+         spec u {{ B }}\nproof u {{\nB by t\ndone\n}}\n"
     );
     let doc = checked(&src);
     let expected = [
@@ -58,14 +58,14 @@ fn a_spec_can_have_several_proofs() {
 #[test]
 fn the_cursor_finds_a_proof_by_its_place() {
     let src = format!(
-        "{A}spec t {{ B }}\nproof t {{\nB by b\nclose\n}}\n\
-         proof t {{\nA by a\nB by ab\nclose\n}}\n"
+        "{A}spec t {{ B }}\nproof t {{\nB by b\ndone\n}}\n\
+         proof t {{\nA by a\nB by ab\ndone\n}}\n"
     );
     for (start, facts) in [
         (src.find("proof t").unwrap(), 1),
         (src.rfind("proof t").unwrap(), 2),
     ] {
-        let end = start + src[start..].find("close").unwrap();
+        let end = start + src[start..].find("done").unwrap();
         let scope = &at(&src, end)["scope"];
         assert_eq!(scope["span"]["start"], start);
         assert_eq!(scope["facts"].as_array().unwrap().len(), facts);
@@ -74,11 +74,11 @@ fn the_cursor_finds_a_proof_by_its_place() {
 
 #[test]
 fn a_proof_replaces_its_postulate() {
-    let before = format!("{A}spec u {{ B }}\nproof u {{\nB by b\nclose\n}}\n");
+    let before = format!("{A}spec u {{ B }}\nproof u {{\nB by b\ndone\n}}\n");
     let doc = checked(&before);
     assert_eq!(assumes(&doc), [("u", &json!(["b"]))]);
     assert_eq!(doc["postulates"], json!(["a", "ab", "b"]));
-    let doc = checked(&format!("{before}proof b {{\nA by a\nB by ab\nclose\n}}\n"));
+    let doc = checked(&format!("{before}proof b {{\nA by a\nB by ab\ndone\n}}\n"));
     // The earlier use of `b` is reported anew.
     let rests = json!(["a", "ab"]);
     assert_eq!(assumes(&doc), [("u", &rests), ("b", &rests)]);
@@ -88,39 +88,39 @@ fn a_proof_replaces_its_postulate() {
 
 #[test]
 fn a_second_proof_cannot_lean_on_the_first() {
-    let first = format!("{A}spec t {{ B }}\nproof t {{\nB by b\nclose\n}}\n");
+    let first = format!("{A}spec t {{ B }}\nproof t {{\nB by b\ndone\n}}\n");
     refused(
-        &format!("{first}proof t {{\nB by t\nclose\n}}\n"),
+        &format!("{first}proof t {{\nB by t\ndone\n}}\n"),
         "`t` cannot be used in a proof of `t`",
     );
-    let through = "spec u { B }\nproof u {\nB by t\nclose\n}\n";
+    let through = "spec u { B }\nproof u {\nB by t\ndone\n}\n";
     refused(
-        &format!("{first}{through}proof t {{\nB by u\nclose\n}}\n"),
+        &format!("{first}{through}proof t {{\nB by u\ndone\n}}\n"),
         "`u` rests on `t`. `t` cannot be used in a proof of `t`",
     );
     // With a proof of its own, `u` no longer rests on `t`.
-    let own = "proof u {\nA by a\nB by ab\nclose\n}\n";
+    let own = "proof u {\nA by a\nB by ab\ndone\n}\n";
     checked(&format!(
-        "{first}{through}{own}proof t {{\nB by u\nclose\n}}\n"
+        "{first}{through}{own}proof t {{\nB by u\ndone\n}}\n"
     ));
 }
 
 #[test]
 fn two_postulates_cannot_prove_each_other_away() {
     let src = "predicate A\npostulate spec v { A }\npostulate spec w { A }\n\
-        proof v {\nA by w\nclose\n}\n";
+        proof v {\nA by w\ndone\n}\n";
     let doc = checked(src);
     assert_eq!(doc["postulates"], json!(["w"]));
     refused(
-        &format!("{src}proof w {{\nA by v\nclose\n}}\n"),
+        &format!("{src}proof w {{\nA by v\ndone\n}}\n"),
         "`v` rests on `w`. `w` cannot be used in a proof of `w`",
     );
 }
 
 #[test]
 fn an_open_second_proof_leaves_the_first() {
-    let first = format!("{A}spec t {{ B }}\nproof t {{\nB by b\nclose\n}}\n");
-    let src = format!("{first}proof t {{\nA by a\nclose\n}}\n");
+    let first = format!("{A}spec t {{ B }}\nproof t {{\nB by b\ndone\n}}\n");
+    let src = format!("{first}proof t {{\nA by a\ndone\n}}\n");
     let doc = check(&src);
     assert_eq!(doc["status"], "open");
     assert_eq!(assumes(&doc), [("t", &json!(["b"]))]);
@@ -130,13 +130,13 @@ fn an_open_second_proof_leaves_the_first() {
     assert_eq!(doc["scope"]["span"]["start"], first.len());
     assert_eq!(doc["scope"]["goals"][0]["met"], false);
     // An open proof of a postulate leaves it assumed.
-    let doc = check(&format!("{A}proof b {{\nA by a\nclose\n}}\n"));
+    let doc = check(&format!("{A}proof b {{\nA by a\ndone\n}}\n"));
     assert_eq!(doc["postulates"], json!(["a", "ab", "b"]));
 }
 
 #[test]
 fn one_spec_and_one_postulate_of_a_name() {
-    let proof = "proof a {\nA by b\nclose\n}\n";
+    let proof = "proof a {\nA by b\ndone\n}\n";
     let head = "predicate A\npostulate spec b { A }\nspec a { A }\n";
     refused(
         &format!("{head}postulate a\npostulate a\n{proof}"),

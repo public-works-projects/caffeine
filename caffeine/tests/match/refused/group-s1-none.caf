@@ -9,7 +9,7 @@ proof A {
     Empty { false by x = Empty }
     Cons(h, r) { false by B(r, Cons(h, y)) }
   }
-  close
+  done
 }
 proof B {
   assume y is Cons
@@ -17,9 +17,9 @@ proof B {
     Empty { false by y = Empty }
     Cons(h, r) { false by A(Cons(h, x), r) }
   }
-  close
+  done
 }
 function a -> Thing
 spec boom { false }
 proof boom { false by A(Cons(a, Empty), Empty)
-close }
+done }

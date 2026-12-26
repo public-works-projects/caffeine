@@ -23,5 +23,5 @@ proof always {
             Reachable(d) by desk(d)
         }
     }
-    close
+    done
 }

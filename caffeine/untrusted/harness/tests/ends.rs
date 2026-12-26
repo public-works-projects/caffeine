@@ -33,7 +33,7 @@ fn source(rules: &[&str], goal: &str, body: &str) -> String {
     }
     let names = names.join(", ");
     text + &format!(
-        "spec goal {{ {goal} }}\nproof goal {{\n    allow {names}\n{body}    close\n}}\n"
+        "spec goal {{ {goal} }}\nproof goal {{\n    allow {names}\n{body}    done\n}}\n"
     )
 }
 
@@ -49,7 +49,7 @@ fn proof(rules: &[&str], goal: &str, body: &str) -> String {
     let start = source.find("allow").unwrap();
     let (_, text) = text[start..].split_once('\n').unwrap();
     let words: Vec<_> = text.split_whitespace().collect();
-    words.join(" ").strip_suffix(" close }").unwrap().to_owned()
+    words.join(" ").strip_suffix(" done }").unwrap().to_owned()
 }
 
 #[test]
@@ -90,14 +90,14 @@ fn a_look_from_inside_a_case_keeps_the_outer_facts_apart() {
 fn each_open_proof_is_judged_by_itself() {
     let first = source(&["A"], "A", "");
     for second in [
-        "spec other { A }\nproof other {\n    allow r0\n    close\n}\n",
-        "spec other { A }\nproof other {\n    allow r9\n    close\n}\n",
-        "spec other { B }\nproof other {\n    B by A\n    close\n}\n",
+        "spec other { A }\nproof other {\n    allow r0\n    done\n}\n",
+        "spec other { A }\nproof other {\n    allow r9\n    done\n}\n",
+        "spec other { B }\nproof other {\n    B by A\n    done\n}\n",
         "spec other { B }\n",
     ] {
         let reply = reply(&format!("{first}{second}"));
         let text = reply["proposal"].as_str().unwrap();
-        assert!(text.contains("allow r0\n    A by r0\n    close"), "{text}");
+        assert!(text.contains("allow r0\n    A by r0\n    done"), "{text}");
         assert!(text.ends_with(second), "{text}");
     }
 }
@@ -176,7 +176,7 @@ const TERMS: &str = "sort T\nfunction f(T) -> T\npredicate P(T)\n";
 
 fn asked(rule: &str, goal: &str, events: &[&str]) -> String {
     let source =
-        format!("{TERMS}postulate spec {rule}\nspec goal{goal}\nproof goal {{\nclose\n}}\n")
+        format!("{TERMS}postulate spec {rule}\nspec goal{goal}\nproof goal {{\ndone\n}}\n")
             .replace("proof goal {", "proof goal {\nallow r");
     let raw = suggest_source(&source, |_| {
         Ok(Observation {
@@ -232,7 +232,7 @@ fn a_lone_if_gets_its_else() {
     let text = source(&rules, "B", "    if A {\n        B by r0\n    }\n");
     let reply = reply(&text);
     let text = reply["proposal"].as_str().unwrap();
-    let end = "    if A {\n        B by r0\n    } else {\n        B by r1\n    }\n    close\n}\n";
+    let end = "    if A {\n        B by r0\n    } else {\n        B by r1\n    }\n    done\n}\n";
     assert!(text.ends_with(end), "{text}");
 }
 
@@ -300,7 +300,7 @@ fn a_guess_at_what_cases_share_is_given_up_where_it_fails() {
 #[test]
 fn a_file_that_cites_further_down_is_left_alone_and_told_so() {
     let below = "predicate A spec a { A } spec b { A } postulate spec p { A }\n\
-        proof a { A by b\nclose }\nproof b {\nclose\n}\n";
+        proof a { A by b\ndone }\nproof b {\ndone\n}\n";
     let raw = suggest_source(below, |_| panic!("asked Z3"));
     let reply: Value = serde_json::from_str(&raw).unwrap();
     assert!(reply["proposal"].is_null());
@@ -350,7 +350,7 @@ fn what_both_cases_reach_ends_the_proof_once() {
 #[test]
 fn a_rule_that_two_equal_terms_break_is_filled_in() {
     let text = asked("r(x: T, y: T) { not x = y }", "(a: T) { P(a) }", &[]);
-    assert!(text.contains("\nfalse by r(a, a)\nclose"), "{text}");
+    assert!(text.contains("\nfalse by r(a, a)\ndone"), "{text}");
     let rule = "r(x: T, y: T) { (x = x or P(y)) implies not P(f(x)) }";
     let text = asked(rule, "(a: T) { not P(f(a)) }", &["requested (r0 v0)"]);
     assert!(text.contains("not P(f(a)) by r(a, a)"), "{text}");

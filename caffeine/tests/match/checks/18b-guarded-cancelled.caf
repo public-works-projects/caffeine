@@ -9,5 +9,5 @@ postulate spec anyNumber(n: Number) { Fine }
 spec fine(o: Outcome) { Fine }
 proof fine {
     Fine by anyNumber(answer(o))
-    close
+    done
 }

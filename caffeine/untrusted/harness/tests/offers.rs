@@ -35,7 +35,7 @@ fn find(source: &str, events: &[&str]) -> Value {
 fn no_implicit_general_or_ground_rules_even_with_spurious_requests() {
     for (source, omitted) in [
         (NONE.to_owned(), json!(["step"])),
-        (format!("{BASE}close }}"), json!(["px", "fin"])),
+        (format!("{BASE}done }}"), json!(["px", "fin"])),
     ] {
         let r = find(&source, &["requested (r0 v0)", "requested (r0 (s1 v0))"]);
         let page = &r["cases"][0];
@@ -51,7 +51,7 @@ fn no_implicit_general_or_ground_rules_even_with_spurious_requests() {
 
 #[test]
 fn settings_never_supply_proof_facts_or_restrict_explicit_citations() {
-    let open = format!("{BASE}allow px, fin\nclose }}");
+    let open = format!("{BASE}allow px, fin\ndone }}");
     assert_eq!(check(&open, 0)["status"], "open");
     let explicit = open.replace("allow px, fin", "allow px(), fin()");
     assert_eq!(check(&explicit, 0)["status"], "open");
@@ -68,7 +68,7 @@ fn settings_never_supply_proof_facts_or_restrict_explicit_citations() {
         "allow px, fin(a)",
         ". px",
     ] {
-        let source = format!("{BASE}{bad}\nclose }}");
+        let source = format!("{BASE}{bad}\ndone }}");
         assert_eq!(check(&source, 0)["status"], "invalid", "{source}");
     }
 }
@@ -76,8 +76,8 @@ fn settings_never_supply_proof_facts_or_restrict_explicit_citations() {
 #[test]
 fn cursor_groups_are_atomic_and_reset_is_local_to_the_proof() {
     let source = format!(
-        "{BASE}allow px, fin\nP() by px()\n.\nallow fin\nQ() by fin()\nclose }}
-spec next {{ P() }} proof next {{ close }}"
+        "{BASE}allow px, fin\nP() by px()\n.\nallow fin\nQ() by fin()\ndone }}
+spec next {{ P() }} proof next {{ done }}"
     );
     let at = |i| check(&source, i)["scope"]["allows"].clone();
     let start = source.find("allow").unwrap();
@@ -91,13 +91,13 @@ spec next {{ P() }} proof next {{ close }}"
     );
     assert_eq!(at(dot), at(end));
     assert_eq!(at(dot + 1), json!([]));
-    assert_eq!(at(source.find("close").unwrap())[0]["name"], "fin");
-    assert_eq!(at(source.rfind("close").unwrap()), json!([]));
+    assert_eq!(at(source.find("done").unwrap())[0]["name"], "fin");
+    assert_eq!(at(source.rfind("done").unwrap()), json!([]));
 }
 
 #[test]
 fn reset_retains_written_instances_and_local_implications() {
-    let source = format!("{BASE}allow fin\nP() implies Q() by fin()\n.\nallow px\nclose }}");
+    let source = format!("{BASE}allow fin\nP() implies Q() by fin()\n.\nallow px\ndone }}");
     let r = find(&source, &[]);
     assert_eq!(r["lines"][0]["reason"], "by px");
     assert_eq!(r["lines"][1]["reason"], "by P");
@@ -107,7 +107,7 @@ fn reset_retains_written_instances_and_local_implications() {
 
 #[test]
 fn unused_counts_neither_written_citations_nor_those_in_the_final_edit() {
-    let source = format!("{BASE}allow px, fin, px\nP() by px()\nclose }}").replace('\n', "\r\n");
+    let source = format!("{BASE}allow px, fin, px\nP() by px()\ndone }}").replace('\n', "\r\n");
     let r = find(&source, &[]);
     assert_eq!(r["lines"][0]["text"], "P implies Q by fin");
     assert_eq!(r["lines"][1]["text"], "Q by P");
@@ -117,7 +117,7 @@ fn unused_counts_neither_written_citations_nor_those_in_the_final_edit() {
             "spec twice",
             "postulate spec skip(x:A) { P(x) }\nspec twice",
         )
-        .replace("close", "allow skip, step\nclose");
+        .replace("done", "allow skip, step\ndone");
     let r = find(
         &source,
         &[
@@ -135,7 +135,7 @@ fn unused_counts_neither_written_citations_nor_those_in_the_final_edit() {
 #[test]
 fn bad_offers_and_solver_failures_get_distinct_diagnostics() {
     for name in ["trial", "unknown", "later"] {
-        let source = format!("{BASE}allow {name}\nclose }} postulate spec later {{ Q() }}");
+        let source = format!("{BASE}allow {name}\ndone }} postulate spec later {{ Q() }}");
         let r: Value = serde_json::from_str(&suggest_source(&source, |_| panic!())).unwrap();
         assert!(r["error"].as_str().unwrap().contains(name));
         let checked = check(&source, 0);
@@ -146,7 +146,7 @@ fn bad_offers_and_solver_failures_get_distinct_diagnostics() {
         assert_eq!(checked["offer_error"]["span"]["start"], BASE.len());
         assert_eq!(checked["status"], "open");
         assert_eq!(r["solver_failed"], false);
-        let reset = source.replace("close", ".\nclose");
+        let reset = source.replace("done", ".\ndone");
         assert_eq!(find(&reset, &[])["can_suggest"], true);
     }
     let r: Value = serde_json::from_str(&suggest_source(NONE, |_| Err("offline".into()))).unwrap();

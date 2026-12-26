@@ -13,7 +13,7 @@ fn run(src: &str) -> Value {
 }
 
 fn proof(name: &str, by: &str) -> String {
-    format!("proof {name} {{ A by {by}\nclose }}\n")
+    format!("proof {name} {{ A by {by}\ndone }}\n")
 }
 
 /// The answer of each proof, in the order of the file.
@@ -67,7 +67,7 @@ fn a_mistake_stops_only_its_own_proof() {
 fn what_rests_on_a_broken_proof_waits_for_it() {
     // Read once, and read twice.
     for data in ["", "data N { Z }\n"] {
-        for broken in [proof("one", "B"), "proof one { close }\n".into()] {
+        for broken in [proof("one", "B"), "proof one { done }\n".into()] {
             let steps = [
                 proof("two", "one"),
                 proof("three", "two"),
@@ -120,15 +120,15 @@ spec alone { P(Z) }
 proof allP { decreases n
 match n { Z { P(n) by z(n) } S(k) { Q(k) by allQ(k)
 P(n) by pq(k) } }
-close }
+done }
 proof allQ { decreases n
 match n { Z { Q(n) by z(n) } S(k) { P(k) by allP(k)
 Q(n) by qp(k) } }
-close }
+done }
 proof user { P(Z) by allP(Z)
-close }
+done }
 proof alone { P(Z) by z(Z)
-close }
+done }
 ";
 
 #[test]
@@ -206,7 +206,7 @@ fn heavy() -> String {
         }
         s += &format!("if {} = {} {{\n", term(&mut next, 2), term(&mut next, 2));
     }
-    s + &"if A { }\n".repeat(200) + &"}\n".repeat(9) + "close }\n"
+    s + &"if A { }\n".repeat(200) + &"}\n".repeat(9) + "done }\n"
 }
 
 #[test]
@@ -249,7 +249,7 @@ fn a_declaration_or_an_open_brace_stops_the_walk() {
     // Braces that do not match.
     for bad in [
         "proof two { A by B\n",
-        "proof two { cases { A { A by B\nclose }\n",
+        "proof two { cases { A { A by B\ndone }\n",
         "proof two\n",
     ] {
         let src = format!("{HEAD}{one}{bad}{three}");
@@ -259,13 +259,13 @@ fn a_declaration_or_an_open_brace_stops_the_walk() {
         assert!(src[at..].starts_with("proof three"), "{doc}");
     }
     let doc = run(&format!(
-        "{HEAD}{one}proof two {{ A by B\nclose }} }}\n{three}"
+        "{HEAD}{one}proof two {{ A by B\ndone }} }}\n{three}"
     ));
     assert!(!doc["stopped"].is_null());
     // Wrong names stop only their proof.
     for bad in [
-        "proof nobody { A by a\nclose }\n",
-        "proof two x { A by a\nclose }\n",
+        "proof nobody { A by a\ndone }\n",
+        "proof two x { A by a\ndone }\n",
     ] {
         let doc = run(&format!("{HEAD}{one}{bad}{three}"));
         assert_eq!(answers(&doc)[2], ("three", "checked"), "{doc}");
@@ -299,7 +299,7 @@ fn a_citation_that_turns_out_wrong_is_the_mistake_of_its_proof() {
 #[test]
 fn the_finder_sees_the_first_open_proof() {
     let src = format!(
-        "{HEAD}{}proof two {{ close }}\n{}",
+        "{HEAD}{}proof two {{ done }}\n{}",
         proof("one", "a"),
         proof("three", "a")
     );
@@ -318,7 +318,7 @@ fn the_finder_sees_the_first_open_proof() {
 #[test]
 fn a_failed_proof_hides_no_circle() {
     let circle = [proof("two", "a"), proof("one", "two"), proof("two", "one")];
-    let bad = ["proof one { close }\n".to_owned(), proof("one", "B")];
+    let bad = ["proof one { done }\n".to_owned(), proof("one", "B")];
     for data in ["", "data N { Z }\n"] {
         for bad in &bad {
             for at in 0..=3 {
@@ -367,7 +367,7 @@ fn nothing_vanishes_below_a_missing_brace() {
     let (user, last) = (proof("one", "two"), proof("two", "a"));
     let doc = |middle: &str, last: &str| run(&format!("{HEAD}{user}{middle}{last}"));
     // Without the first brace the end of the proof is still clear.
-    let headless = "proof three\nA by a\nclose }\n";
+    let headless = "proof three\nA by a\ndone }\n";
     let reply = doc(headless, &last);
     let all = [("one", "checked"), ("three", "invalid"), ("two", "checked")];
     assert_eq!(answers(&reply), all);
@@ -376,13 +376,13 @@ fn nothing_vanishes_below_a_missing_brace() {
     assert_eq!(answers(&reply), all[..2]);
     assert_eq!(reply["postulates"], json!(["a", "two"]));
     // Without the last one it is not, so the rest is not judged.
-    let reply = doc("proof three { A by a\nclose\n", &last);
+    let reply = doc("proof three { A by a\ndone\n", &last);
     let all = [("one", "waiting"), ("three", "invalid")];
     assert_eq!(answers(&reply), all);
     assert_eq!(reply["proofs"][0]["waits"], json!(["two"]));
     assert!(!reply["stopped"].is_null());
     // Nor is what comes after a line that begins nothing.
-    let reply = doc("proof three { A by a\nclose } }\n", &last);
+    let reply = doc("proof three { A by a\ndone } }\n", &last);
     let all = [("one", "waiting"), ("three", "checked")];
     assert_eq!(answers(&reply), all);
     assert!(!reply["stopped"].is_null());
@@ -415,7 +415,7 @@ fn the_reply_about_a_long_circle_stays_short() {
 fn a_file_may_begin_with_words_that_cannot_be_read() {
     for src in [
         "dat N { Z }\ndata L { Nil }",
-        "x\nspec a { P }\nproof a { P by b\nclose }\nspec b { P }",
+        "x\nspec a { P }\nproof a { P by b\ndone }\nspec b { P }",
     ] {
         let doc = run(src);
         let message = doc["error"]["message"].as_str().unwrap();
@@ -429,7 +429,7 @@ fn a_file_may_begin_with_words_that_cannot_be_read() {
 fn a_definition_is_no_part_of_an_open_proof() {
     let head = "data M { X, Y } predicate P postulate spec p { P } spec a { P }\n";
     for next in ["def f(m: M) -> M { f(m) = Y }", "data K { L }"] {
-        let src = format!("{head}proof a {{ P by p\nclose\n{next} spec b {{ P }}");
+        let src = format!("{head}proof a {{ P by p\ndone\n{next} spec b {{ P }}");
         let doc = run(&src);
         let at = doc["error"]["span"]["start"].as_u64().unwrap() as usize;
         assert!(src[at..].starts_with(next), "{doc}");
@@ -444,7 +444,7 @@ fn a_definition_is_no_part_of_an_open_proof() {
 fn what_may_be_declared_in_unread_text_is_waited_for() {
     let head = "predicate P postulate spec p { P } spec a { P } spec b { P }\n";
     let below = "oops\npostulate spec q { P }";
-    let src = format!("{head}proof a {{ P by q\nclose }}\nproof b {{ P by p\nclose }}\n{below}");
+    let src = format!("{head}proof a {{ P by q\ndone }}\nproof b {{ P by p\ndone }}\n{below}");
     let doc = run(&src);
     let at = doc["error"]["span"]["start"].as_u64().unwrap() as usize;
     assert!(src[at..].starts_with("oops"), "{doc}");
@@ -456,8 +456,7 @@ fn what_may_be_declared_in_unread_text_is_waited_for() {
     );
     // A mistake of its own is still one, and so is a name that is nowhere.
     for wrong in ["P by a", "P by nowhere"] {
-        let src =
-            format!("{head}proof a {{ {wrong}\nclose }}\nproof b {{ P by q\nclose }}\n{below}");
+        let src = format!("{head}proof a {{ {wrong}\ndone }}\nproof b {{ P by q\ndone }}\n{below}");
         let doc = run(&src);
         assert_eq!(doc["error"], doc["proofs"][0]["error"], "{doc}");
         assert_eq!(doc["status"], "invalid", "{doc}");

@@ -35,5 +35,5 @@ assume v27 = Node(Leaf, v28)
 assume v28 = Node(Leaf, v29)
 assume v29 = Node(Leaf, v0)
 false by v0 = Node(Leaf, v1)
-close
+done
 }
